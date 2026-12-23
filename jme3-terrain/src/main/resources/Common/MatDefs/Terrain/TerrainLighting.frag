@@ -622,24 +622,14 @@ void main(){
       vec4 diffuseColor = vec4(1.0);
     #endif
 
-        float spotFallOff = 1.0;
-        if(g_LightDirection.w!=0.0){
-              vec3 L=normalize(lightVec.xyz);
-              vec3 spotdir = normalize(g_LightDirection.xyz);
-              float curAngleCos = dot(-L, spotdir);             
-              float innerAngleCos = floor(g_LightDirection.w) * 0.001;
-              float outerAngleCos = fract(g_LightDirection.w);
-              float innerMinusOuter = innerAngleCos - outerAngleCos;
-
-              spotFallOff = (curAngleCos - outerAngleCos) / innerMinusOuter;
-
-              if(spotFallOff <= 0.0){
-                  gl_FragColor = AmbientSum * diffuseColor;
-                  return;
-              }else{
-                  spotFallOff = clamp(spotFallOff, 0.0, 1.0);
-              }
+    float spotFallOff = 1.0;
+    if (g_LightDirection.w != 0.0) {
+        spotFallOff = computeSpotFalloff(g_LightDirection, lightVec);
+        if (spotFallOff <= 0.0) {
+            gl_FragColor = AmbientSum * diffuseColor;
+            return;
         }
+    }
 
     //---------------------
     // normal calculations
