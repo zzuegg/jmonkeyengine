@@ -215,7 +215,11 @@ public final class DrawBenchmark extends SimpleApplication {
         for (int i = 0; i < 64; i++) {
             pixels.put(i, (byte) (i * index));
         }
-        Texture2D texture = new Texture2D(new Image(Image.Format.RGBA8, 4, 4, pixels, ColorSpace.sRGB));
+        Image image = new Image(Image.Format.RGBA8, 4, 4, pixels, ColorSpace.sRGB);
+        if (context.getSettings().getRenderer().startsWith("CUSTOM")) {
+            image.setId(index + 1); // renderers do this, and objects are sorted by it
+        }
+        Texture2D texture = new Texture2D(image);
         Material material;
         switch (scene) {
             case lit:

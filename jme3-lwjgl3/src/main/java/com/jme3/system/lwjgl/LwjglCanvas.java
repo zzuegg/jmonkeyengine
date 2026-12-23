@@ -758,7 +758,8 @@ public class LwjglCanvas extends LwjglWindow implements JmeCanvasContext, Runnab
 
         glData.depthSize = settings.getDepthBits();
         glData.stencilSize = settings.getStencilBits();
-        glData.samples = settings.getSamples();
+        // The blit frame buffer has the samples. In the window too, they would only waste memory.
+        glData.samples = useBlitFramebuffer() ? 0 : settings.getSamples();
         glData.stereo = settings.useStereo3D();
 
         glData.debug = settings.isGraphicsDebug();
