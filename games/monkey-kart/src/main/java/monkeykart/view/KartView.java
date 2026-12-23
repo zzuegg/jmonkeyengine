@@ -47,6 +47,11 @@ final class KartView {
     private final AbilityView ability;
     /** Beginning of the names of the animations of the driver's ability. */
     private final String abilityClip;
+    /** Null for abilities that need nothing but the driver. */
+    private final AbilityProp prop;
+    private float abilityAge = 100f;
+    /** How long the gesture of an ability takes that happens at once. */
+    private float gestureTime;
 
     private String animation = "";
     private float animationTime;
@@ -95,7 +100,8 @@ final class KartView {
         node.setShadowMode(ShadowMode.CastAndReceive);
 
         ability = new AbilityView(assets, models, kart, chassis, world);
-        abilityClip = "Kart_Ability_" + driver.character;
+        abilityClip = "Kart_Ability_" + kart.ability.label.replace(" ", "");
+        prop = AbilityProp.create(assets, monkey, driver.character, kart.ability);
         dust = effects.dust();
         sparks = effects.sparks();
         flames = effects.flames();
@@ -115,7 +121,8 @@ final class KartView {
         return part;
     }
 
-    private static AnimComposer findComposer(Spatial model) {
+    /** @return the first composer in a model, or null */
+    static AnimComposer findComposer(Spatial model) {
         AnimComposer[] found = new AnimComposer[1];
         model.depthFirstTraversal(spatial -> {
             AnimComposer composer = spatial.getControl(AnimComposer.class);
@@ -149,11 +156,16 @@ final class KartView {
                 break;
             case ABILITY_USED:
                 ability.start(event.position);
-                if (animations.hasAnimClip(abilityClip + "_Start")) {
+                abilityAge = 0f;
+                if (kart.ability.seconds > 0f) {
                     play(abilityClip + "_Start", 0.25f);
                 } else {
-                    play(kart.ability.seconds > 0f ? "Kart_Cheer" : "Kart_Throw", 0.8f);
+                    gestureTime = (float) animations.getAnimClip(abilityClip).getLength();
+                    play(abilityClip, gestureTime);
                 }
+                break;
+            case ABILITY_ENDED:
+                play(abilityClip + "_End", 0.25f);
                 break;
             case FINISH:
                 play("Kart_Cheer", 1e9f);
@@ -233,6 +245,10 @@ final class KartView {
         steeringWheel.setLocalRotation(vars.quat1.multLocal(vars.quat2));
 
         animate(tpf);
+        abilityAge += tpf;
+        if (prop != null) {
+            prop.update(tpf, abilityAge, kart.abilityTime > 0f || abilityAge < gestureTime);
+        }
         shieldSize += ((kart.shield ? 1f : 0f) - shieldSize) * Math.min(1f, tpf * 10f);
         shield.setCullHint(shieldSize > 0.03f ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
         shield.setLocalScale(Math.max(0.03f, shieldSize));
@@ -252,7 +268,7 @@ final class KartView {
         animationTime -= tpf;
         steeringBlend.setValue(FastMath.clamp(-kart.steering - kart.driftDirection * 0.3f, -1f, 1f));
         if (animationTime <= 0f) {
-            if (kart.abilityTime > 0.25f && animations.hasAnimClip(abilityClip + "_Loop")) {
+            if (kart.abilityTime > 0f) {
                 play(abilityClip + "_Loop", 0f);
             } else if (kart.input.lookBack && !kart.finished) {
                 play("Kart_LookBack", 0f);
