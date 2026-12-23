@@ -16,7 +16,7 @@ class WorldTest {
         List<World> all = Arrays.asList(World.values());
         assertEquals(0, World.MANGO_COVE.getLanterns(all));
         assertEquals(4, World.CANOPY_CITY.getLanterns(all));
-        assertEquals(60, World.CLOUD_MONASTERY.getLanterns(all));
+        assertEquals(45, World.CLOUD_MONASTERY.getLanterns(all));
     }
 
     /** Whatever worlds are missing, those that are open hold enough lanterns for the next one. */

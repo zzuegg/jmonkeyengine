@@ -288,6 +288,7 @@ class Level:
 
 def terrace(level):
     level.marker("spawn", 0, TERRACE + 0.05, -28, turn=0.0)
+    level.marker("travel", -5.5, TERRACE, -26, turn=1.57, world="LanternHarbor")
     level.marker("checkpoint", 5, TERRACE, -17.5)
     x, z, r = WELL
     level.box("terrace", FLOOR, x + r, 21, -0.4, TERRACE, -31.5, -14)
@@ -300,7 +301,7 @@ def terrace(level):
     level.line((12, TERRACE, -22), (19, TERRACE, -22), 4)
     level.line((-9, TERRACE, -21), (-18, TERRACE, -21), 4)
     level.marker("killzone", 0, -24, 0, height=-24.0)
-    level.lantern("mangoes", "A Hundred Mangoes", 0, TERRACE, -19, group="mangoes")
+    level.lantern("mangoes", "A Hundred Wet Mangoes", 0, TERRACE, -19, group="mangoes")
     level.lantern("chimes", "Song of the Drops", -4, TERRACE, -19, group="chimes")
 
 

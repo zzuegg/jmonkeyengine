@@ -4,6 +4,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.Statistics;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.system.AppSettings;
@@ -18,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,8 @@ import javax.imageio.ImageIO;
 import org.jmonkeyengine.games.jaime.save.Options;
 import org.jmonkeyengine.games.jaime.save.Progress;
 import org.jmonkeyengine.games.jaime.ui.GameUi;
+import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /**
@@ -37,7 +41,10 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
  * Motion changes a pixel steadily, while flicker makes it jump there and back. So a pixel counts as noisy when it is
  * far from the average of its neighbours in time. The program ends with an error if any film is too noisy.
  * Arguments: width, height, output directory, quality, and the names of the sights, or all of them. The system property
- * "level" names the level, or else it is Mango Cove. Other levels are shown with everything that lives in them.
+ * "level" names the level, or else it is Mango Cove. Other levels are shown with everything that lives in them. Levels
+ * without sights of their own are seen from the player's place at the start ("spawn") and at the checkpoints
+ * ("checkpoint1" and so on). The system property "warmUp" is the number of pictures before the first film, which
+ * effects that build up over several frames need.
  */
 public final class FlyThrough extends SimpleApplication {
 
@@ -142,14 +149,19 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("podium", new float[] {4, 3, -152}, new float[] {-1, 5.5f, -164}),
         new Sight("seats", new float[] {-3, 3, -147}, new float[] {17, 2, -149}),
     };
-    private static final int WARM_UP = 4;
+    private static final int WARM_UP = Integer.getInteger("warmUp", 6);
     private static final int FROZEN = 2;
     private static final int STILL = 5;
     private static final int MOVING = 6;
-    private static final int FILM = WARM_UP + FROZEN + STILL + MOVING;
+    /** Pictures after the wind has stopped, in which temporal anti-aliasing comes to rest. */
+    private static final int SETTLE = 12;
+    private static final int FILM = WARM_UP + SETTLE + FROZEN + STILL + MOVING;
     private static final float STEP = 1 / 60f;
     /** A pixel is noisy from this distance to the average of its neighbours in time, of 255. */
     private static final int NOISY = 24;
+    /** Temporal anti-aliasing may still change, but nobody may see it. */
+    private static final int FROZEN_NOISY = 3;
+    private static final float FROZEN_LIMIT = 1f;
     /** The largest share of noisy pixels, in percent. */
     // the big wheel fills the picture and turns, so the edges of its spokes move as they do for a moving camera
     private static final float STILL_LIMIT = 1.0f;
@@ -183,12 +195,17 @@ public final class FlyThrough extends SimpleApplication {
 
     private static final String LEVEL = System.getProperty("level", "MangoCove");
 
+    private static final List<String> WITHOUT = Arrays.asList(System.getProperty("without", "").split(","));
+
     private final File out;
-    private final List<Sight> sights;
+    private final List<String> names;
+    private List<Sight> sights;
     private final Quality quality;
     private final Clock clock = new Clock();
+    private GameState game;
     private int frame;
     private long lastFrame;
+    private final List<Long> times = new ArrayList<>();
     private FrameBuffer target;
     private ByteBuffer pixels;
     private byte[] before;
@@ -198,30 +215,18 @@ public final class FlyThrough extends SimpleApplication {
     private byte[] noise;
     private boolean failed;
 
-    private FlyThrough(File out, Quality quality, List<Sight> sights) {
+    private FlyThrough(File out, Quality quality, List<String> names) {
         super();
         this.out = out;
         this.quality = quality;
-        this.sights = sights;
+        this.names = names;
     }
 
     public static void main(String[] args) {
         File out = new File(args.length > 2 ? args[2] : "build/fly-through");
         out.mkdirs();
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
-        Sight[] all = switch (LEVEL) {
-            case "MangoCove" -> COVE;
-            case "LanternHarbor" -> HARBOR;
-            case "FrostcapSprings" -> FROSTCAP;
-            case "CanopyCity" -> CITY;
-            case "CloudMonastery" -> MONASTERY;
-            case "MoonStage" -> STAGE;
-            case "BigPinch" -> BEACH;
-            case "AirshipCircus" -> CIRCUS;
-            default -> CARNIVAL;
-        };
-        List<Sight> sights = Arrays.stream(all).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
-        FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), sights);
+        FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), names);
         AppSettings settings = new AppSettings(true);
         settings.setResolution(args.length > 1 ? Integer.parseInt(args[0]) : 640, args.length > 1 ? Integer.parseInt(args[1]) : 360);
         settings.setAudioRenderer(null);
@@ -251,11 +256,23 @@ public final class FlyThrough extends SimpleApplication {
         setDisplayFps(false);
         setDisplayStatView(false);
         flyCam.setEnabled(false);
+        sights = switch (LEVEL) {
+            case "MangoCove" -> choose(Arrays.asList(COVE));
+            case "ClockworkCarnival" -> choose(Arrays.asList(CARNIVAL));
+            case "FrostcapSprings" -> choose(Arrays.asList(FROSTCAP));
+            case "CanopyCity" -> choose(Arrays.asList(CITY));
+            case "CloudMonastery" -> choose(Arrays.asList(MONASTERY));
+            case "MoonStage" -> choose(Arrays.asList(STAGE));
+            case "BigPinch" -> choose(Arrays.asList(BEACH));
+            case "LanternHarbor" -> choose(Arrays.asList(HARBOR));
+            case "AirshipCircus" -> choose(Arrays.asList(CIRCUS));
+            default -> null;
+        };
         if (LEVEL.equals("MangoCove")) {
             rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
             stateManager.attach(IslandScenery.daylight(0, quality));
         } else {
-            GameState game = GameState.script(LEVEL, in -> in.clear(), progress());
+            game = GameState.script(LEVEL, in -> in.clear(), progress());
             Options options = new Options();
             options.quality = quality;
             game.setOptions(options);
@@ -274,19 +291,58 @@ public final class FlyThrough extends SimpleApplication {
         target.addColorTarget(FrameBufferTarget.newTarget(Image.Format.RGBA8));
         target.setDepthTarget(FrameBufferTarget.newTarget(Image.Format.Depth24));
         viewPort.setOutputFrameBuffer(target);
-        place();
+    }
+
+    private List<Sight> choose(List<Sight> all) {
+        return all.stream().filter(s -> names.isEmpty() || names.contains(s.name)).toList();
+    }
+
+    private static Sight behind(String name, Vector3f place, float yaw) {
+        float x = FastMath.sin(yaw);
+        float z = FastMath.cos(yaw);
+        return new Sight(name, new float[] {place.x - x * 7, place.y + 3.5f, place.z - z * 7},
+                new float[] {place.x + x * 4, place.y + 1.2f, place.z + z * 4});
+    }
+
+    private static List<Sight> findSights(Level level) {
+        List<Sight> found = new ArrayList<>();
+        found.add(behind("spawn", level.getSpawn(), level.getSpawnYaw()));
+        for (Level.Marker m : level.getMarkers()) {
+            if (m.kind().equals("checkpoint")) {
+                found.add(behind("checkpoint" + found.size(), m.position(), m.yaw()));
+            }
+        }
+        return found;
+    }
+
+    /** Takes parts out of the frame graph, to see what they cost. */
+    private void removeTechniques() {
+        DaylightState daylight = stateManager.getState(DaylightState.class);
+        if (daylight != null && daylight.getFrameGraph() != null) {
+            for (RenderSlot slot : daylight.getFrameGraph().getSlots()) {
+                if (WITHOUT.contains(slot.getName())) {
+                    daylight.getFrameGraph().setTechnique(slot, null);
+                }
+            }
+        }
     }
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (frame == 1 && !WITHOUT.contains("")) {
+            removeTechniques();
+        }
+        if (sights == null) {
+            sights = choose(findSights(game.getSession().getLevel()));
+        }
         place();                                               // the game has its own idea of where the camera is
     }
 
     private void place() {
         Sight sight = sights.get(frame / FILM);
         int part = frame % FILM;
-        int moved = Math.max(0, part - (WARM_UP + FROZEN + STILL));
-        clock.step = part >= WARM_UP && part < WARM_UP + FROZEN ? 0 : STEP;
+        int moved = Math.max(0, part - (WARM_UP + SETTLE + FROZEN + STILL));
+        clock.step = part >= WARM_UP && part < WARM_UP + SETTLE + FROZEN ? 0 : STEP;
         Vector3f from = new Vector3f(sight.from[0], sight.from[1], sight.from[2]);
         Vector3f to = new Vector3f(sight.to[0], sight.to[1], sight.to[2]);
         Vector3f ahead = to.subtract(from).normalizeLocal();
@@ -302,13 +358,14 @@ public final class FlyThrough extends SimpleApplication {
     @Override
     public void simpleRender(RenderManager rm) {
         Sight sight = sights.get(frame / FILM);
-        int part = frame % FILM - WARM_UP;
+        int part = frame % FILM - WARM_UP - SETTLE;
         if (part >= 0) {
             read();
+            times.add((System.nanoTime() - lastFrame) / 1_000_000);
             if (part < FROZEN) {
                 if (part > 0) {
-                    measure(middle, now, now, 1);
-                    report(sight, "frozen", 0, part == FROZEN - 1);
+                    measure(middle, now, now, FROZEN_NOISY);
+                    report(sight, "frozen", FROZEN_LIMIT, part == FROZEN - 1);
                 }
             } else if (part < FROZEN + STILL) {
                 if (part >= FROZEN + 2) {
@@ -317,7 +374,7 @@ public final class FlyThrough extends SimpleApplication {
                 }
             } else if (part >= FROZEN + STILL + 2) {
                 measure(before, middle, now, NOISY);
-                    report(sight, "moving", MOVING_LIMIT, part == FROZEN + STILL + MOVING - 1);
+                report(sight, "moving", MOVING_LIMIT, part == FROZEN + STILL + MOVING - 1);
             }
             if (part == 0) {
                 save(now, sight.name);
@@ -325,10 +382,15 @@ public final class FlyThrough extends SimpleApplication {
                 int[] data = new int[s.getLabels().length];
                 s.getData(data);
                 String[] labels = s.getLabels();
-                System.out.printf("%-10s %,d ms, %,d objects, %,d triangles%n", sight.name,
-                        (System.nanoTime() - lastFrame) / 1_000_000, data[Arrays.asList(labels).indexOf("Objects")],
+                System.out.printf("%-10s %,d objects, %,d triangles%n", sight.name,
+                        data[Arrays.asList(labels).indexOf("Objects")],
                         data[Arrays.asList(labels).indexOf("Triangles")]);
             }
+        }
+        if (part == FROZEN + STILL + MOVING - 1) {
+            times.sort(null);
+            System.out.printf("%-10s %,d ms for a picture%n", sight.name, times.get(times.size() / 2));
+            times.clear();
         }
         renderer.getStatistics().clearFrame();
         renderer.getStatistics().setEnabled(true);             // the statistics view turns it off

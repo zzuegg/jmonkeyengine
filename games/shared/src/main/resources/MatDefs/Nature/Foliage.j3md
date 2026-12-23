@@ -18,8 +18,21 @@ MaterialDef Foliage {
         Vector4 PushAway
         // Shrinks plants to nothing between these distances: start, end
         Vector2 FadeDistance
+        // Leaves between these distances to the camera get thinner until they are gone: gone, whole
+        Vector2 NearFade
         Boolean UseInstancing
         Boolean UseVertexColor : true
+        // Set by DaylightState and its frame graph, see ShaderLib/SceneLight.glsllib
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        // For the technique MotionVectors
+        Texture2D MotionDepth
+        Texture2D PreviousMatrices -LINEAR
+        Vector4Array MotionData
     }
 
     Technique {
@@ -42,6 +55,9 @@ MaterialDef Foliage {
             INSTANCING : UseInstancing
             PUSH_AWAY : PushAway
             FADE : FadeDistance
+            NEAR_FADE : NearFade
+            CLUSTERED_LIGHTS : ClusterLights
+            SUN_SHADOWS : SunShadowMap
         }
 
         RenderState {
@@ -98,6 +114,35 @@ MaterialDef Foliage {
 
         RenderState {
             FaceCull Off
+        }
+    }
+
+    // Tells temporal anti-aliasing how the wind moved the leaves, see Common/ShaderLib/MotionVectors.glsllib.
+    Technique MotionVectors {
+        VertexShader GLSL330 GLSL300 : MatDefs/Nature/Foliage.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/MaterialMotion.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+            Time
+        }
+
+        Defines {
+            INSTANCING : UseInstancing
+            PUSH_AWAY : PushAway
+            FADE : FadeDistance
+            MOTION_VECTORS : MotionDepth
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest Off
+            DepthWrite Off
         }
     }
 }
