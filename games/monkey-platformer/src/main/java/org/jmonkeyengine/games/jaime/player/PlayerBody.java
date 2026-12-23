@@ -1592,6 +1592,13 @@ public final class PlayerBody {
         set(Move.FALL);
     }
 
+    /** Keeps him in a seat that moves. Other than {@link #place}, this is no new fall, so he does not land again. */
+    public void carry(Vector3f where, float yaw) {
+        position.set(where);
+        velocity.set(0, 0, 0);
+        facing = yaw;
+    }
+
     public void restore() {
         health = MAX_HEALTH;
         safeTime = 1;
