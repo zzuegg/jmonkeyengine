@@ -88,6 +88,7 @@ import java.util.regex.Pattern;
 public final class GLRenderer implements Renderer {
 
     private static final Logger logger = Logger.getLogger(GLRenderer.class.getName());
+    private static final byte[] LINEAR_TO_SRGB = createSrgbTable();
     private static final boolean VALIDATE_SHADER = false;
     private static final Pattern GLVERSION_PATTERN = Pattern.compile(".*?(\\d+)\\.(\\d+).*");
 
@@ -103,6 +104,8 @@ public final class GLRenderer implements Renderer {
     private final EnumMap<Limits, Integer> limits = new EnumMap<>(Limits.class);
 
     private FrameBuffer mainFbOverride = null;
+    private FrameBuffer resolvedMainFb;
+    private ByteBuffer floatPixels;
     private int defaultFBO = 0;
 
     /** Native storage state, allocated once per owned renderbuffer. */
@@ -2776,7 +2779,119 @@ public final class GLRenderer implements Renderer {
         readFrameBufferWithGLFormat(fb, byteBuf, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE);
     }
 
+    /**
+     * Reads the frame buffer that takes the place of the main one, if its pixels
+     * can't be read directly or differ from what the screen shows.
+     *
+     * @param byteBuf the destination, 4 bytes per pixel
+     * @param glFormat GL_RGBA or GL_BGRA
+     * @return false if the pixels can be read directly
+     */
+    private boolean readMainFrameBufferOverride(ByteBuffer byteBuf, int glFormat) {
+        FrameBuffer source = mainFbOverride;
+        RenderBuffer target = source.getColorTarget();
+        if (target == null) {
+            return false;
+        }
+        boolean encodeSrgb = linearizeSrgbImages && !source.isSrgb();
+        boolean multisampled = source.getSamples() > 1 && caps.contains(Caps.FrameBufferBlit);
+        // OpenGL ES can't read floating point pixels as bytes.
+        boolean readFloats = target.getFormat().isFloatingPont() && (encodeSrgb || caps.contains(Caps.OpenGLES20));
+        if (!encodeSrgb && !multisampled && !readFloats) {
+            return false;
+        }
+
+        setFrameBuffer(null);
+        int x = vpX;
+        int y = vpY;
+        int width = vpW;
+        int height = vpH;
+        if (multisampled) {
+            resolveMainFrameBufferOverride(source, target.getFormat());
+            setViewPort(x, y, width, height);
+        }
+
+        int start = byteBuf.position();
+        int numPixels = width * height;
+        if (readFloats) {
+            if (floatPixels == null || floatPixels.capacity() < numPixels * 16) {
+                floatPixels = BufferUtils.createByteBuffer(numPixels * 16);
+            }
+            gl.glReadPixels(x, y, width, height, GL.GL_RGBA, GL.GL_FLOAT, floatPixels);
+            int red = glFormat == GL.GL_RGBA ? 0 : 2;
+            for (int i = 0; i < numPixels; i++) {
+                int in = i * 16;
+                int out = start + i * 4;
+                byteBuf.put(out + red, toByte(floatPixels.getFloat(in), encodeSrgb));
+                byteBuf.put(out + 1, toByte(floatPixels.getFloat(in + 4), encodeSrgb));
+                byteBuf.put(out + 2 - red, toByte(floatPixels.getFloat(in + 8), encodeSrgb));
+                byteBuf.put(out + 3, toByte(floatPixels.getFloat(in + 12), false));
+            }
+        } else {
+            gl.glReadPixels(x, y, width, height, glFormat, GL.GL_UNSIGNED_BYTE, byteBuf);
+            for (int i = 0; encodeSrgb && i < numPixels * 4; i++) {
+                if ((i & 3) != 3) { // not alpha
+                    byteBuf.put(start + i, toByte((byteBuf.get(start + i) & 0xff) / 255f, true));
+                }
+            }
+        }
+
+        if (multisampled) {
+            setFrameBuffer(null);
+            setViewPort(x, y, width, height);
+        }
+        return true;
+    }
+
+    /**
+     * Copies a multisampled frame buffer to one that can be read, and binds that one.
+     */
+    private void resolveMainFrameBufferOverride(FrameBuffer source, Image.Format format) {
+        if (resolvedMainFb == null || resolvedMainFb.getWidth() != source.getWidth()
+                || resolvedMainFb.getHeight() != source.getHeight()
+                || resolvedMainFb.getColorTarget().getFormat() != format) {
+            if (resolvedMainFb != null) {
+                resolvedMainFb.dispose();
+            }
+            resolvedMainFb = new FrameBuffer(source.getWidth(), source.getHeight(), 1);
+            resolvedMainFb.setName("Resolved main frame buffer");
+            resolvedMainFb.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(format));
+        }
+        resolvedMainFb.setSrgb(source.isSrgb());
+        copyFrameBuffer(source, resolvedMainFb, true, false);
+        setFrameBuffer(resolvedMainFb);
+    }
+
+    /**
+     * Converts a color channel to a byte.
+     *
+     * @param encodeSrgb true to convert from linear to sRGB
+     */
+    private static byte toByte(float value, boolean encodeSrgb) {
+        float clamped = value > 0f ? Math.min(value, 1f) : 0f; // 0 for NaN too
+        if (encodeSrgb) {
+            return LINEAR_TO_SRGB[(int) (clamped * (LINEAR_TO_SRGB.length - 1) + 0.5f)];
+        }
+        return (byte) (clamped * 255f + 0.5f);
+    }
+
+    private static byte[] createSrgbTable() {
+        byte[] table = new byte[1 << 14];
+        for (int i = 0; i < table.length; i++) {
+            double linear = i / (table.length - 1.0);
+            double srgb = linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+            table[i] = (byte) Math.round(srgb * 255);
+        }
+        return table;
+    }
+
     private void readFrameBufferWithGLFormat(FrameBuffer fb, ByteBuffer byteBuf, int glFormat, int dataType) {
+        if (fb == null && mainFbOverride != null && dataType == GL.GL_UNSIGNED_BYTE
+                && (glFormat == GL.GL_RGBA || glFormat == GL2.GL_BGRA)
+                && readMainFrameBufferOverride(byteBuf, glFormat)) {
+            return;
+        }
+
         if (fb != null) {
             RenderBuffer rb = fb.getColorTarget();
             if (rb == null) {
