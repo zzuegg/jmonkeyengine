@@ -1,0 +1,8 @@
+Material Tile : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Temple/Tile_Color.png
+        SurfaceMap : Repeat Textures/Temple/Tile_Surface.png
+        Triplanar : true
+        Tiling : .25
+    }
+}

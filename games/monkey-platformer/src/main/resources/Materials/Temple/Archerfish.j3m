@@ -1,0 +1,7 @@
+Material Archerfish : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.98 0.78 0.16 1.0
+        SecondColor : 0.05 0.06 0.10 1.0
+        Roughness : 0.32
+    }
+}

@@ -14,6 +14,11 @@ uniform vec4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
+uniform mat4 g_ViewMatrix;
+#ifndef IMPOSTOR
+    uniform mat4 g_ViewProjectionMatrix;
+#endif
+#import "Common/ShaderLib/ViewDirection.glsllib"
 
 #ifdef TRANSLUCENCY
     uniform vec4 m_Translucency;
@@ -48,7 +53,8 @@ void main() {
         }
     #endif
 
-    PBRSurface surface = PBRLightingUtils_createPBRSurface(normalize(g_CameraPosition - position));
+    PBRSurface surface = PBRLightingUtils_createPBRSurface(ViewDirection_get(position,
+            g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix));
     PBRLightingUtils_readPBRSurface(surface);
     float translucency = 1.0;
     #ifdef IMPOSTOR

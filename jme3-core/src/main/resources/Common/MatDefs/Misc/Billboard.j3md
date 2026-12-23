@@ -5,6 +5,11 @@ MaterialDef Billboard {
     }
 
     Technique {
+        VertexShader   Slang : Common/MatDefs/Misc/Billboard.slang
+        FragmentShader Slang : Common/MatDefs/Misc/Billboard.slang
+    }
+
+    Technique {
         WorldParameters {
             WorldViewMatrix
             ProjectionMatrix

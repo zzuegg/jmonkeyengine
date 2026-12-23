@@ -81,13 +81,13 @@ public final class Menus {
         UiElement first = null;
         for (World world : flow.getWorlds()) {
             Progress.World found = progress.getWorld(world.getLevel());
-            boolean open = progress.getLanternCount() >= world.getLanterns();
+            boolean open = progress.getLanternCount() >= world.getLanterns(flow.getWorlds());
             UiElement card = card(() -> flow.visit(world)).add(new Label(world.getTitle()).addClass("name"));
             if (open) {
                 int all = found.getLanternsInWorld();
                 card.add(lanterns(found.getLanterns().size() + (all > 0 ? "/" + all : "")), new Label(world.getMotto()).addClass("motto"));
             } else {
-                card.add(lanterns(Integer.toString(world.getLanterns())), new Label("Opens with this many lanterns").addClass("motto"));
+                card.add(lanterns(Integer.toString(world.getLanterns(flow.getWorlds()))), new Label("Opens with this many lanterns").addClass("motto"));
                 card.setEnabled(false);
             }
             cards.add(card);

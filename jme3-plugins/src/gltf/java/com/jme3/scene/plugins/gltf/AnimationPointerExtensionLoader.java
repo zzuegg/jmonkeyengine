@@ -36,6 +36,7 @@ import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.anim.property.AnimatedProperty;
 import com.jme3.anim.property.LightProperty;
 import com.jme3.anim.property.MaterialProperty;
+import com.jme3.anim.property.TextureTransformProperty;
 import com.jme3.anim.property.VisibilityProperty;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.light.Light;
@@ -54,6 +55,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,8 +69,8 @@ import java.util.regex.Pattern;
 
 /**
  * Loads KHR_animation_pointer, which animates things other than transforms and morph weights: numbers and colors of
- * materials, visibility of nodes, and properties of lights. They become {@link PropertyTrack}s. Animated texture
- * transforms and cameras are not supported.
+ * materials, texture transforms, visibility of nodes, and properties of lights. They become {@link PropertyTrack}s.
+ * Animated cameras are not supported.
  */
 public class AnimationPointerExtensionLoader implements ExtensionLoader {
 
@@ -78,6 +80,8 @@ public class AnimationPointerExtensionLoader implements ExtensionLoader {
 
     private static final Pattern MATERIAL = Pattern.compile("/materials/(\\d+)/(.+)");
     private static final Pattern MATERIAL_EXTENSION = Pattern.compile("extensions/([^/]+)/(.+)");
+    private static final Pattern TEXTURE_TRANSFORM = Pattern.compile("/materials/(\\d+)/(.+)/extensions/"
+            + TextureTransformExtensionLoader.EXTENSION_NAME + "/(offset|rotation|scale)");
     private static final Pattern VISIBILITY = Pattern.compile("/nodes/(\\d+)/extensions/KHR_node_visibility/visible");
     private static final Pattern LIGHT = Pattern.compile("/extensions/KHR_lights_punctual/lights/(\\d+)/(.+)");
 
@@ -102,6 +106,22 @@ public class AnimationPointerExtensionLoader implements ExtensionLoader {
                 Arrays.asList("Specular"));
         MATERIAL_PARAMS.put("extensions/KHR_materials_pbrSpecularGlossiness/glossinessFactor",
                 Arrays.asList("Glossiness"));
+    }
+
+    /**
+     * The material parameters for a texture.
+     */
+    private static final Map<String, String> TEXTURE_PARAMS = new HashMap<>();
+
+    static {
+        TEXTURE_PARAMS.put("pbrMetallicRoughness/baseColorTexture", "BaseColorMap");
+        TEXTURE_PARAMS.put("pbrMetallicRoughness/metallicRoughnessTexture", "MetallicRoughnessMap");
+        TEXTURE_PARAMS.put("normalTexture", "NormalMap");
+        TEXTURE_PARAMS.put("occlusionTexture", "LightMap");
+        TEXTURE_PARAMS.put("emissiveTexture", "EmissiveMap");
+        TEXTURE_PARAMS.put("extensions/KHR_materials_pbrSpecularGlossiness/diffuseTexture", "BaseColorMap");
+        TEXTURE_PARAMS.put("extensions/KHR_materials_pbrSpecularGlossiness/specularGlossinessTexture",
+                "SpecularGlossinessMap");
     }
 
     /**
@@ -155,17 +175,43 @@ public class AnimationPointerExtensionLoader implements ExtensionLoader {
         return extension == null ? null : GltfUtils.getAsString(extension, "pointer");
     }
 
+    /**
+     * Finds the materials whose texture transforms are changed by an animation.
+     *
+     * @return the indices of the materials
+     */
+    static Set<Integer> findAnimatedTextures(JsonObject docRoot) {
+        Set<Integer> result = new HashSet<>();
+        JsonArray animations = docRoot.getAsJsonArray("animations");
+        for (int i = 0; animations != null && i < animations.size(); i++) {
+            for (JsonElement channel : animations.get(i).getAsJsonObject().getAsJsonArray("channels")) {
+                String pointer = getPointer(channel.getAsJsonObject().getAsJsonObject("target"));
+                Matcher matcher = pointer == null ? null : TEXTURE_TRANSFORM.matcher(pointer);
+                if (matcher != null && matcher.matches()) {
+                    result.add(Integer.valueOf(matcher.group(1)));
+                }
+            }
+        }
+        return result;
+    }
+
     void readTracks(GltfLoader loader, CustomContentManager extensions, List<Channel> channels,
             List<PropertyTrack> tracks, Set<Integer> nodes) {
         Set<String> unsupported = new TreeSet<>();
         // Several channels can animate one light.
         Map<Integer, Map<String, Channel>> lightChannels = new LinkedHashMap<>();
+        // Several channels can animate one transform.
+        Map<String, Map<String, Channel>> textureChannels = new LinkedHashMap<>();
         for (Channel channel : channels) {
+            Matcher texture = TEXTURE_TRANSFORM.matcher(channel.pointer);
             Matcher material = MATERIAL.matcher(channel.pointer);
             Matcher visibility = VISIBILITY.matcher(channel.pointer);
             Matcher light = LIGHT.matcher(channel.pointer);
             boolean supported = true;
-            if (material.matches()) {
+            if (texture.matches()) {
+                textureChannels.computeIfAbsent("/materials/" + texture.group(1) + "/" + texture.group(2),
+                        path -> new HashMap<>()).put(texture.group(3), channel);
+            } else if (material.matches()) {
                 int index = Integer.parseInt(material.group(1));
                 supported = readMaterialTrack(loader, channel, index, material.group(2), tracks, nodes);
             } else if (visibility.matches()) {
@@ -185,6 +231,13 @@ public class AnimationPointerExtensionLoader implements ExtensionLoader {
             }
             if (!supported) {
                 unsupported.add(channel.pointer);
+            }
+        }
+        for (Map.Entry<String, Map<String, Channel>> entry : textureChannels.entrySet()) {
+            Matcher texture = MATERIAL.matcher(entry.getKey());
+            if (texture.matches() && !readTextureTracks(loader, Integer.parseInt(texture.group(1)), texture.group(2),
+                    entry.getValue(), tracks, nodes)) {
+                unsupported.add(entry.getKey());
             }
         }
         LightsPunctualExtensionLoader lights = extensions.findExtensionLoader("KHR_lights_punctual",
@@ -243,6 +296,132 @@ public class AnimationPointerExtensionLoader implements ExtensionLoader {
             }
         }
         return supported;
+    }
+
+    private static boolean readTextureTracks(GltfLoader loader, int materialIndex, String path,
+            Map<String, Channel> channels, List<PropertyTrack> tracks, Set<Integer> nodes) {
+        Matcher extension = MATERIAL_EXTENSION.matcher(path);
+        String texture = TEXTURE_PARAMS.get(path);
+        if (texture == null && extension.matches()) {
+            texture = PBRMaterialExtensionLoader.getTextureParam(extension.group(1), extension.group(2));
+        }
+        List<Material> instances = loader.getMaterialInstances(materialIndex);
+        if (texture == null || instances.isEmpty()) {
+            return instances.isEmpty();
+        }
+        String param = texture + "Transform";
+        List<Material> materials = new ArrayList<>();
+        for (Material material : instances) {
+            if (material.getParam("UseTextureTransforms") != null && material.getParam(texture) != null
+                    && TextureTransformProperty.supports(material, param)) {
+                materials.add(material);
+            }
+        }
+        if (materials.isEmpty()) {
+            return false;
+        }
+        JsonObject json = loader.getDocRoot().getAsJsonArray("materials").get(materialIndex).getAsJsonObject();
+        for (String name : path.split("/")) {
+            json = json.getAsJsonObject(name);
+        }
+        json = getExtension(json, TextureTransformExtensionLoader.EXTENSION_NAME);
+        Channel transform = createTextureTransform(json, channels);
+        tracks.add(transform.createTrack(new TextureTransformProperty(param, materials.toArray(new Material[0]))));
+        nodes.addAll(findNodesWithMaterial(loader, materialIndex));
+        return true;
+    }
+
+    /**
+     * Combines offset, rotation and scale, because the material has one matrix for them.
+     */
+    private static Channel createTextureTransform(JsonObject json, Map<String, Channel> channels) {
+        float[] fixed = TextureTransformExtensionLoader.readValues(json);
+        Channel first = channels.values().iterator().next();
+        boolean isEqual = true;
+        boolean isSpline = false;
+        float[] times = first.times;
+        for (Channel channel : channels.values()) {
+            isEqual &= Arrays.equals(channel.times, first.times) && channel.interpolation == first.interpolation;
+            isSpline |= channel.interpolation == KeyframeInterpolation.CubicSpline;
+        }
+        KeyframeInterpolation interpolation = first.interpolation;
+        if (!isEqual) {
+            boolean isMixed = isSpline;
+            for (Channel channel : channels.values()) {
+                isMixed |= channel.interpolation != first.interpolation;
+            }
+            // Different kinds of curves are approximated with short lines.
+            interpolation = isMixed ? KeyframeInterpolation.Linear : first.interpolation;
+            for (Channel channel : channels.values()) {
+                times = mergeTimes(times, channel.times, 1);
+            }
+            times = mergeTimes(times, times, isMixed ? 8 : 1);
+        }
+        Channel result = new Channel(first.pointer, times, interpolation);
+        result.values = new float[times.length * fixed.length];
+        for (int i = 0; i < result.values.length; i++) {
+            result.values[i] = fixed[i % fixed.length];
+        }
+        if (isEqual && isSpline) {
+            result.inTangents = new float[result.values.length];
+            result.outTangents = new float[result.values.length];
+        }
+        copyTextureTransform(channels.get("offset"), 2, result, 0, isEqual);
+        copyTextureTransform(channels.get("rotation"), 1, result, 2, isEqual);
+        copyTextureTransform(channels.get("scale"), 2, result, 3, isEqual);
+        return result;
+    }
+
+    /**
+     * Copies the components of a channel into one with more components.
+     */
+    private static void copyTextureTransform(Channel source, int count, Channel target, int index, boolean isEqual) {
+        if (source == null) {
+            return;
+        }
+        if (source.getComponentCount() != count) {
+            throw new AssetLoadException("The animation of " + source.pointer + " needs " + count + " component(s)");
+        }
+        int targetCount = target.getComponentCount();
+        for (int component = 0; component < count; component++) {
+            float[] values = getComponent(source.values, component, count);
+            float[] inTangents = getComponent(source.inTangents, component, count);
+            float[] outTangents = getComponent(source.outTangents, component, count);
+            PropertyTrack track = null;
+            if (!isEqual) {
+                Channel channel = new Channel(source.pointer, source.times, source.interpolation);
+                channel.values = values;
+                channel.inTangents = inTangents;
+                channel.outTangents = outTangents;
+                // This track is only used to read values, so its target doesn't matter.
+                track = channel.createTrack(new LightProperty(new PointLight(), LightProperty.Type.Range));
+            }
+            float[] value = new float[1];
+            for (int i = 0; i < target.times.length; i++) {
+                int targetIndex = i * targetCount + index + component;
+                if (isEqual) {
+                    target.values[targetIndex] = values[i];
+                    if (inTangents != null) {
+                        target.inTangents[targetIndex] = inTangents[i];
+                        target.outTangents[targetIndex] = outTangents[i];
+                    }
+                } else {
+                    track.getDataAtTime(target.times[i], value);
+                    target.values[targetIndex] = value[0];
+                }
+            }
+        }
+    }
+
+    private static float[] getComponent(float[] vectors, int component, int count) {
+        if (vectors == null) {
+            return null;
+        }
+        float[] result = new float[vectors.length / count];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = vectors[i * count + component];
+        }
+        return result;
     }
 
     /**

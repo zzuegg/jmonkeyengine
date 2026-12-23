@@ -1,0 +1,11 @@
+Material Agave Leaf : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : 0.10 0.20 0.15 1.0
+        TipColor : 0.34 0.46 0.34 1.0
+        Transmission : 0.30 0.42 0.20 1.0
+        Veins : 0.15
+        Roughness : 0.55
+        TintVariation : 0.15
+        Wind : 0.02 1.0 0.02
+    }
+}

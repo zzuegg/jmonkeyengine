@@ -105,7 +105,8 @@ public final class FrameKeys {
     public static final FrameKey<FrameTexture> GBUFFER_MATERIAL = FrameKey.texture("GBufferMaterial");
     /**
      * Light that does not depend on the lights of the scene, from glowing surfaces
-     * and light maps. {@link Format#RGB111110F}.
+     * and light maps. {@link Format#RGB111110F}. Where the shading model is the one of
+     * the Lighting material, it is the specular color instead, which is no light.
      */
     public static final FrameKey<FrameTexture> GBUFFER_EMISSIVE = FrameKey.texture("GBufferEmissive");
     /**
@@ -153,6 +154,10 @@ public final class FrameKeys {
      * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
      */
     public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);
+    /**
+     * Fog and the light in it, for what is drawn after the opaque scene.
+     */
+    public static final FrameKey<FogGrid> FOG_GRID = FrameKey.of("FogGrid", FogGrid.class);
 
     private FrameKeys() {
     }

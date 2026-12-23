@@ -1,0 +1,14 @@
+Material DrumSkin : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColorMap : Textures/Props/DrumSkin.jpg
+        NormalMap : Textures/Props/DrumSkinNormal.jpg
+        NormalType : 1.0
+        Metallic : 0
+        BaseColor : 0.42 0.36 0.32 1.0
+        Roughness : .6
+        EmissiveMap : Textures/Props/DrumSkinGlow.jpg
+        Emissive : 1.0 0.36 0.03 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.0
+    }
+}

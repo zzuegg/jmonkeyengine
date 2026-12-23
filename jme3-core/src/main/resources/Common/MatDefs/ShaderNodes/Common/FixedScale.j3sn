@@ -10,7 +10,7 @@ ShaderNodeDefinitions{
             //type documentation here. This is optional but recommended
 
             //@input <glsltype> <varName> <description>
-            @input vec4 viewport The viewport information (right, top, left, bottom)
+            @input vec4 viewport The viewport information (left, bottom, width, height)
             @input vec3 cameraDir The direction of the camera
             @input vec3 cameraPos The position of the camera
             @input mat4 worldMatrix The world matrix

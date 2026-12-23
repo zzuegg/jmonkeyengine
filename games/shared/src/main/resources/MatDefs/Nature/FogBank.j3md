@@ -1,0 +1,46 @@
+MaterialDef Fog Bank {
+
+    // A layer of fog above the ground with holes in it. See FogBankFilter.
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        Matrix4 ViewProjectionMatrixInverse
+        Vector3 Eye
+        // red: how much of the fog is gone; green: how much warm light reaches it
+        Texture2D Map
+        // x and z of the corner, and 1 / size
+        Vector4 MapArea
+        Texture2D Noise
+        Color FogColor
+        Color DeepColor
+        Color GlowColor
+        // bottom, top, height over which the top thins out
+        Vector3 Layer
+        Float Density
+        Float Haze
+        Float Distance
+        // how sleepy the one who looks is: the fog closes in, 0 to 1
+        Float Closing
+        Vector2 Drift
+        Int Steps
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : MatDefs/Nature/FogBank.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+            STEPS : Steps
+        }
+    }
+}

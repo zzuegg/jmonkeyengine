@@ -1,0 +1,120 @@
+{
+  "name": "Drum Temple",
+  "idea": "Floors, drums and totems move with the beat of the music. Listen, and hit the drums on time.",
+  "laps": 3,
+  "tempo": 120,
+  "rescueHeight": -14,
+  "theme": {
+    "groundMaterial": "Materials/TempleGround.j3m",
+    "skyMaterial": "Materials/DuskSky.j3m",
+    "waterMaterial": "Materials/TempleWater.j3m",
+    "music": "Sounds/Music/DrumTemple.ogg",
+    "sunDirection": [0.75, -0.36, 0.45],
+    "sunColor": [1.0, 0.62, 0.34],
+    "sunBrightness": 3.6,
+    "fogColor": [0.80, 0.42, 0.28],
+    "fogDensity": 0.0026,
+    "waterHeight": -5,
+    "hillHeight": 34,
+    "rimHeight": 60,
+    "terrainSeed": 23
+  },
+  "road": [
+    {"x": 0,    "y": 0,    "z": -80,  "width": 17, "shoulder": 4},
+    {"x": 0,    "y": 0,    "z": -10,  "width": 17, "shoulder": 4},
+    {"x": 0,    "y": 0.5,  "z": 60,   "width": 17, "shoulder": 4},
+    {"x": 28,   "y": 2,    "z": 122,  "width": 16, "shoulder": 5, "bank": 8},
+    {"x": 90,   "y": 4,    "z": 146,  "width": 17, "shoulder": 4, "bank": 3},
+    {"x": 158,  "y": 6,    "z": 142,  "width": 18, "shoulder": 4},
+    {"x": 218,  "y": 8,    "z": 118,  "width": 16, "shoulder": 5, "bank": 8},
+    {"x": 240,  "y": 10,   "z": 64,   "width": 16, "shoulder": 5, "bank": 9},
+    {"x": 204,  "y": 12,   "z": 22,   "width": 16, "shoulder": 5, "bank": 6},
+    {"x": 146,  "y": 13.5, "z": 14,   "width": 17, "shoulder": 4, "bank": -4},
+    {"x": 98,   "y": 14.5, "z": -18,  "width": 17, "shoulder": 4, "bank": -5},
+    {"x": 82,   "y": 15,   "z": -78,  "width": 18, "shoulder": 3},
+    {"x": 88,   "y": 15,   "z": -142, "width": 18, "shoulder": 3, "bank": -3},
+    {"x": 128,  "y": 14.5, "z": -186, "width": 16, "shoulder": 5, "bank": -7},
+    {"x": 186,  "y": 13.5, "z": -200, "width": 16, "shoulder": 5, "bank": 4},
+    {"x": 218,  "y": 12.5, "z": -244, "width": 16, "shoulder": 5, "bank": 9},
+    {"x": 184,  "y": 11.5, "z": -290, "width": 17, "shoulder": 4, "bank": 7},
+    {"x": 118,  "y": 9,    "z": -290, "width": 18, "shoulder": 3},
+    {"x": 52,   "y": 4,    "z": -262, "width": 18, "shoulder": 3},
+    {"x": 8,    "y": 1,    "z": -212, "width": 17, "shoulder": 4, "bank": 5},
+    {"x": -2,   "y": 0,    "z": -148, "width": 17, "shoulder": 4}
+  ],
+  "tiles": [
+    {"kind": "boost", "at": 0.03, "offset": 0, "count": 4, "spacing": 18, "side": -0.55, "width": 5, "length": 7, "pattern": "x.", "shift": 0},
+    {"kind": "boost", "at": 0.03, "offset": 0, "count": 4, "spacing": 18, "side": 0.55, "width": 5, "length": 7, "pattern": ".x", "shift": 0},
+    {"kind": "ledge", "at": 0.503, "offset": 0, "count": 1, "spacing": 0, "side": -0.833, "width": 3, "length": 36, "pattern": "x", "shift": 0},
+    {"kind": "floor", "at": 0.503, "offset": 0, "count": 3, "spacing": 12, "side": -0.25, "width": 7.5, "length": 12, "pattern": "xxxxx...", "shift": 1},
+    {"kind": "floor", "at": 0.503, "offset": 0, "count": 3, "spacing": 12, "side": 0.583, "width": 7.5, "length": 12, "pattern": "x...xxxx", "shift": 1},
+    {"kind": "ledge", "at": 0.503, "offset": 52, "count": 1, "spacing": 0, "side": -0.833, "width": 3, "length": 36, "pattern": "x", "shift": 0},
+    {"kind": "floor", "at": 0.503, "offset": 52, "count": 3, "spacing": 12, "side": -0.25, "width": 7.5, "length": 12, "pattern": "x...xxxx", "shift": 1},
+    {"kind": "floor", "at": 0.503, "offset": 52, "count": 3, "spacing": 12, "side": 0.583, "width": 7.5, "length": 12, "pattern": "xxxxx...", "shift": 1},
+    {"kind": "drum", "at": 0.782, "offset": -8, "count": 1, "spacing": 0, "side": -0.5, "width": 9, "length": 8, "pattern": "x.", "shift": 0},
+    {"kind": "drum", "at": 0.782, "offset": -8, "count": 1, "spacing": 0, "side": 0.5, "width": 9, "length": 8, "pattern": ".x", "shift": 0},
+    {"kind": "drum", "at": 0.822, "offset": -8, "count": 1, "spacing": 0, "side": -0.5, "width": 9, "length": 8, "pattern": ".x", "shift": 0},
+    {"kind": "drum", "at": 0.822, "offset": -8, "count": 1, "spacing": 0, "side": 0.5, "width": 9, "length": 8, "pattern": "x.", "shift": 0},
+    {"kind": "drum", "at": 0.862, "offset": -8, "count": 1, "spacing": 0, "side": -0.5, "width": 9, "length": 8, "pattern": "x.", "shift": 0},
+    {"kind": "drum", "at": 0.862, "offset": -8, "count": 1, "spacing": 0, "side": 0.5, "width": 9, "length": 8, "pattern": ".x", "shift": 0},
+    {"kind": "drum", "at": 0.945, "offset": 0, "count": 1, "spacing": 0, "side": -0.5, "width": 8.5, "length": 8, "pattern": "x.", "shift": 0},
+    {"kind": "drum", "at": 0.945, "offset": 0, "count": 1, "spacing": 0, "side": 0.5, "width": 8.5, "length": 8, "pattern": ".x", "shift": 0}
+  ],
+  "gaps": [
+    {"from": 0.782, "to": 0.79016},
+    {"from": 0.822, "to": 0.83016},
+    {"from": 0.862, "to": 0.87016}
+  ],
+  "openEdges": [
+    {"from": 0.7790, "to": 0.7950},
+    {"from": 0.8190, "to": 0.8350},
+    {"from": 0.8590, "to": 0.8750},
+    {"from": 0.500, "to": 0.5715}
+  ],
+  "itemBoxes": [
+    {"at": 0.135, "count": 5},
+    {"at": 0.465, "count": 5},
+    {"at": 0.735, "count": 5}
+  ],
+  "mangoes": [
+    {"at": 0.10, "count": 6, "from": -0.5, "to": 0.4},
+    {"at": 0.17, "count": 6, "from": 0.6, "to": 0.2},
+    {"at": 0.32, "count": 7, "from": 0.7, "to": 0.7},
+    {"at": 0.41, "count": 6, "from": 0.5, "to": -0.6},
+    {"at": 0.5305, "count": 4, "from": 0.17, "to": 0.17},
+    {"at": 0.63, "count": 7, "from": -0.7, "to": 0.3},
+    {"at": 0.70, "count": 6, "from": 0.7, "to": 0.7},
+    {"at": 0.784, "count": 5, "spacing": 5, "from": 0.0, "to": 0.0, "arc": 3.6},
+    {"at": 0.824, "count": 5, "spacing": 5, "from": -0.5, "to": 0.5, "arc": 3.6},
+    {"at": 0.864, "count": 5, "spacing": 5, "from": 0.5, "to": -0.5, "arc": 3.6},
+    {"at": 0.953, "count": 5, "spacing": 5, "from": -0.5, "to": -0.5, "arc": 3.6},
+    {"at": 0.953, "count": 5, "spacing": 5, "from": 0.5, "to": 0.5, "arc": 3.6}
+  ],
+  "creatures": [
+    {"kind": "totem", "at": 0.215, "count": 3, "spacing": 24, "range": 0.68},
+    {"kind": "totem", "at": 0.655, "count": 1, "range": 0.65, "fromLap": 2},
+    {"kind": "totem", "at": 0.905, "count": 1, "range": 0.65, "fromLap": 3},
+    {"kind": "snapvine", "at": 0.40, "side": -1.12},
+    {"kind": "snapvine", "at": 0.615, "side": 1.12}
+  ],
+  "scenery": [
+    {"model": "Models/Scenery/Tree.glb", "count": 260, "minDistance": 8, "maxDistance": 95, "minScale": 0.9, "maxScale": 1.8, "seed": 9},
+    {"model": "Models/Scenery/Bush.glb", "visibleDistance": 130, "count": 300, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.6, "seed": 5},
+    {"model": "Models/Scenery/Column.glb", "count": 60, "minDistance": 3, "maxDistance": 26, "minScale": 1.0, "maxScale": 2.2, "seed": 14},
+    {"model": "Models/Scenery/Rock.glb", "visibleDistance": 260, "count": 60, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 2.0, "seed": 7}
+  ],
+  "rows": [
+    {"model": "Models/Scenery/TempleWall.glb", "from": 0.462, "to": 0.498, "spacing": 8, "beside": 2.2},
+    {"model": "Models/Scenery/TempleWall.glb", "from": 0.573, "to": 0.592, "spacing": 8, "beside": 2.2},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.02, "to": 0.10, "spacing": 18, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.205, "to": 0.268, "spacing": 21, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.35, "to": 0.45, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.60, "to": 0.76, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.795, "to": 0.815, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.835, "to": 0.855, "spacing": 27, "beside": 1.4},
+    {"model": "Models/Scenery/Brazier.glb", "from": 0.89, "to": 0.99, "spacing": 27, "beside": 1.4}
+  ],
+  "landmarks": [
+    {"model": "Models/Scenery/Pyramid.glb", "x": 160, "y": 5, "z": -88, "angle": 90}
+  ]
+}

@@ -3,6 +3,11 @@ MaterialDef Simple {
         TextureCubeMap CubeMap
     }
     Technique {
+        VertexShader   Slang : Common/MatDefs/Misc/reflect.slang
+        FragmentShader Slang : Common/MatDefs/Misc/reflect.slang
+    }
+
+    Technique {
         WorldParameters {
             WorldViewProjectionMatrix
             WorldMatrix
