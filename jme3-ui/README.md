@@ -47,7 +47,7 @@ in code: `element.css("padding: 8px")` or `element.set(Styles.GAP, ...)`.
 
 ```java
 UiRoot sign = new UiRoot(ui.getContext(), 260, 170);
-sign.setPixelsPerUnit(0);      // depends on the distance to the camera
+sign.setPixelsPerUnit(0);      // no pixel grid, because it moves in 3D
 sign.setLocalScale(0.01f);     // a hundred units are one meter
 sign.setQueueBucket(Bucket.Transparent);
 rootNode.attachChild(sign);
