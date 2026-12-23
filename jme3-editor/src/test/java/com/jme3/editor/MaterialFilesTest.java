@@ -38,17 +38,22 @@ import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.RenderState.FaceCullMode;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.BatchNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
+import com.jme3.shader.VarType;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture.WrapMode;
 import com.jme3.texture.Texture2D;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,7 +62,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks that editing a j3m file changes nothing but what the user has changed. */
@@ -95,26 +99,26 @@ public class MaterialFilesTest {
         return Files.readString(folder.resolve("Wall.j3m"));
     }
 
-    private Material editWall() {
+    private Material editWall() throws IOException {
         Geometry wall = new Geometry("Wall", new Box(1, 1, 1));
         wall.setMaterial(assetManager.loadMaterial("Wall.j3m"));
         assertTrue(files.canEdit(wall.getMaterial()));
         files.edit(wall.getMaterial());
-        files.update(wall);
+        files.update(wall, false);
         return wall.getMaterial();
     }
 
     @Test
     void onlyChangedValuesAreReplaced() throws IOException {
         Material wall = editWall();
-        files.save();
+        assertEquals(Map.of(), files.save());
         assertEquals(WALL, text());
 
         wall.setFloat("Roughness", 0.5f);
         wall.setColor("BaseColor", new ColorRGBA(0, 0, 1, 1));
         wall.setFloat("EmissivePower", 2);
         assertTrue(files.isChanged(wall));
-        files.save();
+        assertEquals(Map.of(), files.save());
         assertFalse(files.isChanged(wall));
         assertEquals(WALL.replace("1.0 0.5 0.25 1.0", "0.0 0.0 1.0 1.0").replace("0.75", "0.5")
                 .replace("the end\n", "the end\n        EmissivePower : 2.0\n"), text());
@@ -126,7 +130,7 @@ public class MaterialFilesTest {
     void valuesAndTexturesCanBeRemovedAndReplaced() throws IOException {
         Material wall = editWall();
         wall.clearParam("BaseColorMap");
-        files.save();
+        assertEquals(Map.of(), files.save());
         String without = WALL.replaceAll("        BaseColorMap.*\n", "");
         assertEquals(without, text());
         TextureKey key = new TextureKey("Textures/Terrain/Pond/Pond.jpg", false);
@@ -134,7 +138,7 @@ public class MaterialFilesTest {
         Texture texture = assetManager.loadTexture(key);
         texture.setWrap(WrapMode.MirroredRepeat);
         wall.setTexture("BaseColorMap", texture);
-        files.save();
+        assertEquals(Map.of(), files.save());
         String line = "        BaseColorMap : WrapMirroredRepeat \"Textures/Terrain/Pond/Pond.jpg\"\n";
         assertEquals(without.replace("the end\n", "the end\n" + line), text());
     }
@@ -143,14 +147,21 @@ public class MaterialFilesTest {
     void aFileThatWouldMeanSomethingElseIsNotWritten() throws IOException {
         Material wall = editWall();
         wall.setTexture("BaseColorMap", new Texture2D(4, 4, com.jme3.texture.Image.Format.RGBA8));
-        assertThrows(IllegalArgumentException.class, files::save);
+        assertEquals(Set.of("Wall.j3m"), files.save().keySet());
         assertEquals(WALL, text());
         wall.clearParam("BaseColorMap");
         // Somebody else has changed it too.
         String other = WALL.replace("Blend Alpha", "Blend Additive");
         Files.writeString(folder.resolve("Wall.j3m"), other);
-        assertThrows(IOException.class, files::save);
+        assertEquals(Set.of("Wall.j3m"), files.save().keySet());
         assertEquals(other, text());
+        files.discard("Wall.j3m");
+        assertFalse(files.isAnyChanged());
+        assertEquals(BlendMode.Additive, wall.getAdditionalRenderState().getBlendMode());
+        assertTrue(wall.getParamValue("BaseColorMap") != null);
+        wall.setFloat("Roughness", 0.25f);
+        assertEquals(Map.of(), files.save());
+        assertEquals(other.replace("0.75", "0.25"), text());
     }
 
     @Test
@@ -172,7 +183,7 @@ public class MaterialFilesTest {
     }
 
     @Test
-    void allObjectsWithTheFileChange() {
+    void allObjectsWithTheFileChange() throws IOException {
         Node scene = new Node("Scene");
         for (int i = 0; i < 2; i++) {
             Geometry wall = new Geometry("Wall", new Box(1, 1, 1));
@@ -181,11 +192,84 @@ public class MaterialFilesTest {
         }
         Geometry first = (Geometry) scene.getChild(0);
         Geometry second = (Geometry) scene.getChild(1);
-        files.update(scene);
+        files.update(scene, false);
         assertNotSame(first.getMaterial(), second.getMaterial());
         files.edit(first.getMaterial());
-        files.update(scene);
+        files.update(scene, false);
         assertSame(first.getMaterial(), second.getMaterial());
         assertFalse(files.canEdit(assetManager.loadMaterial("Textures/Terrain/Pond/Pond.j3m")));
+    }
+
+    @Test
+    void whatPlaysHasItsOwnMaterials() throws IOException {
+        editWall().setFloat("Roughness", 0.5f);
+        Geometry copy = new Geometry("Wall", new Box(1, 1, 1));
+        copy.setMaterial(assetManager.loadMaterial("Wall.j3m"));
+        files.update(copy, true);
+        assertEquals(0.5f, copy.getMaterial().<Float>getParamValue("Roughness"));
+        // As a control of a game does.
+        copy.getMaterial().setFloat("Roughness", 0.99f);
+        files.update(copy, true);
+        assertEquals(Map.of(), files.save());
+        assertEquals(WALL.replace("0.75", "0.5"), text());
+
+        BatchNode batch = new BatchNode("Batch");
+        Geometry part = new Geometry("Wall", new Box(1, 1, 1));
+        part.setMaterial(assetManager.loadMaterial("Wall.j3m"));
+        batch.attachChild(part);
+        batch.batch();
+        files.update(batch, false);
+    }
+
+    @Test
+    void anUndoAfterSavingIsAChange() throws IOException {
+        Material wall = editWall();
+        wall.setFloat("Roughness", 0.000001f);
+        assertEquals(Map.of(), files.save());
+        assertFalse(files.isAnyChanged());
+        wall.setFloat("Roughness", 0.000009f);
+        assertTrue(files.isAnyChanged());
+        assertEquals(Map.of(), files.save());
+        assertEquals(WALL.replace("0.75", "9.0E-6"), text());
+    }
+
+    @Test
+    void whatTheEngineAddsWhileDrawingIsLeftOut() throws IOException {
+        Material wall = editWall();
+        wall.setInt("NumberOfMorphTargets", 2);
+        wall.setParam("MorphWeights", VarType.FloatArray, new float[] {0, 1});
+        assertFalse(files.isAnyChanged());
+        wall.setFloat("Roughness", 0.5f);
+        assertEquals(Map.of(), files.save());
+        assertEquals(WALL.replace("0.75", "0.5"), text());
+    }
+
+    @Test
+    void unusualFilesCanBeChanged() throws IOException {
+        for (String unusual : new String[] {
+            WALL.replace("Made by hand", "Gr\u00f6\u00dfe"), WALL.replace("MaterialParameters {", "MaterialParameters PBR {")}) {
+            Files.write(folder.resolve("Wall.j3m"), unusual.getBytes(StandardCharsets.ISO_8859_1));
+            files.clear();
+            editWall().setFloat("Roughness", 0.5f);
+            assertEquals(Map.of(), files.save());
+            assertEquals(unusual.replace("0.75", "0.5"),
+                    Files.readString(folder.resolve("Wall.j3m"), StandardCharsets.ISO_8859_1));
+        }
+        Files.writeString(folder.resolve("Wall.j3m"), "Material A : Common/MatDefs/Light/PBRLighting.j3md // { x\n{\n}\n");
+        files.clear();
+        editWall().setFloat("Roughness", 0.5f);
+        assertEquals(Map.of(), files.save());
+        assertTrue(text().startsWith("Material A : Common/MatDefs/Light/PBRLighting.j3md // { x\n{\n    MaterialParameters {"));
+    }
+
+    @Test
+    void texturesOfModelsCanBeInNewFiles() throws IOException {
+        Material model = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        Texture texture = assetManager.loadTexture(new TextureKey("Textures/Terrain/Pond/Pond.jpg", false));
+        // As the loader of glTF files leaves it.
+        texture.setMinFilter(Texture.MinFilter.Trilinear);
+        model.setTexture("BaseColorMap", texture);
+        Material made = files.create("Pond.j3m", folder.resolve("Pond.j3m"), model);
+        assertEquals("Textures/Terrain/Pond/Pond.jpg", made.<Texture>getParamValue("BaseColorMap").getKey().getName());
     }
 }

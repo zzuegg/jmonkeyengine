@@ -82,6 +82,7 @@ final class ObjectProperties {
     private final SceneCommands commands;
     private Consumer<List<LightProbe>> baker;
     private final MaterialFiles materialFiles;
+    private Consumer<Material> editor;
     private Consumer<List<Geometry>> materialSaver;
     private Runnable fileSaver;
     private final AssetManager assetManager;
@@ -106,8 +107,9 @@ final class ObjectProperties {
         this.baker = baker;
     }
 
-    /** Sets what makes a new material file for objects, and what saves the material files that were edited. */
-    void setMaterialSaver(Consumer<List<Geometry>> creator, Runnable saver) {
+    /** Sets what begins to edit the file of a material, what makes a new material file for objects, and what saves the material files that were edited. */
+    void setMaterialSaver(Consumer<Material> editor, Consumer<List<Geometry>> creator, Runnable saver) {
+        this.editor = editor;
         materialSaver = creator;
         fileSaver = saver;
     }
@@ -245,7 +247,7 @@ final class ObjectProperties {
         } else if (single && linked) {
             if (materialFiles.canEdit(material)) {
                 Button edit = new Button("Edit the file");
-                edit.onClick(e -> materialFiles.edit(material));
+                edit.onClick(e -> editor.accept(material));
                 panel.row("Comes from a file", edit);
             }
             // The engine always takes the file, so changes of this object alone would be gone after saving.

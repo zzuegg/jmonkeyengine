@@ -191,7 +191,7 @@ final class EditorWindow {
         browser = new AssetBrowser(library).setFilter(asset -> asset.getKind() != Asset.Kind.OTHER);
         browser.onOpen(this::openAsset);
         properties = new ObjectProperties(document, library, commands, materialFiles);
-        properties.setMaterialSaver(this::createMaterialFile, this::saveMaterialFiles);
+        properties.setMaterialSaver(this::editMaterialFile, this::createMaterialFile, this::saveMaterialFiles);
 
         view = new SceneView(renderManager, document.getStage(), 1);
         look = new SceneLook(document, view.getViewPort(), renderManager, assetManager,
@@ -384,15 +384,49 @@ final class EditorWindow {
         return view.getCenter();
     }
 
+    private void editMaterialFile(Material material) {
+        try {
+            materialFiles.edit(material);
+        } catch (IOException | RuntimeException ex) {
+            fail("The material file can't be read", ex);
+        }
+    }
+
     private void saveMaterialFiles() {
         try {
             finishTyping();
-            materialFiles.save();
+            Map<String, Exception> failures = materialFiles.save();
             refreshAssets();
-            messages.show(MessageKind.SUCCESS, "Saved", "The material file is saved.");
-        } catch (IOException | RuntimeException ex) {
+            if (failures.isEmpty()) {
+                messages.show(MessageKind.SUCCESS, "Saved", "The material file is saved.");
+            } else {
+                offerDiscard(failures, () -> { });
+            }
+        } catch (RuntimeException ex) {
             fail("The material was not saved", ex);
         }
+    }
+
+    /** Tells which material files were not saved, and lets the user give up what was changed in them. */
+    private void offerDiscard(Map<String, Exception> failures, Runnable next) {
+        StringBuilder text = new StringBuilder();
+        failures.forEach((name, ex) -> {
+            LOGGER.log(Level.WARNING, "Cannot save " + name, ex);
+            text.append(text.length() == 0 ? "" : "\n\n").append(name).append(": ").append(ex.getMessage());
+        });
+        new MessageBox(MessageKind.ERROR, failures.size() == 1 ? "A material file was not saved"
+                : "Material files were not saved", text.toString())
+                .option("Discard my changes to " + (failures.size() == 1 ? "it" : "them"), () -> {
+                    try {
+                        for (String name : failures.keySet()) {
+                            materialFiles.discard(name);
+                        }
+                    } catch (IOException | RuntimeException ex) {
+                        fail("The file can't be read", ex);
+                        return;
+                    }
+                    next.run();
+                }).cancel("Keep editing").openModal(screen);
     }
 
     /** Asks for a name, writes the material of some objects there, and lets them use the file. */
@@ -419,6 +453,11 @@ final class EditorWindow {
     void writeMaterial(List<Geometry> targets, String name, Path target) {
         try {
             finishTyping();
+            if (isUsed(name)) {
+                messages.show(MessageKind.WARNING, "Not saved", "Other objects of the scene use " + name
+                        + ". Edit that file, or choose another name.");
+                return;
+            }
             Material before = targets.get(0).getMaterial();
             Material after = materialFiles.create(name, target, before);
             document.getHistory().run("make a material file", () -> targets.forEach(g -> g.setMaterial(after)),
@@ -428,6 +467,15 @@ final class EditorWindow {
         } catch (IOException | RuntimeException ex) {
             fail("The material was not saved", ex);
         }
+    }
+
+    private boolean isUsed(String material) {
+        boolean[] used = new boolean[1];
+        document.getRoot().depthFirstTraversal(part -> {
+            Material of = part instanceof Geometry ? ((Geometry) part).getMaterial() : null;
+            used[0] |= of != null && material.equals(of.getAssetName());
+        });
+        return used[0];
     }
 
     private void refreshAssets() {
@@ -725,9 +773,13 @@ final class EditorWindow {
         }
     }
 
+    private boolean isModified() {
+        return document.isModified() || materialFiles.isAnyChanged();
+    }
+
     /** Asks before changes get lost. */
     private void unlessModified(Runnable command) {
-        if (!document.isModified()) {
+        if (!isModified()) {
             command.run();
             return;
         }
@@ -1008,16 +1060,21 @@ final class EditorWindow {
         }
         try {
             prepareToWrite();
-            // First, because the scene is compared with what it is after loading.
-            materialFiles.save();
+            // First, because the scene is compared with what it is after loading. One that fails must not keep the
+            // user from saving the scene.
+            Map<String, Exception> failures = materialFiles.save();
             files.save(document.getRoot(), target, document.getAccepted());
             deleteAutosave();
             document.saved(name, AssetFolders.timeOf(target));
             file = target;
             refreshAssets();
             messages.show(MessageKind.SUCCESS, "Saved", name);
-            next.run();
-        } catch (IOException | IllegalArgumentException ex) {
+            if (failures.isEmpty()) {
+                next.run();
+            } else {
+                offerDiscard(failures, next);
+            }
+        } catch (IllegalArgumentException ex) {
             fail("The scene was not saved", ex);
         } catch (SceneFileException ex) {
             if (ex.missingFiles.isEmpty()) {
@@ -1060,6 +1117,8 @@ final class EditorWindow {
         try {
             finishTyping();
             player.playScene();
+            // Before any control runs.
+            materialFiles.update(document.getStage(), true);
         } catch (IOException | RuntimeException | LinkageError ex) {
             stopPlaying();
             fail("The scene can't be played", ex);
@@ -1130,14 +1189,14 @@ final class EditorWindow {
         }
         properties.update();
         lighting.update();
-        materialFiles.update(document.getStage());
+        materialFiles.update(document.getStage(), player.isRunning());
         document.updateGeometry();
         autosave();
         if (studioNote.isShown() != look.isStudioShown()) {
             studioNote.setShown(look.isStudioShown());
         }
         String name = document.getName() == null ? "New scene" : document.getName();
-        String now = name + (document.isModified() ? " *" : "") + " - Scene editor";
+        String now = name + (isModified() ? " *" : "") + " - Scene editor";
         if (!now.equals(title)) {
             title = now;
             app.getContext().setTitle(now);

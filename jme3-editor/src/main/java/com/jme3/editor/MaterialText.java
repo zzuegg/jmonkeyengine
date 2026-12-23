@@ -48,6 +48,7 @@ import com.jme3.texture.Texture.WrapMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -57,6 +58,8 @@ import java.util.TreeSet;
 final class MaterialText {
 
     private static final String BLOCK = "MaterialParameters";
+    /** The engine writes these into the material while it draws a mesh with morph targets. */
+    static final Set<String> MADE_BY_ENGINE = Set.of("MorphWeights", "NumberOfMorphTargets", "NumberOfTargetsBuffers");
 
     /** A part of the text without comments, from one separator to the next. */
     private static final class Statement {
@@ -155,16 +158,31 @@ final class MaterialText {
         TreeSet<String> names = new TreeSet<>();
         before.getParams().forEach(param -> names.add(param.getName()));
         after.getParams().forEach(param -> names.add(param.getName()));
+        names.removeAll(MADE_BY_ENGINE);
         String result = text;
         for (String name : names) {
             MatParam old = before.getParam(name);
             MatParam now = after.getParam(name);
-            String value = now == null || now.getValue() == null ? null : format(now);
-            if (!Objects.equals(value, old == null || old.getValue() == null ? null : format(old))) {
-                result = replace(result, name, value);
+            if (isDifferent(old, now)) {
+                result = replace(result, name, now == null || now.getValue() == null ? null : format(now));
             }
         }
         return result;
+    }
+
+    /** Tells whether a parameter has another value. */
+    static boolean isDifferent(MatParam one, MatParam other) {
+        Object a = one == null ? null : one.getValue();
+        Object b = other == null ? null : other.getValue();
+        if (a != b && a instanceof Texture && b instanceof Texture) {
+            Texture first = (Texture) a;
+            Texture second = (Texture) b;
+            return first.getKey() == null || !first.getKey().equals(second.getKey())
+                    || first.getMinFilter() != second.getMinFilter() || first.getMagFilter() != second.getMagFilter()
+                    || first.getWrap(WrapAxis.S) != second.getWrap(WrapAxis.S)
+                    || first.getWrap(WrapAxis.T) != second.getWrap(WrapAxis.T);
+        }
+        return !Objects.equals(a, b);
     }
 
     private static String replace(String text, String name, String value) {
@@ -173,7 +191,7 @@ final class MaterialText {
         Statement block = null;
         Statement found = null;
         for (Statement s : statements) {
-            if (s.depth == 1 && s.text.trim().equals(BLOCK)) {
+            if (s.depth == 1 && s.text.trim().split("\\s")[0].equals(BLOCK)) {
                 block = s;
             } else if (block != null && s.depth == 2 && s.start > block.end && s.isValueOf(name)
                     && isInside(statements, block, s)) {
@@ -197,12 +215,12 @@ final class MaterialText {
         }
         String added = "        " + name + " : " + value + line;
         if (block == null) {
-            int open = text.indexOf('{', statements.isEmpty() ? 0 : statements.get(0).start) + 1;
+            int open = find('{', text, statements.isEmpty() ? 0 : statements.get(0).start) + 1;
             return text.substring(0, open) + line + "    " + BLOCK + " {" + line + added + "    }"
                     + text.substring(open);
         }
         // Before the line with the bracket that ends the block.
-        int close = endOf(text, block.end);
+        int close = find('}', text, block.end);
         int start = close;
         while (start > 0 && (text.charAt(start - 1) == ' ' || text.charAt(start - 1) == '\t')) {
             start--;
@@ -221,8 +239,8 @@ final class MaterialText {
         return true;
     }
 
-    /** Finds the bracket that ends the block whose name ends at a place. */
-    private static int endOf(String text, int from) {
+    /** Finds the next bracket that is not in a comment. */
+    private static int find(char bracket, String text, int from) {
         boolean comment = false;
         for (int i = from; i < text.length(); i++) {
             char c = text.charAt(i);
@@ -230,7 +248,7 @@ final class MaterialText {
                 comment = false;
             } else if (c == '/' && i + 1 < text.length() && text.charAt(i + 1) == '/') {
                 comment = true;
-            } else if (c == '}' && !comment) {
+            } else if (c == bracket && !comment) {
                 return i;
             }
         }

@@ -67,9 +67,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -532,6 +534,25 @@ public final class EditorPictures {
         step(() -> editor.getWindow().open("Scenes/Orange.j3o"));
         picture("j4-opened");
         step(() -> expectSavedUnchanged("Scenes/Orange.j3o"));
+        // Another program changes the file while it is edited.
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Box")));
+        step(() -> { });
+        step(() -> clickText("Edit the file", 0));
+        step(() -> { });
+        step(() -> ((Geometry) part("Box")).getMaterial().setFloat("Roughness", 0.7f));
+        step(() -> {
+            try {
+                Files.writeString(assets.get(0).resolve("Materials/Orange.j3m"), "// mine\n", StandardOpenOption.APPEND);
+            } catch (IOException ex) {
+                throw new UncheckedIOException(ex);
+            }
+        });
+        step(() -> write("Scenes/Orange.j3o"));
+        picture("j5-changed-by-another-program");
+        step(() -> clickText("Discard my changes to it", 0));
+        step(() -> { });
+        step(() -> expect(((Geometry) part("Box")).getMaterial().<Float>getParamValue("Roughness") == 0.2f,
+                "The change is still there"));
     }
 
     private void clickSwitch(String name) {

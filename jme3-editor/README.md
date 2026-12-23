@@ -39,7 +39,8 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   changes it for all objects that use it, here at once and in other scenes when they are loaded. The file is written
   with the next save of the scene, or with "Save the file". "Edit a copy" gives the object its own material instead.
 - Only the values that you changed are replaced in the file. Comments, order and everything else stay. The version
-  before is kept as `.MyMaterial.j3m.backup`. If the file could not be read back exactly, it is left as it is.
+  before is kept as `.MyMaterial.j3m.backup`. If the file could not be read back exactly, or another program
+  has changed it in the meantime, it is left as it is. The scene is saved all the same, and you can discard the changes.
 - Shapes have white vertex colors, so that materials which multiply with them, as those of the sample games do, are not
   black. Textures stretch on scaled shapes, unless the material projects them, for example with "Triplanar".
 

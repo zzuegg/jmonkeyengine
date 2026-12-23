@@ -33,14 +33,22 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.MaterialKey;
+import com.jme3.asset.TextureKey;
+import com.jme3.material.MatParam;
 import com.jme3.material.Material;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
+import com.jme3.texture.Texture;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -57,22 +65,36 @@ final class MaterialFiles {
     private static final class Edited {
         /** What the file says. */
         private Material saved;
+        private byte[] data;
         /** What the user has made of it. */
         private final Material shown;
 
-        private Edited(Material material) {
+        private Edited(Material material, byte[] data) {
             shown = material;
             saved = material.clone();
+            this.data = data;
         }
 
+        /** The editor only changes parameters. */
         private boolean isChanged() {
-            return difference(saved, shown) != null;
+            return isAnyDifferent(saved, shown) || isAnyDifferent(shown, saved);
+        }
+
+        private static boolean isAnyDifferent(Material one, Material other) {
+            for (MatParam param : one.getParams()) {
+                if (!MaterialText.MADE_BY_ENGINE.contains(param.getName())
+                        && MaterialText.isDifferent(param, other.getParam(param.getName()))) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
     private final AssetManager assetManager;
     private final AssetFolders folders;
     private final Map<String, Edited> edited = new LinkedHashMap<>();
+    private boolean playing;
 
     MaterialFiles(AssetManager assetManager, AssetFolders folders) {
         this.assetManager = assetManager;
@@ -95,11 +117,50 @@ final class MaterialFiles {
         return isEdited(material) && edited.get(material.getAssetName()).isChanged();
     }
 
+    boolean isAnyChanged() {
+        for (Edited file : edited.values()) {
+            if (file.isChanged()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Starts to edit the file of a material. */
-    void edit(Material material) {
-        // Not the one of the object, because undo could bring back an older one.
+    void edit(Material material) throws IOException {
         String name = material.getAssetName();
-        edited.computeIfAbsent(name, n -> new Edited(assetManager.loadMaterial(n)));
+        if (!edited.containsKey(name)) {
+            byte[] data = Files.readAllBytes(folders.fileOf(name));
+            // Not the material of the object, and nothing that was loaded before: another program may have changed the file.
+            assetManager.deleteFromCache(new MaterialKey(name));
+            edited.put(name, new Edited(assetManager.loadMaterial(name), data));
+        }
+    }
+
+    /** Takes back what the user has made of a file, and shows what it says now. */
+    void discard(String name) throws IOException {
+        Edited file = edited.get(name);
+        byte[] data = Files.readAllBytes(folders.fileOf(name));
+        assetManager.deleteFromCache(new MaterialKey(name));
+        Material now = assetManager.loadMaterial(name);
+        // The same object stays, because undo knows it.
+        copyParameters(now, file.shown);
+        file.shown.getAdditionalRenderState().set(now.getAdditionalRenderState());
+        file.shown.setTransparent(now.isTransparent());
+        file.shown.setReceivesShadows(now.isReceivesShadows());
+        file.saved = now;
+        file.data = data;
+    }
+
+    private static void copyParameters(Material from, Material to) {
+        new ArrayList<>(to.getParams()).forEach(param -> to.clearParam(param.getName()));
+        for (MatParam param : from.getParams()) {
+            if (param.getValue() instanceof Texture) {
+                to.setTexture(param.getName(), (Texture) param.getValue());
+            } else {
+                to.setParam(param.getName(), param.getVarType(), param.getValue());
+            }
+        }
     }
 
     /** Forgets all changes that were not saved. */
@@ -107,17 +168,25 @@ final class MaterialFiles {
         edited.clear();
     }
 
-    /** Gives all objects that use an edited file the same material. Call it once a frame. */
-    void update(Spatial scene) {
-        if (edited.isEmpty()) {
+    /**
+     * Gives all objects that use an edited file the same material. Call it once a frame.
+     *
+     * @param copy true if the scene is a copy that plays. Its controls can do anything to its materials, so it gets
+     *     copies of them, and only once.
+     */
+    void update(Spatial scene, boolean copy) {
+        boolean ready = copy && playing;
+        playing = copy;
+        if (edited.isEmpty() || ready) {
             return;
         }
         scene.depthFirstTraversal(part -> {
             Material material = part instanceof Geometry ? ((Geometry) part).getMaterial() : null;
             Edited file = material == null || material.getAssetName() == null ? null
                     : edited.get(material.getAssetName());
-            if (file != null && file.shown != material) {
-                part.setMaterial(file.shown);
+            // Parts of a batch can't have another one.
+            if (file != null && file.shown != material && !((Geometry) part).isGrouped()) {
+                part.setMaterial(copy ? file.shown.clone() : file.shown);
             }
         });
     }
@@ -125,32 +194,56 @@ final class MaterialFiles {
     /**
      * Saves all files that have changed.
      *
-     * @throws IOException if one can't be written, or would not mean the same;
-     *     then this file is as it was
+     * @return why files were not saved, by their names. These are as they were.
      */
-    void save() throws IOException {
+    Map<String, Exception> save() {
+        Map<String, Exception> failures = new LinkedHashMap<>();
         for (Map.Entry<String, Edited> entry : edited.entrySet()) {
             Edited file = entry.getValue();
             if (!file.isChanged()) {
                 continue;
             }
-            Path path = folders.fileOf(entry.getKey());
-            String before = Files.readString(path, StandardCharsets.UTF_8);
-            write(entry.getKey(), path, MaterialText.change(before, file.saved, file.shown), file.shown);
-            file.saved = file.shown.clone();
+            String name = entry.getKey();
+            try {
+                Path path = folders.fileOf(name);
+                byte[] before = path == null ? null : Files.readAllBytes(path);
+                if (!Arrays.equals(before, file.data)) {
+                    throw new IOException("Another program has changed the file since you began to edit it.");
+                }
+                Charset charset = charsetOf(before);
+                byte[] now = MaterialText.change(new String(before, charset), file.saved, file.shown).getBytes(charset);
+                // Everything else is still as in the file.
+                Material wanted = file.saved.clone();
+                copyParameters(file.shown, wanted);
+                write(name, path, now, wanted);
+                file.saved = wanted;
+                file.data = now;
+            } catch (IOException | RuntimeException ex) {
+                failures.put(name, ex);
+            }
+        }
+        return failures;
+    }
+
+    /** Old files can have comments that are not UTF-8. */
+    private static Charset charsetOf(byte[] data) {
+        try {
+            StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data));
+            return StandardCharsets.UTF_8;
+        } catch (CharacterCodingException ex) {
+            return StandardCharsets.ISO_8859_1;
         }
     }
 
     /** Writes a new file, and returns the material that uses it. */
     Material create(String name, Path path, Material material) throws IOException {
         String title = path.getFileName().toString().replaceFirst("\\.[^.]*$", "");
-        write(name, path, MaterialText.create(title, material), material);
+        write(name, path, MaterialText.create(title, material).getBytes(StandardCharsets.UTF_8), material);
         edited.remove(name);
         return assetManager.loadMaterial(name);
     }
 
-    private void write(String name, Path path, String text, Material wanted) throws IOException {
-        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+    private void write(String name, Path path, byte[] data, Material wanted) throws IOException {
         String difference;
         try {
             difference = difference(wanted, read(name, data));
@@ -184,6 +277,18 @@ final class MaterialFiles {
         copy.setKey(null);
         // The name is only a title.
         copy.setName(null);
+        for (MatParam param : new ArrayList<>(copy.getParams())) {
+            if (MaterialText.MADE_BY_ENGINE.contains(param.getName())) {
+                copy.clearParam(param.getName());
+            } else if (param.getValue() instanceof Texture && ((Texture) param.getValue()).getKey() instanceof TextureKey) {
+                // Material files make mip maps whenever they are used, and models only leave that to the renderer.
+                Texture texture = ((Texture) param.getValue()).clone();
+                TextureKey key = (TextureKey) texture.getKey().clone();
+                key.setGenerateMips(texture.getMinFilter().usesMipMapLevels());
+                texture.setKey(key);
+                copy.setTexture(param.getName(), texture);
+            }
+        }
         return copy;
     }
 }
