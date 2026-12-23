@@ -16,7 +16,13 @@
     #endif
 #endif
 
-#if defined(USE_FOG) || defined(USE_CLUSTERS) || defined(FOG_GRID)
+#if defined(GLOBAL_ILLUMINATION) && !defined(VERTEX_LIGHTING)
+    #define USE_BOUNCED_LIGHT
+    #import "Common/ShaderLib/GlobalIllumination.glsllib"
+    varying vec3 ambientColor;
+#endif
+
+#if defined(USE_FOG) || defined(USE_CLUSTERS) || defined(FOG_GRID) || defined(USE_BOUNCED_LIGHT)
     uniform bool g_IsFirstLightPass;
 #endif
 // fog - jayfella
@@ -227,6 +233,21 @@ void main(){
         
         int i = 0;
         gl_FragColor.rgb = AmbientSum * diffuseColor.rgb;
+        #ifdef USE_BOUNCED_LIGHT
+            if (g_IsFirstLightPass) {
+                #ifdef NORMALMAP
+                    vec3 bouncedNormal = normalize(tbnMat * normal);
+                #else
+                    vec3 bouncedNormal = normal;
+                #endif
+                // The light is in the world, but the rest is in the space of the view.
+                mat3 toView = mat3(g_ViewMatrix);
+                vec4 bounced = GlobalIllumination_sampleRelative(vPos * toView, bouncedNormal * toView,
+                        normalize(toCamera) * toView);
+                // The ambient light stands for the light that the grid knows better.
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, bounced.rgb * ambientColor * diffuseColor.rgb, bounced.a);
+            }
+        #endif
 
         #ifdef USE_REFLECTION
              vec4 refColor = Optics_GetEnvColor(m_EnvMap, refVec.xyz);

@@ -74,9 +74,6 @@ public final class FogGrid {
     /** The length of the array for {@value #DATA_PARAM}. FogGrid.glsllib describes it. */
     public static final int DATA_LENGTH = 5;
 
-    /** The texture of the fog and those of ClusteredLights. */
-    private static final String[] CLUSTER_PARAMS = {GRID_PARAM, "ClusterLights", "ClusterIndices"};
-
     private final FrameTexture texture;
     private final Vector4f[] data;
     private final RenderState mergedState = new RenderState();
@@ -182,15 +179,7 @@ public final class FogGrid {
         if (material.getMaterialDef().getMaterialParam(GRID_PARAM) == null || showsOpaqueScene(geometry)) {
             return false;
         }
-        // ClusteredLights decides after this whether its textures still fit. Without a place for
-        // them, the result would depend on the object that was drawn before.
-        SafeArrayList<MatParamOverride> forced = manager.getForcedMatParams();
-        for (int i = 0; i < forced.size(); i++) {
-            if (forced.get(i).getName().equals(CLUSTER_PARAMS[1])) {
-                return TextureUnits.fit(geometry, manager, CLUSTER_PARAMS);
-            }
-        }
-        return TextureUnits.fit(geometry, manager, GRID_PARAM);
+        return TextureUnits.fitWithLights(geometry, manager, GRID_PARAM);
     }
 
     /** Tests whether the shader mixes the object with the scene behind it, which has its own fog. */
