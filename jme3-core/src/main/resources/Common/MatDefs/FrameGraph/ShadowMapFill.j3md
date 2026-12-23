@@ -1,0 +1,21 @@
+MaterialDef Shadow Map Fill {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        // What to copy. Without it, the map gets the largest depth.
+        Texture2D Background -LINEAR
+    }
+
+    Technique {
+        VertexShader   GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/FrameGraph/ShadowMapFill.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            BACKGROUND : Background
+        }
+    }
+}

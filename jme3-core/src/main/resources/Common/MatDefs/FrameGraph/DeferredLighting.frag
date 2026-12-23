@@ -7,6 +7,11 @@
 // The library expects these from the vertex shader of a mesh.
 vec3 wPosition;
 vec3 wNormal;
+#ifdef BENT_NORMALS
+    // The diffuse light of probes comes from where the surface is not occluded.
+    vec3 bentNormal;
+    #define PROBE_DIFFUSE_NORMAL bentNormal
+#endif
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
@@ -18,6 +23,9 @@ uniform sampler2D m_GBufferEmissive;
 uniform sampler2D m_Depth;
 #ifdef AMBIENT_OCCLUSION
     uniform sampler2D m_AmbientOcclusion;
+#endif
+#ifdef BENT_NORMALS
+    uniform sampler2D m_BentNormals;
 #endif
 #ifdef SHADOW_MASK
     uniform sampler2D m_ShadowMask;
@@ -85,6 +93,9 @@ void main() {
     surface.ao = vec3(data.occlusion);
     #ifdef AMBIENT_OCCLUSION
         surface.ao *= texture2D(m_AmbientOcclusion, texCoord).r;
+    #endif
+    #ifdef BENT_NORMALS
+        bentNormal = GBuffer_unpackNormal(texture2D(m_BentNormals, texCoord).rg);
     #endif
     surface.NdotV = clamp(abs(dot(surface.normal, surface.viewDir)), 0.001, 1.0);
     surface.diffuseColor = data.baseColor * (1.0 - data.metallic);

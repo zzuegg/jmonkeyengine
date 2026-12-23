@@ -374,6 +374,21 @@ class FrameGraphTest {
     }
 
     @Test
+    void persistentTextureCanBeReadBeforeItIsChanged() {
+        graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
+            FrameTexture table = b.createPersistentTexture("Table", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture next = b.createTexture("Next", TextureDesc.fixed(Format.RGBA16F, 64, 16));
+            FrameTexture out = b.createTexture("Out", COLOR);
+            b.addPass("Compute").read(table).write(next).execute(ctx -> log.add("Compute"));
+            b.addPass("Change").read(next).modify(table).execute(ctx -> log.add("Change"));
+            b.addPass("Use").read(table).write(out).execute(ctx -> log.add("Use"));
+            b.publish(FrameKeys.SCENE_COLOR, out);
+        }));
+        render();
+        assertEquals(Arrays.asList("Compute", "Change", "Use"), log);
+    }
+
+    @Test
     void conditionalPassCannotRenderToATransientTexture() {
         graph.setTechnique(RenderSlots.EFFECTS, new TestTechnique(b -> {
             FrameTexture out = b.createTexture("Out", COLOR);
@@ -737,5 +752,25 @@ class FrameGraphTest {
         protected Material getMaterial() {
             return null;
         }
+    }
+
+    @Test
+    void tellsWhetherAResultIsUsed() {
+        FrameTexture[] result = new FrameTexture[1];
+        List<Boolean> used = new ArrayList<>();
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new TestTechnique(b -> {
+            result[0] = b.createTexture("Result", COLOR);
+            b.addPass("Result").write(result[0]).execute(ctx -> { });
+            used.add(b.isRead(result[0]));
+        }));
+        graph.setTechnique(RenderSlots.BLOOM, new TestTechnique(b -> {
+            used.add(b.isRead(result[0]));
+            FrameTexture color = b.createTexture("Color", COLOR);
+            b.addPass("Uses it").read(result[0]).write(color).execute(ctx -> { });
+            b.publish(FrameKeys.SCENE_COLOR, color);
+            used.add(b.isRead(result[0]));
+        }));
+        render();
+        assertEquals(Arrays.asList(false, false, true), used);
     }
 }
