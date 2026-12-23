@@ -113,8 +113,9 @@ public class DefaultServer implements Server
         channels.add( reliableAdapter );
         if( fast != null ) {
             fastAdapter = new KernelAdapter(this, fast, protocol, dispatcher, false);
-            channels.add( fastAdapter );
         }
+        // Null without a fast kernel, to keep the indexes right
+        channels.add( fastAdapter );
     }   
 
     /**
@@ -195,12 +196,14 @@ public class DefaultServer implements Server
             
         // Initialize the kernels
         for( KernelAdapter ka : channels ) {
-            ka.initialize();
+            if( ka != null )
+                ka.initialize();
         }
  
         // Start em up
         for( KernelAdapter ka : channels ) {
-            ka.start();
+            if( ka != null )
+                ka.start();
         }
         
         isRunning = true;
@@ -228,7 +231,8 @@ public class DefaultServer implements Server
         try {
             // Kill the adapters, they will kill the kernels
             for( KernelAdapter ka : channels ) {
-                ka.close();
+                if( ka != null )
+                    ka.close();
             }
             
             isRunning = false;
@@ -424,6 +428,9 @@ public class DefaultServer implements Server
             Connection c = connecting.remove(tempId);
             if( c == null ) {
                 c = new Connection(channels.size());
+                if( fastAdapter == null ) {
+                    c.setChannelCount++;
+                }
                 log.log( Level.FINE, "Registering client for endpoint, pass 1:{0}.", p );
             } else {
                 log.log( Level.FINE, "Refining client registration for endpoint:{0}.", p );
