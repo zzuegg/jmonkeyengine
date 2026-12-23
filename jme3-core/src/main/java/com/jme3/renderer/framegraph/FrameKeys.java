@@ -116,6 +116,13 @@ public final class FrameKeys {
      */
     public static final FrameKey<Light[]> SHADOW_LIGHTS = FrameKey.of("ShadowLights", Light[].class);
 
+    /**
+     * Light that bounces between surfaces. Replaces the diffuse light of light probes where
+     * it is known.
+     */
+    public static final FrameKey<IlluminationGrid> GLOBAL_ILLUMINATION =
+            FrameKey.of("GlobalIllumination", IlluminationGrid.class);
+
     private FrameKeys() {
     }
 }

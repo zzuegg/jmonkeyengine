@@ -11,6 +11,10 @@ MaterialDef Deferred Lighting {
         // Optional
         Texture2D AmbientOcclusion
         Texture2D ShadowMask
+        // Set by IlluminationGrid
+        Texture2D IlluminationMap
+        Texture2D IlluminationDistance
+        Vector4Array IlluminationData
 
         // Written by LightClusters
         Texture2D LightTexture -LINEAR
@@ -39,6 +43,7 @@ MaterialDef Deferred Lighting {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             AMBIENT_OCCLUSION : AmbientOcclusion
             SHADOW_MASK : ShadowMask
+            GLOBAL_ILLUMINATION : IlluminationMap
             LINEAR_CLUSTERS : LinearClusters
         }
     }

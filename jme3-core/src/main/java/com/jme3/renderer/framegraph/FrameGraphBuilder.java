@@ -178,7 +178,9 @@ public final class FrameGraphBuilder {
      * Creates a texture that keeps its contents until the graph changes its size or
      * format, or stops using it. Together with
      * {@link FramePass#onlyIf(java.util.function.BooleanSupplier)} this is for
-     * results that are expensive and rarely change, such as lookup tables.
+     * results that are expensive and rarely change, such as lookup tables. A pass can also
+     * {@link FramePass#modify(FrameTexture) change} a part of it in each frame, or read what
+     * an earlier frame has left. In the first frame, the contents are undefined then.
      *
      * @param name a name that is unique within the technique (not null)
      * @param desc the size and format (not null)

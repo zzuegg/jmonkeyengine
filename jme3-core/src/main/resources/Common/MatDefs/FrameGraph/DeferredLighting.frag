@@ -24,6 +24,10 @@ uniform sampler2D m_Depth;
     vec4 shadowMask;
 #endif
 
+#ifdef GLOBAL_ILLUMINATION
+    #import "Common/ShaderLib/GlobalIllumination.glsllib"
+#endif
+
 uniform sampler2D m_LightTexture;
 uniform sampler2D m_ClusterTexture;
 uniform sampler2D m_LightIndexTexture;
@@ -110,6 +114,25 @@ void main() {
                 surface);
     }
 
+    #ifdef GLOBAL_ILLUMINATION
+        vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);
+        vec3 bouncedLight = bounced.rgb * bounced.a * surface.diffuseColor * surface.ao;
+        // Light probes only light what the grid does not know, and keep their reflections.
+        surface.diffuseColor *= 1.0 - bounced.a;
+    #endif
     PBRLightingUtils_computeProbesContribution(surface);
+    #ifdef GLOBAL_ILLUMINATION
+        #if NB_PROBES >= 1
+            // Where less light arrives than at the light probe, there is less to reflect too.
+            vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+            #ifdef USE_AMBIENT_LIGHT
+                probeLight *= g_AmbientLightColor.rgb;
+            #endif
+            const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+            float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
+            surface.envLightContribution *= mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
+        #endif
+        surface.envLightContribution += bouncedLight;
+    #endif
     gl_FragColor = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
 }

@@ -208,8 +208,10 @@ final class GraphInstance {
             for (Access access : pass.accesses) {
                 boolean needsContents = access.load == null || access.load == LoadOp.LOAD;
                 Kind kind = access.texture.kind;
-                if (needsContents && !written.contains(access.texture)
-                        && (kind == Kind.TRANSIENT || kind == Kind.HISTORY_CURRENT)) {
+                // A persistent texture still has what an earlier frame has written.
+                boolean startsEmpty = kind == Kind.TRANSIENT
+                        || kind == Kind.HISTORY_CURRENT && access.texture.history.previous != null;
+                if (needsContents && startsEmpty && !written.contains(access.texture)) {
                     throw pass.error("uses '" + access.texture + "', which no earlier pass has written");
                 }
                 if (access.usage == Usage.COLOR_TARGET) {

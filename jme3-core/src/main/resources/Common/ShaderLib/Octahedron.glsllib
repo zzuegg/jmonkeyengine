@@ -1,0 +1,58 @@
+#ifndef __OCTAHEDRON_LIB__
+#define __OCTAHEDRON_LIB__
+
+/*
+ * Maps all directions to a square. The upper half of the sphere (z >= 0) fills the
+ * diamond in the middle, the lower half the corners.
+ */
+
+vec2 Octahedron_signs(vec2 v) {
+    return vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+}
+
+/** Returns the place of a direction, from 0 to 1. The direction can have any length. */
+vec2 Octahedron_encode(vec3 direction) {
+    vec3 n = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+    vec2 p = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * Octahedron_signs(n.xy);
+    return p * 0.5 + 0.5;
+}
+
+/** Returns the point on the octahedron, which is not normalized. */
+vec3 Octahedron_decodePoint(vec2 place) {
+    vec2 p = place * 2.0 - 1.0;
+    vec3 n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+    if (n.z < 0.0) {
+        n.xy = (1.0 - abs(n.yx)) * Octahedron_signs(n.xy);
+    }
+    return n;
+}
+
+vec3 Octahedron_decode(vec2 place) {
+    return normalize(Octahedron_decodePoint(place));
+}
+
+/**
+ * Returns how much of the sphere a place covers, compared to other places. For the point
+ * of Octahedron_decodePoint.
+ */
+float Octahedron_solidAngle(vec3 point) {
+    float d = dot(point, point);
+    return 1.0 / (d * sqrt(d));
+}
+
+/**
+ * Returns the place inside of the square that continues it beyond its border. Fills the
+ * texels around a tile, so that filtering does not show the edges.
+ */
+vec2 Octahedron_wrap(vec2 place) {
+    vec2 p = place * 2.0 - 1.0;
+    if (abs(p.x) > 1.0) {
+        p = vec2(sign(p.x) * 2.0 - p.x, -p.y);
+    }
+    if (abs(p.y) > 1.0) {
+        p = vec2(-p.x, sign(p.y) * 2.0 - p.y);
+    }
+    return p * 0.5 + 0.5;
+}
+
+#endif

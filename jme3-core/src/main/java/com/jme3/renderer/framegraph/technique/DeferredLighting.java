@@ -46,6 +46,7 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
+import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
@@ -132,6 +133,10 @@ public class DeferredLighting extends RenderTechnique {
         FrameTexture occlusion = builder.find(FrameKeys.AMBIENT_OCCLUSION);
         if (occlusion != null) {
             pass.texture("AmbientOcclusion", occlusion);
+        }
+        IlluminationGrid illumination = builder.find(FrameKeys.GLOBAL_ILLUMINATION);
+        if (illumination != null) {
+            illumination.bind(pass);
         }
         FrameTexture shadowMask = builder.find(FrameKeys.SHADOW_MASK);
         Light[] shadowLights = shadowMask == null ? null : builder.get(FrameKeys.SHADOW_LIGHTS);
