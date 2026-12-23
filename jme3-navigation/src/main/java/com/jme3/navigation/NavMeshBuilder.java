@@ -37,6 +37,7 @@ import com.jme3.scene.Spatial;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.recast4j.detour.MeshData;
@@ -71,7 +72,9 @@ public class NavMeshBuilder {
     }
 
     /**
-     * Adds a scene as it is now: later changes have no effect. Everything made of triangles
+     * Adds a scene as it is now: later changes have no effect, except for a
+     * {@link com.jme3.terrain.streaming.StreamingTerrain}, whose heights are read while building.
+     * Don't edit them meanwhile. Everything made of triangles
      * counts, also if it is invisible, except for animated characters, particles, the sky and the
      * GUI. Use {@link NavArea#set(Spatial, int)} to leave out other objects, or to make some that
      * nobody can walk on.
@@ -81,7 +84,10 @@ public class NavMeshBuilder {
      * @param scene the scene, including terrains of any kind (not null, unaffected)
      */
     public void addScene(Spatial scene) {
-        sources.add(new SceneSource(scene));
+        SceneSource source = new SceneSource(scene);
+        if (!source.isEmpty()) {
+            sources.add(source);
+        }
     }
 
     /**
@@ -110,8 +116,8 @@ public class NavMeshBuilder {
     }
 
     /**
-     * Adds a jump, ladder or other connection. An end that is too far away from the navigation
-     * mesh isn't connected, see {@link NavMesh#isConnected(NavLink)}.
+     * Adds a jump, ladder or other connection. If one of its ends is too far away from the
+     * navigation mesh, it isn't used, see {@link NavMesh#isConnected(NavLink)}.
      *
      * @param link the link to add (not null, alias created)
      */
@@ -162,22 +168,38 @@ public class NavMeshBuilder {
         }
 
         NavMeshSettings meshSettings = settings.clone();
-        meshSettings.setMaxTiles(Math.max(settings.getMaxTiles(), width * depth));
+        meshSettings.setMaxTiles(Math.max(settings.getMaxTiles(), width * depth + links.size()));
         NavMesh navMesh = new NavMesh(meshSettings);
-        for (NavLink link : links) {
-            navMesh.registerLink(link);
-        }
         TileBuilder builder = new TileBuilder(settings);
-        List<NavMesh.LinkEntry> entries = navMesh.getLinkEntries();
         MeshData[] tiles = new MeshData[width * depth];
-        IntStream.range(0, tiles.length).parallel().forEach(i -> {
+        // Close to each other in the world means close to each other in time, so that sources
+        // don't have to load the same things again and again.
+        int[] order = IntStream.range(0, tiles.length).boxed()
+                .sorted(Comparator.comparingLong(i -> interleave(i % width) | interleave(i / width) << 1))
+                .mapToInt(Integer::intValue).toArray();
+        IntStream.range(0, tiles.length).parallel().forEach(n -> {
+            int i = order[n];
             try {
-                tiles[i] = builder.build(minX + i % width, minZ + i / width, sources, volumes, entries);
+                tiles[i] = builder.build(minX + i % width, minZ + i / width, sources, volumes);
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
         });
         navMesh.setTiles(tiles);
+        for (NavLink link : links) {
+            navMesh.addLink(link);
+        }
         return navMesh;
+    }
+
+    /**
+     * Moves each bit of a number to twice its position.
+     */
+    private static long interleave(int number) {
+        long result = 0L;
+        for (int bit = 0; bit < 31; ++bit) {
+            result |= (long) (number >> bit & 1) << 2 * bit;
+        }
+        return result;
     }
 }

@@ -223,7 +223,7 @@ public class TestNavMesh extends SimpleApplication implements ActionListener {
                 }
                 break;
             case "ladder":
-                navMesh.setLinkEnabled(ladder, !ladder.isEnabled());
+                navMesh.setLinkEnabled(ladder, !navMesh.isLinkEnabled(ladder));
                 break;
             default:
                 Vector3f origin = cam.getWorldCoordinates(inputManager.getCursorPosition(), 0f);

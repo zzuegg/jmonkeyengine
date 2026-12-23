@@ -56,11 +56,13 @@ import org.recast4j.detour.FindNearestPolyResult;
 import org.recast4j.detour.FindRandomPointResult;
 import org.recast4j.detour.Link;
 import org.recast4j.detour.MeshData;
+import org.recast4j.detour.MeshHeader;
 import org.recast4j.detour.MeshTile;
 import org.recast4j.detour.NavMeshParams;
 import org.recast4j.detour.NavMeshQuery;
 import org.recast4j.detour.OffMeshConnection;
 import org.recast4j.detour.Poly;
+import org.recast4j.detour.PolyDetail;
 import org.recast4j.detour.QueryFilter;
 import org.recast4j.detour.RaycastHit;
 import org.recast4j.detour.Result;
@@ -80,21 +82,89 @@ public class NavMesh implements Savable {
     private static final int NO_LINK = org.recast4j.detour.NavMesh.DT_NULL_LINK;
 
     /**
-     * A link and what the navigation mesh knows about it.
+     * A link and how it is connected. It has a polygon in a tile of its own, on a layer above the
+     * ground. So links can be added and removed without building the ground again, and may be
+     * longer than a tile.
      */
-    static final class LinkEntry {
+    private static final class LinkEntry {
         final NavLink link;
-        /** Finds the link again in the data of a tile. */
+        /** Also the layer of the tile, above the ground, which is layer 0. */
         final int id;
-        /** The connection that Detour can't make, because the ends are too far apart. */
-        private MeshTile farStart;
-        private MeshTile farEnd;
-        private int farPoly;
-        private long farRef;
+        boolean enabled = true;
+        /** Null if the polygon doesn't exist yet. */
+        MeshTile tile;
+        /** The polygons that it connects, or 0 if it isn't connected. */
+        long startRef;
+        long endRef;
+        MeshTile startTile;
+        MeshTile endTile;
 
         LinkEntry(NavLink link, int id) {
             this.link = link;
             this.id = id;
+        }
+    }
+
+    /**
+     * The areas of the polygons of a tile, for choosing random points.
+     */
+    private static final class TileSurface {
+        final float[] sizes;
+        final float total;
+
+        TileSurface(MeshData data) {
+            sizes = new float[data.header.polyCount];
+            float sum = 0f;
+            for (int i = 0; i < sizes.length; ++i) {
+                Poly polygon = data.polys[i];
+                for (int k = 2; k < polygon.vertCount; ++k) {
+                    sizes[i] += triangleSize(data, polygon, k);
+                }
+                sum += sizes[i];
+            }
+            total = sum;
+        }
+
+        /** The triangle of the first corner, corner k - 1 and corner k, seen from above. */
+        static float triangleSize(MeshData data, Poly polygon, int k) {
+            int a = polygon.verts[0] * 3;
+            int b = polygon.verts[k - 1] * 3;
+            int c = polygon.verts[k] * 3;
+            float[] v = data.verts;
+            return Math.abs((v[b] - v[a]) * (v[c + 2] - v[a + 2])
+                    - (v[b + 2] - v[a + 2]) * (v[c] - v[a])) / 2f;
+        }
+    }
+
+    /**
+     * A query that also works for huge distances.
+     */
+    private static final class Query extends NavMeshQuery {
+        Query(org.recast4j.detour.NavMesh mesh) {
+            super(mesh);
+        }
+
+        @Override
+        public List<MeshTile> queryTiles(float[] center, float[] halfExtents) {
+            org.recast4j.detour.NavMesh mesh = getAttachedNavMesh();
+            double columns = 2.0 * halfExtents[0] / mesh.getParams().tileWidth + 1.0;
+            double rows = 2.0 * halfExtents[2] / mesh.getParams().tileHeight + 1.0;
+            if (columns * rows <= mesh.getMaxTiles()) {
+                return super.queryTiles(center, halfExtents);
+            }
+            // Fewer tiles than places where one could be
+            List<MeshTile> result = new ArrayList<>();
+            for (int i = 0; i < mesh.getMaxTiles(); ++i) {
+                MeshTile tile = mesh.getTile(i);
+                if (tile.data != null && tile.data.header != null
+                        && tile.data.header.bmin[0] <= center[0] + halfExtents[0]
+                        && tile.data.header.bmax[0] >= center[0] - halfExtents[0]
+                        && tile.data.header.bmin[2] <= center[2] + halfExtents[2]
+                        && tile.data.header.bmax[2] >= center[2] - halfExtents[2]) {
+                    result.add(tile);
+                }
+            }
+            return result;
         }
     }
 
@@ -103,6 +173,7 @@ public class NavMesh implements Savable {
     private final ConcurrentLinkedQueue<NavMeshQuery> queries = new ConcurrentLinkedQueue<>();
     private final Map<Integer, LinkEntry> links = new LinkedHashMap<>();
     private final Map<NavLink, LinkEntry> entries = new IdentityHashMap<>();
+    private final Map<MeshData, TileSurface> surfaces = new IdentityHashMap<>();
     private org.recast4j.detour.NavMesh mesh;
     private int nextLinkId = 1;
     private volatile int version;
@@ -165,14 +236,14 @@ public class NavMesh implements Savable {
      * @return true if it has no polygons
      */
     public boolean isEmpty() {
-        return read(query -> mesh.getTileCount() == 0);
+        return read(query -> surfaces.isEmpty());
     }
 
     /**
      * Returns the point on the navigation mesh that is closest to a position.
      *
      * @param position the position in world space (not null, unaffected)
-     * @param maxDistance how far away the point may be (&gt;0)
+     * @param maxDistance how far away the point may be (&gt;0). It may be infinite.
      * @return a new vector in world space, or null if there is none
      */
     public Vector3f findNearest(Vector3f position, float maxDistance) {
@@ -183,7 +254,7 @@ public class NavMesh implements Savable {
      * Returns the point in the allowed areas that is closest to a position.
      *
      * @param position the position in world space (not null, unaffected)
-     * @param maxDistance how far away the point may be (&gt;0)
+     * @param maxDistance how far away the point may be (&gt;0). It may be infinite.
      * @param filter the areas to look at, or null for all
      * @return a new vector in world space, or null if there is none
      */
@@ -234,7 +305,11 @@ public class NavMesh implements Savable {
             return null;
         }
 
-        List<Long> polygons = found.result;
+        List<Long> polygons = new ArrayList<>(found.result);
+        // Without a complete path, the search may have stopped in the middle of a link.
+        while (polygons.size() > 1 && isLink(polygons.get(polygons.size() - 1))) {
+            polygons.remove(polygons.size() - 1);
+        }
         long last = polygons.get(polygons.size() - 1);
         boolean complete = last == to.getNearestRef();
         float[] end = to.getNearestPos();
@@ -310,10 +385,80 @@ public class NavMesh implements Savable {
      * @return a new vector in world space, or null if there is nowhere to walk
      */
     public Vector3f findRandomPoint(NavFilter filter) {
-        Result<FindRandomPointResult> result = read(query -> mesh.getTileCount() == 0 ? null
-                : query.findRandomPoint(detourFilter(filter), RandomNumbers.INSTANCE));
-        return result == null || result.failed() ? null
-                : NavFilter.toVector(result.result.getRandomPt());
+        return read(query -> {
+            QueryFilter detourFilter = detourFilter(filter);
+            // Choose the tile first, and then the polygon, both by their size
+            MeshTile chosen = null;
+            float sum = 0f;
+            for (int i = 0; i < mesh.getMaxTiles(); ++i) {
+                MeshTile tile = mesh.getTile(i);
+                TileSurface surface = tile.data == null ? null : surfaces.get(tile.data);
+                if (surface != null) {
+                    float size = filter == null ? surface.total
+                            : getAllowedSize(tile, surface, detourFilter);
+                    sum += size;
+                    if (size > 0f && FastMath.nextRandomFloat() * sum <= size) {
+                        chosen = tile;
+                    }
+                }
+            }
+            if (chosen == null) {
+                return null;
+            }
+            TileSurface surface = surfaces.get(chosen.data);
+            int polygon = -1;
+            sum = 0f;
+            for (int i = 0; i < surface.sizes.length; ++i) {
+                if (surface.sizes[i] > 0f && detourFilter.passFilter(
+                        mesh.getPolyRefBase(chosen) | i, chosen, chosen.data.polys[i])) {
+                    sum += surface.sizes[i];
+                    if (FastMath.nextRandomFloat() * sum <= surface.sizes[i]) {
+                        polygon = i;
+                    }
+                }
+            }
+            return polygon < 0 ? null : getRandomPoint(query, chosen, polygon);
+        });
+    }
+
+    private float getAllowedSize(MeshTile tile, TileSurface surface, QueryFilter filter) {
+        float sum = 0f;
+        long base = mesh.getPolyRefBase(tile);
+        for (int i = 0; i < surface.sizes.length; ++i) {
+            if (filter.passFilter(base | i, tile, tile.data.polys[i])) {
+                sum += surface.sizes[i];
+            }
+        }
+        return sum;
+    }
+
+    private Vector3f getRandomPoint(NavMeshQuery query, MeshTile tile, int index) {
+        Poly polygon = tile.data.polys[index];
+        int triangle = 2;
+        float sum = 0f;
+        for (int k = 2; k < polygon.vertCount; ++k) {
+            float size = TileSurface.triangleSize(tile.data, polygon, k);
+            sum += size;
+            if (FastMath.nextRandomFloat() * sum <= size) {
+                triangle = k;
+            }
+        }
+        float u = FastMath.nextRandomFloat();
+        float v = FastMath.nextRandomFloat();
+        if (u + v > 1f) {
+            u = 1f - u;
+            v = 1f - v;
+        }
+        float[] point = new float[3];
+        for (int axis = 0; axis < 3; ++axis) {
+            float a = tile.data.verts[polygon.verts[0] * 3 + axis];
+            float b = tile.data.verts[polygon.verts[triangle - 1] * 3 + axis];
+            float c = tile.data.verts[polygon.verts[triangle] * 3 + axis];
+            point[axis] = a + (b - a) * u + (c - a) * v;
+        }
+        Result<ClosestPointOnPolyResult> ground =
+                query.closestPointOnPoly(mesh.getPolyRefBase(tile) | index, point);
+        return NavFilter.toVector(ground.failed() ? point : ground.result.getClosest());
     }
 
     /**
@@ -341,27 +486,53 @@ public class NavMesh implements Savable {
     }
 
     /**
+     * Adds a jump, ladder or other connection. It can be used at once.
+     *
+     * @param link the link to add (not null, alias created)
+     */
+    public void addLink(NavLink link) {
+        write(() -> addLink(link, true));
+    }
+
+    private void addLink(NavLink link, boolean enabled) {
+        if (!entries.containsKey(link)) {
+            checkSpace();
+            LinkEntry entry = new LinkEntry(link, nextLinkId++);
+            entry.enabled = enabled;
+            links.put(entry.id, entry);
+            entries.put(link, entry);
+            createPolygon(entry);
+            connect(entry);
+        }
+    }
+
+    /**
+     * Removes a link. It does nothing if there is no such link.
+     *
+     * @param link the link to remove
+     */
+    public void removeLink(NavLink link) {
+        write(() -> {
+            LinkEntry entry = entries.remove(link);
+            if (entry != null) {
+                links.remove(entry.id);
+                disconnect(entry);
+                mesh.removeTile(mesh.getTileRef(entry.tile));
+            }
+        });
+    }
+
+    /**
      * Returns whether both ends of a link are close enough to the navigation mesh. Otherwise, no
      * path uses the link.
      *
-     * @param link the link to look at (not null)
+     * @param link the link to look at
      * @return true if it is connected
      */
     public boolean isConnected(NavLink link) {
         return read(query -> {
             LinkEntry entry = entries.get(link);
-            MeshTile tile = entry == null ? null : getStartTile(entry);
-            OffMeshConnection connection = tile == null ? null : getConnection(tile, entry);
-            if (connection == null) {
-                return false;
-            }
-            boolean start = false;
-            boolean end = false;
-            for (int i = tile.polyLinks[connection.poly]; i != NO_LINK; i = tile.links.get(i).next) {
-                start |= tile.links.get(i).edge == 0;
-                end |= tile.links.get(i).edge == 1;
-            }
-            return start && end;
+            return entry != null && entry.startRef != 0L;
         });
     }
 
@@ -377,30 +548,37 @@ public class NavMesh implements Savable {
             if (entry == null) {
                 throw new IllegalArgumentException("The navigation mesh doesn't have this link");
             }
-            link.setEnabled(enabled);
-            MeshTile tile = getStartTile(entry);
-            OffMeshConnection connection = tile == null ? null : getConnection(tile, entry);
-            if (connection != null) {
-                tile.data.polys[connection.poly].flags = NavFilter.flags(enabled);
-            }
+            entry.enabled = enabled;
+            entry.tile.data.polys[0].flags = NavFilter.flags(enabled);
         });
     }
 
     /**
-     * Returns the links, including those that aren't connected.
+     * Returns whether a link is open.
+     *
+     * @param link the link to look at
+     * @return true if it is open, false if it was closed or doesn't belong to this navigation mesh
+     */
+    public boolean isLinkEnabled(NavLink link) {
+        return read(query -> {
+            LinkEntry entry = entries.get(link);
+            return entry != null && entry.enabled;
+        });
+    }
+
+    /**
+     * Returns the links, including those that are closed or not connected.
      *
      * @return a new list of the original links
      */
     public List<NavLink> getLinks() {
-        return read(query -> new ArrayList<>(entries.isEmpty() ? new ArrayList<>() : linkList()));
-    }
-
-    private List<NavLink> linkList() {
-        List<NavLink> result = new ArrayList<>();
-        for (LinkEntry entry : links.values()) {
-            result.add(entry.link);
-        }
-        return result;
+        return read(query -> {
+            List<NavLink> result = new ArrayList<>();
+            for (LinkEntry entry : links.values()) {
+                result.add(entry.link);
+            }
+            return result;
+        });
     }
 
     // For the builder, the view and agents
@@ -413,7 +591,7 @@ public class NavMesh implements Savable {
         try {
             NavMeshQuery query = queries.poll();
             if (query == null) {
-                query = new NavMeshQuery(mesh);
+                query = new Query(mesh);
             }
             T result = task.apply(query);
             queries.add(query); // not after an exception, when its state is unknown
@@ -446,8 +624,9 @@ public class NavMesh implements Savable {
 
     static FindNearestPolyResult findNearest(NavMeshQuery query, Vector3f position,
             float maxDistance, QueryFilter filter) {
+        float extent = Math.min(maxDistance, 1e9f); // Detour rejects infinite ones
         Result<FindNearestPolyResult> result = query.findNearestPoly(NavFilter.toArray(position),
-                new float[] {maxDistance, maxDistance, maxDistance}, filter);
+                new float[] {extent, extent, extent}, filter);
         if (result.failed() || result.result.getNearestRef() == 0L) {
             return null;
         }
@@ -459,38 +638,28 @@ public class NavMesh implements Savable {
         return (filter == null ? ALL : filter).getDetourFilter();
     }
 
-    LinkEntry registerLink(NavLink link) {
-        LinkEntry entry = entries.get(link);
-        if (entry == null) {
-            entry = new LinkEntry(link, nextLinkId++);
-            links.put(entry.id, entry);
-            entries.put(link, entry);
-        }
-        return entry;
-    }
-
-    List<LinkEntry> getLinkEntries() {
-        return new ArrayList<>(links.values());
+    private boolean isLink(long polygonRef) {
+        return mesh.getTile(org.recast4j.detour.NavMesh.decodePolyIdTile(polygonRef))
+                .data.header.layer != 0;
     }
 
     /**
-     * Returns the link that belongs to a polygon of Detour. Needs the read lock.
+     * Returns the link that belongs to a polygon of Detour, or null for the ground. Needs the read
+     * lock.
      */
     NavLink getLink(long polygonRef) {
-        MeshTile tile = mesh.getTile(org.recast4j.detour.NavMesh.decodePolyIdTile(polygonRef));
-        int polygon = (int) (polygonRef - mesh.getPolyRefBase(tile));
-        int index = polygon - tile.data.header.offMeshBase;
-        LinkEntry entry = links.get(tile.data.offMeshCons[index].userId);
+        LinkEntry entry = links.get(mesh.getTile(
+                org.recast4j.detour.NavMesh.decodePolyIdTile(polygonRef)).data.header.layer);
         return entry == null ? null : entry.link;
     }
 
     /**
-     * Calls a function for each tile. Needs the read lock.
+     * Calls a function for each tile of the ground. Needs the read lock.
      */
     void forEachTile(Consumer<MeshData> consumer) {
         for (int i = 0; i < mesh.getMaxTiles(); ++i) {
             MeshData data = mesh.getTile(i).data;
-            if (data != null && data.header != null) {
+            if (data != null && data.header != null && data.header.layer == 0) {
                 consumer.accept(data);
             }
         }
@@ -508,7 +677,9 @@ public class NavMesh implements Savable {
                     replaceTile(data.header.x, data.header.y, data);
                 }
             }
-            connectFarLinks();
+            for (LinkEntry entry : links.values()) {
+                connect(entry);
+            }
         });
     }
 
@@ -520,8 +691,20 @@ public class NavMesh implements Savable {
     void setTile(int x, int z, MeshData data) {
         write(() -> {
             replaceTile(x, z, data);
-            connectFarLinks();
+            for (LinkEntry entry : links.values()) {
+                if (entry.startRef == 0L && (isNear(entry, entry.link.getStart(), x, z)
+                        || isNear(entry, entry.link.getEnd(), x, z))) {
+                    connect(entry);
+                }
+            }
         });
+    }
+
+    private void checkSpace() {
+        if (mesh.getTileCount() >= mesh.getMaxTiles()) {
+            throw new IllegalStateException("The navigation mesh is full. "
+                    + "Raise NavMeshSettings.setMaxTiles, which is " + mesh.getMaxTiles());
+        }
     }
 
     private void replaceTile(int x, int z, MeshData data) {
@@ -529,107 +712,156 @@ public class NavMesh implements Savable {
         if (ref != 0L) {
             MeshTile tile = mesh.getTileByRef(ref);
             for (LinkEntry entry : links.values()) {
-                if (entry.farStart != null && (entry.farStart == tile || entry.farEnd == tile)) {
-                    disconnectFarLink(entry);
+                if (entry.startTile == tile || entry.endTile == tile) {
+                    disconnect(entry);
                 }
             }
+            surfaces.remove(tile.data);
             mesh.removeTile(ref);
         }
         if (data != null) {
-            if (mesh.getTileCount() >= mesh.getMaxTiles()) {
-                throw new IllegalStateException("The navigation mesh is full. "
-                        + "Raise NavMeshSettings.setMaxTiles, which is " + mesh.getMaxTiles());
-            }
+            checkSpace();
             mesh.addTile(data, 0, 0L);
+            surfaces.put(data, new TileSurface(data));
         }
     }
 
-    // Detour only connects links that end in the same tile or in one next to it.
-
-    private int tileIndex(float coordinate) {
-        return (int) Math.floor(coordinate / settings.getTileSize());
+    private float getRadius(LinkEntry entry) {
+        float radius = entry.link.getRadius();
+        return radius > 0f ? radius : settings.getAgentRadius() * 2f;
     }
 
-    private MeshTile getStartTile(LinkEntry entry) {
+    private boolean isNear(LinkEntry entry, Vector3f position, int tileX, int tileZ) {
+        float size = settings.getTileSize();
+        float radius = getRadius(entry);
+        return position.x >= tileX * size - radius && position.x <= (tileX + 1) * size + radius
+                && position.z >= tileZ * size - radius && position.z <= (tileZ + 1) * size + radius;
+    }
+
+    /**
+     * Creates the tile with the polygon of a link. Detour doesn't connect it, because it only can
+     * do that for ends in neighboring tiles, so the tile doesn't say that it has a connection.
+     */
+    private void createPolygon(LinkEntry entry) {
         Vector3f start = entry.link.getStart();
-        List<MeshTile> tiles = mesh.getTilesAt(tileIndex(start.x), tileIndex(start.z));
-        return tiles.isEmpty() ? null : tiles.get(0);
-    }
-
-    private static OffMeshConnection getConnection(MeshTile tile, LinkEntry entry) {
-        for (OffMeshConnection connection : tile.data.offMeshCons) {
-            if (connection.userId == entry.id) {
-                return connection;
-            }
+        Vector3f end = entry.link.getEnd();
+        MeshHeader header = new MeshHeader();
+        header.magic = MeshHeader.DT_NAVMESH_MAGIC;
+        header.version = MeshHeader.DT_NAVMESH_VERSION;
+        header.x = (int) Math.floor(start.x / settings.getTileSize());
+        header.y = (int) Math.floor(start.z / settings.getTileSize());
+        header.layer = entry.id;
+        header.polyCount = 1;
+        header.vertCount = 2;
+        header.walkableHeight = settings.getAgentHeight();
+        header.walkableRadius = settings.getAgentRadius();
+        header.walkableClimb = settings.getMaxClimb();
+        for (int axis = 0; axis < 3; ++axis) {
+            header.bmin[axis] = Math.min(start.get(axis), end.get(axis));
+            header.bmax[axis] = Math.max(start.get(axis), end.get(axis));
         }
-        return null;
+        Poly polygon = new Poly(0, TileBuilder.MAX_CORNERS);
+        polygon.vertCount = 2;
+        polygon.verts[1] = 1;
+        polygon.flags = NavFilter.flags(entry.enabled);
+        polygon.setArea(entry.link.getArea());
+        polygon.setType(Poly.DT_POLYTYPE_OFFMESH_CONNECTION);
+        MeshData data = new MeshData();
+        data.header = header;
+        data.polys = new Poly[] {polygon};
+        data.verts = new float[] {start.x, start.y, start.z, end.x, end.y, end.z};
+        data.detailMeshes = new PolyDetail[0];
+        data.detailVerts = new float[0];
+        data.detailTris = new int[0];
+        data.offMeshCons = new OffMeshConnection[0];
+        entry.tile = mesh.getTileByRef(mesh.addTile(data, 0, 0L));
     }
 
-    private void connectFarLinks() {
-        for (LinkEntry entry : links.values()) {
-            Vector3f start = entry.link.getStart();
-            Vector3f end = entry.link.getEnd();
-            if (entry.farStart != null || Math.abs(tileIndex(start.x) - tileIndex(end.x)) <= 1
-                    && Math.abs(tileIndex(start.z) - tileIndex(end.z)) <= 1) {
-                continue;
-            }
-            MeshTile tile = getStartTile(entry);
-            OffMeshConnection connection = tile == null ? null : getConnection(tile, entry);
-            if (connection == null || tile.polyLinks[connection.poly] == NO_LINK) {
-                continue; // The start isn't connected.
-            }
-            float[] extents = {connection.rad, settings.getMaxClimb(), connection.rad};
-            FindNearestPolyResult nearest = new NavMeshQuery(mesh).findNearestPoly(
-                    NavFilter.toArray(end), extents, ALL.getDetourFilter()).result;
-            if (nearest == null || nearest.getNearestRef() == 0L) {
-                continue;
-            }
-            float[] landing = nearest.getNearestPos();
-            float x = landing[0] - end.x;
-            float z = landing[2] - end.z;
-            if (x * x + z * z > connection.rad * connection.rad) {
-                continue;
-            }
+    /**
+     * Connects both ends of a link to the ground, if there is any.
+     */
+    private void connect(LinkEntry entry) {
+        if (entry.startRef != 0L) {
+            return;
+        }
+        float[] start = NavFilter.toArray(entry.link.getStart());
+        float[] end = NavFilter.toArray(entry.link.getEnd());
+        long startRef = findGround(entry, start);
+        long endRef = startRef == 0L ? 0L : findGround(entry, end);
+        if (endRef == 0L) {
+            return;
+        }
+        System.arraycopy(start, 0, entry.tile.data.verts, 0, 3);
+        System.arraycopy(end, 0, entry.tile.data.verts, 3, 3);
+        entry.startRef = startRef;
+        entry.endRef = endRef;
+        entry.startTile = mesh.getTile(org.recast4j.detour.NavMesh.decodePolyIdTile(startRef));
+        entry.endTile = mesh.getTile(org.recast4j.detour.NavMesh.decodePolyIdTile(endRef));
 
-            long ref = nearest.getNearestRef();
-            MeshTile endTile = mesh.getTile(org.recast4j.detour.NavMesh.decodePolyIdTile(ref));
-            Poly polygon = tile.data.polys[connection.poly];
-            System.arraycopy(landing, 0, tile.data.verts, polygon.verts[1] * 3, 3);
-            entry.farStart = tile;
-            entry.farEnd = endTile;
-            entry.farPoly = connection.poly;
-            entry.farRef = ref;
-            addDetourLink(tile, connection.poly, ref, 1);
-            if (entry.link.isTwoWay()) {
-                addDetourLink(endTile, (int) (ref - mesh.getPolyRefBase(endTile)),
-                        mesh.getPolyRefBase(tile) | connection.poly, 0xff);
-            }
+        long ref = mesh.getPolyRefBase(entry.tile);
+        addDetourLink(entry.tile, ref, startRef, 0);
+        addDetourLink(entry.tile, ref, endRef, 1);
+        addDetourLink(entry.startTile, startRef, ref, 0xff);
+        if (entry.link.isTwoWay() && endRef != startRef) {
+            addDetourLink(entry.endTile, endRef, ref, 0xff);
         }
     }
 
-    private void disconnectFarLink(LinkEntry entry) {
-        removeDetourLink(entry.farStart, entry.farPoly, entry.farRef);
-        removeDetourLink(entry.farEnd,
-                (int) (entry.farRef - mesh.getPolyRefBase(entry.farEnd)),
-                mesh.getPolyRefBase(entry.farStart) | entry.farPoly);
-        entry.farStart = null;
-        entry.farEnd = null;
+    /**
+     * Moves the end of a link to the ground.
+     *
+     * @param position the position (modified)
+     * @return the polygon, or 0 if there is no ground
+     */
+    private long findGround(LinkEntry entry, float[] position) {
+        float radius = getRadius(entry);
+        float height = Math.max(settings.getAgentHeight(), settings.getMaxClimb());
+        FindNearestPolyResult nearest = new Query(mesh).findNearestPoly(position,
+                new float[] {radius, height, radius}, ALL.getDetourFilter()).result;
+        if (nearest == null || nearest.getNearestRef() == 0L) {
+            return 0L;
+        }
+        float[] ground = nearest.getNearestPos();
+        float x = ground[0] - position[0];
+        float y = ground[1] - position[1];
+        float z = ground[2] - position[2];
+        if (x * x + z * z > radius * radius || Math.abs(y) > height) {
+            return 0L;
+        }
+        System.arraycopy(ground, 0, position, 0, 3);
+        return nearest.getNearestRef();
     }
 
-    private static void addDetourLink(MeshTile tile, int polygon, long ref, int edge) {
+    private void disconnect(LinkEntry entry) {
+        if (entry.startRef != 0L) {
+            long ref = mesh.getPolyRefBase(entry.tile);
+            removeDetourLink(entry.startTile, entry.startRef, ref);
+            removeDetourLink(entry.endTile, entry.endRef, ref);
+            entry.tile.polyLinks[0] = NO_LINK;
+            entry.tile.links.clear(); // Nothing else uses this tile
+            entry.startRef = 0L;
+            entry.endRef = 0L;
+            entry.startTile = null;
+            entry.endTile = null;
+        }
+    }
+
+    private void addDetourLink(MeshTile tile, long polygonRef, long targetRef, int edge) {
+        int polygon = (int) (polygonRef - mesh.getPolyRefBase(tile));
         Link link = new Link();
-        link.ref = ref;
+        link.ref = targetRef;
         link.edge = edge;
         link.next = tile.polyLinks[polygon];
         tile.links.add(link);
         tile.polyLinks[polygon] = tile.links.size() - 1;
     }
 
-    private static void removeDetourLink(MeshTile tile, int polygon, long ref) {
+    private void removeDetourLink(MeshTile tile, long polygonRef, long targetRef) {
+        int polygon = (int) (polygonRef - mesh.getPolyRefBase(tile));
         int previous = NO_LINK;
         for (int i = tile.polyLinks[polygon]; i != NO_LINK; i = tile.links.get(i).next) {
             Link link = tile.links.get(i);
-            if (link.ref == ref) {
+            if (link.ref == targetRef) {
                 if (previous == NO_LINK) {
                     tile.polyLinks[polygon] = link.next;
                 } else {
@@ -667,13 +899,15 @@ public class NavMesh implements Savable {
             out.write(settings, "settings", null);
             out.write(tiles.size(), "tileCount", 0);
             out.write(bytes.toByteArray(), "tiles", null);
-            int[] ids = new int[links.size()];
+            NavLink[] savedLinks = new NavLink[links.size()];
+            boolean[] enabled = new boolean[links.size()];
             int i = 0;
             for (LinkEntry entry : links.values()) {
-                ids[i++] = entry.id;
+                savedLinks[i] = entry.link;
+                enabled[i++] = entry.enabled;
             }
-            out.write(ids, "linkIds", null);
-            out.write(linkList().toArray(new NavLink[0]), "links", null);
+            out.write(savedLinks, "links", null);
+            out.write(enabled, "linksEnabled", null);
         } finally {
             lock.readLock().unlock();
         }
@@ -683,14 +917,6 @@ public class NavMesh implements Savable {
     public void read(JmeImporter im) throws IOException {
         InputCapsule in = im.getCapsule(this);
         initialize((NavMeshSettings) in.readSavable("settings", null));
-        int[] ids = in.readIntArray("linkIds", new int[0]);
-        Savable[] savedLinks = in.readSavableArray("links", new Savable[0]);
-        for (int i = 0; i < ids.length; ++i) {
-            LinkEntry entry = new LinkEntry((NavLink) savedLinks[i], ids[i]);
-            links.put(entry.id, entry);
-            entries.put(entry.link, entry);
-            nextLinkId = Math.max(nextLinkId, entry.id + 1);
-        }
         MeshData[] tiles = new MeshData[in.readInt("tileCount", 0)];
         ByteBuffer bytes = ByteBuffer.wrap(in.readByteArray("tiles", new byte[0]));
         bytes.order(ByteOrder.LITTLE_ENDIAN);
@@ -698,5 +924,12 @@ public class NavMesh implements Savable {
             tiles[i] = new MeshDataReader().read(bytes, TileBuilder.MAX_CORNERS);
         }
         setTiles(tiles);
+        Savable[] savedLinks = in.readSavableArray("links", new Savable[0]);
+        boolean[] enabled = in.readBooleanArray("linksEnabled", new boolean[0]);
+        write(() -> {
+            for (int i = 0; i < savedLinks.length; ++i) {
+                addLink((NavLink) savedLinks[i], enabled[i]);
+            }
+        });
     }
 }

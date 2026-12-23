@@ -52,7 +52,7 @@ public class NavMeshSettings implements Savable, Cloneable {
     private float cellHeight = 0f;
     private int tileCells = 64;
     private float minRegionSize = 1f;
-    private int maxTiles = 4096;
+    private int maxTiles = 8192;
 
     /**
      * Creates settings for a human in a world with meters as units.
@@ -250,10 +250,10 @@ public class NavMeshSettings implements Savable, Cloneable {
     }
 
     /**
-     * Sets how many tiles the navigation mesh can have at the same time. {@link NavMeshBuilder}
+     * Sets how many tiles and links the navigation mesh can have at the same time. {@link NavMeshBuilder}
      * raises it by itself if its world is larger.
      *
-     * @param maxTiles the number of tiles (&gt;0, default=4096)
+     * @param maxTiles the number of tiles (&gt;0, default=8192)
      */
     public void setMaxTiles(int maxTiles) {
         if (maxTiles < 1 || maxTiles > 1 << 22) {
@@ -291,7 +291,7 @@ public class NavMeshSettings implements Savable, Cloneable {
         out.write(cellHeight, "cellHeight", 0f);
         out.write(tileCells, "tileCells", 64);
         out.write(minRegionSize, "minRegionSize", 1f);
-        out.write(maxTiles, "maxTiles", 4096);
+        out.write(maxTiles, "maxTiles", 8192);
     }
 
     @Override
@@ -305,6 +305,6 @@ public class NavMeshSettings implements Savable, Cloneable {
         cellHeight = in.readFloat("cellHeight", 0f);
         tileCells = in.readInt("tileCells", 64);
         minRegionSize = in.readFloat("minRegionSize", 1f);
-        maxTiles = in.readInt("maxTiles", 4096);
+        maxTiles = in.readInt("maxTiles", 8192);
     }
 }

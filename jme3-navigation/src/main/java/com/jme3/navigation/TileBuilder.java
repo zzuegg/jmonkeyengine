@@ -100,11 +100,10 @@ final class TileBuilder {
     /**
      * Builds a tile.
      *
-     * @param links all links; those that start elsewhere are left out
      * @return the tile, or null if there is nowhere to walk
      */
     MeshData build(int tileX, int tileZ, List<? extends NavMeshSource> sources,
-            List<NavVolume> volumes, List<NavMesh.LinkEntry> links) throws IOException {
+            List<NavVolume> volumes) throws IOException {
         BoundingBox region = getRegion(tileX, tileZ);
         NavGeometry geometry = new NavGeometry(settings.getMaxSlope());
         for (NavMeshSource source : sources) {
@@ -125,16 +124,16 @@ final class TileBuilder {
         }
 
         try {
-            return build(tileX, tileZ, true, region, geometry, convexVolumes, links);
+            return build(tileX, tileZ, true, region, geometry, convexVolumes);
         } catch (IndexOutOfBoundsException exception) {
             // recast4j 1.5.11 fails for polygons where no detail can be found. Without details,
             // heights are less exact.
-            return build(tileX, tileZ, false, region, geometry, convexVolumes, links);
+            return build(tileX, tileZ, false, region, geometry, convexVolumes);
         }
     }
 
     private MeshData build(int tileX, int tileZ, boolean withDetail, BoundingBox region,
-            NavGeometry geometry, List<ConvexVolume> volumes, List<NavMesh.LinkEntry> links) {
+            NavGeometry geometry, List<ConvexVolume> volumes) {
         // Surfaces are rounded up to whole cells. With the half cell here and below, that becomes
         // rounding to the nearest one. Whole numbers of cells make neighbors agree on the steps.
         float cellHeight = settings.getCellHeight();
@@ -215,41 +214,6 @@ final class TileBuilder {
         params.buildBvTree = true;
         params.tileX = tileX;
         params.tileZ = tileZ;
-        addLinks(params, tileX, tileZ, links);
         return NavMeshBuilder.createNavMeshData(params);
-    }
-
-    private void addLinks(NavMeshDataCreateParams params, int tileX, int tileZ,
-            List<NavMesh.LinkEntry> links) {
-        float size = settings.getTileSize();
-        List<NavMesh.LinkEntry> used = new ArrayList<>();
-        for (NavMesh.LinkEntry entry : links) {
-            Vector3f start = entry.link.getStart();
-            if ((int) Math.floor(start.x / size) == tileX && (int) Math.floor(start.z / size) == tileZ) {
-                used.add(entry);
-            }
-        }
-        int count = used.size();
-        params.offMeshConCount = count;
-        params.offMeshConVerts = new float[count * 6];
-        params.offMeshConRad = new float[count];
-        params.offMeshConDir = new int[count];
-        params.offMeshConAreas = new int[count];
-        params.offMeshConFlags = new int[count];
-        params.offMeshConUserID = new int[count];
-        for (int i = 0; i < count; ++i) {
-            NavLink link = used.get(i).link;
-            Vector3f start = link.getStart();
-            Vector3f end = link.getEnd();
-            System.arraycopy(new float[] {start.x, start.y, start.z, end.x, end.y, end.z}, 0,
-                    params.offMeshConVerts, i * 6, 6);
-            params.offMeshConRad[i] = link.getRadius() > 0f ? link.getRadius()
-                    : settings.getAgentRadius() * 2f;
-            params.offMeshConDir[i] =
-                    link.isTwoWay() ? org.recast4j.detour.NavMesh.DT_OFFMESH_CON_BIDIR : 0;
-            params.offMeshConAreas[i] = link.getArea();
-            params.offMeshConFlags[i] = NavFilter.flags(link.isEnabled());
-            params.offMeshConUserID[i] = used.get(i).id;
-        }
     }
 }

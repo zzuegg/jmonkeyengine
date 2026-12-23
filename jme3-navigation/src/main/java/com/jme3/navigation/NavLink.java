@@ -45,7 +45,10 @@ import java.io.IOException;
  *
  * <pre>
  * NavLink jump = new NavLink("jump", new Vector3f(3f, 0f, 0f), new Vector3f(6f, 0f, 0f));
+ * builder.addLink(jump);
  * </pre>
+ *
+ * <p>Several navigation meshes can share a link. Each of them can open and close it.
  */
 public class NavLink implements Savable {
 
@@ -55,7 +58,6 @@ public class NavLink implements Savable {
     private float radius;
     private boolean twoWay = true;
     private int area = NavArea.GROUND;
-    private boolean enabled = true;
 
     /**
      * For serialization only. Do not use.
@@ -108,9 +110,10 @@ public class NavLink implements Savable {
     }
 
     /**
-     * Sets how far each end may be from the navigation mesh. Set it before the link is added.
+     * Sets how far beside the navigation mesh each end may be. It may also be above or below it, by
+     * up to the height of the characters. Set it before the link is added.
      *
-     * @param radius the distance in world units, or 0 for twice the radius of the characters
+     * @param radius the horizontal distance in world units, or 0 for twice the radius of the characters
      *     (default=0)
      */
     public void setRadius(float radius) {
@@ -121,9 +124,9 @@ public class NavLink implements Savable {
     }
 
     /**
-     * Returns how far each end may be from the navigation mesh.
+     * Returns how far beside the navigation mesh each end may be.
      *
-     * @return the distance in world units, or 0 for twice the radius of the characters
+     * @return the horizontal distance in world units, or 0 for twice the radius of the characters
      */
     public float getRadius() {
         return radius;
@@ -156,7 +159,7 @@ public class NavLink implements Savable {
      */
     public void setArea(int area) {
         if (area == NavArea.NOT_WALKABLE) {
-            throw new IllegalArgumentException("Use setEnabled(false) to close a link");
+            throw new IllegalArgumentException("Use NavMesh.setLinkEnabled to close a link");
         }
         this.area = NavArea.check(area);
     }
@@ -168,20 +171,6 @@ public class NavLink implements Savable {
      */
     public int getArea() {
         return area;
-    }
-
-    /**
-     * Returns whether the link can be used at the moment. To change it, use
-     * {@link NavMesh#setLinkEnabled(NavLink, boolean)}.
-     *
-     * @return true if it can be used
-     */
-    public boolean isEnabled() {
-        return enabled;
-    }
-
-    void setEnabled(boolean enabled) {
-        this.enabled = enabled;
     }
 
     @Override
@@ -198,7 +187,6 @@ public class NavLink implements Savable {
         out.write(radius, "radius", 0f);
         out.write(twoWay, "twoWay", true);
         out.write(area, "area", NavArea.GROUND);
-        out.write(enabled, "enabled", true);
     }
 
     @Override
@@ -210,6 +198,5 @@ public class NavLink implements Savable {
         radius = in.readFloat("radius", 0f);
         twoWay = in.readBoolean("twoWay", true);
         area = in.readInt("area", NavArea.GROUND);
-        enabled = in.readBoolean("enabled", true);
     }
 }

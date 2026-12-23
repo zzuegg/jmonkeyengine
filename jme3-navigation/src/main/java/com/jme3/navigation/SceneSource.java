@@ -32,6 +32,7 @@
 package com.jme3.navigation;
 
 import com.jme3.anim.SkinningControl;
+import com.jme3.animation.SkeletonControl;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.effect.ParticleEmitter;
 import com.jme3.math.Matrix4f;
@@ -60,7 +61,7 @@ import org.recast4j.recast.geom.ChunkyTriMesh;
 
 /**
  * A copy of the triangles of a scene, so that background threads can use them while the scene
- * changes. Create it on the thread that owns the scene.
+ * changes. Only streamed terrain is read later. Create it on the thread that owns the scene.
  */
 final class SceneSource implements NavMeshSource {
 
@@ -111,6 +112,7 @@ final class SceneSource implements NavMeshSource {
         Object ownArea = spatial.getUserData(NavArea.USER_DATA);
         Integer area = ownArea instanceof Integer ? (Integer) ownArea : inheritedArea;
         if (area == null && (spatial.getControl(SkinningControl.class) != null
+                || spatial.getControl(SkeletonControl.class) != null
                 || spatial instanceof ParticleEmitter)) {
             return; // characters and effects
         }

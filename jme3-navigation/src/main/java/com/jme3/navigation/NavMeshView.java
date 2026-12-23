@@ -272,7 +272,7 @@ public class NavMeshView extends Node {
     private Geometry createLinks() {
         Vertices lines = new Vertices();
         for (NavLink link : navMesh.getLinks()) {
-            boolean usable = link.isEnabled() && navMesh.isConnected(link);
+            boolean usable = navMesh.isLinkEnabled(link) && navMesh.isConnected(link);
             ColorRGBA color = usable ? getColor(link.getArea() + 4) : CLOSED;
             Vector3f start = link.getStart();
             Vector3f end = link.getEnd();

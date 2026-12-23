@@ -122,6 +122,8 @@ if (!navMesh.isConnected(ladder)) {
 navMesh.setLinkEnabled(ladder, false); // pull it up, at any time
 ```
 
+Links can also be added and removed later, with `NavMesh.addLink` and `NavMesh.removeLink`.
+
 `Waypoint.getLink()` tells which corners of a path start a link. `setTwoWay(false)` is for a
 jump that can't be done back. In a `NavMeshView`, closed and unconnected links are red.
 

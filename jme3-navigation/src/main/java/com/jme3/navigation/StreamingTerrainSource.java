@@ -39,6 +39,8 @@ import com.jme3.terrain.streaming.TerrainTileSource;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * The ground of a streamed terrain, with full detail everywhere. It doesn't depend on which parts
@@ -46,8 +48,8 @@ import java.util.Map;
  */
 final class StreamingTerrainSource implements NavMeshSource {
 
-    /** Navigation tiles are usually smaller than terrain tiles, so many use the same one. */
-    private static final int CACHE_SIZE = 32;
+    /** How many heights to keep, because navigation tiles next to each other need the same ones. */
+    private static final int CACHED_HEIGHTS = 4 << 20;
 
     private final StreamingTerrain terrain;
     private final Transform transform;
@@ -55,10 +57,13 @@ final class StreamingTerrainSource implements NavMeshSource {
     private final int tileSize;
     private final int worldSize;
     private final BoundingBox bounds;
-    private final Map<Long, float[]> cache = new LinkedHashMap<Long, float[]>(16, 0.75f, true) {
+    private final int cacheSize;
+    private final Map<Long, CompletableFuture<float[]>> cache =
+            new LinkedHashMap<Long, CompletableFuture<float[]>>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, float[]> eldest) {
-            return size() > CACHE_SIZE;
+        protected boolean removeEldestEntry(
+                Map.Entry<Long, CompletableFuture<float[]>> eldest) {
+            return size() > cacheSize;
         }
     };
 
@@ -69,6 +74,9 @@ final class StreamingTerrainSource implements NavMeshSource {
         TerrainTileSource source = terrain.getTileSource();
         tileSize = source.getTileSize();
         worldSize = source.getWorldSize();
+        // At least what all threads need at the same time
+        cacheSize = Math.max(CACHED_HEIGHTS / ((tileSize + 3) * (tileSize + 3)),
+                16 * Runtime.getRuntime().availableProcessors());
         if (worldSize > 0) {
             float half = worldSize / 2f;
             float height = source.getMaxHeight();
@@ -108,9 +116,21 @@ final class StreamingTerrainSource implements NavMeshSource {
         float[] positions = new float[(width + 1) * (depth + 1) * 3];
         Vector3f position = new Vector3f();
         int i = 0;
+        float[] heights = null;
+        int loadedX = 0;
+        int loadedZ = 0;
         for (int z = minZ; z <= maxZ; ++z) {
+            int tileZ = getTileIndex(z, maxZ);
             for (int x = minX; x <= maxX; ++x) {
-                transform.transformVector(position.set(x, getHeight(x, z, maxX, maxZ), z), position);
+                int tileX = getTileIndex(x, maxX);
+                if (heights == null || tileX != loadedX || tileZ != loadedZ) {
+                    heights = getTile(tileX, tileZ);
+                    loadedX = tileX;
+                    loadedZ = tileZ;
+                }
+                float height = heights[(z - tileZ * tileSize + 1) * (tileSize + 3)
+                        + x - tileX * tileSize + 1];
+                transform.transformVector(position.set(x, height, z), position);
                 positions[i++] = position.x;
                 positions[i++] = position.y;
                 positions[i++] = position.z;
@@ -133,32 +153,41 @@ final class StreamingTerrainSource implements NavMeshSource {
         geometry.addTriangles(positions, indices, area);
     }
 
-    private float getHeight(int x, int z, int maxX, int maxZ) throws IOException {
-        int tileX = Math.floorDiv(x, tileSize);
-        int tileZ = Math.floorDiv(z, tileSize);
-        // The last sample also belongs to the tile before, which may be the last one there is.
-        if (x == maxX && x == tileX * tileSize) {
-            --tileX;
-        }
-        if (z == maxZ && z == tileZ * tileSize) {
-            --tileZ;
-        }
-        float[] heights = getTile(tileX, tileZ);
-        return heights[(z - tileZ * tileSize + 1) * (tileSize + 3) + x - tileX * tileSize + 1];
+    /**
+     * Returns the tile that has a sample. The last sample also belongs to the tile before, which
+     * may be the last one there is.
+     */
+    private int getTileIndex(int sample, int last) {
+        return Math.floorDiv(sample == last ? sample - 1 : sample, tileSize);
     }
 
     private float[] getTile(int x, int z) throws IOException {
         long key = (long) x << 32 | z & 0xffffffffL;
+        CompletableFuture<float[]> tile;
+        boolean load = false;
         synchronized (cache) {
-            float[] heights = cache.get(key);
-            if (heights != null) {
-                return heights;
+            tile = cache.get(key);
+            if (tile == null) {
+                tile = new CompletableFuture<>();
+                cache.put(key, tile);
+                load = true;
             }
         }
-        float[] heights = terrain.loadHeights(0, x, z);
-        synchronized (cache) {
-            cache.put(key, heights);
+        if (load) {
+            try {
+                tile.complete(terrain.loadHeights(0, x, z));
+            } catch (IOException | RuntimeException | Error exception) {
+                synchronized (cache) {
+                    cache.remove(key, tile);
+                }
+                tile.completeExceptionally(exception);
+            }
         }
-        return heights;
+        try {
+            return tile.join();
+        } catch (CompletionException exception) {
+            throw new IOException("Could not load terrain tile " + x + ", " + z,
+                    exception.getCause());
+        }
     }
 }
