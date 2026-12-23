@@ -16,7 +16,8 @@
  *
  *   0 RGBA8        square root of the base color, ambient occlusion
  *   1 RG16F        normal in world space, octahedral, -1 to 1
- *   2 RGBA8        metallic, roughness, square root of the reflectance, shading model
+ *   2 RGBA8        metallic, roughness, square root of the reflectance,
+ *                  shading model (lower 4 bits) and excluded decal layers (upper 4 bits)
  *   3 RGB111110F   emission and baked light
  */
 
@@ -27,7 +28,8 @@ struct GBufferSurface {
     float metallic;
     float roughness;    // perceptual, its square is the width of the highlight
     float reflectance;  // reflected from the front where not metallic (F0), usually 0.04
-    float shadingModel; // one of the constants below
+    float shadingModel; // one of the constants below, up to 15
+    float excludedDecalLayers; // one bit for each of 4 layers that do not reach this surface
     vec3 emission;      // light that is added as it is, including baked light
 };
 
@@ -43,6 +45,7 @@ GBufferSurface GBuffer_newSurface(vec3 normal) {
     surface.roughness = 1.0;
     surface.reflectance = 0.04;
     surface.shadingModel = GBUFFER_MODEL_STANDARD;
+    surface.excludedDecalLayers = 0.0;
     surface.emission = vec3(0.0);
     return surface;
 }
@@ -70,7 +73,7 @@ vec4 GBuffer_packColor(GBufferSurface surface) {
 
 vec4 GBuffer_packMaterial(GBufferSurface surface) {
     return vec4(surface.metallic, surface.roughness, sqrt(clamp(surface.reflectance, 0.0, 1.0)),
-            surface.shadingModel / 255.0);
+            (surface.shadingModel + surface.excludedDecalLayers * 16.0) / 255.0);
 }
 
 /**
@@ -91,7 +94,9 @@ GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3
     surface.metallic = material.x;
     surface.roughness = material.y;
     surface.reflectance = material.z * material.z;
-    surface.shadingModel = floor(material.w * 255.0 + 0.5);
+    float flags = floor(material.w * 255.0 + 0.5);
+    surface.excludedDecalLayers = floor(flags / 16.0);
+    surface.shadingModel = flags - surface.excludedDecalLayers * 16.0;
     surface.emission = emission;
     return surface;
 }

@@ -39,7 +39,7 @@ in vec2 texCoord;
 
 // Must match LightClusters.
 const int LIGHTS_PER_ROW = 256;
-const int INDICES_PER_ROW = 1024;
+const int INDICES_PER_ROW = 2048;
 
 void addLight(int index, inout PBRSurface surface) {
     ivec2 texel = ivec2((index % LIGHTS_PER_ROW) * 3, index / LIGHTS_PER_ROW);
@@ -60,7 +60,7 @@ void addLight(int index, inout PBRSurface surface) {
 void main() {
     float depth = texture2D(m_Depth, texCoord).r;
     vec4 material = texture2D(m_GBufferMaterial, texCoord);
-    if (material.w == 0.0) {
+    if (depth == 1.0 || material.w == 0.0) {
         // Nothing was drawn here.
         discard;
     }
