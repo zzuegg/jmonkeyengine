@@ -34,6 +34,7 @@ package com.jme3.bullet;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.bullet.collision.shapes.SphereCollisionShape;
+import com.jme3.bullet.control.BetterCharacterControl;
 import com.jme3.bullet.joints.PhysicsJoint;
 import com.jme3.bullet.joints.Point2PointJoint;
 import com.jme3.bullet.joints.SixDofJoint;
@@ -46,6 +47,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -210,5 +212,34 @@ public class PhysicsRegressionTest {
 
         Assertions.assertEquals(1, ghost.getOverlappingCount());
         Assertions.assertSame(body, ghost.getOverlapping(0));
+    }
+
+    /**
+     * The character used to stutter whenever the frame rate wasn't 60.
+     */
+    @Test
+    public void testCharacterMovesSmoothly() {
+        PhysicsSpace space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
+        PhysicsRigidBody floor = new PhysicsRigidBody(new BoxCollisionShape(new Vector3f(50f, 1f, 50f)), 0f);
+        floor.setPhysicsLocation(new Vector3f(0f, -1f, 0f));
+        space.add(floor);
+        Node model = new Node("character");
+        BetterCharacterControl control = new BetterCharacterControl(0.5f, 2f, 50f);
+        model.addControl(control);
+        space.add(control);
+        control.setWalkDirection(new Vector3f(5f, 0f, 0f));
+
+        float frameTime = 1f / 144f;
+        float lastX = 0f;
+        for (int i = 0; i < 288; ++i) {
+            model.updateLogicalState(frameTime);
+            space.update(frameTime, 4);
+            float x = model.getLocalTranslation().x;
+            if (i > 72) {
+                Assertions.assertEquals(5f, (x - lastX) / frameTime, 0.5f);
+            }
+            lastX = x;
+        }
+        space.destroy();
     }
 }
