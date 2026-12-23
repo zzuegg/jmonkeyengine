@@ -52,9 +52,11 @@ import org.lwjgl.sdl.SDL_VirtualJoystickDesc;
 import org.lwjgl.system.MemoryStack;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.sdl.SDLEvents.SDL_PollEvent;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_COUNT;
+import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_COUNT;
 import static org.lwjgl.sdl.SDLGamepad.SDL_GAMEPAD_BUTTON_SOUTH;
 import static org.lwjgl.sdl.SDLInit.SDL_INIT_EVENTS;
@@ -66,6 +68,7 @@ import static org.lwjgl.sdl.SDLJoystick.SDL_CloseJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_DetachVirtualJoystick;
 import static org.lwjgl.sdl.SDLJoystick.SDL_JOYSTICK_TYPE_GAMEPAD;
 import static org.lwjgl.sdl.SDLJoystick.SDL_OpenJoystick;
+import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualAxis;
 import static org.lwjgl.sdl.SDLJoystick.SDL_SetJoystickVirtualButton;
 
 /**
@@ -138,6 +141,24 @@ public class SdlJoystickInputTest {
         frame();
 
         assertEquals(Arrays.asList(0, 1, 2), connectedIds());
+    }
+
+    @Test
+    public void triggersAlsoActAsButtons() {
+        long device = open(attachGamepad());
+        start();
+        Joystick joystick = inputManager.getJoysticks()[0];
+        assertNotNull(joystick.getButton(JoystickButton.BUTTON_XBOX_LT));
+        assertNotNull(joystick.getButton(JoystickButton.BUTTON_XBOX_RT));
+
+        SDL_SetJoystickVirtualAxis(device, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, Short.MAX_VALUE);
+        frame();
+        SDL_SetJoystickVirtualAxis(device, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, Short.MIN_VALUE);
+        frame();
+        SDL_CloseJoystick(device);
+
+        assertTrue(received.contains("0:" + JoystickButton.BUTTON_XBOX_LT + "+"), received.toString());
+        assertEquals("0:" + JoystickButton.BUTTON_XBOX_LT + "-", received.get(received.size() - 1));
     }
 
     private void start() {
