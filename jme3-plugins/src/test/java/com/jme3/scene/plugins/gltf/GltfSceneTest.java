@@ -352,6 +352,14 @@ public class GltfSceneTest {
         return material.getTextureParam(name).getTextureValue().getImage().getColorSpace();
     }
 
+    /**
+     * The model must not be attached to a node that only the loader uses.
+     */
+    @Test
+    public void hasNoParent() {
+        Assertions.assertNull(load("\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{}]").getParent());
+    }
+
     private static String lightScene(String color) {
         return "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
                 + "\"nodes\":[{\"extensions\":{\"KHR_lights_punctual\":{\"light\":0}}}],"
