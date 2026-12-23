@@ -11,6 +11,7 @@ public Sampler2D m_Depth;
 public Sampler2D m_Normals;
 #endif
 uniform float4x4 m_InverseViewProjection;
+/** For parallel cameras, a point in front of the near plane, so that all distances are positive. */
 public uniform float3 m_CameraLocation;
 uniform float3 m_CameraForward;
 
@@ -22,6 +23,8 @@ public struct Surface {
     public float3 normal;
     /** The normal of the G-buffer if there is one, with the details of normal maps. */
     public float3 shadingNormal;
+    /** Direction towards the camera. */
+    public float3 view;
     /** How far rays have to start from the surface to not hit it. */
     public float bias;
     /** The width of a pixel at this distance. */
@@ -35,6 +38,11 @@ public float3 getPosition(int2 pixel, float2 size, float depth) {
     float4 clip = float4((float2(pixel) + 0.5) / size * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     float4 world = mul(m_InverseViewProjection, clip);
     return world.xyz / world.w;
+}
+
+/** Returns the direction towards the camera, which is the same everywhere for parallel cameras. */
+float3 getViewDirection(int2 pixel, float2 size) {
+    return normalize(getPosition(pixel, size, 0.0) - getPosition(pixel, size, 1.0));
 }
 
 /**
@@ -57,6 +65,14 @@ float3 getSlope(int2 pixel, int2 step, float2 size, float3 center, float depth) 
     return useA ? center - other : other - center;
 }
 
+/**
+ * Meshes can have normals without a length, which turn into numbers that are not finite. In a
+ * history, those would spread from pixel to pixel.
+ */
+bool isValid(float3 normal) {
+    return dot(normal, normal) > 0.5;
+}
+
 public Surface getSurface(int2 pixel) {
     uint width;
     uint height;
@@ -71,14 +87,22 @@ public Surface getSurface(int2 pixel) {
     float3 normal = normalize(cross(getSlope(pixel, int2(1, 0), size, position, depth),
             getSlope(pixel, int2(0, 1), size, position, depth)));
     float3 toCamera = m_CameraLocation - position;
-    if (dot(normal, toCamera) < 0.0) {
+    float3 view = getViewDirection(pixel, size);
+    surface.view = view;
+    if (dot(normal, view) < 0.0) {
         normal = -normal;
+    }
+    if (!isValid(normal)) {
+        normal = view;
     }
     surface.shadingNormal = normal;
 #ifdef HAS_NORMALS
     // The depth gives the normals of the flat triangles, which suit rays best, but it can't
     // tell where a surface is only one pixel wide.
-    surface.shadingNormal = unpackNormal(m_Normals.Load(int3(pixel, 0)).rg);
+    float3 stored = unpackNormal(m_Normals.Load(int3(pixel, 0)).rg);
+    if (isValid(stored)) {
+        surface.shadingNormal = stored;
+    }
     if (dot(normal, surface.shadingNormal) < 0.5) {
         normal = surface.shadingNormal;
     }
