@@ -1,0 +1,401 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.jmonkeyengine.screenshottests.framegraph;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.environment.FastLightProbeFactory;
+import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.GBufferGeometry;
+import com.jme3.renderer.framegraph.technique.LocalReflections;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Sphere;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Checks the reflections of rooms: against the light probes of single objects, against a
+ * mirrored copy of a room, and for edges, jumps and flicker in motion.
+ *
+ * <p>There are two rooms side by side, one with warm and one with cold colors, with a door
+ * between them. All walls glow by themselves, so that every way to draw them looks the same.
+ */
+@Tag("integration")
+class TestLocalReflections {
+
+    private static final int WIDTH = 480;
+    private static final int HEIGHT = 270;
+    private static final Vector3f EXTENT = new Vector3f(3f, 1.5f, 3f);
+    private static final ColorRGBA[] WARM = {new ColorRGBA(0.9f, 0.1f, 0.05f, 1f), new ColorRGBA(0.8f, 0.4f, 0.05f, 1f)};
+    private static final ColorRGBA[] COLD = {new ColorRGBA(0.05f, 0.1f, 0.9f, 1f), new ColorRGBA(0.05f, 0.6f, 0.7f, 1f)};
+
+    /** The walls, which the light probes see. */
+    private Node walls;
+    private Node things;
+    private LightProbe warm;
+    private LightProbe cold;
+
+    private static Geometry add(SimpleApplication app, Node parent, Mesh mesh, ColorRGBA color, ColorRGBA glow,
+            float metallic, float roughness) {
+        Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", color);
+        material.setFloat("Metallic", metallic);
+        material.setFloat("Roughness", roughness);
+        if (glow != null) {
+            material.setColor("Emissive", glow);
+            material.setFloat("EmissivePower", 0f);
+            material.setFloat("EmissiveIntensity", 1f);
+        }
+        Geometry geometry = new Geometry("Object", mesh);
+        geometry.setMaterial(material);
+        parent.attachChild(geometry);
+        return geometry;
+    }
+
+    private void addWall(SimpleApplication app, float x, float y, float z, float ex, float ey, float ez,
+            ColorRGBA glow) {
+        add(app, walls, new Box(ex, ey, ez), ColorRGBA.Black, glow, 0f, 1f).setLocalTranslation(x, y, z);
+    }
+
+    /** Adds a room without the side with the door. */
+    private void addRoom(SimpleApplication app, float centerX, ColorRGBA[] colors) {
+        float side = Math.signum(centerX);
+        addWall(app, centerX, 3.05f, 0f, 3f, 0.05f, 3f, ColorRGBA.White.mult(0.8f));
+        for (int i = 0; i < 6; i++) {
+            ColorRGBA color = colors[i % 2].mult(1f - 0.1f * i);
+            addWall(app, centerX - 2.5f + i, 1.5f, -3.05f, 0.5f, 1.5f, 0.05f, color);
+            addWall(app, centerX - 2.5f + i, 1.5f, 3.05f, 0.5f, 1.5f, 0.05f, colors[(i + 1) % 2]);
+            addWall(app, centerX + side * 3.05f, 1.5f, -2.5f + i, 0.05f, 1.5f, 0.5f, color);
+        }
+        // The wall with the door
+        for (int s = -1; s <= 1; s += 2) {
+            addWall(app, side * 0.05f, 1.5f, s * 1.8f, 0.05f, 1.5f, 1.2f, colors[0].mult(0.5f));
+        }
+        addWall(app, side * 0.05f, 2.6f, 0f, 0.05f, 0.4f, 0.6f, colors[1].mult(0.5f));
+        addWall(app, centerX, -0.05f, 0f, 3f, 0.05f, 3f, colors[1].mult(0.2f));
+    }
+
+    private LightProbe bake(SimpleApplication app, float centerX) {
+        Vector3f center = new Vector3f(centerX, 1.5f, 0f);
+        LightProbe probe = FastLightProbeFactory.makeProbe(app.getRenderManager(), app.getAssetManager(), 256,
+                center, 0.05f, 50f, walls);
+        probe.setAreaType(LightProbe.AreaType.OrientedBox);
+        ((OrientedBoxProbeArea) probe.getArea()).setExtent(EXTENT);
+        return probe;
+    }
+
+    private void setUp(SimpleApplication app, boolean floors) {
+        walls = new Node("Walls");
+        things = new Node("Things");
+        addRoom(app, -3f, WARM);
+        addRoom(app, 3f, COLD);
+        walls.updateGeometricState();
+        warm = bake(app, -3f);
+        cold = bake(app, 3f);
+        app.getRootNode().attachChild(walls);
+        app.getRootNode().attachChild(things);
+        if (floors) {
+            addFloor(app, -3f, 0.02f);
+            addFloor(app, 3f, 0.02f);
+        }
+        app.getRootNode().addLight(warm);
+        app.getRootNode().addLight(cold);
+    }
+
+    private Geometry addFloor(SimpleApplication app, float x, float roughness) {
+        Geometry floor = add(app, things, new Box(3f, 0.01f, 3f), ColorRGBA.LightGray, null, 1f, roughness);
+        floor.setLocalTranslation(x, 0.01f, 0f);
+        return floor;
+    }
+
+    private static LocalReflections setPipeline(SimpleApplication app, boolean local) {
+        FrameGraph graph = new FrameGraph(app.getAssetManager());
+        graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        LocalReflections reflections = local ? new LocalReflections() : null;
+        if (local) {
+            graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, reflections);
+        }
+        app.getViewPort().setPipeline(graph);
+        return reflections;
+    }
+
+    private static void look(SimpleApplication app, Vector3f from, Vector3f to) {
+        app.getCamera().setFrustumPerspective(65f, (float) WIDTH / HEIGHT, 0.05f, 100f);
+        app.getCamera().setLocation(from);
+        app.getCamera().lookAt(to, Vector3f.UNIT_Y);
+    }
+
+    private static List<Consumer<SimpleApplication>> wait(int frames) {
+        return Collections.nCopies(frames, app -> { });
+    }
+
+    private static double getDifference(Frame a, Frame b) {
+        double sum = 0;
+        for (int i = 0; i < a.rgba.length; i++) {
+            if (i % 4 != 3) {
+                sum += Math.abs(a.rgba[i] - b.rgba[i]);
+            }
+        }
+        return sum / (a.width * a.height * 3);
+    }
+
+    /** With a single probe, everything must look as with the light probe of the object. */
+    @Test
+    void singleProbeLooksTheSame() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            int variant = i;
+            List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                setUp(app, false);
+                app.getRootNode().removeLight(cold);
+                look(app, new Vector3f(-5.5f, 1.8f, 2.7f), new Vector3f(-2.4f, 0.8f, -1f));
+                addFloor(app, -3f, 0.3f);
+                for (int j = 0; j < 5; j++) {
+                    add(app, things, new Sphere(48, 48, 0.4f), ColorRGBA.LightGray, null, j % 2, 0.02f + 0.24f * j)
+                            .setLocalTranslation(-5f + j, 0.6f, -1f);
+                }
+                if (variant < 2) {
+                    setPipeline(app, variant == 1);
+                } else {
+                    things.setCullHint(Node.CullHint.Always);
+                    setPipeline(app, false);
+                }
+            }, wait(3));
+            pictures.add(frames.get(2));
+            frames.get(2).save("local-single-" + i, 1f);
+        }
+        double difference = getDifference(pictures.get(0), pictures.get(1));
+        double visible = getDifference(pictures.get(0), pictures.get(2));
+        System.out.println("difference single probe " + difference + ", objects themselves " + visible);
+        assertTrue(visible > 0.02, "The objects are not visible: " + visible);
+        assertTrue(difference < 0.006, "Differs from the light probe of the object: " + difference);
+    }
+
+    /** Each room must reflect itself, like an opening to a mirrored copy of both. */
+    @Test
+    void roomsReflectThemselves() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            int variant = i;
+            List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                setUp(app, variant < 2);
+                if (variant == 2) {
+                    // The rooms again, upside down, seen through the floors.
+                    for (int j = walls.getQuantity() - 1; j >= 0; j--) {
+                        if (walls.getChild(j).getLocalTranslation().y < 0f) {
+                            walls.detachChildAt(j);
+                        }
+                    }
+                    Node copy = (Node) walls.clone();
+                    copy.setLocalScale(1f, -1f, 1f);
+                    app.getRootNode().attachChild(copy);
+                }
+                look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                setPipeline(app, variant == 0);
+            }, wait(3));
+            pictures.add(frames.get(2));
+            frames.get(2).save("local-rooms-" + i, 1f);
+        }
+        // Without the color of the floor, compare how much of each color there is.
+        double local = getDifference(pictures.get(0), pictures.get(2));
+        double object = getDifference(pictures.get(1), pictures.get(2));
+        System.out.println("difference to mirrored rooms " + local + ", with probes of objects " + object);
+        assertTrue(local < 0.05, "Differs from the mirrored rooms: " + local);
+    }
+
+    /** Two probes at one place, which split the picture of an object that is in both rooms. */
+    @Test
+    void walkThroughDoor() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(3));
+        int count = 160;
+        for (int i = 0; i < count; i++) {
+            float x = -2f + 4f * i / (count - 1);
+            steps.add(app -> look(app, new Vector3f(x, 1.6f, 0.1f), new Vector3f(x + 3f, 0.4f, 0f)));
+        }
+        double[][] changes = new double[2][];
+        for (int variant = 0; variant < 2; variant++) {
+            boolean local = variant == 0;
+            List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                setUp(app, true);
+                look(app, new Vector3f(-2f, 1.6f, 0.1f), new Vector3f(1f, 0.4f, 0f));
+                if (!local) {
+                    // Only the walls move
+                    things.setCullHint(Node.CullHint.Always);
+                }
+                setPipeline(app, local);
+            }, steps);
+            changes[variant] = new double[count - 1];
+            for (int i = 1; i < count; i++) {
+                changes[variant][i - 1] = getDifference(frames.get(i + 2), frames.get(i + 3));
+            }
+            for (int i = 0; local && i < 4; i++) {
+                frames.get(3 + 53 * i).save("local-door-" + i, 1f);
+            }
+        }
+        // A jump is a change that is much larger than those before and after it.
+        double jump = 0;
+        double wallJump = 0;
+        for (int i = 2; i < count - 3; i++) {
+            jump = Math.max(jump, getJump(changes[0], i));
+            wallJump = Math.max(wallJump, getJump(changes[1], i));
+        }
+        System.out.println("jumps in the door " + jump + ", walls alone " + wallJump);
+        assertTrue(jump < 0.003, "Something jumps: " + jump);
+    }
+
+    private static double getJump(double[] changes, int i) {
+        return changes[i] - Math.max(Math.max(changes[i - 2], changes[i - 1]), Math.max(changes[i + 1], changes[i + 2]));
+    }
+
+    /** A turning ball without texture must look the same all the time, also at the seams. */
+    @Test
+    void turningBallIsSteady() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(3));
+        for (int i = 0; i < 40; i++) {
+            // The camera turns with the scene: only the place in the maps changes.
+            float angle = i * FastMath.TWO_PI / 40;
+            steps.add(app -> {
+                Quaternion rotation = new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Y);
+                look(app, new Vector3f(-3f, 1.5f, 0f).add(rotation.mult(new Vector3f(0f, 0.3f, 1.4f))),
+                        new Vector3f(-3f, 1.5f, 0f));
+            });
+        }
+        double[] errors = new double[2];
+        for (int i = 0; i < 2; i++) {
+            float roughness = i * 0.5f;
+            List<List<Frame>> pictures = new ArrayList<>();
+            for (int variant = 0; variant < 2; variant++) {
+                boolean local = variant == 0;
+                pictures.add(HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                    setUp(app, false);
+                    app.getRootNode().removeLight(cold);
+                    add(app, things, new Sphere(64, 64, 0.6f), ColorRGBA.White, null, 1f, roughness)
+                            .setLocalTranslation(-3f, 1.5f, 0f);
+                    setPipeline(app, local);
+                }, steps));
+                pictures.get(variant).get(13).save("local-ball-" + i + variant, 1f);
+            }
+            for (int j = 3; j < 43; j++) {
+                errors[i] = Math.max(errors[i], getDifference(pictures.get(0).get(j), pictures.get(1).get(j)));
+            }
+        }
+        System.out.println("difference turning ball smooth " + errors[0] + ", rough " + errors[1]);
+        assertTrue(errors[0] < 0.01, "Seams on the smooth ball: " + errors[0]);
+        assertTrue(errors[1] < 0.004, "Seams on the rough ball: " + errors[1]);
+    }
+
+    /** A still picture must not change, and a probe that is made again must be used. */
+    @Test
+    void takesOverNewProbes() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(5));
+        steps.add(app -> {
+            for (int i = 0; i < walls.getQuantity(); i++) {
+                if (walls.getChild(i).getLocalTranslation().x < 0f) {
+                    ((Geometry) walls.getChild(i)).getMaterial().setColor("Emissive", ColorRGBA.Green);
+                }
+            }
+            LightProbe probe = bake(app, -3f);
+            warm.setPrefilteredMap(probe.getPrefilteredEnvMap());
+            warm.setShCoeffs(probe.getShCoeffs());
+            walls.setCullHint(Node.CullHint.Always);
+        });
+        steps.addAll(wait(4));
+        List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+            setUp(app, true);
+            look(app, new Vector3f(-5.5f, 1.8f, 2.7f), new Vector3f(-3f, 0f, 0f));
+            setPipeline(app, true);
+        }, steps);
+        frames.get(9).save("local-again", 1f);
+        assertEquals(0.0, getDifference(frames.get(2), frames.get(4)), 1e-6);
+        double[] sums = new double[3];
+        for (int c = 0; c < 3; c++) {
+            sums[c] = frames.get(9).measure(c)[0];
+        }
+        System.out.println("difference new probe " + sums[0] + " " + sums[1] + " " + sums[2]);
+        assertTrue(sums[1] > 1000 && sums[1] > 3 * sums[0], "The new light probe is not used");
+    }
+
+    /** More probes than fit at first: the texture grows, and nothing gets lost. */
+    @Test
+    void manyProbes() throws Exception {
+        List<Frame> pictures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            boolean many = i == 1;
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(3));
+            steps.add(app -> {
+                for (int j = 0; many && j < 40; j++) {
+                    LightProbe probe = new LightProbe();
+                    probe.setPosition(new Vector3f(-60f + 3f * j, -20f, 0f));
+                    probe.setPrefilteredMap(cold.getPrefilteredEnvMap());
+                    probe.setNbMipMaps(cold.getNbMipMaps());
+                    probe.setShCoeffs(cold.getShCoeffs());
+                    probe.getArea().setRadius(1f);
+                    probe.setReady(true);
+                    app.getRootNode().addLight(probe);
+                }
+            });
+            steps.addAll(wait(30));
+            List<Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+                setUp(app, true);
+                look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
+                setPipeline(app, true);
+            }, steps);
+            pictures.add(frames.get(4));
+            pictures.add(frames.get(33));
+        }
+        double first = getDifference(pictures.get(0), pictures.get(2));
+        double later = getDifference(pictures.get(1), pictures.get(3));
+        System.out.println("difference with many probes " + first + " " + later);
+        assertEquals(0.0, first, 1e-4);
+        assertEquals(0.0, later, 1e-4);
+    }
+}

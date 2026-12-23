@@ -7,6 +7,8 @@
 #import "Common/ShaderLib/ClusteredLights.glsllib"
 #import "Common/ShaderLib/AreaLights.glsllib"
 #import "Common/ShaderLib/DepthSurface.glsllib"
+// Here, because the first import counts, and those below depend on defines.
+#import "Common/ShaderLib/Octahedron.glsllib"
 #ifdef LAMP_SHADOWS
     #import "Common/ShaderLib/LampShadows.glsllib"
     // The normal of the mesh, and how far the position can be wrong.
@@ -63,6 +65,12 @@ uniform sampler2D m_GBufferEmissive;
 
 #ifdef GLOBAL_ILLUMINATION
     #import "Common/ShaderLib/GlobalIllumination.glsllib"
+#endif
+
+#ifdef LOCAL_REFLECTIONS
+    #import "Common/ShaderLib/LocalReflections.glsllib"
+    // The surface in the space of the camera.
+    vec3 viewPosition;
 #endif
 
 uniform mat3 m_ViewToWorld;
@@ -166,7 +174,25 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
 /** Returns the light of the probes alone. */
 vec3 getProbeLight(PBRSurface surface) {
     surface.envLightContribution = vec3(0.0);
-    PBRLightingUtils_computeProbesContribution(surface);
+    #ifdef LOCAL_REFLECTIONS
+        #ifdef PROBE_DIFFUSE_NORMAL
+            vec3 diffuseNormal = PROBE_DIFFUSE_NORMAL;
+        #else
+            vec3 diffuseNormal = surface.normal;
+        #endif
+        LocalLight light = LocalReflections_getLight(viewPosition, surface.position, surface.normal,
+                diffuseNormal, surface.viewDir, surface.roughness);
+        // The same as in renderProbe() of PBR.glsllib.
+        float occlusion = clamp(surface.ao.r, 0.0, 1.0);
+        surface.envLightContribution = light.diffuse * surface.diffuseColor * occlusion
+                + light.specular * integrateBRDFApprox(surface.specularColor, surface.roughness, surface.NdotV)
+                * computeSpecularAO(occlusion, surface.roughness, surface.NdotV);
+        #ifdef USE_AMBIENT_LIGHT
+            surface.envLightContribution *= g_AmbientLightColor.rgb;
+        #endif
+    #else
+        PBRLightingUtils_computeProbesContribution(surface);
+    #endif
     return surface.envLightContribution;
 }
 
@@ -215,6 +241,9 @@ void main() {
     #endif
     ClusterRange lights = ClusteredLights_find(view);
     wPosition = g_CameraPosition + fromCamera;
+    #ifdef LOCAL_REFLECTIONS
+        viewPosition = view;
+    #endif
     if (data.shadingModel == GBUFFER_MODEL_PHONG) {
         vec4 phong = vec4(computePhong(data, wPosition, fromCamera, normalize(toCamera), lights), 1.0);
         #ifdef AMBIENT_SPECULAR
@@ -303,12 +332,17 @@ void main() {
         // Light probes only light what the grid does not know, and keep their reflections.
         surface.diffuseColor *= 1.0 - bounced.a;
     #endif
-    PBRLightingUtils_computeProbesContribution(surface);
+    surface.envLightContribution += getProbeLight(surface);
     #ifdef GLOBAL_ILLUMINATION
         float probeShare = 1.0;
-        #if NB_PROBES >= 1
+        #if NB_PROBES >= 1 || defined(LOCAL_REFLECTIONS)
             // Where less light arrives than at the light probe, there is less to reflect too.
-            vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+            #ifdef LOCAL_REFLECTIONS
+                vec3 probeLight = LocalReflections_getLight(viewPosition, surface.position, surface.normal,
+                        surface.normal, surface.viewDir, 1.0).diffuse;
+            #else
+                vec3 probeLight = sphericalHarmonics(surface.normal, g_ShCoeffs);
+            #endif
             #ifdef USE_AMBIENT_LIGHT
                 probeLight *= g_AmbientLightColor.rgb;
             #endif

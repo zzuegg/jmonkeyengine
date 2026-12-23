@@ -1,0 +1,238 @@
+/*
+ * Finds the light probes around a point, and mixes what they see. The data comes from
+ * LocalReflections.java, and the lists of each cluster from LightClusters.java:
+ *
+ *     #ifdef LOCAL_REFLECTIONS
+ *         LocalLight light = LocalReflections_getLight(viewPosition, position, normal, normal,
+ *                 viewDirection, roughness);
+ *         color += light.diffuse * diffuseColor + light.specular * ...;
+ *     #endif
+ *
+ * Needs CLUSTERED_LIGHTS, see ClusteredLights.glsllib, and in addition these parameters:
+ *
+ *     Texture2D LocalReflectionMap
+ *     Vector4 LocalReflectionInfo
+ *
+ * A probe has 12 texels in the light texture:
+ *
+ *     0       the position, and how much of the light is used while it fades in
+ *     1       half of the size, and 1 for a box or 0 for a sphere
+ *     2       the rotation from the world to the box, as a quaternion
+ *     3 - 11  the spherical harmonics for diffuse light. In alpha: the corner of its place
+ *             in the texture (2 values), its size there (2 values), its size in texels,
+ *             its layer
+ */
+#ifndef __LOCAL_REFLECTIONS_MODULE__
+#define __LOCAL_REFLECTIONS_MODULE__
+
+#ifdef LOCAL_REFLECTIONS
+
+#import "Common/ShaderLib/ClusteredLights.glsllib"
+#import "Common/ShaderLib/Octahedron.glsllib"
+
+uniform sampler2D m_LocalReflectionMap;
+// The first probe in the light texture, the last probe counted from there (-1 without probes),
+// how far light fades outside of an area, the start of the lists in the index texture.
+uniform vec4 m_LocalReflectionInfo;
+
+/** The light that probes send to a point. */
+struct LocalLight {
+    /** What a white surface reflects evenly. */
+    vec3 diffuse;
+    /** What a mirror with the roughness reflects. */
+    vec3 specular;
+};
+
+vec4 LocalReflections_read(int probe, int texel) {
+    // Four lights take the place of a probe.
+    int light = int(m_LocalReflectionInfo.x) + probe * 4 + texel / 3;
+    return texelFetch(m_ClusterLights, ivec2((light % CLUSTER_LIGHTS_PER_ROW) * 3 + texel % 3,
+            light / CLUSTER_LIGHTS_PER_ROW), 0);
+}
+
+vec3 LocalReflections_rotate(vec4 q, vec3 v) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+/**
+ * Returns how much of a probe to use: all in its area, and less with the distance to it.
+ *
+ * @param local the point and the normal in the space of the area
+ */
+float LocalReflections_getWeight(vec3 local, vec3 normal, vec3 extent, bool isBox) {
+    vec3 outside;
+    if (isBox) {
+        outside = max(abs(local) - extent, 0.0) * sign(local);
+    } else {
+        float distance = length(local);
+        outside = local * (max(distance - extent.x, 0.0) / max(distance, 1e-6));
+    }
+    float distance = length(outside);
+    if (distance == 0.0) {
+        return 1.0;
+    }
+    // A surface that is turned away can be on the other side of a wall.
+    float away = clamp(dot(outside / distance, normal), 0.0, 1.0);
+    float reach = m_LocalReflectionInfo.z * mix(1.0, 0.2, away);
+    return 1.0 - smoothstep(0.0, 1.0, distance / max(reach, 1e-4));
+}
+
+/** Returns the direction from the probe to what a ray hits on the border of the area. */
+vec3 LocalReflections_correct(vec3 offset, vec3 local, vec3 direction, vec3 localDirection, vec3 extent,
+        bool isBox) {
+    if (!isBox) {
+        return offset / extent.x + direction;
+    }
+    // Points a little outside see the same as those on the border.
+    vec3 start = clamp(local, -extent, extent);
+    vec3 speed = mix(vec3(-1.0), vec3(1.0), vec3(greaterThanEqual(localDirection, vec3(0.0))))
+            * max(abs(localDirection), 1e-6);
+    vec3 far = max((extent - start) / speed, (-extent - start) / speed);
+    return offset + direction * min(min(far.x, far.y), far.z);
+}
+
+vec3 LocalReflections_sampleLevel(vec3 direction, float level, vec4 place, float size) {
+    // As in LocalReflections.java, in parts of the width of the largest square.
+    float width = exp2(-min(level, 3.0));
+    vec2 corner = level < 0.5 ? vec2(0.0)
+            : level < 1.5 ? vec2(1.0, 0.0)
+            : level < 2.5 ? vec2(1.0, 0.5)
+            : level < 6.5 ? vec2(1.25 + 0.125 * mod(level - 3.0, 2.0), level < 4.5 ? 0.5 : 0.625)
+            : vec2(1.0, 0.75);
+    float border = 1.0 / size;
+    vec2 inside = border + Octahedron_encode(direction) * (width - 2.0 * border);
+    return textureLod(m_LocalReflectionMap, place.xy + (corner + inside) * place.zw, 0.0).rgb;
+}
+
+/** Returns what a probe sees in a direction, blurred for a roughness. */
+vec3 LocalReflections_sample(vec3 direction, float roughness, vec4 place, float size) {
+    // The probes are made for the square of their relative level.
+    float level = sqrt(clamp(roughness, 0.0, 1.0)) * 7.0;
+    float lower = min(floor(level), 6.0);
+    return mix(LocalReflections_sampleLevel(direction, lower, place, size),
+            LocalReflections_sampleLevel(direction, lower + 1.0, place, size), level - lower);
+}
+
+/** Returns the light of a probe at a point. */
+LocalLight LocalReflections_getProbeLight(int probe, vec3 position, vec3 normal, vec3 diffuseNormal,
+        vec3 reflected, float roughness) {
+    vec4 data0 = LocalReflections_read(probe, 0);
+    vec4 data1 = LocalReflections_read(probe, 1);
+    vec4 rotation = LocalReflections_read(probe, 2);
+    bool isBox = data1.w > 0.5;
+    vec4 sh[9];
+    for (int i = 0; i < 9; i++) {
+        sh[i] = LocalReflections_read(probe, 3 + i);
+    }
+    LocalLight light;
+    vec3 n = diffuseNormal;
+    vec3 diffuse = sh[0].rgb + sh[1].rgb * n.y + sh[2].rgb * n.z + sh[3].rgb * n.x
+            + sh[4].rgb * (n.y * n.x) + sh[5].rgb * (n.y * n.z) + sh[6].rgb * (3.0 * n.z * n.z - 1.0)
+            + sh[7].rgb * (n.z * n.x) + sh[8].rgb * (n.x * n.x - n.y * n.y);
+    light.diffuse = max(diffuse, 0.0);
+
+    vec3 offset = position - data0.xyz;
+    vec3 local = isBox ? LocalReflections_rotate(rotation, offset) : offset;
+    vec3 localReflected = isBox ? LocalReflections_rotate(rotation, reflected) : reflected;
+    vec3 direction = LocalReflections_correct(offset, local, reflected, localReflected, data1.xyz, isBox);
+    vec4 place = vec4(sh[0].w, sh[1].w, sh[2].w, sh[3].w);
+    // Rough surfaces reflect more of what is in front of them. The lengths have to match.
+    float alpha = roughness * roughness;
+    float share = (1.0 - alpha) * (sqrt(1.0 - alpha) + alpha);
+    vec3 dominant = mix(normal, normalize(direction), share);
+    light.specular = LocalReflections_sample(dominant, roughness, place, sh[4].w);
+    return light;
+}
+
+/** Returns how much of a probe to use at a point. */
+float LocalReflections_getWeight(int probe, vec3 position, vec3 normal) {
+    vec4 data0 = LocalReflections_read(probe, 0);
+    vec4 data1 = LocalReflections_read(probe, 1);
+    vec3 local = position - data0.xyz;
+    bool isBox = data1.w > 0.5;
+    if (isBox) {
+        vec4 rotation = LocalReflections_read(probe, 2);
+        local = LocalReflections_rotate(rotation, local);
+        normal = LocalReflections_rotate(rotation, normal);
+    }
+    return LocalReflections_getWeight(local, normal, data1.xyz, isBox) * data0.w;
+}
+
+/**
+ * Returns the light from around a point.
+ *
+ * @param viewPosition the point in the space of the camera
+ * @param position the point in world space
+ * @param normal the normal, for reflections
+ * @param diffuseNormal where diffuse light comes from, usually the same
+ * @param toCamera the direction to the camera
+ */
+LocalLight LocalReflections_getLight(vec3 viewPosition, vec3 position, vec3 normal, vec3 diffuseNormal,
+        vec3 toCamera, float roughness) {
+    LocalLight light;
+    light.diffuse = vec3(0.0);
+    light.specular = vec3(0.0);
+    int last = int(m_LocalReflectionInfo.y);
+    if (last < 0) {
+        return light;
+    }
+    vec3 reflected = reflect(-toCamera, normal);
+    float rest = 1.0;
+    int list = int(m_LocalReflectionInfo.w) + ClusteredLights_getCluster(viewPosition) * 2;
+    int first = ClusteredLights_readIndex(list);
+    int count = ClusteredLights_readIndex(list + 1);
+    // Neighbors have the same layer and share the light. Larger areas around them have later
+    // layers, and get what is left.
+    LocalLight sum = light;
+    float covered = 0.0;
+    float shares = 0.0;
+    float layer = 0.0;
+    for (int i = 0; i <= count; i++) {
+        int probe = i < count ? ClusteredLights_readIndex(first + i) : last;
+        float weight = LocalReflections_getWeight(probe, position, normal);
+        if (weight <= 0.0 && i < count) {
+            continue;
+        }
+        float probeLayer = LocalReflections_read(probe, 8).w;
+        if (probeLayer != layer && shares > 0.0) {
+            float part = rest * min(covered, 1.0);
+            light.diffuse += sum.diffuse * (part / shares);
+            light.specular += sum.specular * (part / shares);
+            rest -= part;
+            sum.diffuse = vec3(0.0);
+            sum.specular = vec3(0.0);
+            covered = 0.0;
+            shares = 0.0;
+            if (rest < 0.004) {
+                break;
+            }
+        }
+        layer = probeLayer;
+        // Squared, so that less light gets through thin walls.
+        float share = weight * weight;
+        covered += weight;
+        shares += share;
+        if (i == count && share == 0.0 && covered >= 1.0) {
+            break;
+        }
+        LocalLight probeLight = LocalReflections_getProbeLight(probe, position, normal, diffuseNormal, reflected,
+                roughness);
+        sum.diffuse += probeLight.diffuse * share;
+        sum.specular += probeLight.specular * share;
+        if (i == count) {
+            // The last probe is used everywhere.
+            float part = rest * (1.0 - min(covered, 1.0));
+            light.diffuse += probeLight.diffuse * part;
+            light.specular += probeLight.specular * part;
+            rest -= part;
+        }
+    }
+    if (shares > 0.0) {
+        light.diffuse += sum.diffuse * (rest / shares);
+        light.specular += sum.specular * (rest / shares);
+    }
+    return light;
+}
+
+#endif
+#endif

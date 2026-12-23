@@ -135,6 +135,9 @@ public class GBufferObjects implements Predicate<Geometry> {
     private EnumSet<Caps> caps = EnumSet.noneOf(Caps.class);
     private int size;
     private boolean scatteringLight;
+    private boolean probesPerPixel;
+    /** The value of probesPerPixel in the last update. */
+    private boolean groupedForPixels;
 
     /**
      * Sorts the visible objects of a view port. Call it once per frame before the
@@ -157,6 +160,7 @@ public class GBufferObjects implements Predicate<Geometry> {
         probes.clear();
         size = 0;
         scatteringLight = false;
+        groupedForPixels = probesPerPixel;
         boolean forced = renderManager.getForcedMaterial() != null || renderManager.getForcedTechnique() != null;
         GeometryList opaque = viewPort.getQueue().getList(Bucket.Opaque);
         TempVars vars = TempVars.get();
@@ -198,7 +202,7 @@ public class GBufferObjects implements Predicate<Geometry> {
                 }
             }
             for (int i = 0; i < largest.owner.probes.size(); i++) {
-                if ((largest.probes & 1L << i) != 0) {
+                if (groupedForPixels || (largest.probes & 1L << i) != 0) {
                     probes.add(largest.owner.probes.get(i));
                 }
             }
@@ -206,6 +210,29 @@ public class GBufferObjects implements Predicate<Geometry> {
         // Do not keep parts of the scene alive.
         owners.clear();
         groupOfObject.clear();
+    }
+
+    /**
+     * Sets whether the lighting chooses the light probes for each pixel. Objects are then
+     * not grouped by them, and {@link #getLightProbes()} returns all.
+     *
+     * @param probesPerPixel true for each pixel, false for each object (default false)
+     */
+    public void setProbesPerPixel(boolean probesPerPixel) {
+        this.probesPerPixel = probesPerPixel;
+    }
+
+    /**
+     * Sorts the objects again if {@link #setProbesPerPixel} was called with another value
+     * since the update of this frame. Call it before the G-buffer is filled.
+     *
+     * @param viewPort the view port (not null)
+     * @param renderManager the render manager (not null)
+     */
+    public void refresh(ViewPort viewPort, RenderManager renderManager) {
+        if (groupedForPixels != probesPerPixel) {
+            update(viewPort, renderManager);
+        }
     }
 
     private Group findGroup(Geometry geometry, Camera camera, TempVars vars) {
@@ -217,7 +244,8 @@ public class GBufferObjects implements Predicate<Geometry> {
             for (int i = 0; i < owner.lights.size(); i++) {
                 Light light = owner.lights.get(i);
                 if (light instanceof LightProbe && light.isEnabled() && ((LightProbe) light).isReady()
-                        && light.intersectsFrustum(camera, vars) && owner.probes.size() < 64) {
+                        && (groupedForPixels
+                        || light.intersectsFrustum(camera, vars) && owner.probes.size() < 64)) {
                     owner.probes.add((LightProbe) light);
                 }
             }
@@ -229,7 +257,7 @@ public class GBufferObjects implements Predicate<Geometry> {
             }
             return owner.withoutProbes;
         }
-        long probesOfObject = findProbes(geometry, owner.probes, vars);
+        long probesOfObject = groupedForPixels ? 0 : findProbes(geometry, owner.probes, vars);
         for (int i = 0; i < owner.groups.size(); i++) {
             if (owner.groups.get(i).probes == probesOfObject) {
                 return owner.groups.get(i);
@@ -403,7 +431,8 @@ public class GBufferObjects implements Predicate<Geometry> {
     }
 
     /**
-     * Returns the light probes for the G-buffer in this frame, up to three.
+     * Returns the light probes for the G-buffer in this frame: up to three, or all
+     * after {@link #setProbesPerPixel}.
      *
      * @return the pre-existing list, unmodifiable
      */
