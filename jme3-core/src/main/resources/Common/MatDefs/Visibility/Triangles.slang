@@ -35,12 +35,12 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         return;
     }
     VisibleMeshlet entry = m_VisibleMeshlets[visible];
-    Instance instance = m_Instances[entry.instance];
+    Instance instance = loadInstance(m_Instances, entry);
     Meshlet meshlet = Meshlet(entry.meshlet);
 
     if (thread < meshlet.vertexCount()) {
-        float3 position = loadPosition(instance, meshlet.vertex(thread));
-        positions[thread] = mul(g_ViewProjectionMatrix, float4(transformPoint(instance.world, position), 1));
+        float3 position = loadWorldPosition(instance, meshlet.vertex(thread));
+        positions[thread] = mul(g_ViewProjectionMatrix, float4(position, 1));
     }
     if (thread < 4) {
         kept[thread] = 0;

@@ -95,6 +95,10 @@ public final class UdpNetwork {
     public static Server createServer(String gameName, int version, InetSocketAddress address,
             TransportSettings settings) {
         TransportSettings copy = settings.copy();
+        if (copy.getIdentity() == null) {
+            // whoever gets its key in a safe way can still recognize the server
+            copy.setIdentity(ServerIdentity.generate());
+        }
         UdpServer server = new UdpServer(gameName, version, new UdpServerTransport(address, copy));
         for (DeliveryMode mode : copy.getExtraChannels()) {
             // The number takes the place of the port, and tells the clients about the mode
@@ -118,8 +122,59 @@ public final class UdpNetwork {
      */
     public static Client connectToServer(String gameName, int version, String host, int port,
             TransportSettings settings) throws IOException {
-        return new UdpClient(gameName, version,
-                new UdpClientTransport(new InetSocketAddress(host, port), settings.copy()));
+        InetSocketAddress address = new InetSocketAddress(host, port);
+        if (address.isUnresolved()) {
+            throw new java.net.UnknownHostException(host);
+        }
+        UdpClientTransport transport = new UdpClientTransport(settings.copy());
+        transport.connect(java.util.Collections.singletonList(address), null);
+        return createClient(gameName, version, transport);
+    }
+
+    static Client createClient(String gameName, int version, UdpClientTransport transport) {
+        return new UdpClient(gameName, version, transport);
+    }
+
+    /**
+     * Returns the public key by which clients can recognize a server, see
+     * {@link TransportSettings#setExpectedServerKey(byte[])}. A server without
+     * an identity in its settings gets a new key each time it is created.
+     *
+     * @param server a server of this class
+     * @return a copy of the public key
+     */
+    public static byte[] getPublicKey(Server server) {
+        return transport(server).getPublicKey();
+    }
+
+    /**
+     * Returns access to the socket of a server for other packets.
+     *
+     * @param server a server of this class
+     * @return the side channel. It works while the server is running.
+     */
+    public static UdpSideChannel getSideChannel(Server server) {
+        return transport(server).getSideChannel();
+    }
+
+    /**
+     * Closes the connection of a client, even if the client was never started.
+     *
+     * @param client a client of this class
+     */
+    public static void abandon(Client client) {
+        if (client.isStarted()) {
+            client.close();
+        } else if (client instanceof UdpClient) {
+            ((UdpClient) client).transport.close();
+        }
+    }
+
+    private static UdpServerTransport transport(Server server) {
+        if (!(server instanceof UdpServer)) {
+            throw new IllegalArgumentException("Not a server of UdpNetwork: " + server);
+        }
+        return ((UdpServer) server).transport;
     }
 
     /**

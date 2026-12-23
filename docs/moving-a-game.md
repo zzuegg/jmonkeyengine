@@ -75,6 +75,7 @@ Many bugs of the original engine are fixed here. Look out for these changes if y
 | Loading without pauses | `loadModelAsync` instead of `loadModel` | [Assets](assets.md) |
 | Shorter updates of large scenes | `stateManager.attach(new MultiThreadingAppState())` | [Multi-threading](multi-threading.md) |
 | Faster, steadier physics | `jme3-jolt` instead of `jme3-jbullet` in `build.gradle` | [Physics](physics.md) |
+| Characters that find their way | Add `jme3-navigation` and build a `NavMesh` | [Navigation](navigation.md) |
 | Hundreds of characters | Put them into a `CrowdNode` | [Crowds](animation.md#crowds) |
 | Reliable online play | `UdpNetwork` instead of `Network` | [Networking](networking.md) |
 

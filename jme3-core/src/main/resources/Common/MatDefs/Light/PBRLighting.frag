@@ -34,6 +34,10 @@ uniform mat4 g_ViewProjectionMatrix;
     #endif
 #endif
 
+#ifdef GLOBAL_ILLUMINATION
+    #import "Common/ShaderLib/module/pbrlighting/BouncedLight.glsllib"
+#endif
+
 #ifdef FOG_GRID
     #import "Common/ShaderLib/FogGrid.glsllib"
 #endif
@@ -104,7 +108,13 @@ void main(){
     #endif
 
     // Calculate env probes
-    PBRLightingUtils_computeProbesContribution(surface);
+    #ifdef GLOBAL_ILLUMINATION
+        if (g_IsFirstLightPass) {
+            BouncedLight_computeContribution(surface);
+        }
+    #else
+        PBRLightingUtils_computeProbesContribution(surface);
+    #endif
 
     // Put it all together
     gl_FragColor.rgb = surface.directLightContribution;
