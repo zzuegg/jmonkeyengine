@@ -152,6 +152,24 @@ artifacts {
     slangNatives nativesJars[hostPlatform]
 }
 
-publishing.publications.maven {
-    nativesJars.values().each { artifact it }
+// Games ask for the compiler of a platform with requireFeature("natives-linux-x64"), see README.md.
+// This also works when they build the engine from its source. The published jars have the platform
+// as classifier, for Maven.
+nativesJars.each { platform, jar ->
+    def variant = configurations.create("nativesElements-$platform") {
+        canBeResolved = false
+        attributes {
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+        }
+        outgoing {
+            artifact jar
+            capability "$project.group:$project.name-natives-$platform:$project.version"
+        }
+    }
+    components.java.addVariantsFromConfiguration(variant) {
+        mapToOptional()
+    }
 }

@@ -89,18 +89,22 @@ import java.util.function.Predicate;
  * each material is evaluated once for each pixel that shows it, however many
  * layers the scene has.
  * <p>
+ * The instances of an {@link com.jme3.scene.instancing.InstancedNode} and the
+ * characters of a {@link com.jme3.anim.crowd.CrowdNode} are tested one by one
+ * too, so those behind others cost little, and each has its own level of detail.
+ * <p>
  * Meshes work as they are. With {@link com.jme3.scene.Mesh#getMeshletData()
  * meshlets} that were prepared for them, less of them is drawn, and the detail
  * depends on their size on the screen. A level of detail that was set with
  * {@link Geometry#setLodLevel(int)} has no effect.
  * <p>
  * This is for materials whose definition has a technique named
- * {@value #TECHNIQUE}, such as PBRLighting. Objects can be animated by
- * {@link com.jme3.anim.SkinningControl} with hardware skinning. Those with
- * morph targets, or that use something else that this doesn't support, are
- * drawn into the same G-buffer as GBufferGeometry does it. Materials with
- * holes, such as leaves, are among them if the renderer doesn't have
- * {@link Caps#BindlessTexture}.
+ * {@value #TECHNIQUE}, such as PBRLighting and Lighting. Objects can be
+ * animated by {@link com.jme3.anim.SkinningControl} with hardware skinning.
+ * Those with morph targets, or that use something else that this doesn't
+ * support, are drawn into the same G-buffer as GBufferGeometry does it.
+ * Materials with holes, such as leaves, are among them if the renderer doesn't
+ * have {@link Caps#BindlessTexture}.
  */
 public class VisibilityBuffer extends RenderTechnique {
 
@@ -122,6 +126,8 @@ public class VisibilityBuffer extends RenderTechnique {
     /** The objects of the G-buffer that are drawn as usual. */
     private final Set<Geometry> others = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<MaterialDef, List<String>> rasterParams = new WeakHashMap<>();
+    /** The number of rows that the passes have, as far as it is known. */
+    private final Map<ViewPort, Integer> heights = new WeakHashMap<>();
     private RenderManager renderManager;
     private VisibilityScene scene;
     private Material materialDepth;
@@ -239,7 +245,8 @@ public class VisibilityBuffer extends RenderTechnique {
             }
         }
         List<Geometry> tooMany = new ArrayList<>();
-        scene.update(supported, tooMany);
+        scene.update(supported, tooMany, viewPort.getCamera(),
+                heights.getOrDefault(viewPort, viewPort.getRenderTargetHeight()), maxPixelError);
         others.addAll(tooMany);
     }
 
@@ -276,8 +283,7 @@ public class VisibilityBuffer extends RenderTechnique {
         SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
         for (int i = 0; i < overrides.size(); i++) {
             MatParamOverride override = overrides.get(i);
-            if (override.isEnabled() && !override.getName().equals(VisibilityScene.BONE_MATRICES)
-                    && !override.getName().equals(VisibilityScene.BONE_COUNT)) {
+            if (override.isEnabled() && !VisibilityScene.isKnownOverride(geometry, override.getName())) {
                 return true;
             }
         }
@@ -311,8 +317,8 @@ public class VisibilityBuffer extends RenderTechnique {
                     if (!occlusionCulling) {
                         scene.reset();
                     }
-                    scene.cullFirst(context.getRenderManager(), context.getCamera(), width, height,
-                            maxPixelError);
+                    heights.put(context.getViewPort(), height);
+                    scene.cullFirst(context.getRenderManager(), context.getCamera(), width, height);
                 });
         // GPUs evaluate materials in blocks, which can reach into the background, so all pixels
         // need the number of an existing triangle. Zeros are the same bits in all formats.

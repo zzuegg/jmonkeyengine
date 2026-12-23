@@ -4,6 +4,20 @@ Compiles the Slang shaders of materials while a game runs, on Windows, Linux and
 and the natives jar of each desktop platform to the game. Without them, the engine uses precompiled
 Slang shaders, or the GLSL shaders of a material.
 
+```groovy
+dependencies {
+    runtimeOnly "org.jmonkeyengine:jme3-slang:$jmeVersion"
+    ['linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64'].each { platform ->
+        runtimeOnly("org.jmonkeyengine:jme3-slang:$jmeVersion") {
+            capabilities { requireFeature("natives-$platform") }
+        }
+    }
+}
+```
+
+This works with the published engine and with `includeBuild` of its source. `requireFeature` needs
+Gradle 8.11. In Maven, the platform is the classifier, such as `natives-linux-x64`.
+
 ## Compiled shaders are kept on disk
 
 A program is compiled when it is first used, and then kept in `~/.jme3/slang-cache`. It is compiled

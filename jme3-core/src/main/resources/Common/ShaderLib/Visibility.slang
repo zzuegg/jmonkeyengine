@@ -14,12 +14,13 @@ public struct Instance {
     public uint attributes;
     public uint material;
     public uint flags;
-    /** Where the matrices of the bones start in m_VisibilityPoses, for SKINNED. */
+    /** Where the matrices of the bones start in m_VisibilityPoses, for SKINNED. See POSE_LIST. */
     public uint pose;
     public uint previousPose;
     /** Where the bones and weights of the vertices start in m_VisibilityGeometry. */
     public uint skin;
-    uint unused;
+    /** Where the joints start that a POSE_LIST counts from. */
+    public uint joints;
 };
 
 /** Drop the triangles that face away from the camera. */
@@ -30,6 +31,13 @@ public static const uint MIRRORED = 2;
 public static const uint MASKED = 4;
 /** Bones move the vertices. */
 public static const uint SKINNED = 8;
+/**
+ * The pose is a mixture of up to four others. instance.pose is where they are
+ * listed: two rows with two of them each, xy = first joints, zw = weights.
+ */
+public static const uint POSE_LIST = 16;
+/** The joints of the POSE_LIST are in m_VisibilityGeometry, because they never change. */
+public static const uint BAKED = 32;
 
 /** What decides where a material has holes. */
 public struct Mask {
@@ -108,6 +116,50 @@ public float3 transformVector(float4 rows[3], float3 vector) {
     return float3(dot(rows[0].xyz, vector), dot(rows[1].xyz, vector), dot(rows[2].xyz, vector));
 }
 
+/** The rows of a matrix that doesn't project. */
+public struct Rows {
+    public float4 values[3];
+};
+
+/**
+ * Returns the matrix of a bone.
+ *
+ * @param pose instance.pose or instance.previousPose
+ */
+public Rows loadBone(Instance instance, uint pose, uint bone) {
+    Rows result;
+    if ((instance.flags & POSE_LIST) == 0) {
+        uint row = pose + bone * 3;
+        result.values[0] = m_VisibilityPoses[row];
+        result.values[1] = m_VisibilityPoses[row + 1];
+        result.values[2] = m_VisibilityPoses[row + 2];
+        return result;
+    }
+    result.values[0] = 0;
+    result.values[1] = 0;
+    result.values[2] = 0;
+    for (uint i = 0; i < 4; i++) {
+        float4 list = m_VisibilityPoses[pose + (i >> 1)];
+        float weight = list[2 + (i & 1)];
+        if (weight == 0) {
+            continue;
+        }
+        uint row = (uint(list[i & 1]) + bone) * 3;
+        if ((instance.flags & BAKED) != 0) {
+            uint address = instance.joints + row * 4;
+            result.values[0] += loadFloat4(address) * weight;
+            result.values[1] += loadFloat4(address + 4) * weight;
+            result.values[2] += loadFloat4(address + 8) * weight;
+        } else {
+            row += instance.joints;
+            result.values[0] += m_VisibilityPoses[row] * weight;
+            result.values[1] += m_VisibilityPoses[row + 1] * weight;
+            result.values[2] += m_VisibilityPoses[row + 2] * weight;
+        }
+    }
+    return result;
+}
+
 /** Where the bones have moved a vertex. */
 public struct VertexPose {
     float4 rows[3];
@@ -138,10 +190,10 @@ public struct VertexPose {
                 }
                 continue;
             }
-            uint bone = pose + (m_VisibilityGeometry[address + (i >> 1)] >> shift & 0xffff) * 3;
-            rows[0] += m_VisibilityPoses[bone] * weight;
-            rows[1] += m_VisibilityPoses[bone + 1] * weight;
-            rows[2] += m_VisibilityPoses[bone + 2] * weight;
+            Rows bone = loadBone(instance, pose, m_VisibilityGeometry[address + (i >> 1)] >> shift & 0xffff);
+            rows[0] += bone.values[0] * weight;
+            rows[1] += bone.values[1] * weight;
+            rows[2] += bone.values[2] * weight;
             sum += weight;
         }
         rows[0] /= sum;
