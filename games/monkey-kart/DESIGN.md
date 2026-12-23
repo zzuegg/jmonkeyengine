@@ -56,7 +56,7 @@ Each track has one idea that no other track uses, and it changes the race from l
 | # | Track | Its idea |
 | --- | --- | --- |
 | 1 | Lagoon Loop | **Tide.** The sea falls every lap. On lap 2 a sandbar appears, on lap 3 a road through a sunken ruin |
-| 2 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind |
+| 2 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind  *Done* |
 | 3 | Drum Temple | **Beat.** Tiles, totems and boost pads move with the music, which gets faster on the last lap  *Done* |
 | 4 | Clockwork Carnival | **Turning ground.** The road crosses a carousel and the teeth of a giant gear, and the direction to leave it changes |
 | 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, and snowballs grow until they block the road |

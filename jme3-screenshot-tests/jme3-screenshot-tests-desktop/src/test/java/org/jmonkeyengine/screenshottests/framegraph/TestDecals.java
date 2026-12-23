@@ -60,9 +60,14 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.shader.VarType;
+import com.jme3.terrain.vegetation.ImpostorBaker;
+import com.jme3.terrain.vegetation.Vegetation;
+import com.jme3.terrain.vegetation.VegetationGround;
+import com.jme3.terrain.vegetation.VegetationType;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.texture.TextureArray;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.texture.image.ImageRaster;
 import com.jme3.util.BufferUtils;
@@ -330,6 +335,134 @@ class TestDecals {
         assertEquals(surface, at(frame, -2f, 0.6f).r, 0.002f, "the first box gets no special decals");
         assertEquals(surface, at(frame, 2f, -0.5f).r, 0.002f, "the second box gets no normal decals");
         assertTrue(at(frame, 2f, 0.6f).r < 0.1f * surface, "the second box gets special decals");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Path.class)
+    void reachesOnlyChosenTerrainAndPlants(Path path) throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(SIZE, SIZE, floor(path).andThen(app -> {
+            AssetManager assets = app.getAssetManager();
+            Texture2D white = texture(64, 64, ColorRGBA.White);
+            // Red is the first layer, which can be a hole.
+            Texture2D halfRed = texture(64, 64, ColorRGBA.Green, ColorRGBA.Red, ColorRGBA.Green, ColorRGBA.Red);
+            for (int i = 0; i < 6; i++) {
+                boolean isPbr = i % 2 == 0;
+                Material material = new Material(assets,
+                        "Common/MatDefs/Terrain/" + (isPbr ? "" : "Advanced") + "PBRTerrain.j3md");
+                if (isPbr) {
+                    material.setTexture("AlbedoMap_0", white);
+                    material.setTexture("AlbedoMap_1", white);
+                } else {
+                    material.setTexture("AlbedoTextureArray",
+                            new TextureArray(List.of(white.getImage(), white.getImage())));
+                    material.setInt("AlbedoMap_0", 0);
+                    material.setInt("AlbedoMap_1", 1);
+                }
+                for (int layer = 0; layer < 2; layer++) {
+                    material.setFloat("Roughness_" + layer, 0.9f);
+                    material.setFloat("Metallic_" + layer, 0f);
+                }
+                material.setTexture("AlphaMap", halfRed);
+                material.setBoolean("UseFirstLayerAsTransparency", i >= 4);
+                Geometry quad = quad(material, i - 3f, 0f, false);
+                if (i < 2) {
+                    DecalLayers.reset(quad);
+                }
+            }
+            // Red plants, in the lower part of the picture
+            Vegetation plants = new Vegetation("Plants", assets, new VegetationGround() {
+                @Override
+                public float getSampleDistance() {
+                    return 0.5f;
+                }
+
+                @Override
+                public Reader createReader() {
+                    return (x, z) -> Math.abs(x) < 3.5 && z > 1.5 && z < 3.5 ? 0f : Float.NaN;
+                }
+            });
+            Material red = pbr(assets, ColorRGBA.Red, 0.9f);
+            VegetationType rocks = new VegetationType("Rocks");
+            Geometry rock = new Geometry("Rock", new Box(0.2f, 0.1f, 0.2f));
+            rock.setMaterial(red);
+            rocks.addModel(rock, 100f);
+            rocks.setDensity(2f);
+            Geometry leaf = new Geometry("Leaf", new Quad(0.6f, 0.6f));
+            Material leaves = red.clone();
+            leaves.setTexture("BaseColorMap", texture(64, 64, ColorRGBA.White, ColorRGBA.BlackNoAlpha,
+                    ColorRGBA.BlackNoAlpha, ColorRGBA.White));
+            leaves.setFloat("AlphaDiscardThreshold", 0.5f);
+            leaf.setMaterial(leaves);
+            leaf.rotate(-(float) Math.PI / 2, 0f, 0f);
+            leaf.setLocalTranslation(0f, 0.15f, 0f);
+            VegetationType bushes = new VegetationType("Bushes");
+            bushes.addModel(leaf, 100f);
+            bushes.setDensity(2f);
+            VegetationType trees = new VegetationType("Trees");
+            Geometry tree = new Geometry("Tree", new Sphere(16, 16, 0.35f));
+            tree.setMaterial(red);
+            trees.setImpostor(new ImpostorBaker(assets).bake(app.getRenderManager(), tree), 100f);
+            trees.setDensity(1f);
+            trees.setTranslucency(ColorRGBA.BlackNoAlpha);
+            trees.setWindResponse(0f, 0f, 0f);
+            plants.addType(trees);
+            // They must not move between two pictures.
+            rocks.setWindResponse(0f, 0f, 0f);
+            bushes.setWindResponse(0f, 0f, 0f);
+            bushes.setTranslucency(ColorRGBA.BlackNoAlpha);
+            plants.addType(rocks);
+            plants.addType(bushes);
+            plants.setCamera(app.getCamera());
+            plants.setExecutor(Runnable::run);
+            plants.setFadeTime(0f);
+            DecalLayers.receiveNone(plants);
+            root.attachChild(plants);
+            root.updateGeometricState();
+            plants.updateLogicalState(0f);
+            plants.loadNow();
+        }), List.of(app -> { }, app -> {
+            Material material = new Material(app.getAssetManager(), Decal.MATERIAL);
+            material.setColor("Color", ColorRGBA.Black);
+            root.attachChild(onFloor(material, 7.5f, 0f, 0f));
+        }));
+        HdrRenderer.Frame before = frames.get(0);
+        HdrRenderer.Frame after = frames.get(1);
+        before.save("decals-terrain-before-" + path, 1f);
+        after.save("decals-terrain-" + path, 1f);
+        float surface = at(before, 0f, -2f).r;
+        for (int i = 0; i < 6; i++) {
+            float left = i - 2.8f;
+            float right = i - 2.4f;
+            String name = "terrain " + i;
+            if (i < 2) {
+                assertTrue(at(after, left, 0.4f).r < 0.2f * at(before, left, 0.4f).r, name + " gets decals");
+            } else {
+                assertColor(name, at(before, left, 0.4f), at(after, left, 0.4f), 0.002f);
+            }
+            if (i >= 4) {
+                assertEquals(surface, at(before, right, 0.4f).r, 0.002f, "no hole in " + name);
+                assertTrue(at(after, right, 0.4f).r < 0.1f * surface, "no decal in the hole of " + name);
+            }
+        }
+        int plants = 0;
+        for (int y = 1; y < SIZE - 1; y++) {
+            for (int x = 1; x < SIZE - 1; x++) {
+                // With several samples, edges are not exact, also those between plants.
+                if (before.get(x, y, 1) < 0.3f * before.get(x, y, 0) && isEven(before, x, y)) {
+                    plants++;
+                    assertEquals(before.get(x, y, 0), after.get(x, y, 0), 0.002f, "plant at " + x + ", " + y);
+                }
+            }
+        }
+        assertTrue(plants > 1000, "too few plants: " + plants);
+        assertTrue(at(after, 0f, 1.2f).r < 0.1f * surface, "the floor gets decals");
+    }
+
+    /** Tests whether the neighbors of a pixel have about the same color. */
+    private static boolean isEven(HdrRenderer.Frame frame, int x, int y) {
+        float red = frame.get(x, y, 0);
+        return Math.abs(frame.get(x - 1, y, 0) - red) < 0.01f && Math.abs(frame.get(x + 1, y, 0) - red) < 0.01f
+                && Math.abs(frame.get(x, y - 1, 0) - red) < 0.01f && Math.abs(frame.get(x, y + 1, 0) - red) < 0.01f;
     }
 
     /** Pixels that an object does not draw must not keep decals away from what is behind it. */

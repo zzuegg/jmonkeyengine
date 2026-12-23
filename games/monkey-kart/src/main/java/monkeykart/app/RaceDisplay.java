@@ -40,6 +40,8 @@ final class RaceDisplay {
     private static final float MAP_SIZE = 190f;
     private static final float LANTERN_WIDTH = 93f;
     private static final float LANTERN_HEIGHT = 120f;
+    private static final ColorRGBA OPEN_ROAD = new ColorRGBA().setAsSrgb(1f, 0.6f, 0.2f, 1f);
+    private static final ColorRGBA CLOSED_ROAD = new ColorRGBA().setAsSrgb(0.45f, 0.38f, 0.34f, 0.8f);
     private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
     private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
     private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
@@ -55,6 +57,8 @@ final class RaceDisplay {
     private final BitmapText placeEnding;
     private final BitmapText lap;
     private final BitmapText time;
+    /** The side roads on the map, by their numbers. */
+    private final Map<Integer, Material> sideLines = new HashMap<>();
     private final BitmapText message;
     private final BitmapText count;
     private final Node slot = new Node("Item");
@@ -173,7 +177,7 @@ final class RaceDisplay {
         ColorRGBA outline = new ColorRGBA().setAsSrgb(0.15f, 0.08f, 0.04f, 0.9f);
         for (int road = track.sideRoadCount(); road > 0; road--) {
             mapLine(track, road, 60, 3.4f, outline, 0f);
-            mapLine(track, road, 60, 1.6f, new ColorRGBA().setAsSrgb(1f, 0.6f, 0.2f, 1f), 0.5f);
+            sideLines.put(road, mapLine(track, road, 60, 1.6f, OPEN_ROAD, 0.5f));
         }
         mapLine(track, 0, steps, 5.5f, outline, 0f);
         mapLine(track, 0, steps, 3f, CREAM, 1f);
@@ -188,7 +192,7 @@ final class RaceDisplay {
     }
 
     /** The map looks from above with +Z up, so +X is on the left. */
-    private void mapLine(Track track, int road, int steps, float halfWidth, ColorRGBA color, float layer) {
+    private Material mapLine(Track track, int road, int steps, float halfWidth, ColorRGBA color, float layer) {
         FloatBuffer positions = BufferUtils.createFloatBuffer((steps + 1) * 6);
         ShortBuffer indices = BufferUtils.createShortBuffer(steps * 6);
         Vector3f point = new Vector3f();
@@ -221,6 +225,7 @@ final class RaceDisplay {
         material.getAdditionalRenderState().setFaceCullMode(com.jme3.material.RenderState.FaceCullMode.Off);
         line.setMaterial(material);
         map.attachChild(line);
+        return material;
     }
 
     void handle(RaceEvent event) {
@@ -246,6 +251,11 @@ final class RaceDisplay {
                     if (road.fromLap == event.value) {
                         show(road.message);
                     }
+                }
+                break;
+            case GONG:
+                if (event.kart == player) {
+                    show("BRIDGES SWITCHED!");
                 }
                 break;
             case FINISH:
@@ -386,6 +396,10 @@ final class RaceDisplay {
 
     private void updateMap() {
         map.setLocalTranslation(width - MARGIN - MAP_SIZE / 2f - 8f, 40f + MAP_SIZE / 2f, 0f);
+        for (Map.Entry<Integer, Material> line : sideLines.entrySet()) {
+            boolean open = (race.openRoads() >> line.getKey() - 1 & 1) != 0;
+            line.getValue().setColor("Color", open ? OPEN_ROAD : CLOSED_ROAD);
+        }
         for (Kart kart : race.karts()) {
             Picture dot = dots.get(kart.index);
             float size = kart == player ? 24f : 17f;

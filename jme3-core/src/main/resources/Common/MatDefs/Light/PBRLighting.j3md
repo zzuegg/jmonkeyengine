@@ -681,6 +681,7 @@ MaterialDef PBR Lighting {
             AO_PACKED_IN_MR_MAP : AoPackedInMRMap
             AO_STRENGTH : AoStrength
             HSV_OFFSET : HSVOffset
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             EXPLICIT_GRADIENTS : VisibilityTexture
 
             // Materials that use one of these are drawn with the technique GBuffer.

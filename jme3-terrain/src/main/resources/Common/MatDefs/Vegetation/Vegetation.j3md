@@ -4,6 +4,8 @@ MaterialDef Vegetation {
 
     MaterialParameters {
         Int BoundDrawBuffer
+        // The layers of decals that the plants do not receive, see DecalLayers
+        Int ExcludedDecalLayers
 
         // ---- the surface, as in PBRLighting ----
         Color BaseColor : 1.0 1.0 1.0 1.0
@@ -94,6 +96,11 @@ MaterialDef Vegetation {
         Float PCFEdge
         Float ShadowMapSize
         Boolean BackfaceShadows : false
+        // set by CascadedSunShadows, see SunShadows.glsllib and SunLightMap.glsllib
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
 
         // ---- fog ----
         Boolean UseFog
@@ -147,6 +154,79 @@ MaterialDef Vegetation {
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
+            SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
+        }
+    }
+
+    // Fills the G-buffer for deferred lighting.
+    Technique GBuffer {
+        VertexShader   GLSL330 GLSL300: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL330 GLSL300: Common/MatDefs/Vegetation/VegetationGBuffer.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            NORMAL_TYPE : NormalType
+            METALLICMAP : MetallicMap
+            ROUGHNESSMAP : RoughnessMap
+            USE_PACKED_MR : MetallicRoughnessMap
+            AO_PACKED_IN_MR_MAP : AoPackedInMRMap
+            AO_STRENGTH : AoStrength
+            EMISSIVEMAP : EmissiveMap
+            EMISSIVE : Emissive
+            VERTEX_COLOR : UseVertexColor
+            HSV_OFFSET : HSVOffset
+            SPECULAR_AA : UseSpecularAA
+            SPECULAR_AA_SCREEN_SPACE_VARIANCE : SpecularAASigma
+            SPECULAR_AA_THRESHOLD : SpecularAAKappa
+            FIXED_NORMALS : FixedNormals
+            COLOR_VARIATION : ColorVariation
+
+            // Plants that use one of these do not go into the G-buffer.
+            FORWARD_ONLY_TRANSLUCENCY : Translucency
+            FORWARD_ONLY_FOG : UseFog
+        }
+    }
+
+    // Draws which layers of decals the plants do not receive.
+    Technique DecalMask {
+        VertexShader   GLSL300 GLSL150: Common/MatDefs/Vegetation/Vegetation.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Vegetation/VegetationDepth.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            ViewMatrix
+            ProjectionMatrix
+            CameraPosition
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            INSTANCING : UseInstancing
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            WIND : WindResponse
+            IMPOSTOR : ImpostorColorMap
+            DECAL_MASK
         }
     }
 
