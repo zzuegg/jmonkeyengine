@@ -112,7 +112,7 @@ public final class MaestroRules extends WorldRules {
     }
 
     /** Hangs up the moon, which is much too big, as it should be. @param middle has to be far away */
-    public static void moon(Session session, Vector3f middle) {
+    public static Geometry moon(Session session, Vector3f middle) {
         Geometry moon = new Geometry("Moon", new Quad(2 * MOON_SIZE, 2 * MOON_SIZE));
         Material m = new Material(session.getAssets(), "Common/MatDefs/Misc/Unshaded.j3md");
         m.setTexture("ColorMap", session.getAssets().loadTexture("Textures/Maestro/Moon.png"));
@@ -126,6 +126,7 @@ public final class MaestroRules extends WorldRules {
         moon.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
         moon.move(moon.getLocalRotation().mult(new Vector3f(-MOON_SIZE, -MOON_SIZE, 0)));
         session.getScene().attachChild(moon);
+        return moon;
     }
 
     /** The whole stage has to be seen, because the notes lie everywhere. */

@@ -7,6 +7,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
@@ -727,6 +728,13 @@ public final class Session implements PlayerListener {
 
     public PlayerView getView() {
         return view;
+    }
+
+    /** Lights the torch nearest to him, for a fight that he should not have to walk to again. */
+    public void lightNearestTorch() {
+        entities.stream().filter(Checkpoint.class::isInstance).map(Checkpoint.class::cast)
+                .min(Comparator.comparingDouble(c -> c.getPosition().distanceSquared(player.getPosition())))
+                .filter(c -> c != checkpoint).ifPresent(c -> c.light(this));
     }
 
     public Checkpoint getCheckpoint() {

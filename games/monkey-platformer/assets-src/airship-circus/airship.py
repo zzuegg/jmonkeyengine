@@ -280,7 +280,7 @@ def tower(v):
     hat(v, "up", "dive", start, "20", color=1)
     for k, (p, d) in enumerate(flight(v, start, 20, 26.5, (0.22, 0.50, 0.80))):
         # the ring looks along the flight
-        v.marker("ring", p, np.pi, order=k + 1, group="rings", radius=1.8)
+        v.marker("ring", p, np.pi, order=k + 1, group="rings", radius=1.8, wings=0)
     s = deck(v, "nest", nest, 3.6, gaps=(0, np.pi / 2), wide=0.8, ropes=3, lights=False)
     light(v, nest + [0, 3.0, 0], 8)
     circle(v, nest, 2.4, 6)
@@ -382,7 +382,9 @@ def ring(v):
     high = 11 + 3.5 * np.cos((b - np.pi) / 0.95 * np.pi / 2)
     top = z_up(np.column_stack([np.sin(b) * fold, high, np.cos(b) * fold]))
     low = z_up(np.column_stack([np.sin(b) * fold, 0 * b - 2.5, np.cos(b) * fold]))
-    s.put([(STRIPES, kit.both_sides(kit.cloth((top, low), lambda i: (i // 32) % 2), 0.05)), (GOLD, tube(top, 0.14, 8)), (GOLD, tube(low, 0.10, 8))])
+    # it casts no shadow, because the light that brushes along its folds would draw the shadow map on them
+    v.solid("curtain", [(STRIPES, kit.both_sides(kit.cloth((top, low), lambda i: (i // 32) % 2), 0).moved(z_up(middle_))),
+                        (GOLD, join([tube(top, 0.14, 8), tube(low, 0.10, 8)]).moved(z_up(middle_)))], shadow=False)
     # steps for the audience at both sides
     seats = 0
     for side in (-1, 1):

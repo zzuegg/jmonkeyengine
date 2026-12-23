@@ -27,8 +27,11 @@ public final class HeadlessRun {
     }
 
     public HeadlessRun(String levelName, Progress progress) {
+        this(levelName, WorldRules.of(levelName), progress);
+    }
+
+    public HeadlessRun(String levelName, WorldRules rules, Progress progress) {
         Camera camera = new Camera(640, 360);
-        WorldRules rules = WorldRules.of(levelName);
         Node scene = rules.scene(ASSETS);
         if (scene == null) {
             scene = IslandScenery.load(ASSETS, levelName, Quality.LOW, camera);
