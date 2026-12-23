@@ -1,0 +1,311 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.scene.plugins.gltf;
+
+import com.jme3.asset.AssetKey;
+import com.jme3.asset.AssetManager;
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.control.MaterialVariantControl;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.instancing.InstancedNode;
+import com.jme3.system.JmeSystem;
+import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.LinkedHashSet;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests the glTF extensions for materials and nodes, using small models that are defined in the tests.
+ */
+public class GltfExtensionsTest {
+
+    private static final String IMAGE = "data:image/png;base64,"
+            + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    /** Positions, normals and texture coordinates of a triangle. */
+    private static final float[] TRIANGLE = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
+
+    private AssetManager assetManager;
+
+    @BeforeEach
+    public void init() {
+        assetManager = JmeSystem.newAssetManager(GltfExtensionsTest.class.getResource("/com/jme3/asset/Desktop.cfg"));
+    }
+
+    @AfterEach
+    public void restoreFactories() {
+        GltfLoader.unregisterMaterialFactory(ExtendedFactory.class);
+    }
+
+    private static class ExtendedFactory extends PBRLightingMaterialFactory {
+
+        @Override
+        public boolean accepts(AssetKey<?> assetKey, GltfMaterialData gltfMaterialData) {
+            return true;
+        }
+
+        @Override
+        protected String getMaterialDefPath() {
+            return "gltf/extensions/ExtendedPbr.j3md";
+        }
+    }
+
+    /**
+     * The loader sets the parameters that the material definition declares, with the defaults of the specification.
+     */
+    @Test
+    public void setsDeclaredParameters() {
+        GltfLoader.registerMaterialFactoryFirst(new ExtendedFactory());
+        Geometry geometry = getGeometries(loadMaterials("{\"extensions\":{"
+                + "\"KHR_materials_clearcoat\":{\"clearcoatFactor\":0.5,"
+                + "\"clearcoatNormalTexture\":{\"index\":0}},"
+                + "\"KHR_materials_transmission\":{\"transmissionFactor\":0.5},"
+                + "\"KHR_materials_volume\":{\"thicknessFactor\":2,\"attenuationColor\":[0.5,0.25,1]},"
+                + "\"KHR_materials_ior\":{}}}")).get(0);
+        Material material = geometry.getMaterial();
+        Assertions.assertEquals(0.5f, material.<Float>getParamValue("Clearcoat"));
+        Assertions.assertEquals(0f, material.<Float>getParamValue("ClearcoatRoughness"));
+        Assertions.assertNotNull(material.getTextureParam("ClearcoatNormalMap"));
+        Assertions.assertEquals(1f, material.<Float>getParamValue("ClearcoatNormalScale"));
+        Assertions.assertEquals(new ColorRGBA(0.5f, 0.25f, 1f, 1f), material.getParamValue("AttenuationColor"));
+        Assertions.assertNull(material.getParam("AttenuationDistance"));
+        Assertions.assertEquals(1.5f, material.<Float>getParamValue("Ior"));
+        Assertions.assertNull(material.getParam("Transmission"));
+        Assertions.assertNotNull(geometry.getMesh().getBuffer(VertexBuffer.Type.Tangent));
+    }
+
+    /**
+     * Textures that the material can't use are not loaded, and don't influence the mesh.
+     */
+    @Test
+    public void skipsTexturesOfUndeclaredParameters() {
+        GltfLoader.registerMaterialFactoryFirst(new ExtendedFactory());
+        Geometry geometry = getGeometries(loadMaterials("{\"extensions\":{\"KHR_materials_sheen\":{"
+                + "\"sheenColorTexture\":{\"index\":1,\"extensions\":{\"KHR_texture_transform\":{\"scale\":[2,2]}}}},"
+                + "\"KHR_materials_anisotropy\":{\"anisotropyStrength\":1}}}")).get(0);
+        VertexBuffer texCoord = geometry.getMesh().getBuffer(VertexBuffer.Type.TexCoord);
+        Assertions.assertEquals(1f, texCoord.getElementComponent(1, 0));
+        Assertions.assertNull(geometry.getMesh().getBuffer(VertexBuffer.Type.Tangent));
+    }
+
+    /**
+     * Variants can be selected for a whole model, also after saving and cloning it.
+     */
+    @Test
+    public void selectsMaterialVariants() {
+        Spatial loaded = loadVariants("");
+        Spatial saved = BinaryExporter.saveAndLoad(assetManager, loaded);
+        for (Spatial model : Arrays.asList(loaded, saved, saved.clone())) {
+            Assertions.assertEquals(new LinkedHashSet<>(Arrays.asList("red", "glass", "crimson")),
+                    MaterialVariantControl.findVariants(model));
+            Geometry geometry = getGeometries(model).get(0);
+            assertMaterial("base", Bucket.Inherit, geometry);
+            MaterialVariantControl.selectVariant(model, "glass");
+            assertMaterial("glass", Bucket.Transparent, geometry);
+            MaterialVariantControl.selectVariant(model, "crimson");
+            assertMaterial("red", Bucket.Inherit, geometry);
+            MaterialVariantControl.selectVariant(model, "unknown");
+            assertMaterial("base", Bucket.Inherit, geometry);
+        }
+        // A clone doesn't share its materials
+        Spatial clone = loaded.clone();
+        MaterialVariantControl.selectVariant(loaded, "red");
+        MaterialVariantControl.selectVariant(clone, "red");
+        Assertions.assertNotSame(getGeometries(loaded).get(0).getMaterial(),
+                getGeometries(clone).get(0).getMaterial());
+    }
+
+    private static void assertMaterial(String name, Bucket bucket, Geometry geometry) {
+        Assertions.assertEquals(name, geometry.getMaterial().getName());
+        Assertions.assertEquals(bucket, geometry.getLocalQueueBucket());
+    }
+
+    private Spatial loadVariants(String nodeContent) {
+        return load("\"extensionsRequired\":[\"KHR_materials_variants\"],"
+                + "\"nodes\":[{\"mesh\":0" + nodeContent + "}],"
+                + "\"extensions\":{\"KHR_materials_variants\":{\"variants\":[{\"name\":\"red\"},"
+                + "{\"name\":\"glass\"},{\"name\":\"crimson\"}]}},"
+                + "\"materials\":[{\"name\":\"base\"},{\"name\":\"red\"},{\"name\":\"glass\",\"alphaMode\":\"BLEND\"}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0,"
+                + "\"extensions\":{\"KHR_materials_variants\":{\"mappings\":["
+                + "{\"material\":1,\"variants\":[0,2]},{\"material\":2,\"variants\":[1]}]}}}]}]",
+                accessor(0, 3, "VEC3") + "," + accessor(96, 3, "VEC3") + ",{\"bufferView\":0,\"byteOffset\":132,"
+                + "\"componentType\":5122,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"}",
+                floats(TRIANGLE, 5, 0, 0, 6, 0, 0, 7, 0, 0, shorts(0, 23170), shorts(0, 23170), shorts(0, 32767),
+                        shorts(0, 0), shorts(0, 0), shorts(0, 32767)));
+    }
+
+    /**
+     * Two shorts, as a float with the same bits.
+     */
+    private static float shorts(int first, int second) {
+        return Float.intBitsToFloat(first & 0xffff | second << 16);
+    }
+
+    private static final String INSTANCING = ",\"translation\":[0,1,0],\"extensions\":{\"EXT_mesh_gpu_instancing\":"
+            + "{\"attributes\":{\"TRANSLATION\":1,\"ROTATION\":2,\"_ID\":1}}}";
+
+    /**
+     * Each instance has its own transform. All of them share a mesh and a material.
+     */
+    @Test
+    public void createsInstances() {
+        InstancedNode node = findInstancedNode(loadVariants(INSTANCING));
+        List<Geometry> geometries = getGeometries(node);
+        Assertions.assertEquals(3, geometries.size());
+        for (int i = 0; i < 3; i++) {
+            Geometry geometry = geometries.get(i);
+            Assertions.assertTrue(geometry.isGrouped());
+            Assertions.assertEquals(new Vector3f(5 + i, 1, 0), geometry.getWorldTranslation());
+            Assertions.assertSame(geometries.get(0).getMesh(), geometry.getMesh());
+            Assertions.assertSame(geometries.get(0).getMaterial(), geometry.getMaterial());
+        }
+        Quaternion quarterTurn = new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_Y);
+        Assertions.assertTrue(quarterTurn.isSimilar(geometries.get(0).getWorldRotation(), 1e-3f));
+        Assertions.assertTrue(Quaternion.IDENTITY.isSimilar(geometries.get(2).getWorldRotation(), 1e-3f));
+        Assertions.assertEquals(1, countInstancedGeometries(node));
+    }
+
+    /**
+     * Selecting a variant keeps the instances together.
+     */
+    @Test
+    public void selectsVariantsOfInstances() {
+        InstancedNode node = findInstancedNode(loadVariants(INSTANCING));
+        MaterialVariantControl.selectVariant(node, "red");
+        Assertions.assertEquals(1, countInstancedGeometries(node));
+        Assertions.assertEquals("red", getGeometries(node).get(1).getMaterial().getName());
+    }
+
+    /**
+     * Geometries whose material doesn't support instancing are copied.
+     */
+    @Test
+    public void copiesGeometriesWithoutInstancingSupport() {
+        GltfLoader.registerMaterialFactoryFirst(new ExtendedFactory());
+        InstancedNode node = findInstancedNode(loadVariants(INSTANCING));
+        Assertions.assertEquals(3, getGeometries(node).size());
+        Assertions.assertEquals(0, countInstancedGeometries(node));
+    }
+
+    private static InstancedNode findInstancedNode(Spatial model) {
+        InstancedNode[] result = new InstancedNode[1];
+        model.depthFirstTraversal(spatial -> {
+            if (spatial instanceof InstancedNode) {
+                result[0] = (InstancedNode) spatial;
+            }
+        });
+        return result[0];
+    }
+
+    private static int countInstancedGeometries(Node node) {
+        int count = 0;
+        for (Spatial child : node.getChildren()) {
+            if (child instanceof InstancedGeometry) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Test
+    public void hidesInvisibleNodes() {
+        Node scene = (Node) load("\"extensionsRequired\":[\"KHR_node_visibility\"],\"nodes\":["
+                + "{\"children\":[1,2]},{\"name\":\"hidden\",\"extensions\":{\"KHR_node_visibility\":"
+                + "{\"visible\":false}}},{\"name\":\"shown\",\"extensions\":{\"KHR_node_visibility\":{}}}]",
+                accessor(0, 3, "VEC3"), floats(TRIANGLE));
+        Assertions.assertEquals(Spatial.CullHint.Always, scene.getChild("hidden").getCullHint());
+        Assertions.assertNotEquals(Spatial.CullHint.Always, scene.getChild("shown").getCullHint());
+    }
+
+    private Spatial loadMaterials(String material) {
+        return load("\"nodes\":[{\"mesh\":0}],\"materials\":[" + material + "],"
+                + "\"images\":[{\"uri\":\"" + IMAGE + "\"},{\"uri\":\"missing.png\"}],"
+                + "\"textures\":[{\"source\":0},{\"source\":1}],\"meshes\":[{\"primitives\":[{\"material\":0,"
+                + "\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2}}]}]",
+                accessor(0, 3, "VEC3") + "," + accessor(36, 3, "VEC3") + "," + accessor(72, 3, "VEC2"),
+                floats(TRIANGLE));
+    }
+
+    private static String accessor(int byteOffset, int count, String type) {
+        return "{\"bufferView\":0,\"componentType\":5126,\"byteOffset\":" + byteOffset + ",\"count\":" + count
+                + ",\"type\":\"" + type + "\"}";
+    }
+
+    private static byte[] floats(float[] start, float... rest) {
+        ByteBuffer bytes = ByteBuffer.allocate((start.length + rest.length) * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (float[] values : new float[][]{start, rest}) {
+            for (float value : values) {
+                bytes.putInt(Float.floatToRawIntBits(value));
+            }
+        }
+        return bytes.array();
+    }
+
+    private Spatial load(String content, String accessors, byte[] data) {
+        String json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}]," + content
+                + ",\"accessors\":[" + accessors + "],\"bufferViews\":[{\"buffer\":0,\"byteLength\":" + data.length
+                + "}],\"buffers\":[{\"byteLength\":" + data.length + ",\"uri\":\"data:application/octet-stream;base64,"
+                + Base64.getEncoder().encodeToString(data) + "\"}]}";
+        return (Spatial) assetManager.loadAssetFromStream(new GltfModelKey("test.gltf"),
+                new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static List<Geometry> getGeometries(Spatial scene) {
+        List<Geometry> geometries = new ArrayList<>();
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry && !(spatial instanceof InstancedGeometry)) {
+                geometries.add((Geometry) spatial);
+            }
+        });
+        return geometries;
+    }
+}

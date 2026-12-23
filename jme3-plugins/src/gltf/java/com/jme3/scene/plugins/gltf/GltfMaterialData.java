@@ -31,6 +31,8 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.asset.AssetLoadException;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -95,6 +97,15 @@ public class GltfMaterialData {
 	public static final String MATERIAL_EXTRA_PARAM_PREFIX = "material.extra.";
 
 
+	/**
+	 * A parameter value that is loaded when it is first requested. The loader uses it for textures of extensions,
+	 * so that textures which the material doesn't support are never loaded.
+	 */
+	interface LazyValue {
+
+		Object load() throws IOException;
+	}
+
 	private Map<String, Object> gltfParamMap = new HashMap<>();
 
 	private Set<String> gltfExtensions = new HashSet<>();
@@ -151,7 +162,16 @@ public class GltfMaterialData {
 	 * @return The value of the material parameter with the given name, or null if no such parameter exists.
 	 */
 	public Object getGltfParam(String gltfParamName) {
-		return gltfParamMap.get(gltfParamName);
+		Object value = gltfParamMap.get(gltfParamName);
+		if (value instanceof LazyValue) {
+			try {
+				value = ((LazyValue) value).load();
+			} catch (IOException ex) {
+				throw new AssetLoadException("Failed to load " + gltfParamName, ex);
+			}
+			gltfParamMap.put(gltfParamName, value);
+		}
+		return value;
 	}
 
 	/**
@@ -173,7 +193,9 @@ public class GltfMaterialData {
 	 * @return The previous value of the material parameter, or null if there was no such parameter.
 	 */
 	public Object removeGltfParam(String gltfParamName) {
-		return gltfParamMap.remove(gltfParamName);
+		Object value = getGltfParam(gltfParamName);
+		gltfParamMap.remove(gltfParamName);
+		return value;
 	}
 
 

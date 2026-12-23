@@ -31,12 +31,17 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.Light;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.system.JmeSystem;
+import com.jme3.texture.image.ColorSpace;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -84,6 +89,60 @@ public class GltfSceneTest {
     public void loadsEmptyScene() {
         Spatial scene = load("\"scene\":0,\"scenes\":[{\"name\":\"empty\"}]");
         Assertions.assertEquals(0, scene.getVertexCount());
+    }
+
+    /**
+     * An animation can move the joints of a skin together with a node below one of them.
+     */
+    @Test
+    public void animatesNodeBelowJoint() {
+        String channel = "{\"sampler\":0,\"target\":{\"path\":\"translation\",\"node\":";
+        Node scene = (Node) load("\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"skin\":0,\"mesh\":0},"
+                + "{\"name\":\"joint\",\"children\":[2]},{\"children\":[3]},"
+                + "{\"name\":\"attached\"}],"
+                + "\"skins\":[{\"joints\":[1]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+                + "\"animations\":[{\"name\":\"move\",\"channels\":[" + channel + "1}}," + channel + "3}}],"
+                + "\"samplers\":[{\"input\":1,\"output\":0}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"}]");
+        AnimComposer[] composer = new AnimComposer[1];
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial.getControl(AnimComposer.class) != null) {
+                composer[0] = spatial.getControl(AnimComposer.class);
+            }
+        });
+        Assertions.assertEquals(2, composer[0].getAnimClip("move").getTracks().length);
+        Assertions.assertNotNull(composer[0].getSpatial().getControl(SkinningControl.class));
+        Assertions.assertNotNull(scene.getChild("attached"));
+    }
+
+    /**
+     * Colors are in sRGB and other textures are linear, also if they use the same image.
+     */
+    @Test
+    public void readsTexturesInTheRightColorSpace() {
+        String image = "data:image/png;base64,"
+                + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        Spatial scene = load("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0},"
+                + "{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
+                + "\"images\":[{\"uri\":\"" + image + "\"},{\"uri\":\"" + image + "\"}],"
+                + "\"textures\":[{\"source\":0},{\"source\":1}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},"
+                + "\"metallicRoughnessTexture\":{\"index\":0}},\"occlusionTexture\":{\"index\":1}}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]");
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                Material material = ((Geometry) spatial).getMaterial();
+                Assertions.assertEquals(ColorSpace.sRGB, getColorSpace(material, "BaseColorMap"));
+                Assertions.assertEquals(ColorSpace.Linear, getColorSpace(material, "MetallicRoughnessMap"));
+                Assertions.assertEquals(ColorSpace.Linear, getColorSpace(material, "LightMap"));
+            }
+        });
+    }
+
+    private static ColorSpace getColorSpace(Material material, String name) {
+        return material.getTextureParam(name).getTextureValue().getImage().getColorSpace();
     }
 
     private static String lightScene(String color) {

@@ -66,6 +66,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -111,8 +112,10 @@ import com.jme3.scene.VertexBuffer.Usage;
 import com.jme3.scene.control.CameraControl;
 import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.scene.mesh.MorphTarget;
+import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferInputStream;
 import com.jme3.util.BufferUtils;
 import com.jme3.util.IntMap;
@@ -130,6 +133,10 @@ public class GltfLoader implements AssetLoader {
     private final Map<String, Object[]> dataCache = new HashMap<>();
     // Buffer views that don't exist in the JSON. Their indices follow those of the JSON.
     private final List<BufferViewData> generatedBufferViews = new ArrayList<>();
+    // The color space of the first use of each image, and copies for uses with the other color space
+    private final Map<Image, ColorSpace> imageColorSpaces = new IdentityHashMap<>();
+    private final Map<Image, Image> convertedImages = new IdentityHashMap<>();
+    private final Map<Texture2D, Texture2D> convertedTextures = new IdentityHashMap<>();
     private JsonArray scenes;
     private JsonArray nodes;
     private JsonArray meshes;
@@ -252,6 +259,9 @@ public class GltfLoader implements AssetLoader {
             stream.close();
             dataCache.clear();
             generatedBufferViews.clear();
+            imageColorSpaces.clear();
+            convertedImages.clear();
+            convertedTextures.clear();
             skinBuffers.clear();
             skinnedSpatials.clear();
             info = null;
@@ -551,8 +561,7 @@ public class GltfLoader implements AssetLoader {
                     geom.setMaterial(material);
 
                 } else {
-                    useNormalsFlag = false;
-                    Material material = readMaterial(materialIndex, useVertexColors);
+                    Material material = readMaterial(geom, materialIndex, useVertexColors);
                     geom.setMaterial(material);
                     BlendMode blendMode = material.getAdditionalRenderState().getBlendMode();
                     if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive) {
@@ -560,12 +569,8 @@ public class GltfLoader implements AssetLoader {
                         // transparent bucket.
                         geom.setQueueBucket(RenderQueue.Bucket.Transparent);
                     }
-                    if (useNormalsFlag && mesh.getBuffer(VertexBuffer.Type.Tangent) == null) {
-                        // No tangent buffer, but there is a normal map, we have to generate them using
-                        // MikktSpace
-                        MikktspaceTangentGenerator.generate(geom);
-                    }
                 }
+                customContentManager.readMaterialVariants(meshObject, geom, useVertexColors);
 
                 geom.setName(name + "_" + index);
 
@@ -669,6 +674,14 @@ public class GltfLoader implements AssetLoader {
         R data = populator.populate(bufferViewIndex, componentType, type, count, byteOffset, normalized);
         data = customContentManager.readExtensionAndExtras("accessor", accessor, data);
         return data;
+    }
+
+    Vector3f[] readVectors(int accessorIndex) throws IOException {
+        return readAccessorData(accessorIndex, vector3fArrayPopulator);
+    }
+
+    Quaternion[] readRotations(int accessorIndex) throws IOException {
+        return readAccessorData(accessorIndex, quaternionArrayPopulator);
     }
 
     public Object readBuffer(Integer bufferViewIndex, int byteOffset, int count, Object store,
@@ -920,6 +933,27 @@ public class GltfLoader implements AssetLoader {
         return data;
     }
 
+    /**
+     * Reads a material for a geometry, and generates tangents for the geometry if the material needs them.
+     */
+    Material readMaterial(Geometry geom, int materialIndex, boolean usesVertexColors) throws IOException {
+        useNormalsFlag = false;
+        Material material = readMaterial(materialIndex, usesVertexColors);
+        if (useNormalsFlag && geom.getMesh().getBuffer(VertexBuffer.Type.Tangent) == null) {
+            // No tangent buffer, but there is a normal map, we have to generate them using
+            // MikktSpace
+            MikktspaceTangentGenerator.generate(geom);
+        }
+        return material;
+    }
+
+    /**
+     * Requests tangents for the mesh whose material is being read.
+     */
+    void requireTangents() {
+        useNormalsFlag = true;
+    }
+
     public Material readMaterial(int materialIndex, boolean usesVertexColors) throws IOException {
         // Fallback to the old material adapter system, if the legacy flag is set.
         if (GltfUtils.isMaterialAdaptersEnabled(info)) {
@@ -942,26 +976,26 @@ public class GltfLoader implements AssetLoader {
         JsonObject pbrMetallicRoughnessJson = materialJson.getAsJsonObject("pbrMetallicRoughness");
         if (pbrMetallicRoughnessJson != null) {
             gltfMaterialData.setGltfParam(BASE_COLOR_PARAM, getAsColor(pbrMetallicRoughnessJson, "baseColorFactor"));
-            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, getAsTexture2D(pbrMetallicRoughnessJson, "baseColorTexture"));
+            gltfMaterialData.setGltfParam(BASE_COLOR_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("baseColorTexture"), ColorSpace.sRGB));
             gltfMaterialData.setGltfParam(METALLIC_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "metallicFactor"));
             gltfMaterialData.setGltfParam(ROUGHNESS_FACTOR_PARAM, getAsFloat(pbrMetallicRoughnessJson, "roughnessFactor"));
-            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, getAsTexture2D(pbrMetallicRoughnessJson, "metallicRoughnessTexture"));
+            gltfMaterialData.setGltfParam(METALLIC_ROUGHNESS_TEXTURE_PARAM, readTexture(pbrMetallicRoughnessJson.getAsJsonObject("metallicRoughnessTexture"), ColorSpace.Linear));
         }
 
         JsonObject normalTextureJson = materialJson.getAsJsonObject("normalTexture");
         if (normalTextureJson != null) {
-            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson));
+            gltfMaterialData.setGltfParam(NORMAL_TEXTURE_PARAM, readTexture(normalTextureJson, ColorSpace.Linear));
             gltfMaterialData.setGltfParam(NORMAL_SCALE_PARAM, getAsFloat(normalTextureJson, "scale"));
             useNormalsFlag = true;
         }
 
         JsonObject occlusionTextureJson = materialJson.getAsJsonObject("occlusionTexture");
         if (occlusionTextureJson != null) {
-            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson));
+            gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_PARAM, readTexture(occlusionTextureJson, ColorSpace.Linear));
             gltfMaterialData.setGltfParam(OCCLUSION_TEXTURE_STRENGTH_PARAM, getAsFloat(occlusionTextureJson, "strength"));
         }
 
-        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, getAsTexture2D(materialJson, "emissiveTexture"));
+        gltfMaterialData.setGltfParam(EMISSIVE_TEXTURE_PARAM, readTexture(materialJson.getAsJsonObject("emissiveTexture"), ColorSpace.sRGB));
         gltfMaterialData.setGltfParam(EMISSIVE_COLOR_PARAM, getAsColor(materialJson, "emissiveFactor"));
 
         String alphaMode = getAsString(materialJson, "alphaMode");
@@ -1110,6 +1144,37 @@ public class GltfLoader implements AssetLoader {
         }
     }
 
+    /**
+     * Reads a texture that contains colors (sRGB) or other data (linear). If the file uses the same image for both,
+     * the second use gets a copy, because an image can only have one color space.
+     */
+    Texture2D readTexture(JsonObject textureInfo, ColorSpace colorSpace) throws IOException {
+        Texture2D texture = readTexture(textureInfo);
+        if (texture == null || texture.getImage() == null) {
+            return texture;
+        }
+        Image image = texture.getImage();
+        ColorSpace firstColorSpace = imageColorSpaces.putIfAbsent(image, colorSpace);
+        if (firstColorSpace == null) {
+            if (colorSpace == ColorSpace.Linear) {
+                image.setColorSpace(colorSpace);
+            }
+            return texture;
+        }
+        if (firstColorSpace == colorSpace) {
+            return texture;
+        }
+        Texture2D copy = convertedTextures.get(texture);
+        if (copy == null) {
+            Image imageCopy = convertedImages.computeIfAbsent(image, Image::clone);
+            imageCopy.setColorSpace(colorSpace);
+            copy = (Texture2D) texture.clone();
+            copy.setImage(imageCopy);
+            convertedTextures.put(texture, copy);
+        }
+        return copy;
+    }
+
     protected Texture2D getAsTexture2D(JsonObject jsonObject, String textureName) throws IOException {
         return readTexture(jsonObject.getAsJsonObject(textureName));
     }
@@ -1173,7 +1238,7 @@ public class GltfLoader implements AssetLoader {
                     VertexBuffer.Format.Byte);
 
             String extension = mimeType.split("/")[1];
-            TextureKey key = new TextureKey("image" + sourceIndex + "." + extension, flip);
+            TextureKey key = createTextureKey("image" + sourceIndex + "." + extension, flip);
             try (BufferedInputStream bis = new BufferedInputStream(new BufferInputStream(data))) {
                 result = (Texture2D) info.getManager().loadAssetFromStream(key, bis);
             }
@@ -1183,18 +1248,25 @@ public class GltfLoader implements AssetLoader {
             ByteBuffer data = BufferUtils.createByteBuffer(Base64.getDecoder().decode(uriInfo[1]));
             String headerInfo = uriInfo[0].split(";")[0];
             String extension = headerInfo.split("/")[1];
-            TextureKey key = new TextureKey("image" + sourceIndex + "." + extension, flip);
+            TextureKey key = createTextureKey("image" + sourceIndex + "." + extension, flip);
             try (BufferedInputStream bis = new BufferedInputStream(new BufferInputStream(data))) {
                 result = (Texture2D) info.getManager().loadAssetFromStream(key, bis);
             }
         } else {
             // external file image
             String decoded = decodeUri(uri);
-            TextureKey key = new TextureKey(info.getKey().getFolder() + decoded, flip);
+            TextureKey key = createTextureKey(info.getKey().getFolder() + decoded, flip);
             Texture tex = info.getManager().loadTexture(key);
             result = (Texture2D) tex;
         }
         return result;
+    }
+
+    private static TextureKey createTextureKey(String name, boolean flip) {
+        TextureKey key = new TextureKey(name, flip);
+        // Renderers can't create missing mipmaps for compressed textures, but the loader can.
+        key.setGenerateMips("ktx2".equalsIgnoreCase(key.getExtension()));
+        return key;
     }
 
     public void readAnimation(int animationIndex) throws IOException {
@@ -1572,10 +1644,16 @@ public class GltfLoader implements AssetLoader {
             if (spatials.isEmpty()) {
                 continue;
             }
-            Spatial spatial = skinData.parent;
-
-            if (spatials.size() >= 1) {
-                spatial = findCommonAncestor(spatials);
+            // Nodes that are attached to a joint are not part of the scene yet. They will be below this skin.
+            List<Spatial> attached = new ArrayList<>();
+            for (Spatial candidate : spatials) {
+                if (candidate == rootNode || candidate.hasAncestor(rootNode)) {
+                    attached.add(candidate);
+                }
+            }
+            Spatial spatial = attached.isEmpty() ? null : findCommonAncestor(attached);
+            if (spatial == null) {
+                spatial = rootNode;
             }
             // if (spatial != skinData.parent) {
             // skinData.rootBoneTransformOffset = spatial.getWorldTransform().invert();
