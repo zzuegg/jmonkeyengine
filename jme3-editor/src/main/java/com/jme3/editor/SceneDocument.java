@@ -40,6 +40,7 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
@@ -49,6 +50,8 @@ import com.jme3.scene.control.Control;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.terrain.Terrain;
 import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.terrain.vegetation.Vegetation;
+import com.jme3.terrain.vegetation.VegetationType;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.Selection;
 import java.nio.file.attribute.FileTime;
@@ -57,6 +60,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -84,6 +88,9 @@ final class SceneDocument {
     private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
     private final List<Light> lights = new ArrayList<>();
     private final List<TerrainGround> terrains = new ArrayList<>();
+    private final List<Vegetation> plants = new ArrayList<>();
+    /** Plants that the engine can't draw, with the types that they had when it failed. */
+    private final Map<Vegetation, List<VegetationType>> broken = new WeakHashMap<>();
     private final Map<Spatial, Transform> undrawn = new IdentityHashMap<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private Spatial root;
@@ -195,6 +202,44 @@ final class SceneDocument {
         return terrains;
     }
 
+    /** Returns the plants that can be changed, so not those in linked models. */
+    List<Vegetation> getPlants() {
+        return plants;
+    }
+
+    /**
+     * Lets plants grow around the camera, also those in linked models.
+     *
+     * @param camera what shows the scene
+     * @param moving whether everything moves already
+     * @return what went wrong now, or null
+     */
+    RuntimeException updatePlants(Camera camera, float seconds, boolean moving) {
+        RuntimeException[] failure = new RuntimeException[1];
+        stage.depthFirstTraversal(part -> {
+            if (part instanceof Vegetation) {
+                Vegetation next = (Vegetation) part;
+                if (next.getTypes().equals(broken.get(next))) {
+                    return;
+                }
+                next.setCamera(camera);
+                // The controls of a scene don't run while it is edited.
+                if (!moving && part.getNumControls() == 0) {
+                    try {
+                        part.updateLogicalState(seconds);
+                    } catch (RuntimeException ex) {
+                        // Only the plants are missing. The user can still work with the rest.
+                        broken.put(next, next.getTypes());
+                        next.refresh();
+                        next.setCamera(null);
+                        failure[0] = ex;
+                    }
+                }
+            }
+        });
+        return failure[0];
+    }
+
     LightHandle getHandle(Light light) {
         return handles.get(light);
     }
@@ -221,12 +266,15 @@ final class SceneDocument {
             poseSkins(root);
             findHandles();
             terrains.clear();
+            plants.clear();
             root.depthFirstTraversal(part -> {
                 if (part instanceof TerrainQuad && !isInsideSealed(part)) {
                     TerrainGround ground = TerrainGround.of((TerrainQuad) part);
                     if (ground != null) {
                         terrains.add(ground);
                     }
+                } else if (part instanceof Vegetation && !isInsideSealed(part)) {
+                    plants.add((Vegetation) part);
                 }
             });
             // What was undone or deleted can't stay selected.
@@ -394,7 +442,8 @@ final class SceneDocument {
             hash = hash * 31 + System.identityHashCode(light);
             hash = hash * 31 + (light.getName() == null ? 0 : light.getName().hashCode());
         }
-        if (s instanceof Node) {
+        // Plants come and go with the camera.
+        if (s instanceof Node && !(s instanceof Vegetation)) {
             for (Spatial child : ((Node) s).getChildren()) {
                 hash = shapeOf(child, hash);
             }
@@ -455,11 +504,12 @@ final class SceneDocument {
     /**
      * Tells whether the parts of something can't be changed one by one. Those of
      * a linked model come from another file, so changes would not be saved, and
-     * those of a terrain belong together. An instanced node draws its children
+     * those of a terrain belong together. Plants are
+     * made again whenever the camera moves. An instanced node draws its children
      * itself.
      */
     static boolean isSealed(Spatial s) {
-        return s instanceof AssetLinkNode || s instanceof Terrain || s instanceof InstancedNode;
+        return s instanceof AssetLinkNode || s instanceof Terrain || s instanceof InstancedNode || s instanceof Vegetation;
     }
 
     private static boolean isInsideSealed(Spatial s) {
@@ -506,7 +556,12 @@ final class SceneDocument {
     int[] count() {
         int[] result = new int[2];
         root.depthFirstTraversal(s -> {
-            if (s instanceof Geometry && ((Geometry) s).getMesh() != null) {
+            if (s instanceof Vegetation) {
+                result[0]++;
+            } else if (outermostSealed(s) instanceof Vegetation) {
+                // How many there are depends on the camera.
+                return;
+            } else if (s instanceof Geometry && ((Geometry) s).getMesh() != null) {
                 // To the user, a terrain is one object.
                 result[0] += s.getParent() instanceof Terrain ? 0 : 1;
                 result[1] += ((Geometry) s).getMesh().getTriangleCount();
