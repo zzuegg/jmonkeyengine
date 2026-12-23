@@ -17,7 +17,10 @@ import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.jaime.ui.Hud;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
+import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
+import org.jmonkeyengine.games.jaime.worlds.harbor.Festival;
+import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
@@ -43,6 +46,7 @@ public final class GameState extends BaseAppState {
     private SceneProcessor shadows;
     private boolean paused;
     private float portraitTime;
+    private Festival festival;
 
     private GameState(String levelName, Consumer<InputFrame> player, Controls controls, boolean portrait, Progress progress) {
         this.levelName = levelName;
@@ -64,12 +68,24 @@ public final class GameState extends BaseAppState {
 
     /** A level that a script plays. */
     public static GameState script(String levelName, Consumer<InputFrame> script) {
-        return new GameState(levelName, script, new Controls(), false, Progress.withAllAbilities());
+        return script(levelName, script, Progress.withAllAbilities());
+    }
+
+    /** A level that a script plays, after the player has reached something. */
+    public static GameState script(String levelName, Consumer<InputFrame> script, Progress progress) {
+        return new GameState(levelName, script, new Controls(), false, progress);
     }
 
     /** Jaime stands on the right of the picture and waits for the game to begin. */
     public static GameState portrait(String levelName) {
         return new GameState(levelName, InputFrame::clear, new Controls(), true, new Progress());
+    }
+
+    /** The end of the game, which plays by itself. */
+    public static GameState ending(Progress progress) {
+        GameState state = new GameState(World.LANTERN_HARBOR.getLevel(), InputFrame::clear, new Controls(), true, progress);
+        state.festival = new Festival();
+        return state;
     }
 
     /** Takes over what the player likes. The state keeps the object; call it again after a change. */
@@ -96,7 +112,7 @@ public final class GameState extends BaseAppState {
     protected void initialize(Application application) {
         app = (SimpleApplication) application;
         AssetManager assets = app.getAssetManager();
-        WorldRules rules = WorldRules.of(levelName);
+        WorldRules rules = festival != null ? new HarborRules(festival) : WorldRules.of(levelName);
         scene = levelName.equals("playground") ? Playground.build(assets) : rules.scene(assets);
         boolean plain = scene != null;
         if (!plain) {
@@ -111,7 +127,7 @@ public final class GameState extends BaseAppState {
         } else {
             light();
         }
-        if (portrait && daylight != null) {
+        if (portrait && festival == null && daylight != null) {
             // the sun shines in his face
             Vector3f sun = daylight.getSunDirection();
             session.getPlayer().place(level.getSpawn(), FastMath.atan2(-sun.x, -sun.z) - .5f);
@@ -170,6 +186,11 @@ public final class GameState extends BaseAppState {
         if (paused) {
             return;
         }
+        if (festival != null) {
+            session.update(tpf, player, 0);
+            festival.look(cam);
+            return;
+        }
         if (portrait) {
             session.update(tpf, player, 0);
             portraitTime += tpf;
@@ -182,6 +203,7 @@ public final class GameState extends BaseAppState {
         camera.turn(controls.takeLookX(tpf), controls.takeLookY(tpf));
         camera.zoom(controls.takeZoom());
         session.update(tpf, player, camera.getYaw());
+        camera.shift(session.takeCameraShift());
         if (session.takeCameraReset()) {
             camera.placeBehind(session.getPlayer().getFacing());
         }
@@ -202,6 +224,11 @@ public final class GameState extends BaseAppState {
     /** The session, or null before the state is initialized. */
     public Session getSession() {
         return session;
+    }
+
+    /** The end of the game, or null while it is played. */
+    public Festival getFestival() {
+        return festival;
     }
 
     public OrbitCamera getCamera() {

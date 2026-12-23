@@ -149,6 +149,18 @@ MaterialDef Phong Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // Set by LampShadows, see LampShadows.glsllib
+        Texture2D LampShadowMap -LINEAR
+
+        // Set by VisibilityBuffer.
+        ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject VisibilityPoses
+        ShaderStorageBufferObject VisibilityInstances
+        ShaderStorageBufferObject VisibilityMeshlets
+        ShaderStorageBufferObject VisibilityTriangles
+        ShaderStorageBufferObject VisibilityTiles
+        Texture2D VisibilityTexture
+        Int VisibilityMaterial
 
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
@@ -200,6 +212,7 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
             SUN_LIGHT_MAP : SunLightMap
         }
     }
@@ -257,6 +270,7 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
             SUN_LIGHT_MAP : SunLightMap
 
         }
@@ -409,6 +423,33 @@ MaterialDef Phong Lighting {
             FORWARD_ONLY_COLOR_RAMP : ColorRamp
             FORWARD_ONLY_REFLECTION : EnvMap
             FORWARD_ONLY_FOG : UseFog
+        }
+    }
+
+    // Fills the G-buffer after VisibilityBuffer has found what is visible.
+    Technique VisibilityGBuffer {
+
+        VertexShader   Slang : Common/MatDefs/Light/LightingVisibility.slang
+        FragmentShader Slang : Common/MatDefs/Light/LightingVisibility.slang
+
+        Defines {
+            VISIBILITY_BUFFER
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            VERTEX_COLOR : UseVertexColor
+            MATERIAL_COLORS : UseMaterialColors
+            DIFFUSEMAP : DiffuseMap
+            NORMALMAP : NormalMap
+            SPECULARMAP : SpecularMap
+            PARALLAXMAP : ParallaxMap
+            NORMALMAP_PARALLAX : PackedNormalParallax
+            STEEP_PARALLAX : SteepParallax
+            LIGHTMAP : LightMap
+            NORMAL_TYPE : NormalType
+            HSV_OFFSET : HSVOffset
+            EXPLICIT_GRADIENTS : VisibilityTexture
+
+            // Materials that use one of these are drawn with the technique GBuffer.
+            RASTER_ONLY_TEXCOORD : SeparateTexCoord
         }
     }
 

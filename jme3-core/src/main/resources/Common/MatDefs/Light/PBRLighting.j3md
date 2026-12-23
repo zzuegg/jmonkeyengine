@@ -309,6 +309,8 @@ MaterialDef PBR Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // Set by LampShadows, see LampShadows.glsllib
+        Texture2D LampShadowMap -LINEAR
 
          // debug the final value of the selected layer as a color output            
         Int DebugValuesMode
@@ -423,6 +425,7 @@ MaterialDef PBR Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
             SUN_LIGHT_MAP : SunLightMap
             IGNORE_ALPHA : IgnoreAlpha
             TEXTURE_TRANSFORMS : UseTextureTransforms
@@ -495,6 +498,7 @@ MaterialDef PBR Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
             SUN_LIGHT_MAP : SunLightMap
         }
     }
@@ -677,6 +681,7 @@ MaterialDef PBR Lighting {
             AO_PACKED_IN_MR_MAP : AoPackedInMRMap
             AO_STRENGTH : AoStrength
             HSV_OFFSET : HSVOffset
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             EXPLICIT_GRADIENTS : VisibilityTexture
 
             // Materials that use one of these are drawn with the technique GBuffer.

@@ -9,6 +9,8 @@ MaterialDef Solid {
         Float Roughness : 1.0
         Float Metallic : 0.0
         Color Emissive
+        // Paper around a lamp: how much less it glows where it is seen from the side, 0 to 1
+        Float EmissiveRim
         // Packed surface, see ShaderLib/Nature.glsllib
         Texture2D ColorMap
         Texture2D SurfaceMap -LINEAR
@@ -55,6 +57,7 @@ MaterialDef Solid {
             TOP_LAYER : TopColor
             SECOND_COLOR : SecondColor
             EMISSIVE_COLOR : Emissive
+            EMISSIVE_RIM : EmissiveRim
         }
     }
 

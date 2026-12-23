@@ -14,6 +14,7 @@ import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
 import Common.ShaderLib.SphereMap;
+import Common.ShaderLib.LampShadows;
 import Common.ShaderLib.SunShadows;
 import Common.ShaderLib.TangentFrame;
 import Common.ShaderLib.TextureCoord;
@@ -33,6 +34,11 @@ import Common.ShaderLib.TextureCoord;
 #ifdef USE_REFLECTION
 #define USE_ENV_MAP
 #endif
+#endif
+
+// With one pass for each light, the back of a mesh is lit like the front.
+#if defined(SINGLE_PASS_LIGHTING) || defined(VISIBILITY_BUFFER)
+#define HAS_BACK_FACES
 #endif
 
 #ifndef NORMAL_TYPE
@@ -79,7 +85,7 @@ public struct SurfaceInput {
 #endif
 #ifndef VERTEX_LIGHTING
     public float3 normal;
-#ifdef SINGLE_PASS_LIGHTING
+#ifdef HAS_BACK_FACES
     /** False to light the back of the mesh. */
     public bool isFrontFace;
 #endif
@@ -170,7 +176,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
 #ifdef USE_TANGENTS
     TangentFrame frame = TangentFrame(normal, input.tangent);
 #endif
-#ifdef SINGLE_PASS_LIGHTING
+#ifdef HAS_BACK_FACES
     if (!input.isFrontFace) {
         normal = -normal;
 #ifdef USE_TANGENTS
@@ -343,9 +349,14 @@ public float3 shade(PhongSurface surface) {
     LightRange lights = findViewLights(surface.position);
     for (int i = 0; i < lights.count; i++) {
         LightData light = lights.getViewData(i);
-        color += shade(surface, light.colorAndType.rgb,
-                getLightAmount(surface.position, surface.normal, light)
-                        * getSunLight(surface, light.colorAndType.w, light.position.xyz));
+        float2 amount = getLightAmount(surface.position, surface.normal, light)
+                * getSunLight(surface, light.colorAndType.w, light.position.xyz);
+        if (light.shadowMap > 0 && amount.x + amount.y > 0.0) {
+            float3x3 toView = float3x3(g_ViewMatrix);
+            amount *= getLampLight(light.shadowMap, mul(surface.position - light.position.xyz, toView),
+                    mul(surface.geometryNormal, toView), 0.0);
+        }
+        color += shade(surface, light.colorAndType.rgb, amount);
     }
     return color;
 }

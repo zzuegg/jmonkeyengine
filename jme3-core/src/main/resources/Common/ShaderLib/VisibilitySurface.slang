@@ -13,8 +13,9 @@
  * doesn't support, and objects that use one are drawn as usual.
  *
  * Holes are already cut out where the technique runs. They are where the alpha
- * of the parameters BaseColor and BaseColorMap, and of the vertices with
- * UseVertexColor, is less than AlphaDiscardThreshold. If a material calculates
+ * of the parameters BaseColor and BaseColorMap, or Diffuse (with
+ * UseMaterialColors) and DiffuseMap, and of the vertices with UseVertexColor,
+ * is less than AlphaDiscardThreshold. If a material calculates
  * its opacity in another way, it needs the define RASTER_ONLY_ALPHA for
  * AlphaDiscardThreshold.
  */
@@ -46,6 +47,8 @@ struct Barycentrics {
     float3 value;
     float3 dx;
     float3 dy;
+    /** Whether the corners are in counterclockwise order on the screen. */
+    bool isFront;
 
     float3 mix(float3 values[3]) {
         return values[0] * value.x + values[1] * value.y + values[2] * value.z;
@@ -79,6 +82,7 @@ Barycentrics findBarycentrics(float4 clip[3], float2 position, float2 pixelSize)
     float scale = sum == 0 ? 0 : 1 / sum;
 
     Barycentrics result;
+    result.isFront = sum >= 0;
     result.value = sum == 0 ? 1.0 / 3 : edge * scale;
     result.dx = (edgeDx - result.value * (edgeDx.x + edgeDx.y + edgeDx.z)) * scale;
     result.dy = (edgeDy - result.value * (edgeDy.x + edgeDy.y + edgeDy.z)) * scale;
@@ -113,6 +117,8 @@ public struct VisiblePoint {
     public float2 texCoordDx;
     public float2 texCoordDy;
     public float4 color;
+    /** False on the back of the mesh. */
+    public bool isFrontFace;
 };
 
 /**
@@ -121,15 +127,15 @@ public struct VisiblePoint {
  * @param pixel SV_Position.xy
  */
 public VisiblePoint loadVisiblePoint(float2 pixel) {
-    uint triangle = m_VisibilityTexture.Load(int3(int2(pixel), 0));
+    DrawnTriangle triangle = DrawnTriangle(m_VisibilityTexture.Load(int3(int2(pixel), 0)), m_VisibilityTriangles);
     int width, height;
     m_VisibilityTexture.GetDimensions(width, height);
     float2 pixelSize = 2.0 / float2(width, height);
 
-    uint first = m_VisibilityTriangles[triangle * 3];
-    VisibleMeshlet visible = m_VisibilityMeshlets[first >> VERTEX_BITS];
+    VisibleMeshlet visible = m_VisibilityMeshlets[triangle.visible];
     Instance instance = m_VisibilityInstances[visible.instance];
     Meshlet meshlet = Meshlet(visible.meshlet);
+    uint3 corners = triangle.corners(meshlet, m_VisibilityTriangles);
 
     // A normal is the cross product of two directions on the surface.
     float3 cofactors[3];
@@ -148,8 +154,7 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     float bitangentSide = 1;
     [ForceUnroll]
     for (int i = 0; i < 3; i++) {
-        uint index = i == 0 ? first : m_VisibilityTriangles[triangle * 3 + i];
-        uint vertex = meshlet.vertex(index & ((1u << VERTEX_BITS) - 1));
+        uint vertex = meshlet.vertex(corners[i]);
         float3 position = loadFloat3(instance.positions + vertex * 3);
         VertexPose pose = VertexPose(instance, instance.pose, vertex);
         VertexPose previousPose = VertexPose(instance, instance.previousPose, vertex);
@@ -182,6 +187,7 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     point.texCoord = at.mix(texCoords).xy;
     point.texCoordDx = at.mixDx(texCoords).xy;
     point.texCoordDy = at.mixDy(texCoords).xy;
+    point.isFrontFace = at.isFront;
     point.color = colors[0] * at.value.x + colors[1] * at.value.y + colors[2] * at.value.z;
     return point;
 }

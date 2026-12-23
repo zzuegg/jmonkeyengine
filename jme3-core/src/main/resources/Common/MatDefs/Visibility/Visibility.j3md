@@ -5,6 +5,7 @@ MaterialDef Visibility {
     MaterialParameters {
         Boolean Retest
         Boolean Holes
+        Boolean MeshShaders
         ShaderStorageBufferObject Masks
         TextureTable Textures
         Boolean FirstLevel
@@ -43,6 +44,7 @@ MaterialDef Visibility {
         ComputeShader Slang : Common/MatDefs/Visibility/Cull.slang
         Defines {
             RETEST : Retest
+            MESH_SHADERS : MeshShaders
         }
     }
 
@@ -50,6 +52,7 @@ MaterialDef Visibility {
         ComputeShader Slang : Common/MatDefs/Visibility/Arguments.slang
         Defines {
             RETEST : Retest
+            MESH_SHADERS : MeshShaders
         }
     }
 
@@ -66,6 +69,19 @@ MaterialDef Visibility {
         Defines {
             RETEST : Retest
             HOLES : Holes
+        }
+        RenderState {
+            FaceCull Off
+        }
+    }
+
+    Technique RasterMeshlets {
+        MeshShader Slang : Common/MatDefs/Visibility/Raster.slang
+        FragmentShader Slang : Common/MatDefs/Visibility/Raster.slang
+        Defines {
+            RETEST : Retest
+            HOLES : Holes
+            MESH_SHADER
         }
         RenderState {
             FaceCull Off

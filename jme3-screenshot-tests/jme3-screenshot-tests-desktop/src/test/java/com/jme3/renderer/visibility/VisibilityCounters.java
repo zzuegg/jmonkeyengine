@@ -89,8 +89,9 @@ public class VisibilityCounters extends RenderTechnique {
     public void read(IntToDoubleFunction pixels) {
         trianglesWithHoles = Math.round(pixels.applyAsDouble(22) + pixels.applyAsDouble(27)) / 3;
         triangles = Math.round(pixels.applyAsDouble(9) + pixels.applyAsDouble(14)) / 3 + trianglesWithHoles;
-        meshlets = Math.round(pixels.applyAsDouble(19));
-        revealedMeshlets = meshlets - Math.round(pixels.applyAsDouble(20));
+        // Mesh shaders count the meshlets with holes on their own, and no triangles.
+        meshlets = Math.round(pixels.applyAsDouble(19) + pixels.applyAsDouble(44));
+        revealedMeshlets = meshlets - Math.round(pixels.applyAsDouble(20) + pixels.applyAsDouble(45));
         hiddenMeshlets = Math.round(pixels.applyAsDouble(21));
     }
 
