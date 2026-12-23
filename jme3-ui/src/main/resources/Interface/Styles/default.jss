@@ -598,3 +598,32 @@ asset-field {
 property asset-field { height: 28px; }
 .asset-popup { padding: 0; margin: 4px 0; & asset-browser { size: 620px 380px; border-radius: 7px; } }
 asset-path button { flex-shrink: 0; }
+
+/* --------------------------------------------------------- curves and times */
+
+curve-editor { background: #14161a; min-height: 80px; grid-color: rgba(255, 255, 255, 0.07);
+    &:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+}
+timeline { background: #14161a; min-height: 0; grid-color: rgba(255, 255, 255, 0.07); }
+timeline-tools {
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    background: var(--surface);
+    border-width: 0 0 1px 0;
+    border-color: var(--line);
+    & button { padding: 5px 7px; min-width: 0; }
+    & button:checked { background: transparent; border-color: transparent; color: var(--accent-hover); }
+    & > label { min-width: 72px; padding: 0 8px; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
+}
+track-list { width: 170px; flex-shrink: 0; padding: 26px 0 0 0; background: var(--surface);
+    border-width: 0 1px 0 0; border-color: var(--line); }
+track { flex-direction: row; align-items: center; gap: 8px; padding: 0 10px; font-size: 13px; white-space: nowrap;
+    cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.05); }
+    &:selected { background: rgba(76, 141, 255, 0.28); }
+}
+track-color { size: 8px; border-radius: 50%; }
+gradient-editor { width: 240px; gap: 8px; }
+gradient-bar { height: 46px; cursor: pointer; }

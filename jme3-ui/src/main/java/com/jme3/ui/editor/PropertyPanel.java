@@ -406,6 +406,18 @@ public class PropertyPanel extends UiElement {
     }
 
     /**
+     * Adds colors along a line.
+     *
+     * @param name the name
+     * @param getter reads the gradient
+     * @param setter writes the gradient
+     * @return this panel
+     */
+    public PropertyPanel gradient(String name, Supplier<Gradient> getter, Consumer<Gradient> setter) {
+        return row(name, bind(name, new GradientField(getter.get()), getter, setter));
+    }
+
+    /**
      * Adds three numbers.
      *
      * @param name the name

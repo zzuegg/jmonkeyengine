@@ -38,6 +38,8 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -46,12 +48,15 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.scene.shape.Torus;
+import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.chart.PerformancePanel;
 import com.jme3.ui.editor.Asset;
 import com.jme3.ui.editor.AssetBrowser;
 import com.jme3.ui.editor.AssetLibrary;
+import com.jme3.ui.editor.Curve;
+import com.jme3.ui.editor.CurveEditor;
 import com.jme3.ui.editor.DockPane.Side;
 import com.jme3.ui.editor.DockPane;
 import com.jme3.ui.editor.History;
@@ -63,6 +68,7 @@ import com.jme3.ui.editor.SceneMover;
 import com.jme3.ui.editor.SceneSelector;
 import com.jme3.ui.editor.SceneView;
 import com.jme3.ui.editor.Selection;
+import com.jme3.ui.editor.Timeline;
 import com.jme3.ui.editor.TransformGizmo.Mode;
 import com.jme3.ui.editor.TransformGizmo;
 import com.jme3.ui.editor.ViewGizmo;
@@ -174,6 +180,7 @@ public class TestUiEditor extends SimpleApplication {
         dock.dock(new Tab("Performance", new PerformancePanel(this).css("padding: 12px")), graph.getPane(),
                 Side.RIGHT, 0.42f);
         dock.dock(new Tab("Assets", new AssetBrowser(library)), graph.getPane(), Side.CENTER, 1);
+        addAnimation(graph);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         dock.dock("Properties", properties.scrolling(), Side.RIGHT, 0.26f);
 
@@ -190,6 +197,38 @@ public class TestUiEditor extends SimpleApplication {
         screen.add(menus, dock);
         selection.onChange(this::showSelection);
         selection.set(level.getChild("Crate"));
+    }
+
+    /** Adds a timeline that moves things of the level, and the curves of the same movement. */
+    private void addAnimation(Tab beside) {
+        Spatial ball = level.getChild("Ball");
+        Spatial ring = level.getChild("Ring");
+        Curve height = new Curve(0, 0.8f, 0.8f, 2.6f, 1.6f, 0.8f, 2.4f, 2, 3.2f, 0.8f, 6, 0.8f);
+        Curve turn = new Curve(0, 0, 3, 180, 6, 360);
+        ColorRGBA blue = new ColorRGBA(0.35f, 0.6f, 1, 1);
+        ColorRGBA green = new ColorRGBA(0.4f, 0.8f, 0.45f, 1);
+        Timeline timeline = new Timeline().setDuration(6).setHistory(history);
+        timeline.add(new Timeline.Track("Ball height", blue, height));
+        timeline.add(new Timeline.Track("Ring turn", green, turn));
+        timeline.add(new Timeline.Track("Sound", new ColorRGBA(0.95f, 0.7f, 0.3f, 1), null)
+                .add(new Timeline.Clip("bounce.ogg", 1.4f, 0.6f)).add(new Timeline.Clip("bounce.ogg", 3, 0.6f)));
+        CurveEditor heights = new CurveEditor().add(height, blue).setHistory(history).setSnap(1 / 30f, 0.1f);
+        CurveEditor turns = new CurveEditor().add(turn, green).setHistory(history).setSnap(1 / 30f, 5);
+        Runnable show = () -> {
+            float time = timeline.getTime();
+            Vector3f place = ball.getLocalTranslation().clone();
+            ball.setLocalTranslation(place.setY(height.evaluate(time)));
+            ring.setLocalRotation(new Quaternion().fromAngleAxis(turn.evaluate(time) * FastMath.DEG_TO_RAD,
+                    Vector3f.UNIT_Y));
+            heights.setTime(time);
+            turns.setTime(time);
+        };
+        timeline.onTime(time -> show.run()).onChange(show);
+        heights.onChange(show);
+        turns.onChange(show);
+        dock.dock(new Tab("Timeline", timeline), beside.getPane(), Side.CENTER, 1);
+        dock.dock(new Tab("Curves", new UiElement("curves").css("flex-direction: row; gap: 4px")
+                .add(heights.css("flex: 1"), turns.css("flex: 1"))), beside.getPane(), Side.CENTER, 1);
     }
 
     private void resetLayout(String layout) {
