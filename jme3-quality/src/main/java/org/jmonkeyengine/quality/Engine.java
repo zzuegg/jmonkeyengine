@@ -37,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -84,15 +85,55 @@ record Engine(String version, String renderer) {
         if (entries.isEmpty()) {
             throw new IOException(checkout + " is not a built checkout. Run ./gradlew classes in it first");
         }
-        // The tools themselves and the libraries, without the modules of this checkout. The jar with
-        // the Slang compiler is a library too, although this checkout has packed it.
+        entries.addAll(slangCompiler(checkout, current));
+        // The tools themselves and the libraries, without the modules of this checkout.
         for (String entry : current.split(File.pathSeparator)) {
-            boolean isSlangCompiler = entry.contains("jme3-slang") && entry.contains("-natives-");
-            if (isSlangCompiler || entry.contains("jme3-quality") || !entry.contains(File.separator + "build" + File.separator)) {
+            if (entry.contains("jme3-quality") || !entry.contains(File.separator + "build" + File.separator)) {
                 entries.add(entry);
             }
         }
         return String.join(File.pathSeparator, entries);
+    }
+
+    /** Finds the Slang compiler that a checkout uses. Without it, only its GLSL shaders would be measured. */
+    private static List<String> slangCompiler(Path checkout, String current) throws IOException {
+        String version = "build/generated/slang/com/jme3/shader/slang/lwjgl/slang.properties";
+        Path module = checkout.resolve("jme3-slang");
+        if (!Files.isRegularFile(module.resolve(version))) {
+            return List.of();
+        }
+        Path libs = module.resolve("build/libs");
+        if (Files.isDirectory(libs)) {
+            try (Stream<Path> jars = Files.list(libs)) {
+                String properties = Files.readString(module.resolve(version));
+                List<String> own = new ArrayList<>();
+                for (Path path : jars.collect(Collectors.toList())) {
+                    if (path.toString().contains("-natives-")) {
+                        try (JarFile jar = new JarFile(path.toFile())) {
+                            String packed = jar.getManifest().getMainAttributes().getValue("Slang-Version");
+                            // Older ones do not tell.
+                            if (packed == null || properties.contains("version=" + packed)) {
+                                own.add(path.toString());
+                            }
+                        }
+                    }
+                }
+                if (!own.isEmpty()) {
+                    return own;
+                }
+            }
+        }
+        for (String entry : current.split(File.pathSeparator)) {
+            Path jar = Path.of(entry);
+            if (entry.contains("jme3-slang") && entry.contains("-natives-")) {
+                Path thisModule = jar.getParent().getParent().getParent();
+                if (Files.mismatch(thisModule.resolve(version), module.resolve(version)) < 0) {
+                    return List.of(entry);
+                }
+            }
+        }
+        throw new IOException(checkout + " uses another version of Slang. Run its Gradle task"
+                + " :jme3-slang:slangNativesJar-<platform> first");
     }
 
     /** Runs a command of {@link Main} on this engine, and waits for it. */

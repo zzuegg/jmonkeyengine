@@ -205,6 +205,42 @@ float clampCosine(float cosine) {
 }
 
 /**
+ * Widens highlights where the normal changes much from pixel to pixel.
+ */
+float antiAlias(PbrSurface surface, float alpha, float3 normal) {
+#ifdef SPECULAR_AA
+#ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
+    float strength = m_SpecularAASigma;
+#else
+    float strength = 1.0;
+#endif
+#ifdef SPECULAR_AA_THRESHOLD
+    float threshold = m_SpecularAAKappa;
+#else
+    float threshold = 0.18;
+#endif
+#ifdef EXPLICIT_GRADIENTS
+    float3 dx = surface.normalDx;
+    float3 dy = surface.normalDy;
+#else
+    float3 dx = ddx(normal);
+    float3 dy = ddy(normal);
+#endif
+    return antiAliasSpecular(dx, dy, alpha, strength, threshold);
+#else
+    return alpha;
+#endif
+}
+
+/**
+ * Returns the squared roughness, increased where the normal changes quickly
+ * from pixel to pixel if the material asks for it.
+ */
+public float getFilteredAlpha(PbrSurface surface) {
+    return antiAlias(surface, surface.roughness * surface.roughness, surface.normal);
+}
+
+/**
  * The light that the layers of a surface send to the camera.
  */
 struct Layers {
@@ -278,10 +314,10 @@ struct Shading {
 #ifdef ANISOTROPY
         anisotropicAlpha = float2(lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy),
                 alpha);
-        anisotropicAlpha.x = antiAlias(anisotropicAlpha.x, surface.normal);
-        anisotropicAlpha.y = antiAlias(anisotropicAlpha.y, surface.normal);
+        anisotropicAlpha.x = antiAlias(surface, anisotropicAlpha.x, surface.normal);
+        anisotropicAlpha.y = antiAlias(surface, anisotropicAlpha.y, surface.normal);
 #endif
-        alpha = antiAlias(alpha, surface.normal);
+        alpha = getFilteredAlpha(surface);
 #ifdef SHEEN
         sheenAlbedoOfView = sheenAlbedo(normalDotView, surface.sheenRoughness);
 #endif
@@ -289,38 +325,10 @@ struct Shading {
 #ifdef CLEARCOAT
         clearcoatNormalDotView
                 = clampCosine(dot(surface.clearcoatNormal, surface.viewDirection));
-        clearcoatAlpha = antiAlias(surface.clearcoatRoughness * surface.clearcoatRoughness,
-                surface.clearcoatNormal);
+        clearcoatAlpha = antiAlias(surface,
+                surface.clearcoatRoughness * surface.clearcoatRoughness, surface.clearcoatNormal);
         belowClearcoat -= surface.clearcoat
                 * fresnel(clearcoatNormalDotView, CLEARCOAT_F0).x;
-#endif
-    }
-
-    /**
-     * Widens highlights where the normal changes much from pixel to pixel.
-     */
-    float antiAlias(float alpha, float3 normal) {
-#ifdef SPECULAR_AA
-#ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
-        float strength = m_SpecularAASigma;
-#else
-        float strength = 1.0;
-#endif
-#ifdef SPECULAR_AA_THRESHOLD
-        float threshold = m_SpecularAAKappa;
-#else
-        float threshold = 0.18;
-#endif
-#ifdef EXPLICIT_GRADIENTS
-        float3 dx = surface.normalDx;
-        float3 dy = surface.normalDy;
-#else
-        float3 dx = ddx(normal);
-        float3 dy = ddy(normal);
-#endif
-        return antiAliasSpecular(dx, dy, alpha, strength, threshold);
-#else
-        return alpha;
 #endif
     }
 
@@ -445,20 +453,35 @@ struct Shading {
  * pass.
  */
 public float3 shade(PbrSurface surface) {
-    float3 transmittance;
-    return shade(surface, transmittance);
+    LightFromBehind behind;
+    float3 result = shade(surface, behind);
+    return result + behind.light;
+}
+
+/**
+ * What a surface lets through to the camera, in the first light pass. It is 0
+ * in the other ones, and if the surface is opaque.
+ */
+public struct LightFromBehind {
+    /** The part of the light from behind that passes. */
+    public float3 transmittance;
+    /** The light that passes, 0 if it is not known. */
+    public float3 light;
+    /** Whether the opaque scene could be read. If not, blending has to add the light. */
+    public bool isKnown;
 }
 
 /**
  * Computes the light from a surface to the camera, for the lights of this
  * pass.
  *
- * @param transmittance receives the part of the light from behind that has to
- *     be added. It is 0 if the surface is opaque, or if the opaque scene can
- *     be read, because then the result contains that light.
+ * @param behind receives the light from behind, which the result doesn't
+ *     contain
  */
-public float3 shade(PbrSurface surface, out float3 transmittance) {
-    transmittance = 0.0;
+public float3 shade(PbrSurface surface, out LightFromBehind behind) {
+    behind.transmittance = 0.0;
+    behind.light = 0.0;
+    behind.isKnown = false;
     Shading shading = Shading(surface);
     float3 result = 0.0;
     float strongestLocalLight = 0.0;
@@ -478,7 +501,8 @@ public float3 shade(PbrSurface surface, out float3 transmittance) {
         return result;
     }
 
-    float3 environment = shading.shadeEnvironment().combine(shading.belowClearcoat);
+    Layers environmentLayers = shading.shadeEnvironment();
+    float3 environment = environmentLayers.combine(shading.belowClearcoat);
 #ifdef SUN_EXPOSURE
 #ifdef BRIGHTEN_INDOOR_SHADOWS
     float darkest = 0.0833;
@@ -487,14 +511,20 @@ public float3 shade(PbrSurface surface, out float3 transmittance) {
 #endif
     environment *= max(max(surface.sunExposure, strongestLocalLight), darkest);
 #endif
+    float3 baked = shading.diffuseColor * surface.bakedLight;
+#ifdef DIFFUSE_TRANSMISSION
+    baked *= 1.0 - surface.diffuseTransmission;
+#endif
+#ifdef SHEEN
+    baked *= environmentLayers.belowSheen;
+#endif
 #ifdef TRANSMISSION
-    transmittance = shading.getTransmittance();
-    if (isOpaqueSceneAvailable()) {
-        result += transmittance * getRefractedLight(surface.position, surface.viewDirection,
-                surface.normal, surface.roughness, surface.volume);
-        transmittance = 0.0;
+    behind.transmittance = shading.getTransmittance();
+    behind.isKnown = isOpaqueSceneAvailable();
+    if (behind.isKnown) {
+        behind.light = behind.transmittance * getRefractedLight(surface.position,
+                surface.viewDirection, surface.normal, surface.roughness, surface.volume);
     }
 #endif
-    return result + environment + (shading.diffuseColor * surface.bakedLight + surface.emission)
-            * shading.belowClearcoat;
+    return result + environment + (baked + surface.emission) * shading.belowClearcoat;
 }

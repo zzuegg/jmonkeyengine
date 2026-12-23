@@ -22,7 +22,7 @@ ui.getScreen().add(new Label("Hello").addClass("title"), start);
 | `com.jme3.ui.style` | Style sheets and properties |
 | `com.jme3.ui.widget` | Buttons, text fields, lists, trees, tables, menus, windows, tabs... |
 | `com.jme3.ui.chart` | Charts and a performance panel |
-| `com.jme3.ui.editor` | Docking, properties, node graphs, undo, 3D views and gizmos |
+| `com.jme3.ui.editor` | Docking, properties, assets, timelines, node graphs, undo, 3D views and gizmos |
 | `com.jme3.ui.font` | Fonts from `.ttf` and `.otf` files, sharp at any size |
 
 ## Styles
@@ -71,6 +71,21 @@ Interaction.of(door)
 * Clicks give the keyboard to what was clicked. `UiInput.setFocusedByClicks(false)` limits that to
   text fields, for games whose keys must keep working.
 * `UiInput.setPointerRay` replaces the mouse with a ray, for example of a VR controller.
+
+## Editors
+
+| To do this | Use |
+|---|---|
+| Panels that the user arranges, also in windows | `DockPane`, whose layout is saved as text |
+| Show and change a scene | `SceneView`, `SceneSelector`, `TransformGizmo`, `ViewGizmo` |
+| Share what is selected | `Selection` |
+| Show and reorder the scene graph | `TreeView` with a `SceneMover` |
+| Change properties of one or several objects | `PropertyPanel` |
+| Choose assets | `AssetLibrary`, `AssetBrowser`, `AssetField` |
+| Animate | `Timeline`, `Curve` with `CurveEditor`, `Gradient` with `GradientField` |
+| Undo | `History`, which all of these take |
+| Ask, tell and choose files | `MessageBox`, `Notifications`, `StatusBar`, `FileDialog` |
+| Offer actions | `MenuBar`, `Menu` and `Toolbar`, all with the same `UiAction` |
 
 ## Examples
 

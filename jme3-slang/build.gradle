@@ -81,6 +81,7 @@ def nativesJars = slangBuilds.collectEntries { platform, build ->
         description = "Packs the Slang compiler for $platform."
         group = 'build'
         archiveClassifier = "natives-$platform"
+        manifest.attributes 'Slang-Version': slangVersion
         from unpack
     }
     return [platform, jar]

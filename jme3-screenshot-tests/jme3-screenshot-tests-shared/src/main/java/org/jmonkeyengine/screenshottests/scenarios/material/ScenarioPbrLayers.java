@@ -318,6 +318,12 @@ public class ScenarioPbrLayers {
                 material.getAdditionalRenderState().setBlendMode(BlendMode.PremultAlpha);
                 getLast().setQueueBucket(RenderQueue.Bucket.Transparent);
             }
+            // The second one of each pair is mirrored, which must not matter.
+            for (int i = 0; i < 4; i++) {
+                Material material = addSphere(new ColorRGBA(0.1f, 0.4f, 0.05f, 1), 0, 0.3f);
+                material.setFloat("DiffuseTransmission", i < 2 ? 0.8f : 0);
+                getLast().setLocalScale(i % 2 == 0 ? 1 : -1, 1, 1);
+            }
         }
 
         private Material addQuad(ColorRGBA color, boolean fromBehind) {

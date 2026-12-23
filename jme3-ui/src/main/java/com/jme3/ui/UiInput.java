@@ -420,6 +420,24 @@ public class UiInput {
         return over.ray == null ? null : event(element, -1, 0, 0).getPoint(element);
     }
 
+    /**
+     * Returns what is dragged at the moment.
+     *
+     * @return the data of the drag, or null if nothing is dragged
+     */
+    public Object getDragData() {
+        return dragSource == null ? null : event(null, capturedButton, 0, 0).getDragData();
+    }
+
+    /**
+     * Tells whether what is dragged could be dropped here.
+     *
+     * @return true if something below the pointer takes it
+     */
+    public boolean isDropAccepted() {
+        return dropAccepted;
+    }
+
     /** Tells whether a spatial is still in one of the scenes. */
     private boolean isAttached(Spatial s) {
         for (Layer layer : layers) {
