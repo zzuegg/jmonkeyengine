@@ -621,11 +621,6 @@ void main(){
     #else
       vec4 diffuseColor = vec4(1.0);
     #endif
-    #ifdef ALPHAMAP
-      // The strength of the layers is no opacity. It would dim the lights that
-      // further passes add.
-      diffuseColor.a = 1.0;
-    #endif
 
     float spotFallOff = 1.0;
     if (g_LightDirection.w != 0.0) {

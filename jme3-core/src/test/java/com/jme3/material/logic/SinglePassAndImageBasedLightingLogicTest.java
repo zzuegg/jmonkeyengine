@@ -131,7 +131,7 @@ public class SinglePassAndImageBasedLightingLogicTest {
         RenderState state = fixture.renderer.renderState;
         assertEquals(RenderState.FaceCullMode.Off, state.getFaceCullMode());
         assertEquals(2f, state.getPolyOffsetUnits());
-        assertEquals(RenderState.BlendMode.AlphaAdditive, state.getBlendMode());
+        assertEquals(RenderState.BlendMode.Additive, state.getBlendMode());
         assertEquals(false, state.isDepthWrite());
 
         fixture.render(1, false);
@@ -143,6 +143,18 @@ public class SinglePassAndImageBasedLightingLogicTest {
         fixture.geometry.updateGeometricState();
         fixture.render(2, false);
         assertEquals(RenderState.FaceCullMode.Front, fixture.renderer.renderState.getFaceCullMode());
+    }
+
+    /** Light is as transparent as the surface that reflects it. */
+    @Test
+    public void additionalBatchesKeepTheOpacityOfBlendedMaterials() {
+        Fixture fixture = new Fixture(1);
+        fixture.material.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+        fixture.render(1, false);
+        assertEquals(RenderState.BlendMode.Alpha, fixture.renderer.renderState.getBlendMode());
+        fixture.render(2, false);
+        assertEquals(RenderState.BlendMode.AlphaAdditive,
+                fixture.renderer.renderState.getBlendMode());
     }
 
     private static class Fixture {
