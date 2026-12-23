@@ -365,7 +365,6 @@ void readLayers(inout PbrSurface surface, TangentFrame frame, MapCoord texCoord,
 #endif
 
 #ifdef SUBSURFACE
-    // Light does not enter metal.
     surface.subsurface = saturate(m_Subsurface);
     surface.translucency = saturate(m_SubsurfaceTranslucency);
 #ifdef SUBSURFACE_MAP
