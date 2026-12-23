@@ -208,3 +208,8 @@ ui.getInput().addAction(history.getRedoAction());
 * `overflow: hidden` does not cut tilted elements.
 * Touch input arrives as mouse input, so there are no gestures with several fingers.
 * Nobody has tried it with a real gamepad or an input method, for example for Chinese, yet.
+
+## The scene editor
+
+[jme3-editor](../jme3-editor/README.md) opens and saves j3o scenes. It is an application made only with this toolkit, so
+its source also shows how panels, menus, gizmos, an asset browser and undo work together.

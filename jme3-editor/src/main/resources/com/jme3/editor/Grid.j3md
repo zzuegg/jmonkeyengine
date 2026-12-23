@@ -1,0 +1,25 @@
+MaterialDef Editor Grid {
+    MaterialParameters {
+        Color Color
+        Color AxisX
+        Color AxisZ
+        Float Reach
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : com/jme3/editor/Grid.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : com/jme3/editor/Grid.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

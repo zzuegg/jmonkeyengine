@@ -5,7 +5,10 @@
  */
 module Visibility;
 
-/** One object. The rows of the matrices go from mesh to world space. */
+/**
+ * One object, or a group of PLANTS. The rows of the matrices go from mesh to
+ * world space. Read it with loadInstance().
+ */
 public struct Instance {
     public float4 world[3];
     public float4 previousWorld[3];
@@ -21,6 +24,10 @@ public struct Instance {
     public uint skin;
     /** Where the joints start that a POSE_LIST counts from. */
     public uint joints;
+    // PLANTS use some of them for something else:
+    // previousPose: where the PlantGroup is in m_VisibilityPoses
+    // skin: where the data of the blades of grass is in m_VisibilityGeometry, or 0
+    // joints: where the matrices of the plants are there, and after loadInstance() that of the plant
 };
 
 /** Drop the triangles that face away from the camera. */
@@ -38,6 +45,8 @@ public static const uint SKINNED = 8;
 public static const uint POSE_LIST = 16;
 /** The joints of the POSE_LIST are in m_VisibilityGeometry, because they never change. */
 public static const uint BAKED = 32;
+/** Many plants of the vegetation of jme3-terrain, which move in the wind. */
+public static const uint PLANTS = 64;
 
 /** What decides where a material has holes. */
 public struct Mask {
@@ -47,9 +56,14 @@ public struct Mask {
     public float threshold;
     /** The opacity of the material, which is multiplied with that of the texture. */
     public float opacity;
-    /** 1 to multiply the opacity of the vertices too. */
-    public uint usesVertexColor;
+    /** MASK_VERTEX_COLOR and MASK_SHARPEN. */
+    public uint flags;
 };
+
+/** Multiply the opacity of the vertices too. */
+public static const uint MASK_VERTEX_COLOR = 1;
+/** Leaves would become thinner in the distance, because the smaller mipmaps are blurred. */
+public static const uint MASK_SHARPEN = 2;
 
 public static const uint NO_TEXTURE = 0xffffffff;
 
@@ -58,6 +72,8 @@ public struct VisibleMeshlet {
     public uint instance;
     /** Where the meshlet starts in m_VisibilityGeometry. */
     public uint meshlet;
+    /** Which of the PLANTS. */
+    public uint plant;
 };
 
 /** Meshlets have up to 64 vertices, so an index holds the visible meshlet above 6 bits. */
@@ -221,6 +237,247 @@ public struct VertexPose {
 /** Returns the position of a vertex in mesh space, after its bones have moved it. */
 public float3 loadPosition(Instance instance, uint vertex) {
     return VertexPose(instance, instance.pose, vertex).movePoint(loadFloat3(instance.positions + vertex * 3));
+}
+
+public float3 unpackDirection(uint packed) {
+    int2 bits = int2(int(packed << 16) >> 16, int(packed) >> 16);
+    float2 p = max(float2(bits) / 32767, -1);
+    float3 n = float3(p, 1 - abs(p.x) - abs(p.y));
+    if (n.z < 0) {
+        n.xy = (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);
+    }
+    return normalize(n);
+}
+
+// Plants. This has to place them where Vegetation.vert and Vegetation.glsllib in jme3-terrain do
+// it, which draw them in all other passes.
+
+/** What all plants of an instance with the flag PLANTS share. */
+struct PlantGroup {
+    /** The camera that the levels of detail are centered on. */
+    float3 center;
+    /** The height of the model. */
+    float height;
+    /** Where this level of detail fades in and out: start and inverse range of both. */
+    float4 lod;
+    /** Where plants begin to disappear, and the inverse range. */
+    float2 thinning;
+    /** The width of a pixel at a distance of 1, or 0 with a parallel projection. */
+    float pixelSize;
+    /** The direction, the strength and the time. */
+    float4 wind;
+    /** The offset and the inverse size. */
+    float3 gusts;
+    /** How far the wind bends the plant, sways its branches and flutters its leaves. */
+    float3 response;
+    float3 eye;
+
+    __init(uint row) {
+        float4 values = m_VisibilityPoses[row];
+        center = values.xyz;
+        height = values.w;
+        lod = m_VisibilityPoses[row + 1];
+        values = m_VisibilityPoses[row + 2];
+        thinning = values.xy;
+        pixelSize = values.z;
+        wind = m_VisibilityPoses[row + 3];
+        values = m_VisibilityPoses[row + 4];
+        gusts = values.xyz;
+        response.x = values.w;
+        values = m_VisibilityPoses[row + 5];
+        eye = values.xyz;
+        response.y = values.w;
+        response.z = m_VisibilityPoses[row + 6].x;
+    }
+};
+
+float hashCell(int2 cell) {
+    uint2 q = uint2(cell) * uint2(1597334677u, 3812015801u);
+    uint n = (q.x ^ q.y) * 1597334677u;
+    return float(n >> 8) * (1.0 / 16777215.0);
+}
+
+float getGustNoise(float2 position) {
+    int2 cell = int2(floor(position));
+    float2 f = frac(position);
+    f = f * f * (3 - 2 * f);
+    return lerp(lerp(hashCell(cell), hashCell(cell + int2(1, 0)), f.x),
+            lerp(hashCell(cell + int2(0, 1)), hashCell(cell + int2(1, 1)), f.x), f.y);
+}
+
+public struct PlantVertex {
+    public float3 position;
+    public float3 normal;
+};
+
+/**
+ * For each vertex of grass: how far it is from the middle of the blade, half the width of the blade, and
+ * the color. Before the first is the largest half width.
+ */
+public static const uint BLADE_SIZE = 5;
+/** Blades never get wider than this. */
+static const float LARGEST_WIDTH = 5;
+
+/** One plant at this moment. */
+public struct PlantState {
+    PlantGroup group;
+    public float3 origin;
+    public float scale;
+    /** Plants with a high rank disappear first in the distance. It also serves as a random number. */
+    public float rank;
+    /** From 0, where the plant has disappeared, to 1. */
+    public float size;
+    /** How much of the level of detail has faded in and out. */
+    public float2 fade;
+    /** The part of the plants that is left at this distance. */
+    float density;
+    float gust;
+    float bend;
+    float3 groundNormal;
+
+    /**
+     * @param instance from loadInstance()
+     */
+    public __init(Instance instance) {
+        group = PlantGroup(instance.previousPose);
+        origin = float3(instance.world[0].w, instance.world[1].w, instance.world[2].w);
+        rank = asfloat(m_VisibilityGeometry[instance.joints + 3]);
+        scale = asfloat(m_VisibilityGeometry[instance.joints + 15]);
+
+        float distance = length(group.center - origin);
+        fade = saturate((float2(distance) - group.lod.xz) * group.lod.yw);
+        float far = saturate((distance - group.thinning.x) * group.thinning.y);
+        density = (1 - far) * (1 - far);
+        size = fade.x <= 0 || fade.y >= 1 ? 0 : saturate((1.1 * density - rank) * 10);
+
+        float2 slope = float2(asfloat(m_VisibilityGeometry[instance.joints + 7]),
+                asfloat(m_VisibilityGeometry[instance.joints + 11]));
+        groundNormal = float3(slope.x, sqrt(max(1 - dot(slope, slope), 0)), slope.y);
+
+        gust = 0;
+        bend = 0;
+        if (any(group.response != 0)) {
+            float2 gustPosition = (origin.xz - group.gusts.xy) * group.gusts.z;
+            gust = 0.7 * getGustNoise(gustPosition) + 0.3 * getGustNoise(3.1 * gustPosition + 17);
+            bend = 0.25 + 1.5 * gust * gust + 0.3 * gust * sin(1.7 * group.wind.w + getPhase());
+        }
+    }
+
+    float getPhase() {
+        return 6.2832 * frac(rank * 37);
+    }
+
+    /** Returns whether some pixels belong to another level of detail. */
+    bool isFading() {
+        return fade.x < 1 || fade.y > 0;
+    }
+
+    /**
+     * Moves a vertex in the wind.
+     *
+     * @param position relative to the root of the plant, in world space
+     */
+    float3 applyWind(float3 position, float3 normal) {
+        float strength = group.wind.z;
+        float time = group.wind.w;
+        float phase = getPhase();
+        float height = group.height * scale;
+        float up = max(position.y, 0) / height;
+        float2 lean = group.wind.xy * (bend * strength * group.response.x * height * up * up);
+        float reach = length(position.xz);
+        float side = dot(position.xz, float2(1.3, 1.7)) / max(reach, 0.01);
+        float sway = strength * group.response.y * (0.3 + gust) * 0.04 * reach * sin(2.3 * time + phase + side);
+        float flutter = strength * group.response.z * (0.3 + gust) * 0.03
+                * sin(8.9 * time + phase + dot(position, float3(5.1, 3.7, 4.3)));
+        float3 bent = position + float3(lean.x, sway, lean.y);
+        return bent * (length(position) / max(length(bent), 1e-4)) + normal * flutter;
+    }
+
+    /**
+     * Returns how far the wind moves any vertex in a sphere at most.
+     *
+     * @param center relative to the root of the plant, in world space
+     */
+    public float getLargestMotion(float3 center, float radius) {
+        float strength = abs(group.wind.z);
+        float height = group.height * scale;
+        float up = max(center.y + radius, 0) / height;
+        float lean = length(group.wind.xy) * abs(bend * group.response.x) * strength * height * up * up;
+        float sway = strength * abs(group.response.y) * (0.3 + gust) * 0.04 * (length(center.xz) + radius);
+        float flutter = strength * abs(group.response.z) * (0.3 + gust) * 0.03;
+        // Bringing the vertex back to its distance from the root moves it as far again at most,
+        // and it can't get to more than the other side of the root.
+        return 2 * min(lean + sway, length(center) + radius) + flutter;
+    }
+
+    /** Returns how far a blade of grass can grow to the side, in mesh space. */
+    public float getLargestWidening(Instance instance) {
+        return instance.skin == 0 ? 0
+                : (LARGEST_WIDTH - 1) * asfloat(m_VisibilityGeometry[instance.skin - 1]);
+    }
+
+    /** Returns where a vertex is in world space. */
+    public PlantVertex place(Instance instance, uint vertex) {
+        float3 position = loadFloat3(instance.positions + vertex * 3);
+        uint attributes = instance.attributes + vertex * 5;
+        float3 normal = unpackDirection(m_VisibilityGeometry[attributes]);
+        bool isBlade = instance.skin != 0;
+        if (isBlade) {
+            // Fewer blades must cover the same area. Those thinner than a pixel would flicker.
+            float2 side = asfloat(uint2(m_VisibilityGeometry[instance.skin + vertex * BLADE_SIZE],
+                    m_VisibilityGeometry[instance.skin + vertex * BLADE_SIZE + 1]));
+            float width = clamp(rsqrt(max(density, 0.01)), 1, 3.5);
+            float pixel = group.pixelSize * length(group.eye - origin);
+            width = max(width, min(0.6 * pixel / (side.y * scale), LARGEST_WIDTH));
+            float3 tangent = unpackDirection(m_VisibilityGeometry[attributes + 1] & ~1u);
+            position += tangent * (side.x * (width - 1));
+        }
+        position = transformVector(instance.world, position) * size;
+        normal = transformVector(instance.world, normal) / scale;
+        if (isBlade) {
+            normal = dot(normal, group.eye - origin - position) < 0 ? -normal : normal;
+            // In the distance, single blades are too small to be lit one by one.
+            normal = lerp(normalize(normal), groundNormal, 0.65 + 0.3 * (1 - density));
+        }
+        PlantVertex result;
+        result.normal = normalize(normal);
+        if (any(group.response != 0)) {
+            position = applyWind(position, result.normal);
+        }
+        result.position = origin + position;
+        return result;
+    }
+};
+
+/**
+ * Returns the instance that a meshlet belongs to. For one of many plants, this has its own transform,
+ * and the flag MASKED if it is fading.
+ */
+public Instance loadInstance(StructuredBuffer<Instance> instances, VisibleMeshlet visible) {
+    Instance instance = instances[visible.instance];
+    if ((instance.flags & PLANTS) == 0) {
+        return instance;
+    }
+    instance.joints += visible.plant * 16;
+    float3 x = loadFloat3(instance.joints);
+    float3 y = loadFloat3(instance.joints + 4);
+    float3 z = loadFloat3(instance.joints + 8);
+    float3 origin = loadFloat3(instance.joints + 12);
+    instance.world[0] = float4(x.x, y.x, z.x, origin.x);
+    instance.world[1] = float4(x.y, y.y, z.y, origin.y);
+    instance.world[2] = float4(x.z, y.z, z.z, origin.z);
+    if ((instance.flags & MASKED) == 0 && PlantState(instance).isFading()) {
+        instance.flags |= MASKED;
+    }
+    return instance;
+}
+
+/** Returns where a vertex is in world space. */
+public float3 loadWorldPosition(Instance instance, uint vertex) {
+    if ((instance.flags & PLANTS) != 0) {
+        return PlantState(instance).place(instance, vertex).position;
+    }
+    return transformPoint(instance.world, loadPosition(instance, vertex));
 }
 
 /** A triangle that was drawn. */

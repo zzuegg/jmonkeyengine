@@ -79,6 +79,16 @@ MaterialDef Vegetation {
         Texture2D PreviousMatrices -LINEAR
         Vector4Array MotionData
 
+        // ---- set by VisibilityBuffer ----
+        ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject VisibilityPoses
+        ShaderStorageBufferObject VisibilityInstances
+        ShaderStorageBufferObject VisibilityMeshlets
+        ShaderStorageBufferObject VisibilityTriangles
+        ShaderStorageBufferObject VisibilityTiles
+        Texture2D VisibilityTexture
+        Int VisibilityMaterial
+
         // ---- shadows ----
         Int FilterMode
         Boolean HardwareShadows
@@ -179,6 +189,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -207,9 +218,47 @@ MaterialDef Vegetation {
             FIXED_NORMALS : FixedNormals
             COLOR_VARIATION : ColorVariation
 
-            // Plants that use one of these do not go into the G-buffer.
-            FORWARD_ONLY_TRANSLUCENCY : Translucency
+            // Translucent plants that also glow do not go into the G-buffer, see GBufferObjects.
+            TRANSLUCENCY : Translucency
+            // Plants that use this do not go into the G-buffer.
             FORWARD_ONLY_FOG : UseFog
+        }
+    }
+
+    // Fills the G-buffer for plants that VisibilityBuffer has drawn. It moves them in the wind and
+    // fades them itself, see Visibility.slang.
+    Technique VisibilityGBuffer {
+        VertexShader   Slang : Common/MatDefs/Vegetation/VegetationVisibility.slang
+        FragmentShader Slang : Common/MatDefs/Vegetation/VegetationVisibility.slang
+
+        Defines {
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
+            BASECOLORMAP : BaseColorMap
+            VEGETATION_ALPHA : AlphaDiscardThreshold
+            BLADES : Blades
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            NORMAL_TYPE : NormalType
+            METALLICMAP : MetallicMap
+            ROUGHNESSMAP : RoughnessMap
+            USE_PACKED_MR : MetallicRoughnessMap
+            AO_PACKED_IN_MR_MAP : AoPackedInMRMap
+            AO_STRENGTH : AoStrength
+            EMISSIVEMAP : EmissiveMap
+            EMISSIVE : Emissive
+            VERTEX_COLOR : UseVertexColor
+            HSV_OFFSET : HSVOffset
+            SPECULAR_AA : UseSpecularAA
+            SPECULAR_AA_SCREEN_SPACE_VARIANCE : SpecularAASigma
+            SPECULAR_AA_THRESHOLD : SpecularAAKappa
+            TRANSLUCENCY : Translucency
+            FIXED_NORMALS : FixedNormals
+            COLOR_VARIATION : ColorVariation
+            EXPLICIT_GRADIENTS : VisibilityTexture
+            TWO_SIDED
+
+            // Flat images are drawn with the technique GBuffer.
+            RASTER_ONLY_IMPOSTOR : ImpostorColorMap
         }
     }
 
@@ -350,6 +399,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {

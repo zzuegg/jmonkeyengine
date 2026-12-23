@@ -119,6 +119,10 @@ lamps are possible. Objects need the shadow mode `Cast` or `CastAndReceive`:
 graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
 ```
 
+Where the map of a lamp is much too coarse, the parts of it that the screen shows get a higher resolution. So the shadow
+of a large lamp stays sharp close to the camera. That costs some time per pixel, and `setTiled(false)` turns it off.
+Small lamps and lamps that move all the time only have the coarser maps.
+
 ### Lights with a size
 
 An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it
@@ -157,8 +161,9 @@ graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination(
 
 Light reflected by walls and floors, light of glowing objects and light of the sky, without anything to prepare. Lights
 and objects can move, and no ray tracing is needed. Lamps and area lights do not shine through walls here, also without
-`LampShadows`. Only objects that `DeferredLighting` lights itself receive it. Walls
-should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
+`LampShadows`. All lighting techniques show bounced light, also on transparent objects. Objects that are not in the
+G-buffer need `PBRLighting`, `Lighting`, or a material that reads it (see `GlobalIllumination.slang` or `.glsllib`).
+Walls should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
 
 ### Skin, wax and leaves
 

@@ -900,8 +900,8 @@ public final class Bone implements Savable, JmeCloneable {
         localScale.set(bindScale);
 
         ArrayList<Bone> childList = input.readSavableArrayList("children", null);
-        for (int i = childList.size() - 1; i >= 0; i--) {
-            this.addChild(childList.get(i));
+        for (Bone child : childList) {
+            this.addChild(child);
         }
 
         // NOTE: Parent skeleton will call update() then setBindingPose()

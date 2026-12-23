@@ -32,6 +32,9 @@
  * Surfaces of the Phong model, of the Lighting material, have the diffuse color as base color,
  * the strength of ambient light as occlusion, and the specular color as emission. The roughness
  * stands for the shininess. See GBuffer_setPhong.
+ *
+ * Leaves that light shines through hold the color of that light as emission, so they can't
+ * glow themselves. GBuffer_unpack() tells the two apart. See GBuffer_setLeaf.
  */
 
 struct GBufferSurface {
@@ -47,11 +50,14 @@ struct GBufferSurface {
     float subsurface;   // strength of the scattering below the surface, 0 for none
     float translucency; // 0 where the object is thick, 1 where it is very thin
     float subsurfaceProfile; // 0 to 7
+    vec3 transmission;  // for leaves, the part of the diffuse color that light keeps in them
 };
 
 const float GBUFFER_MODEL_NONE = 0.0;
 const float GBUFFER_MODEL_STANDARD = 1.0;
 const float GBUFFER_MODEL_PHONG = 2.0;
+/** Like the standard model, and light from behind shines through. */
+const float GBUFFER_MODEL_LEAF = 3.0;
 /** The first of 8 models, one for each profile. */
 const float GBUFFER_MODEL_SUBSURFACE = 8.0;
 const float GBUFFER_SUBSURFACE_REFLECTANCE = 0.04;
@@ -70,6 +76,7 @@ GBufferSurface GBuffer_newSurface(vec3 normal) {
     surface.subsurface = 0.0;
     surface.translucency = 0.0;
     surface.subsurfaceProfile = 0.0;
+    surface.transmission = vec3(0.0);
     return surface;
 }
 
@@ -145,7 +152,9 @@ GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3
     float flags = floor(material.w * 255.0 + 0.5);
     surface.excludedDecalLayers = floor(flags / 16.0);
     surface.shadingModel = flags - surface.excludedDecalLayers * 16.0;
-    surface.emission = emission;
+    bool isLeaf = surface.shadingModel == GBUFFER_MODEL_LEAF;
+    surface.emission = isLeaf ? vec3(0.0) : emission;
+    surface.transmission = isLeaf ? emission : vec3(0.0);
     bool isSubsurface = surface.shadingModel >= GBUFFER_MODEL_SUBSURFACE;
     surface.subsurface = isSubsurface ? material.z : 0.0;
     surface.translucency = isSubsurface ? material.x : 0.0;
@@ -192,6 +201,18 @@ void GBuffer_setPhong(inout GBufferSurface surface, vec3 diffuse, float ambient,
     surface.roughness = sqrt(sqrt(2.0 / (max(shininess, 0.0) + 2.0)));
 }
 
+/**
+ * Lets light shine through a thin leaf. Leaves have no emission and no scattering light.
+ *
+ * @param transmission is multiplied with the diffuse color and the light from behind
+ */
+void GBuffer_setLeaf(inout GBufferSurface surface, vec3 transmission) {
+    surface.shadingModel = GBUFFER_MODEL_LEAF;
+    surface.transmission = transmission;
+    surface.emission = vec3(0.0);
+    surface.subsurface = 0.0;
+}
+
 /** Returns the shininess of a surface with the Phong model. */
 float GBuffer_getShininess(GBufferSurface surface) {
     float alpha = surface.roughness * surface.roughness;
@@ -208,7 +229,7 @@ void GBuffer_write(GBufferSurface surface) {
     outGBufferColor = GBuffer_packColor(surface);
     outGBufferNormal = vec4(GBuffer_packNormal(surface.normal), 0.0, 0.0);
     outGBufferMaterial = GBuffer_packMaterial(surface);
-    outGBufferEmissive = vec4(GBuffer_packEmission(surface.emission, gl_FragCoord.xy), 1.0);
+    outGBufferEmissive = vec4(GBuffer_packEmission(surface.emission + surface.transmission, gl_FragCoord.xy), 1.0);
 }
 #endif
 

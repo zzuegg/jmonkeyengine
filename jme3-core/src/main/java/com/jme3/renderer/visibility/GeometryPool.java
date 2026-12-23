@@ -68,6 +68,8 @@ final class GeometryPool {
     private static final int MESHLET_SIZE = MeshletData.MESHLET_STRIDE / 4;
     /** For each vertex, four bones and four weights, with 16 bits each. */
     private static final int SKIN_SIZE = 4;
+    /** For each vertex of a blade of grass, its side and half width, and the color. */
+    private static final int BLADE_SIZE = 5;
     /** The word of a meshlet that tells where the list of its bones is. */
     private static final int MESHLET_BONES = 22;
     /** In that list, for vertices without a bone. */
@@ -88,6 +90,8 @@ final class GeometryPool {
         int attributes;
         /** Where the bones and weights of the vertices are, or 0 without bones. */
         int skin;
+        /** Where the data of the blades of grass is, or 0 if it isn't grass. */
+        int blades;
         int meshlets;
         int meshletCount;
         /** A sphere around the ones that decide about the detail of all meshlets. */
@@ -181,9 +185,10 @@ final class GeometryPool {
      * Returns where a mesh is stored, after storing it if it is new or has new
      * vertices or meshlets.
      *
+     * @param isGrass true if the mesh consists of blades of grass that can get wider
      * @return the place, or null if the mesh can't be stored or changes too often
      */
-    Entry get(Mesh mesh) {
+    Entry get(Mesh mesh, boolean isGrass) {
         Entry entry = entries.get(new Key(mesh, null));
         int version = 0;
         for (VertexBuffer vertexBuffer : mesh.getBufferList().getArray()) {
@@ -199,14 +204,19 @@ final class GeometryPool {
             entry.lastChange = frame;
             entry.brightColors = hasBrightColors(mesh);
             release(entry);
+        } else if (isGrass && entry.blades == 0) {
+            release(entry); // it was stored for something else
         }
         entry.version = version;
         entry.source = mesh.getMeshletData();
+        if (entry.brightColors && !isGrass) {
+            return null; // only grass has space for any color
+        }
         if (entry.size == 0) {
-            if (entry.brightColors || entry.changes > MAX_CHANGES && frame - entry.lastChange <= STABLE_FRAMES) {
+            if (entry.changes > MAX_CHANGES && frame - entry.lastChange <= STABLE_FRAMES) {
                 return null;
             }
-            if (!store(entry, mesh)) {
+            if (!store(entry, mesh, isGrass)) {
                 // The buffer is full. There may be space later.
                 entry.changes = MAX_CHANGES + 1;
                 entry.lastChange = frame;
@@ -222,31 +232,66 @@ final class GeometryPool {
      * @return the place, or null if there is no space left
      */
     Entry get(BufferObject source) {
+        Entry entry = getUnchanged(source, source.getUpdateCount());
+        if (entry.size == 0) {
+            ByteBuffer data = source.getData().duplicate();
+            data.rewind();
+            if (!allocate(entry, data.remaining() / 4)) {
+                return null;
+            }
+            ByteBuffer out = buffer.getData();
+            out.position(entry.start * 4);
+            out.put(data);
+            out.rewind();
+        }
+        return entry;
+    }
+
+    /**
+     * Returns where the numbers of a vertex buffer are stored, after storing them if they are new.
+     *
+     * @param source a buffer of floats
+     * @return the place, or null if there is no space left
+     */
+    Entry get(VertexBuffer source) {
+        Entry entry = getUnchanged(source, source.getUpdateCount());
+        if (entry.size == 0) {
+            FloatBuffer data = ((FloatBuffer) source.getData()).duplicate();
+            data.rewind();
+            if (!allocate(entry, data.remaining())) {
+                return null;
+            }
+            ByteBuffer out = buffer.getData();
+            out.position(entry.start * 4);
+            out.asFloatBuffer().put(data);
+            out.rewind();
+        }
+        return entry;
+    }
+
+    /** Returns the entry of a source, which has the size 0 if it must be stored. */
+    private Entry getUnchanged(Object source, int version) {
         Entry entry = entries.get(new Key(source, null));
         if (entry == null) {
             entry = new Entry();
             entries.put(new Key(source, unused), entry);
-        } else if (entry.version != source.getUpdateCount()) {
+        } else if (entry.version != version) {
             release(entry);
         }
-        if (entry.size == 0) {
-            ByteBuffer data = source.getData().duplicate();
-            data.rewind();
-            int size = data.remaining() / 4;
-            int start = allocate(size);
-            if (start < 0) {
-                return null;
-            }
-            entry.version = source.getUpdateCount();
-            entry.start = start;
-            entry.size = size;
-            ByteBuffer out = buffer.getData();
-            out.position(start * 4);
-            out.put(data);
-            out.rewind();
-            markDirty(entry);
-        }
+        entry.version = version;
         return entry;
+    }
+
+    /** Returns false if there is no space left. */
+    private boolean allocate(Entry entry, int size) {
+        int start = allocate(size);
+        if (start < 0) {
+            return false;
+        }
+        entry.start = start;
+        entry.size = size;
+        markDirty(entry);
+        return true;
     }
 
     private void markDirty(Entry entry) {
@@ -296,7 +341,7 @@ final class GeometryPool {
     }
 
     /** Returns false if there is no space left. */
-    private boolean store(Entry entry, Mesh mesh) {
+    private boolean store(Entry entry, Mesh mesh, boolean isGrass) {
         MeshletData data = mesh.getMeshletData();
         if (data == null) {
             data = SimpleMeshlets.build(mesh);
@@ -311,7 +356,7 @@ final class GeometryPool {
         int[] bones = skin == null ? new int[0] : findBones(data, skin, boneStarts);
         int size = vertexCount * (POSITION_SIZE + ATTRIBUTE_SIZE) + (meshlets.remaining()
                 + vertices.remaining() + triangles.remaining()) / 4
-                + (skin == null ? 0 : skin.length) + bones.length;
+                + (skin == null ? 0 : skin.length) + bones.length + (isGrass ? 1 + vertexCount * BLADE_SIZE : 0);
         int start = allocate(size);
         if (start < 0) {
             return false;
@@ -325,6 +370,8 @@ final class GeometryPool {
         int firstTriangle = firstVertex + vertices.remaining() / 4;
         int firstBone = firstTriangle + triangles.remaining() / 4;
         entry.skin = skin == null ? 0 : firstBone + bones.length;
+
+        entry.blades = isGrass ? start + size - vertexCount * BLADE_SIZE : 0;
 
         ByteBuffer out = buffer.getData();
         writeVertices(out, entry, mesh, vertexCount);
@@ -361,6 +408,9 @@ final class GeometryPool {
             for (int value : skin) {
                 out.putInt(value);
             }
+        }
+        if (isGrass) {
+            writeBlades(out, mesh, vertexCount);
         }
         out.rewind();
         findDetails(entry, data.getMeshlets());
@@ -524,6 +574,23 @@ final class GeometryPool {
                 color |= Math.round(Math.max(0f, Math.min(1f, value)) * 255f) << c * 8;
             }
             out.putInt(color);
+        }
+    }
+
+    private static void writeBlades(ByteBuffer out, Mesh mesh, int vertexCount) {
+        VertexBuffer sides = mesh.getBuffer(Type.TexCoord2);
+        VertexBuffer colors = mesh.getBuffer(Type.Color);
+        float largest = 0f;
+        for (int i = 0; i < vertexCount; i++) {
+            largest = Math.max(largest, Math.abs(element(sides, i, 1, 0f)));
+            largest = Math.max(largest, Math.abs(element(sides, i, 0, 0f)));
+        }
+        out.putFloat(largest);
+        for (int i = 0; i < vertexCount; i++) {
+            out.putFloat(element(sides, i, 0, 0f)).putFloat(element(sides, i, 1, 0f));
+            for (int c = 0; c < 3; c++) {
+                out.putFloat(element(colors, i, c, 1f));
+            }
         }
     }
 

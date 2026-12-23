@@ -37,6 +37,7 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
 import com.jme3.light.AmbientLight;
+import com.jme3.light.Light;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
@@ -72,6 +73,7 @@ public class TestLampShadows extends SimpleApplication implements ActionListener
     private Geometry ball;
     private BitmapText text;
     private boolean lampsMove;
+    private final PointLight largeLamp = new PointLight(new Vector3f(3f, 9f, -8f), ColorRGBA.White.mult(300f), 40f);
     private float time;
 
     public static void main(String[] args) {
@@ -109,6 +111,8 @@ public class TestLampShadows extends SimpleApplication implements ActionListener
                 positions.add(position.clone());
             }
         }
+        largeLamp.setEnabled(false);
+        rootNode.addLight(largeLamp);
         ball = add(new Sphere(24, 24, 0.3f), ColorRGBA.Red, 0f, 1f, 0f);
 
         flyCam.setMoveSpeed(8f);
@@ -121,7 +125,9 @@ public class TestLampShadows extends SimpleApplication implements ActionListener
         inputManager.addMapping("shadows", new KeyTrigger(KeyInput.KEY_1));
         inputManager.addMapping("size", new KeyTrigger(KeyInput.KEY_2));
         inputManager.addMapping("lamps", new KeyTrigger(KeyInput.KEY_3));
-        inputManager.addListener(this, "lighting", "shadows", "size", "lamps");
+        inputManager.addMapping("parts", new KeyTrigger(KeyInput.KEY_4));
+        inputManager.addMapping("large", new KeyTrigger(KeyInput.KEY_5));
+        inputManager.addListener(this, "lighting", "shadows", "size", "lamps", "parts", "large");
     }
 
     private Geometry add(Mesh mesh, ColorRGBA color, float x, float y, float z) {
@@ -150,7 +156,10 @@ public class TestLampShadows extends SimpleApplication implements ActionListener
                 + "\n1: shadows " + (shadows.isEnabled() ? "on" : "off")
                 + "\n2: radius of the lamps " + shadows.getLampRadius()
                 + "\n3: lamps " + (lampsMove ? "move" : "stand still")
-                + "\nfaces of shadow maps in this frame: " + shadows.getRenderedFaces());
+                + "\n4: finer maps for what is visible " + (shadows.isTiled() ? "on" : "off")
+                + "\n5: " + (largeLamp.isEnabled() ? "one large lamp" : "100 lamps")
+                + "\nfaces of shadow maps in this frame: " + shadows.getRenderedFaces()
+                + "\nfiner parts: " + shadows.getTileCount() + ", in this frame: " + shadows.getRenderedTiles());
     }
 
     @Override
@@ -171,6 +180,17 @@ public class TestLampShadows extends SimpleApplication implements ActionListener
                 break;
             case "size":
                 shadows.setLampRadius(shadows.getLampRadius() > 0.1f ? 0.05f : 0.2f);
+                break;
+            case "parts":
+                shadows.setTiled(!shadows.isTiled());
+                break;
+            case "large":
+                boolean large = !largeLamp.isEnabled();
+                for (Light light : rootNode.getLocalLightList()) {
+                    if (!(light instanceof AmbientLight)) {
+                        light.setEnabled(light == largeLamp == large);
+                    }
+                }
                 break;
             default:
                 lampsMove = !lampsMove;

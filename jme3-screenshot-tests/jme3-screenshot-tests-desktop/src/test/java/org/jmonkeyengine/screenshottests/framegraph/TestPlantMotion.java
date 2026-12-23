@@ -102,13 +102,14 @@ class TestPlantMotion {
     }
 
     @ParameterizedTest
-    @CsvSource({"GRASS, false", "GRASS, true", "TREES, false", "TREES, true", "IMPOSTORS, false", "IMPOSTORS, true"})
-    void followsThePlants(Kind kind, boolean cameraMoves) throws Exception {
-        List<HdrRenderer.Frame> pictures = render(kind, cameraMoves, 1, null);
+    @CsvSource({"GRASS, false, false", "GRASS, true, false", "GRASS, true, true", "TREES, false, false",
+        "TREES, true, false", "IMPOSTORS, false, false", "IMPOSTORS, true, false", "IMPOSTORS, true, true"})
+    void followsThePlants(Kind kind, boolean cameraMoves, boolean reversedDepth) throws Exception {
+        List<HdrRenderer.Frame> pictures = render(kind, cameraMoves, 1, null, reversedDepth);
         HdrRenderer.Frame before = pictures.get(LAST - 1);
         HdrRenderer.Frame now = pictures.get(LAST);
-        HdrRenderer.Frame motion = render(kind, cameraMoves, 1, new TestMotionVectors.ShowMotion()).get(LAST);
-        String name = "plant-motion-" + kind + "-" + cameraMoves;
+        HdrRenderer.Frame motion = render(kind, cameraMoves, 1, new TestMotionVectors.ShowMotion(), reversedDepth).get(LAST);
+        String name = "plant-motion-" + kind + "-" + cameraMoves + (reversedDepth ? "-reversed" : "");
         now.save(name, 1f);
         double still = 0;
         double followed = 0;
@@ -137,9 +138,9 @@ class TestPlantMotion {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void staysSharpWithTemporalAntiAliasing(Kind kind) throws Exception {
-        HdrRenderer.Frame exact = render(kind, true, 1, null).get(LAST);
-        HdrRenderer.Frame plain = render(kind, true, 4, null).get(LAST);
-        HdrRenderer.Frame smooth = render(kind, true, 4, new TemporalAntiAliasing()).get(LAST);
+        HdrRenderer.Frame exact = render(kind, true, 1, null, false).get(LAST);
+        HdrRenderer.Frame plain = render(kind, true, 4, null, false).get(LAST);
+        HdrRenderer.Frame smooth = render(kind, true, 4, new TemporalAntiAliasing(), false).get(LAST);
         smooth.save("plant-motion-" + kind + "-taa", 1f);
         double plainError = 0;
         double smoothError = 0;
@@ -172,17 +173,18 @@ class TestPlantMotion {
     }
 
     private static List<HdrRenderer.Frame> render(Kind kind, boolean cameraMoves, int reduction,
-            RenderTechnique technique) throws Exception {
+            RenderTechnique technique, boolean reversedDepth) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i <= LAST; i++) {
             float place = cameraMoves ? i * 0.03f : 0f;
             steps.add(app -> app.getCamera().setLocation(new Vector3f(place, 2f, kind.distance)));
         }
         return HdrRenderer.render(WIDTH / reduction, HEIGHT / reduction,
-                app -> setUp(app, kind, technique), steps);
+                app -> setUp(app, kind, technique, reversedDepth), steps);
     }
 
-    private static void setUp(SimpleApplication app, Kind kind, RenderTechnique technique) {
+    private static void setUp(SimpleApplication app, Kind kind, RenderTechnique technique,
+            boolean reversedDepth) {
         AssetManager assets = app.getAssetManager();
         app.setTimer(new SteadyTimer());
         app.getCamera().setFrustumPerspective(kind.fieldOfView, WIDTH / (float) HEIGHT, 0.5f, 400f);
@@ -233,6 +235,7 @@ class TestPlantMotion {
         vegetation.loadNow();
 
         FrameGraph graph = new FrameGraph(assets);
+        graph.setReversedDepth(reversedDepth);
         if (technique != null) {
             graph.setTechnique(RenderSlots.ANTI_ALIASING, technique);
         }
