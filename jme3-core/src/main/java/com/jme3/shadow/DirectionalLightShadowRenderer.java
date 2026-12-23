@@ -233,14 +233,18 @@ public class DirectionalLightShadowRenderer extends AbstractShadowRenderer {
         // The shader has samplers for all 4 maps. If one was left unset, it would refer to the
         // first texture unit. OpenGL refuses to draw when a sampler of another type uses that too.
         for (int i = nbShadowMaps; i < MAX_SPLITS; i++) {
-            material.setTexture(SHADOW_MAP_NAMES[i], shadowMaps[0]);
+            if (material.getMaterialDef().getMaterialParam(SHADOW_MAP_NAMES[i]) != null) {
+                material.setTexture(SHADOW_MAP_NAMES[i], shadowMaps[0]);
+            }
         }
     }
 
     @Override
     protected void clearMaterialParameters(Material material) {
         for (int i = nbShadowMaps; i < MAX_SPLITS; i++) {
-            material.clearParam(SHADOW_MAP_NAMES[i]);
+            if (material.getMaterialDef().getMaterialParam(SHADOW_MAP_NAMES[i]) != null) {
+                material.clearParam(SHADOW_MAP_NAMES[i]);
+            }
         }
         material.clearParam("Splits");
         material.clearParam("FadeInfo");
