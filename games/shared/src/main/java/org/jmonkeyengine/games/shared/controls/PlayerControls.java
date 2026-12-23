@@ -31,6 +31,11 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
     /** A stick or trigger counts as a button from here on, and stops to do so a bit before. */
     private static final float PUSHED = 0.5f;
     private static final float LET_GO = 0.35f;
+    /** Below this a trigger or a stick is free, because few of them rest exactly at zero. */
+    private static final float TRIGGER_REST = 0.05f;
+    private static final float STICK_REST = 0.15f;
+    /** How far an axis of an unknown gamepad has to move before it counts. */
+    private static final float AWAKE = 0.3f;
     /** Nobody moves a mouse by less on purpose. */
     private static final int MOUSE_MOVED = 3;
     /** The keyboard and mouse, next to the numbers of gamepads. */
@@ -44,6 +49,11 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
     private final Map<Integer, Set<Press>> settled = new HashMap<>();
     /** Where the sticks and triggers of each gamepad are. */
     private final Map<Integer, Map<String, Float>> axes = new HashMap<>();
+    /**
+     * Where the axes of gamepads that the engine does not know rest, until they move. Some triggers and pedals rest at one
+     * end, which must not count as pushed.
+     */
+    private final Map<Integer, Map<String, Float>> asleep = new HashMap<>();
     private Joystick lastPad;
     private boolean isGamepad;
 
@@ -85,14 +95,42 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
         return false;
     }
 
-    /** @return how far a stick or trigger for this is moved, from 0 to 1, on the gamepad where it is furthest */
+    /**
+     * Returns how much of something the player wants, such as gas: all of it with a key or button, or as far as a stick or
+     * trigger is moved.
+     *
+     * @return from 0 to 1
+     */
+    public float value(A action) {
+        if (isButtonHeld(action)) {
+            return 1f;
+        }
+        float most = 0f;
+        for (int place = 0; place < Bindings.PLACES; place++) {
+            Press press = bindings.get(action, true, place);
+            float rest = press != null && press.isTrigger() ? TRIGGER_REST : STICK_REST;
+            most = Math.max(most, (axis(press) - rest) / (1f - rest));
+        }
+        return most;
+    }
+
+    /**
+     * Returns how far a stick or trigger for this is moved, on the gamepad where it is furthest, for games that treat the
+     * middle themselves. Unlike the others it does not know about {@link #settle}.
+     *
+     * @return from 0 to 1, and 0 for keys and buttons
+     */
     public float axis(A action) {
         float furthest = 0f;
         for (int place = 0; place < Bindings.PLACES; place++) {
-            Press press = bindings.get(action, true, place);
-            if (press == null || press.device() != Press.Device.AXIS) {
-                continue;
-            }
+            furthest = Math.max(furthest, axis(bindings.get(action, true, place)));
+        }
+        return furthest;
+    }
+
+    private float axis(Press press) {
+        float furthest = 0f;
+        if (press != null && press.device() == Press.Device.AXIS) {
             for (Map<String, Float> pad : axes.values()) {
                 float value = pad.getOrDefault(press.logicalId(), 0f);
                 furthest = Math.max(furthest, press.isPositive() ? value : -value);
@@ -101,7 +139,11 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
         return Math.min(1f, furthest);
     }
 
-    /** @return whether this was pressed since the last time that somebody asked */
+    /**
+     * Tells about a press once. It waits until somebody asks, so call {@link #settle} after a scene in which nobody does.
+     *
+     * @return whether this was pressed since the last time, even if it is free again
+     */
     public boolean take(A action) {
         return pressed.remove(action);
     }
@@ -140,6 +182,16 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
         return isGamepad;
     }
 
+    /** Shows the names of a gamepad from the start if one is connected that the engine knows. */
+    public void expect(Joystick... connected) {
+        for (Joystick joystick : connected) {
+            if (Press.isKnown(joystick)) {
+                use(joystick);
+                return;
+            }
+        }
+    }
+
     /** Tells which one the player is likely to use, before anything is pressed. */
     public void setGamepad(boolean isGamepad) {
         this.isGamepad = isGamepad;
@@ -168,7 +220,23 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
 
     /** @return where a stick or trigger of a gamepad is */
     float position(int pad, String axis) {
-        return axes.getOrDefault(pad, Map.of()).getOrDefault(axis, 0f);
+        Float rest = asleep.getOrDefault(pad, Map.of()).get(axis);
+        return rest != null && !rest.isNaN() ? rest : axes.getOrDefault(pad, Map.of()).getOrDefault(axis, 0f);
+    }
+
+    /** @return whether an axis has only told where it rests */
+    private boolean isAsleep(Joystick joystick, String axis, float value) {
+        if (Press.isKnown(joystick)) {
+            return false;
+        }
+        Map<String, Float> rests = asleep.computeIfAbsent(joystick.getJoyId(), key -> new HashMap<>());
+        float rest = rests.computeIfAbsent(axis, key -> value);
+        if (Math.abs(value - rest) > AWAKE) {
+            // Never again, and this compares as false with everything.
+            rests.put(axis, Float.NaN);
+            return false;
+        }
+        return !Float.isNaN(rest);
     }
 
     /** Lets the names on the screen follow the gamepad that was just used. */
@@ -236,6 +304,9 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
     }
 
     private void move(Joystick joystick, String axis, float value) {
+        if (isAsleep(joystick, axis, value)) {
+            return;
+        }
         int pad = joystick.getJoyId();
         axes.computeIfAbsent(pad, key -> new HashMap<>()).put(axis, value);
         for (int side = -1; side <= 1; side += 2) {
@@ -260,6 +331,7 @@ public final class PlayerControls<A extends Enum<A>> extends RawInputListenerAda
         down.remove(joystick.getJoyId());
         settled.remove(joystick.getJoyId());
         axes.remove(joystick.getJoyId());
+        asleep.remove(joystick.getJoyId());
         if (lastPad == joystick) {
             lastPad = null;
             isGamepad = false;

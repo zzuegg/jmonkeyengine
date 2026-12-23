@@ -198,15 +198,15 @@ public class ControlsTest {
 
     @Test
     public void brokenFilesDoNoHarm() {
-        Map<String, String> file = Map.of("controls.go.keys", "key 18, key 1, key 30", "controls.jump.keys", "key 999999,key x",
-                "controls.throw.pad", "button 2,mouse 0", "controls.jump.pad", " ,,axis ,button");
+        Map<String, String> file = Map.of("controls.go.keys", "key 18, key 1, key 30", "controls.jump.keys", "none",
+                "controls.throw.pad", "button 4,mouse 0", "controls.jump.pad", " ,,axis ,button");
         bindings.read(file::get);
         // The new key of an action goes before the first one of another.
         assertEquals("[key 18]", keys(Act.GO));
         assertEquals("[]", keys(Act.THROW));
         assertEquals("[]", keys(Act.JUMP));
-        assertEquals("[button 2]", bindings.get(Act.THROW, true).toString());
-        assertEquals("[]", bindings.get(Act.JUMP, true).toString());
+        assertEquals("[button 4]", bindings.get(Act.THROW, true).toString());
+        assertEquals("[button 2]", bindings.get(Act.JUMP, true).toString(), "What can't be read changes nothing");
     }
 
     // ---------------------------------------------------------------- what the player does
@@ -279,6 +279,35 @@ public class ControlsTest {
         assertTrue(player.take(Act.GO));
         assertFalse(player.take(Act.JUMP));
         assertFalse(player.take(Act.THROW));
+    }
+
+    @Test
+    public void aRestingPedalOfAnUnknownWheelIsNotPushed() {
+        Pad wheel = new Pad(manager, 3, "0");
+        bindings.set(Act.THROW, true, 1, Press.axis(TRIGGER, false));
+        push(wheel, TRIGGER, -1f);
+        assertFalse(player.isHeld(Act.THROW));
+        assertEquals(0f, player.value(Act.THROW), 0f);
+        assertFalse(player.isGamepad());
+        player.clear();
+        push(wheel, TRIGGER, -0.98f);
+        assertFalse(player.isHeld(Act.THROW));
+        push(wheel, TRIGGER, 1f);
+        assertEquals(1f, player.value(Act.GO), 1e-3f);
+    }
+
+    @Test
+    public void aStickAtRestIsNoGas() {
+        bindings.set(Act.GO, true, 1, Press.axis(JoystickAxis.X_AXIS, true));
+        push(pad, JoystickAxis.X_AXIS, 0.12f);
+        assertEquals(0f, player.value(Act.GO), 0f);
+        push(pad, JoystickAxis.X_AXIS, 1f);
+        assertEquals(1f, player.value(Act.GO), 1e-3f);
+        push(pad, JoystickAxis.X_AXIS, 0f);
+        push(pad, TRIGGER, 0.1f);
+        assertEquals(0.05f, player.value(Act.GO), 0.01f);
+        key(KeyInput.KEY_W, true);
+        assertEquals(1f, player.value(Act.GO), 0f);
     }
 
     // ---------------------------------------------------------------- the table
@@ -379,7 +408,7 @@ public class ControlsTest {
         button(other, JoystickButton.BUTTON_XBOX_START, true);
         button(other, JoystickButton.BUTTON_XBOX_START, false);
         page.update(2);
-        assertEquals("Start always opens the menu and can't do anything else.", page.note());
+        assertEquals("Start always does the same and can't be used here.", page.note());
         assertEquals("Cross", page.cell(1, 2).getText(), "The names are those of the gamepad that is used");
 
         // This trigger rests at the end of its way.
@@ -402,6 +431,17 @@ public class ControlsTest {
         button(pad, JoystickButton.BUTTON_XBOX_DPAD_UP, false);
         page.update(2);
         assertEquals("Pad up", page.cell(2, 2).getText());
+
+        // A stick that moved the choice until now has to come back first.
+        push(pad, JoystickAxis.X_AXIS, 0.9f);
+        page.click(0, 3);
+        push(pad, JoystickAxis.X_AXIS, 1f);
+        assertEquals("Press…", page.cell(0, 3).getText());
+        push(pad, JoystickAxis.X_AXIS, 0.1f);
+        push(pad, JoystickAxis.X_AXIS, 0.9f);
+        assertEquals("Left stick right", page.cell(0, 3).getText());
+        push(pad, JoystickAxis.X_AXIS, 0f);
+        page.update(2);
 
         // Whoever leaves the page meanwhile gets the menu back.
         page.click(1, 2);

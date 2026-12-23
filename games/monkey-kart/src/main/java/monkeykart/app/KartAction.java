@@ -2,8 +2,10 @@ package monkeykart.app;
 
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_A;
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_B;
+import static com.jme3.input.JoystickButton.BUTTON_XBOX_DPAD_DOWN;
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_DPAD_LEFT;
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_DPAD_RIGHT;
+import static com.jme3.input.JoystickButton.BUTTON_XBOX_DPAD_UP;
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_LB;
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_RB;
 import static com.jme3.input.JoystickButton.BUTTON_XBOX_START;
@@ -12,10 +14,12 @@ import static com.jme3.input.JoystickButton.BUTTON_XBOX_Y;
 
 import com.jme3.input.JoystickAxis;
 import com.jme3.input.KeyInput;
+import com.jme3.input.MouseInput;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jmonkeyengine.games.shared.controls.Bindings;
 import org.jmonkeyengine.games.shared.controls.Press;
 
@@ -25,6 +29,20 @@ public enum KartAction {
 
     /** What goes on after a menu if it is still held. */
     static final Set<KartAction> GOING = EnumSet.of(STEER_LEFT, STEER_RIGHT, ACCELERATE, BRAKE);
+
+    /** What moves in the menus and chooses there. */
+    private static final Set<Press> MENU = Set.of(Press.key(KeyInput.KEY_LEFT), Press.key(KeyInput.KEY_RIGHT),
+            Press.key(KeyInput.KEY_UP), Press.key(KeyInput.KEY_DOWN), Press.key(KeyInput.KEY_RETURN),
+            Press.key(KeyInput.KEY_SPACE), Press.key(KeyInput.KEY_TAB), Press.key(KeyInput.KEY_NUMPADENTER),
+            Press.mouse(MouseInput.BUTTON_LEFT), Press.button(BUTTON_XBOX_A), Press.button(BUTTON_XBOX_B),
+            Press.button(BUTTON_XBOX_LB), Press.button(BUTTON_XBOX_RB), Press.button(BUTTON_XBOX_DPAD_LEFT),
+            Press.button(BUTTON_XBOX_DPAD_RIGHT), Press.button(BUTTON_XBOX_DPAD_UP), Press.button(BUTTON_XBOX_DPAD_DOWN));
+
+    /** @return whether what pauses the race may also end the pause, because it means nothing else in the menu */
+    public static boolean canEndPause(Bindings<KartAction> bindings) {
+        return Stream.of(false, true).flatMap(isGamepad -> bindings.get(PAUSE, isGamepad).stream())
+                .noneMatch(press -> press.device() == Press.Device.AXIS || MENU.contains(press));
+    }
 
     /** @return the keys and buttons that everything has at first */
     public static Bindings<KartAction> bindings() {

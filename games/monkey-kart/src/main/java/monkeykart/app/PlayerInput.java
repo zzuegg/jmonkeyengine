@@ -8,8 +8,6 @@ import org.jmonkeyengine.games.shared.controls.PlayerControls;
 final class PlayerInput {
 
     private static final float DEAD_ZONE = 0.12f;
-    /** Triggers do not always come back to zero. */
-    private static final float TRIGGER_REST = 0.05f;
     /** Keys are on or off, so the wheel turns towards them at this rate per second. */
     private static final float KEY_TURN_RATE = 7f;
 
@@ -24,11 +22,6 @@ final class PlayerInput {
     /** Forgets what happened in a menu. Whoever holds the gas or steers goes on with it. */
     void resume() {
         controls.settle(KartAction.GOING);
-    }
-
-    private float pedal(KartAction action) {
-        float value = controls.axis(action);
-        return controls.isButtonHeld(action) ? 1f : value > TRIGGER_REST ? value : 0f;
     }
 
     private float held(KartAction action) {
@@ -48,8 +41,8 @@ final class PlayerInput {
             steer = Math.signum(stick) * curved;
         }
         kart.steer = FastMath.clamp(steer, -1f, 1f);
-        kart.throttle = pedal(KartAction.ACCELERATE);
-        kart.brake = pedal(KartAction.BRAKE);
+        kart.throttle = controls.value(KartAction.ACCELERATE);
+        kart.brake = controls.value(KartAction.BRAKE);
         kart.drift = controls.isHeld(KartAction.DRIFT);
         kart.lookBack = controls.isHeld(KartAction.LOOK_BACK);
         // Kept until the race has taken a step with it.

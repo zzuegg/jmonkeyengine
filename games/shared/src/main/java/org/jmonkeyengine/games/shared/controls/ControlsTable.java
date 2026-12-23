@@ -203,6 +203,10 @@ public final class ControlsTable<A extends Enum<A>> extends UiElement {
             float rest = rests.computeIfAbsent(event.getJoyIndex() + " " + press.logicalId(),
                     key -> player.position(event.getJoyIndex(), press.logicalId()));
             float way = Math.abs(event.getValue() - rest);
+            if (value < LET_GO) {
+                // It may have been pushed when this began, and now the player means it.
+                rests.put(event.getJoyIndex() + " " + press.logicalId(), event.getValue());
+            }
             if (isReady() && cell.isGamepad && value > PUSHED && way > MOVED) {
                 player.use(event.getAxis().getJoystick());
                 take(press, event.getJoyIndex());
@@ -285,7 +289,7 @@ public final class ControlsTable<A extends Enum<A>> extends UiElement {
         String name = press == null ? "" : player.nameOf(press);
         if (press != null && bindings.isReserved(press)) {
             showAll();
-            note.setText(name + " always opens the menu and can't do anything else.");
+            note.setText(name + " always does the same and can't be used here.");
             return;
         }
         A other = bindings.set(cell.action, cell.isGamepad, cell.place, press);

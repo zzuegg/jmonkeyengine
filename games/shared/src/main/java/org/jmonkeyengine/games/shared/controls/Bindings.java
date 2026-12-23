@@ -26,6 +26,8 @@ public final class Bindings<A extends Enum<A>> {
 
     /** How many keys, and how many buttons, an action can have. */
     public static final int PLACES = 2;
+    /** What is saved for an empty place. */
+    private static final String NOTHING = "none";
 
     private final Map<A, Entry> entries;
     private final Set<Press> reserved;
@@ -52,8 +54,12 @@ public final class Bindings<A extends Enum<A>> {
         return new Press[][]{presses[0].clone(), presses[1].clone()};
     }
 
-    /** Adds an action with what it has at first. */
+    /** Adds an action with what it has at first, at most two for each device. */
     public Bindings<A> add(A action, String label, List<Press> keys, List<Press> pad) {
+        if (keys.size() > PLACES || pad.size() > PLACES || Set.copyOf(keys).size() < keys.size()
+                || Set.copyOf(pad).size() < pad.size()) {
+            throw new IllegalArgumentException("Too many or the same twice for " + action);
+        }
         for (Press press : keys) {
             check(press, false);
         }
@@ -70,13 +76,21 @@ public final class Bindings<A extends Enum<A>> {
         }
     }
 
+    private Entry entry(A action) {
+        Entry entry = entries.get(action);
+        if (entry == null) {
+            throw new IllegalArgumentException(action + " was never added");
+        }
+        return entry;
+    }
+
     /** @return all actions, in the order of their enum */
     public List<A> actions() {
         return new ArrayList<>(entries.keySet());
     }
 
     public String label(A action) {
-        return entries.get(action).label;
+        return entry(action).label;
     }
 
     public boolean isReserved(Press press) {
@@ -85,12 +99,12 @@ public final class Bindings<A extends Enum<A>> {
 
     /** @return what an action has in one place, or null */
     public Press get(A action, boolean isGamepad, int place) {
-        return entries.get(action).now[isGamepad ? 1 : 0][place];
+        return entry(action).now[isGamepad ? 1 : 0][place];
     }
 
     /** @return what an action has on one device, in order */
     public List<Press> get(A action, boolean isGamepad) {
-        List<Press> found = new ArrayList<>(Arrays.asList(entries.get(action).now[isGamepad ? 1 : 0]));
+        List<Press> found = new ArrayList<>(Arrays.asList(entry(action).now[isGamepad ? 1 : 0]));
         found.removeAll(Collections.singleton(null));
         return found;
     }
@@ -117,7 +131,7 @@ public final class Bindings<A extends Enum<A>> {
         if (press != null && (press.isGamepad() != isGamepad || reserved.contains(press))) {
             throw new IllegalArgumentException(press + " can't be used here");
         }
-        Press[] own = entries.get(action).now[isGamepad ? 1 : 0];
+        Press[] own = entry(action).now[isGamepad ? 1 : 0];
         A other = press == null ? null : find(press);
         if (other != null) {
             Press[] theirs = entries.get(other).now[isGamepad ? 1 : 0];
@@ -157,9 +171,14 @@ public final class Bindings<A extends Enum<A>> {
                 Press[] now = entry.getValue().now[device];
                 boolean isSame = Arrays.equals(now, entry.getValue().first[device]);
                 out.accept(name(entry.getKey(), device), isSame ? null
-                        : (now[0] == null ? "none" : now[0]) + ", " + (now[1] == null ? "none" : now[1]));
+                        : (now[0] == null ? NOTHING : now[0]) + ", " + (now[1] == null ? NOTHING : now[1]));
             }
         }
+    }
+
+    private static boolean isReadable(String text) {
+        return Arrays.stream(text.split(",")).map(String::trim)
+                .anyMatch(part -> part.equals(NOTHING) || Press.parse(part) != null);
     }
 
     /**
@@ -174,7 +193,7 @@ public final class Bindings<A extends Enum<A>> {
         for (Map.Entry<A, Entry> entry : entries.entrySet()) {
             for (int device = 0; device < 2; device++) {
                 String text = in.apply(name(entry.getKey(), device));
-                if (text == null) {
+                if (text == null || !isReadable(text)) {
                     continue;
                 }
                 saved.computeIfAbsent(entry.getKey(), action -> new boolean[2])[device] = true;

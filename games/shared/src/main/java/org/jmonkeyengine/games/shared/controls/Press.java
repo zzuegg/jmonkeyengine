@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.shared.controls;
 
+import com.jme3.input.Joystick;
 import com.jme3.input.JoystickAxis;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.KeyInput;
@@ -102,6 +103,23 @@ public final class Press {
         return up != null && !isNumber(up.getName());
     }
 
+    /** @return whether the engine knows where the buttons and sticks of a gamepad are, or only their numbers */
+    static boolean isKnown(Joystick joystick) {
+        for (JoystickButton button : joystick.getButtons()) {
+            if (isNumber(button.getName())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** @return whether this is a trigger, which rests at an end of its way and not in the middle like a stick */
+    boolean isTrigger() {
+        String axis = logicalId();
+        return device == Device.AXIS
+                && (JoystickAxis.AXIS_XBOX_LEFT_TRIGGER.equals(axis) || JoystickAxis.AXIS_XBOX_RIGHT_TRIGGER.equals(axis));
+    }
+
     /** @return whether the engine has no name for a button, because it does not know this gamepad */
     private static boolean isNumber(String label) {
         return !label.isEmpty() && label.chars().allMatch(c -> c >= '0' && c <= '9');
@@ -163,20 +181,26 @@ public final class Press {
                         : button == MouseInput.BUTTON_MIDDLE ? "Middle click" : "Mouse button " + (button + 1);
             case AXIS:
                 String direction = AXES.get(id);
-                return direction == null ? "Axis " + logicalId() + (isPositive() ? " +" : " −") : direction;
+                String number = isNumber(logicalId()) ? next(logicalId()) : logicalId();
+                return direction == null ? "Axis " + number + (isPositive() ? " +" : " −") : direction;
             default:
                 String known = BUTTONS.get(id);
                 if (label == null || label.isBlank()) {
                     return known == null ? "Button " + id : known;
                 } else if (isNumber(label)) {
                     // Only a number, so the engine does not know this gamepad and the places may differ.
-                    return "Button " + (Integer.parseInt(label.substring(0, Math.min(6, label.length()))) + 1);
+                    return "Button " + next(label);
                 } else if (label.length() > 1 && known != null && known.length() > 1) {
                     // For example D-PAD UP, which is longer and no better.
                     return known;
                 }
                 return label.charAt(0) + label.substring(1).toLowerCase(Locale.ROOT);
         }
+    }
+
+    /** People count from one. */
+    private static String next(String number) {
+        return number.length() > 6 ? number : Integer.toString(Integer.parseInt(number) + 1);
     }
 
     @Override

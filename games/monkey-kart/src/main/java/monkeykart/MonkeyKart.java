@@ -3,6 +3,7 @@ package monkeykart;
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppState;
 import com.jme3.input.Joystick;
+import com.jme3.input.JoystickAxis;
 import com.jme3.input.JoystickButton;
 import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListenerAdapter;
@@ -12,6 +13,7 @@ import com.jme3.input.event.JoyAxisEvent;
 import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.input.event.KeyInputEvent;
 import com.jme3.input.event.MouseMotionEvent;
+import com.jme3.input.event.NavigationEvent;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
 import com.jme3.ui.UiState;
@@ -65,6 +67,8 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         settings.setResizable(true);
         settings.setVSync(true);
         settings.setUseJoysticks(true);
+        // Unknown gamepads and wheels work once the player has chosen their buttons.
+        settings.setJoysticksMapper(AppSettings.JOYSTICKS_XBOX_WITH_FALLBACK_MAPPER);
         GameStart.chooseRenderer(settings);
         game.setSettings(settings);
         game.start();
@@ -116,8 +120,9 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         UiState ui = new UiState();
         Records records = new Records(folder);
         controls.bindings().read(name -> records.text(name, null));
-        Joystick[] gamepads = inputManager.getJoysticks();
-        controls.setGamepad(gamepads != null && gamepads.length > 0);
+        if (inputManager.getJoysticks() != null) {
+            controls.expect(inputManager.getJoysticks());
+        }
         menus = new Menus(ui, records, tracks(), first, controls);
         stateManager.attachAll(ui, menus, new SpeedReport(TITLE, Path.of(System.getProperty("user.home")), this::describePicture));
         inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_ESCAPE));
@@ -126,6 +131,19 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         inputManager.addRawInputListener(controls, START_PRIORITY + 1);
         inputManager.addJoystickConnectionListener(controls);
         inputManager.addRawInputListener(new RawInputListenerAdapter() {
+            private float stickX;
+            private float stickY;
+
+            @Override
+            public void onNavigation(NavigationEvent event) {
+                NavigationEvent.Action action = event.getAction();
+                boolean isDirection = action == NavigationEvent.Action.LEFT || action == NavigationEvent.Action.RIGHT
+                        || action == NavigationEvent.Action.UP || action == NavigationEvent.Action.DOWN;
+                if (isDirection && event.isPressed() && menus.isSteering(Math.max(Math.abs(stickX), Math.abs(stickY)) < 0.3f)) {
+                    event.setConsumed();
+                }
+            }
+
             @Override
             public void onMouseMotionEvent(MouseMotionEvent event) {
                 if (Math.abs(event.getDX()) + Math.abs(event.getDY()) > 1) {
@@ -144,6 +162,15 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
             public void onJoyAxisEvent(JoyAxisEvent event) {
                 if (Math.abs(event.getValue()) > 0.5f) {
                     menus.setPointing(false);
+                }
+                String axis = event.getAxis().getLogicalId();
+                if (JoystickAxis.AXIS_XBOX_LEFT_THUMB_STICK_X.equals(axis)) {
+                    stickX = event.getValue();
+                } else if (JoystickAxis.AXIS_XBOX_LEFT_THUMB_STICK_Y.equals(axis)) {
+                    stickY = event.getValue();
+                }
+                if (Math.max(Math.abs(stickX), Math.abs(stickY)) < 0.3f) {
+                    menus.isSteering(true);
                 }
             }
 

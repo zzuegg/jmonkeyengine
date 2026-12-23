@@ -50,6 +50,7 @@ public final class Menus extends BaseAppState {
     private UiElement page;
     private float pageAge;
     private boolean isPageNew;
+    private boolean isStickInUse;
     /** Whether the page came by itself, so that a press can still be meant for what was there before. */
     private boolean isCareful;
     /** Whether the mouse was used last, and not the keyboard or a gamepad. */
@@ -243,9 +244,9 @@ public final class Menus extends BaseAppState {
         }
     }
 
-    /** Opens the menu, but does not close it, because the menu may use the same button for a choice. */
+    /** Opens the menu with the player's own button, and closes it unless the menu uses that for a choice. */
     public void pause() {
-        if (race != null && !race.isPaused()) {
+        if (race != null && (!race.isPaused() || KartAction.canEndPause(controls.bindings()))) {
             togglePause();
         }
     }
@@ -281,6 +282,7 @@ public final class Menus extends BaseAppState {
             // A stick or button that is held to drive would keep moving the choice.
             input.setNavigationEventsEnabled(false);
             input.setNavigationEventsEnabled(true);
+            isStickInUse = race != null;
         }
         close();
         page = next;
@@ -293,6 +295,17 @@ public final class Menus extends BaseAppState {
             ui.getInput().setFocus(chosen, true);
         }
         input.setCursorVisible(pointing);
+    }
+
+    /**
+     * A stick that still steers when a menu opens must come back to the middle before it moves the choice.
+     *
+     * @param isFree whether the stick is in the middle now
+     * @return whether the menu should not listen to it
+     */
+    public boolean isSteering(boolean isFree) {
+        isStickInUse &= !isFree;
+        return isStickInUse;
     }
 
     /**
