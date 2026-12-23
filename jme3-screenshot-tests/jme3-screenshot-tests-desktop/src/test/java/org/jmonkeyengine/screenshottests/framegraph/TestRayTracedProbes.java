@@ -101,14 +101,6 @@ class TestRayTracedProbes extends TestGlobalIllumination {
     }
 
     /**
-     * Not repeated with rays: it is about how objects read the probes, not about how the probes are
-     * filled. It turns Slang off, which rays need, and makes objects transparent, which rays don't hit.
-     */
-    @Override
-    void lightsForwardObjects(boolean slang, boolean isPhong, boolean hasLightProbe) {
-    }
-
-    /**
      * Compares rays with drawing in a scene with many kinds of objects. Most of them are behind
      * the camera, which looks at the walls that they light.
      */
