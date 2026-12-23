@@ -57,7 +57,7 @@ Each track has one idea that no other track uses, and it changes the race from l
 | --- | --- | --- |
 | 1 | Lagoon Loop | **Tide.** The sea falls every lap. On lap 2 a sandbar appears, on lap 3 a road through a sunken ruin |
 | 2 | Canopy Switchyard | **Points.** Gongs hang over the forks. Driving through one switches the bridge for everybody behind |
-| 3 | Drum Temple | **Beat.** Tiles, totems and boost pads move with the music, which gets faster on the last lap |
+| 3 | Drum Temple | **Beat.** Tiles, totems and boost pads move with the music, which gets faster on the last lap  *Done* |
 | 4 | Clockwork Carnival | **Turning ground.** The road crosses a carousel and the teeth of a giant gear, and the direction to leave it changes |
 | 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, and snowballs grow until they block the road |
 | 6 | Ember Caldera | **Rising lava.** A spiral climbs one level per lap, and the last lap leaves by geyser |
@@ -72,7 +72,8 @@ Creatures from the platformer live on the tracks, and each asks for a decision:
 - **Snapvines** guard the inside of bends. They bite where a kart is going to be, so braking or swerving makes them miss. They eat
   the item of their victim, and are harmless for a moment after each bite, which helps whoever follows.
 - **A toucan** flies ahead of the first kart in its part of the track and drops gourds. A ring on the road shows where.
-- Drum totems stomp in rhythm (Drum Temple), and bandit macaques steal mangoes from anyone who drives past slowly. *Planned.*
+- Drum totems hop across the road in rhythm (Drum Temple). Karts can pass below them. *Done.*
+- Bandit macaques steal mangoes from anyone who drives past slowly. *Planned.*
 
 Shockwaves, coconuts, charging and ballooning karts knock them away.
 

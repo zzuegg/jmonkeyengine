@@ -307,6 +307,13 @@ When arrays can be inserted in J3M files
                 } else {
                     throw new UnsupportedOperationException("Unexpected Vector4 type: " + value);
                 }
+            case Matrix3:
+                Matrix3f matrix = (Matrix3f) value;
+                StringBuilder entries = new StringBuilder();
+                for (int i = 0; i < 9; i++) {
+                    entries.append(i == 0 ? "" : " ").append(matrix.get(i / 3, i % 3));
+                }
+                return entries.toString();
             case Texture2D:
             case Texture3D:
             case TextureArray:

@@ -30,6 +30,8 @@ public final class InstanceCulling implements BiFunction<Camera, Geometry, Boole
     public static final int GROUND_COVER = 3;
 
     private static final float SMALLEST_MIRRORED = 1.2f;
+    /** Half the size by the distance: things smaller than about four pixels are left out. */
+    private static final float SMALLEST_SEEN = .003f;
 
     private final BiFunction<Camera, Geometry, Boolean> plain = new InstancedGeometry.DefaultInstanceCullingFunction();
     private final Camera viewer;
@@ -71,6 +73,9 @@ public final class InstanceCulling implements BiFunction<Camera, Geometry, Boole
             }
         }
         BoundingVolume bound = geometry.getWorldBound();
+        if (bound instanceof BoundingBox && isTooSmall((BoundingBox) bound)) {
+            return true;
+        }
         if (!(bound instanceof BoundingBox)) {
             return plain.apply(camera, geometry);
         }
@@ -84,6 +89,11 @@ public final class InstanceCulling implements BiFunction<Camera, Geometry, Boole
             return false;
         }
         return mode != ShadowMode.Cast && mode != ShadowMode.CastAndReceive || !shadowMayBeSeen(camera, box);
+    }
+
+    private boolean isTooSmall(BoundingBox box) {
+        float squared = box.getXExtent() * box.getXExtent() + box.getYExtent() * box.getYExtent() + box.getZExtent() * box.getZExtent();
+        return squared < SMALLEST_SEEN * SMALLEST_SEEN * viewer.getLocation().distanceSquared(box.getCenter());
     }
 
     private boolean shadowMayBeSeen(Camera camera, BoundingBox box) {

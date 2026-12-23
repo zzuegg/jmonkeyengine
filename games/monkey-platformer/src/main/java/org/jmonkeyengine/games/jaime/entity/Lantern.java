@@ -12,6 +12,7 @@ import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
+import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 
 /** What it is all about: a lost sky lantern. */
 public final class Lantern extends Entity {
@@ -27,6 +28,7 @@ public final class Lantern extends Entity {
     private final PointLight light;
     private float time;
     private float takenTime = -1;
+    private float shownSize = 1;
 
     /** @param group the quest that has to be complete before the lantern appears, or null */
     public Lantern(Session session, String id, String title, String group, Vector3f at) {
@@ -87,17 +89,28 @@ public final class Lantern extends Entity {
         boolean tiny = session.getPlayer().isTiny();
         float dy = p.y + (tiny ? .1f : .6f) - home.y;
         float reach = tiny ? .45f : 1;
-        if (session.isPlaying() && dx * dx + dz * dz < reach * reach && Math.abs(dy) < (tiny ? .7f : 1.15f)) {
+        if (session.isPlaying() && dx * dx + dz * dz < reach * reach && Math.abs(dy) < (tiny ? .7f : 1.15f)
+                && !isBehindWall(session.getLevel().getWorld(), p, tiny ? .1f : .6f, home)) {
             takenTime = 0;
             session.collectLantern(this);
         }
+    }
+
+    /** Nobody reaches through walls: whether something solid is between the chest of Jaime and a lantern. */
+    public static boolean isBehindWall(CollisionWorld world, Vector3f feet, float chest, Vector3f lantern) {
+        Vector3f from = feet.add(0, chest, 0);
+        Vector3f way = lantern.subtract(from);
+        float distance = way.length();
+        return distance > .3f && world.ray(from, way.divideLocal(distance), distance - .25f, new CollisionWorld.Hit());
     }
 
     @Override
     public void show(Session session, float alpha, float tpf) {
         Vector3f at = new Vector3f(home.x, home.y + .12f * FastMath.sin(time * 1.5f), home.z);
         float spin = time * .7f;
-        float scale = 1;
+        // half as big for tiny Jaime, or the camera behind him would end up inside
+        shownSize += ((session.getPlayer().isTiny() ? .5f : 1) - shownSize) * Math.min(1, 6 * tpf);
+        float scale = shownSize;
         if (takenTime >= 0) {
             // rises above his raised hands, then flies away into the sky
             Vector3f p = session.getPlayer().getPosition();
@@ -105,7 +118,7 @@ public final class Lantern extends Entity {
             t = t * t * (3 - 2 * t);
             float size = session.getPlayer().isTiny() ? session.getPlayer().getSize() : 1;
             at.interpolateLocal(new Vector3f(p.x, p.y + 1.95f * size, p.z), t);
-            scale = 1 + (Math.min(1, size * 1.5f) - 1) * t;
+            scale = shownSize + (Math.min(1, size * 1.5f) - shownSize) * t;
             if (takenTime > 2.1f) {
                 float up = takenTime - 2.1f;
                 at.y += up * up * 5;

@@ -28,6 +28,7 @@ final class Regatta extends Entity {
 
     private static final ColorRGBA SAND = new ColorRGBA(1, .8f, .5f, .6f);
     private static final float DECK = .5f;
+    private static final float LOOK_AHEAD = 24;
     private static final float CRUISE = 11;
     private static final float FASTEST = 24;
     private static final float GRAVITY = 17;
@@ -154,6 +155,8 @@ final class Regatta extends Entity {
         // he holds on to the mast, whatever the dunes do
         player.getPosition().set(position.x, position.y + DECK, position.z);
         player.getVelocity().set(0, 0, 0);
+        // the stick steers the glider, so the camera has to look where it goes
+        session.keepInView(position.add(FastMath.sin(yaw) * LOOK_AHEAD, 0, FastMath.cos(yaw) * LOOK_AHEAD));
     }
 
     private void board(Session session) {
@@ -309,7 +312,7 @@ final class Regatta extends Entity {
         beacon.setCullHint(guide ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
         if (guide) {
             Vector3f g = gates.get(next);
-            beacon.setLocalTranslation(g.x, sea.height(g.x, g.z) - .5f, g.z);
+            beacon.setLocalTranslation(g.x, sea.height(g.x, g.z) - 3, g.z);
             beacon.setLocalScale(1 + .08f * FastMath.sin(raceTime * 6), 1, 1 + .08f * FastMath.sin(raceTime * 6));
         }
     }

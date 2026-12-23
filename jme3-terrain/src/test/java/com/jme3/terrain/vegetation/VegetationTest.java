@@ -39,6 +39,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -50,6 +51,7 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
 import com.jme3.system.NullRenderer;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.terrain.collision.BaseAWTTest;
 import com.jme3.terrain.geomipmap.TerrainGrid;
 import com.jme3.terrain.geomipmap.TerrainQuad;
@@ -636,6 +638,31 @@ public class VegetationTest extends BaseAWTTest {
         // The model of the user stays as it was.
         Assertions.assertSame(wood, trunk.getMaterial());
         Assertions.assertEquals(3, model.getQuantity());
+    }
+
+    @Test
+    public void testModelWithTextureTransforms() {
+        AssetManager assetManager = getAssetManager();
+        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setTexture("BaseColorMap", assetManager.loadTexture("Common/Textures/MissingTexture.png"));
+        material.setBoolean("UseTextureTransforms", true);
+        material.setParam("BaseColorMapTransform", VarType.Matrix3,
+                new Matrix3f(0.5f, 0f, 0.25f, 0f, -0.5f, 1f, 0f, 0f, 1f));
+        material.setFloat("AlphaDiscardThreshold", 0.5f);
+        material.setBoolean("IgnoreAlpha", true);
+        Geometry box = createBox("trunk", 1f);
+        box.setMaterial(material);
+
+        Geometry part = PlantModel.create(assetManager, box, 0).parts.get(0);
+        Assertions.assertFalse(PlantModel.isLeaf(part.getMaterial()));
+        VertexBuffer before = box.getMesh().getBuffer(VertexBuffer.Type.TexCoord);
+        VertexBuffer after = part.getMesh().getBuffer(VertexBuffer.Type.TexCoord);
+        for (int i = 0; i < before.getNumElements(); i++) {
+            Assertions.assertEquals(0.5f * (Float) before.getElementComponent(i, 0) + 0.25f,
+                    (Float) after.getElementComponent(i, 0), 1e-6f);
+            Assertions.assertEquals(1f - 0.5f * (Float) before.getElementComponent(i, 1),
+                    (Float) after.getElementComponent(i, 1), 1e-6f);
+        }
     }
 
     // ---- copies ----

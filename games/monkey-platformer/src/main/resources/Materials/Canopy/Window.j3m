@@ -1,0 +1,7 @@
+Material Window : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 0.7 0.3 1.0
+        Roughness : 0.3
+        Emissive : 1.0 0.50 0.14 1.5
+    }
+}

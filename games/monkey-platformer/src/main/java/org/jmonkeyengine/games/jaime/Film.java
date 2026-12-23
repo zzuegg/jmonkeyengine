@@ -36,11 +36,13 @@ public final class Film extends SimpleApplication {
             wait 3.4; hop 8 20; go 0 -2; pound; wait .4; vine -4 -14 7.4; jump -4 -20; wait 3.6; go 6 -10; go 12 -4; long 24 -4; wait 1
             """;
 
+    private static final int WARM_UP = 3;
+
     private final GameState state;
     private final float seconds;
     private final int fps;
     private final File out;
-    private int frame = -3;
+    private int frame = -WARM_UP;
     private ByteBuffer pixels;
     private FrameBuffer drawn;
     private FrameBuffer resolved;
@@ -58,6 +60,7 @@ public final class Film extends SimpleApplication {
         this.seconds = seconds;
         this.fps = fps;
         this.out = out;
+        frame -= (int) (Float.parseFloat(System.getProperty("skip", "0")) * fps);
         Script script = new Script(plan);
         state = GameState.script(level, in -> script.play(state().getSession(), in));
     }
@@ -149,7 +152,8 @@ public final class Film extends SimpleApplication {
             save(new File(out, String.format("%05d.jpg", frame)));
             spent += System.nanoTime() - t;
         }
-        if (++frame >= seconds * fps) {
+        viewPort.setEnabled(++frame >= -WARM_UP);              // what is skipped is played, but not drawn
+        if (frame >= seconds * fps) {
             float ms = (System.nanoTime() - started - spent) / 1e6f / frame;
             Vector3f p = state.getSession().getPlayer().getPosition();
             System.out.printf("%d frames, %.0f ms each on this computer; mangoes %d, lanterns %s, at %s%n", frame, ms,
