@@ -13,6 +13,7 @@ from artlib import (Part, bake_ao, basis, box, grid_faces, join, rot_axis,  # no
 
 WOOD, ROPE, STONE, THATCH = "Nature/Planks", "Nature/Rope", "Nature/RuinStone", "Nature/Thatch"
 BRASS, GLASS, RUNE, CRYSTAL, SAIL = "Cove/Brass", "Cove/LanternGlass", "Cove/Rune", "Cove/Crystal", "Cove/Sail"
+BANDANA = "Cove/Bandana"
 
 
 def beam(a, b, width, height=None, rng=None, bevel=0.015):
@@ -400,6 +401,58 @@ def wreck(rng):
     return [(m, p.moved((-5.5, 0.6, -0.55), lean)) for m, p in parts]
 
 
+def on_shell(around, up, out=0.0):
+    """A point on the shell of the crab and the direction away from it. Angle 0 is its face, which looks to -Y."""
+    middle, radii = np.array([0.0, 0.03, 0.10]), np.array([0.36, 0.36, 0.34])
+    d = np.stack(np.broadcast_arrays(np.sin(around) * np.cos(up), -np.cos(around) * np.cos(up), np.sin(up)), -1)
+    normal = unit(d / radii)
+    return middle + d * radii + normal * out, normal
+
+
+def bowler_outfit():
+    """A red bandana with a knot, and a brass star like a captain's."""
+    a = np.linspace(-np.pi, np.pi, 41)
+    cloth = []
+    rows = [on_shell(a, up, out)[0] for up, out in ((0.26, 0.0), (0.27, 0.022), (0.42, 0.030), (0.57, 0.022), (0.58, 0.0))]
+    band = Part(np.concatenate(rows), grid_faces(5, 41))
+    if (band.normal * (band.pos - [0, 0.03, 0.10])).sum(1).mean() < 0:
+        band = Part(band.pos, band.tri[:, ::-1])
+    band.normal = smooth_normals(band.pos, band.tri)
+    cloth.append(band)
+    knot, _ = on_shell(np.pi, 0.42, 0.045)
+    cloth.append(box((0.10, 0.08, 0.09), knot, 0.03, 3))
+    for side in (-1, 1):
+        t = np.linspace(0, 1, 7)
+        tail = tube(knot + np.column_stack([side * (0.02 + 0.13 * t), 0.02 + 0.10 * t, -0.16 * t ** 1.5]), 0.045 * (0.6 + 0.6 * t), 10, cap=True)
+        cloth.append(Part(tail.pos, tail.tri, tail.uv).with_color())
+    middle, out = on_shell(0.0, 0.42, 0.035)
+    k = np.arange(11) * np.pi / 5
+    r = np.where(np.arange(11) % 2 == 0, 0.075, 0.034)
+    flat = np.column_stack([np.sin(k) * r, np.cos(k) * r, 0 * k])
+    star = [Part(np.array([[0, 0, 0.022], flat[i + 1], flat[i]]), np.array([[0, 1, 2]])) for i in range(10)]
+    star = join(star).moved(middle, basis(out))
+    return finish([(BANDANA, cloth), (BRASS, [star])])
+
+
+def magpie_outfit(rng):
+    """Everything that shines and was not nailed down: coins, a ring, a chain and pieces of crystal, stuck to the shell."""
+    brass, gems = [], []
+    coin = [(0.0, -0.008), (0.050, -0.008), (0.055, 0.0), (0.050, 0.008), (0.0, 0.008)]
+    for _ in range(13):
+        middle, out = on_shell(rng.uniform(-np.pi, np.pi), rng.uniform(0.35, 1.45), 0.008)
+        brass.append(lathe(coin, 14).moved(middle, basis(unit(out + rng.normal(0, 0.25, 3))), rng.uniform(0.7, 1.15)))
+    t = np.linspace(0, 2 * np.pi, 25)
+    middle, out = on_shell(0.5, 1.0, 0.03)
+    brass.append(tube(np.column_stack([np.cos(t) * 0.09, np.sin(t) * 0.09, 0 * t]), 0.017, 8, cap=False).moved(middle, basis(unit(out + [0.5, 0, 0]))))
+    chain, _ = on_shell(np.linspace(-2.2, 2.2, 45), 0.30 + 0.07 * np.cos(np.linspace(0, 6 * np.pi, 45)), 0.014)
+    brass.append(tube(chain, 0.012 + 0.006 * (np.arange(45) % 2), 7))
+    for around, up, size in ((0.0, 0.95, 0.12), (-1.3, 0.8, 0.09), (2.4, 0.9, 0.11), (1.6, 0.6, 0.07)):
+        middle, out = on_shell(around, up, -0.01)
+        for material, part in crystals(rng):
+            gems.append(part.moved(middle, basis(out), size))
+    return finish([(BRASS, brass)]) + [(CRYSTAL, join(gems))]
+
+
 def barrel(rng):
     t = np.linspace(0, 1, 9)
     body = tube(np.column_stack([0 * t, 0 * t, t * 0.95]), 0.33 + 0.09 * np.sin(np.pi * t), 20, (3, 0.62))
@@ -442,7 +495,8 @@ def write_models(resources):
         "ColumnBroken": (True, moss(finish([(STONE, [column(3.2, rng(9), broken=True)])], 0.0))),
         "Temple": (True, temple(rng(10))), "Wreck": (True, wreck(rng(11))),
         "Bell": (False, bell()), "BellBeam": (True, bell_beam(rng(12))), "TowerPost": (True, tower_post(rng(13))),
-        "TowerBand": (False, tower_band())}
+        "TowerBand": (False, tower_band()),
+        "BowlerOutfit": (False, bowler_outfit()), "MagpieOutfit": (False, magpie_outfit(rng(14)))}
     for name, (solid, parts) in models.items():
         write_model(out / name, [(name, solid, parts)], far=False)
 

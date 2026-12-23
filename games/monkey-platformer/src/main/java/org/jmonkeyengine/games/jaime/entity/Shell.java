@@ -21,7 +21,7 @@ import org.jmonkeyengine.games.jaime.world.CollisionWorld;
  */
 public final class Shell extends Entity {
 
-    private enum State { REST, HELD, SLIDE }
+    private enum State { REST, HELD, CARRIED, SLIDE }
 
     public static final float HEIGHT = .42f;
     private static final float HELD_HEIGHT = 1.18f;
@@ -37,6 +37,7 @@ public final class Shell extends Entity {
     private final Vector3f previous;
     private final Vector3f velocity = new Vector3f();
     private final CollisionMesh collision;
+    private final Vector3f carriedTo = new Vector3f();
     private State state = State.REST;
     private float turn;
     private float spin;
@@ -68,7 +69,7 @@ public final class Shell extends Entity {
         float dx = position.x - p.x;
         float dz = position.z - p.z;
         float dy = position.y - p.y;
-        return state != State.HELD && dx * dx + dz * dz < 1.35f && dy > -.35f && dy < 1.1f;
+        return state != State.HELD && state != State.CARRIED && dx * dx + dz * dz < 1.35f && dy > -.35f && dy < 1.1f;
     }
 
     public void pickUp(Session session) {
@@ -137,6 +138,10 @@ public final class Shell extends Entity {
             Vector3f p = player.getPosition();
             position.set(p.x, p.y + HELD_HEIGHT, p.z);
             turn = player.getFacing();
+            return;
+        }
+        if (state == State.CARRIED) {
+            position.set(carriedTo);
             return;
         }
         CollisionWorld world = session.getLevel().getWorld();
@@ -242,6 +247,15 @@ public final class Shell extends Entity {
         }
     }
 
+    /** Someone else than Jaime holds it, and says in every step where. It is free again after {@link #push}. */
+    public void carry(Vector3f to) {
+        state = State.CARRIED;
+        carriedTo.set(to);
+        collision.setEnabled(false);
+        velocity.set(0, 0, 0);
+        idle = 0;
+    }
+
     /** Starts to slide under his feet when he runs onto it or dives. */
     public void push(Vector3f way, float speed) {
         if (state != State.HELD) {
@@ -254,13 +268,14 @@ public final class Shell extends Entity {
         return state == State.SLIDE;
     }
 
+    /** True while Jaime or someone else has it in his hands. */
     public boolean isHeld() {
-        return state == State.HELD;
+        return state == State.HELD || state == State.CARRIED;
     }
 
     @Override
     public boolean hit(Session session, Vector3f push) {
-        if (state == State.HELD) {
+        if (isHeld()) {
             return false;
         }
         state = State.SLIDE;                                   // one shell passes its speed on to the next
@@ -279,6 +294,10 @@ public final class Shell extends Entity {
         }
         float wobble = state == State.SLIDE ? .06f * FastMath.sin(time * 23) : 0;
         node.setLocalRotation(new Quaternion().fromAngles(wobble, turn + spin, wobble));
+    }
+
+    public Vector3f getVelocity() {
+        return velocity;
     }
 
     public Vector3f getPosition() {

@@ -13,6 +13,8 @@ public final class MangoCoveRules extends WorldRules {
         return switch (marker.kind()) {
             case "bell" -> new Bell(session, marker);
             case "tower" -> new ShellTower(session, marker);
+            case "bowler" -> new BowlerCrab(session, marker);
+            case "magpie" -> new MagpieCrab(session, marker);
             default -> null;
         };
     }

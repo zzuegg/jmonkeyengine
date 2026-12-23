@@ -23,6 +23,7 @@ final class ShellTower extends Entity {
     private final Vector3f base;
     private final String group;
     private final Spatial[] bands;
+    private Shell top;
     private int count;
     private boolean done;
 
@@ -44,24 +45,34 @@ final class ShellTower extends Entity {
 
     @Override
     public void step(Session session, float dt) {
-        if (done) {
-            return;
-        }
         int before = count;
-        Shell top = null;
+        top = null;
         count = 0;
         for (Shell next = above(session, null); next != null && count < bands.length; next = above(session, top)) {
             top = next;
             count++;
         }
-        if (count > before) {
+        if (!done && count > before) {
             session.getSounds().pitch(Sounds.Id.CHIME, base, (float) Math.pow(2, (count - 1) / 6.0));
         }
-        if (count == bands.length && isOn(session.getPlayer(), top)) {
+        if (!done && count == bands.length && isOn(session.getPlayer(), top)) {
             done = true;
             session.getQuests().advance(group, 0);
             session.getEffects().sparks(session.getPlayer().getPosition(), 40, 5, new ColorRGBA(.4f, .9f, 1, 1));
         }
+    }
+
+    /** The highest shell of the tower, or null. */
+    Shell getTop() {
+        return top;
+    }
+
+    int getCount() {
+        return count;
+    }
+
+    Vector3f getBase() {
+        return base;
     }
 
     /** The shell that stands on the given one, or on the plinth itself for null. */
