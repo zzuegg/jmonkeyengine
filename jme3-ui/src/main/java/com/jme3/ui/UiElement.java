@@ -597,11 +597,15 @@ public class UiElement extends Node implements Styleable {
 
     /**
      * Makes the style changes that are waiting in this element and everything in
-     * it happen at once, without transitions. Call it after an element that
+     * it happen at once, without transitions, and ends those that are running. Call it after an element that
      * exists already has been given something else to show, as the rows of a long
      * list are, so that it does not look as if that had just changed.
      */
     public void skipTransitions() {
+        if (style.isAnimating()) {
+            // Ends those that are running.
+            requestStyle(false);
+        }
         skipsTransitions |= styleDirty;
         List<UiElement> list = getElements();
         for (int i = 0; i < list.size(); i++) {

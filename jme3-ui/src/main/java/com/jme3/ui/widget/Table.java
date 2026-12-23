@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.function.Supplier;
 
 /**
@@ -242,7 +243,7 @@ public class Table<T> extends UiElement {
             protected void onScrolled() {
                 super.onScrolled();
                 if (refreshLater) {
-                    refresh();
+                    Table.this.refresh();
                 }
                 headView.setScroll(getScroll(false), 0);
                 if (pinned > 0) {
@@ -851,7 +852,7 @@ public class Table<T> extends UiElement {
         }
         groups.clear();
         if (grouping == null) {
-            list.setItems(sorted, new int[0]);
+            list.setItems(sorted, new int[0], List.of());
             return;
         }
         Map<Object, Group<T>> byKey = new HashMap<>();
@@ -871,13 +872,18 @@ public class Table<T> extends UiElement {
                 open.addAll(groups.get(i).rows);
             }
         }
-        list.setItems(open, headings);
+        list.setItems(open, headings, groups.stream().map(group -> group.key).collect(Collectors.toList()));
     }
 
     @SuppressWarnings("unchecked")
     private static int compareGroups(Group<?> a, Group<?> b) {
         if (a.key == null || b.key == null) {
             return a.key == b.key ? 0 : a.key == null ? 1 : -1;
+        }
+        if (a.key instanceof Enum && b.key instanceof Enum
+                && ((Enum<?>) a.key).getDeclaringClass() == ((Enum<?>) b.key).getDeclaringClass()) {
+            // Constants with a body have a class of their own.
+            return Integer.compare(((Enum<?>) a.key).ordinal(), ((Enum<?>) b.key).ordinal());
         }
         if (a.key instanceof Comparable && a.key.getClass() == b.key.getClass() && !(a.key instanceof String)) {
             return ((Comparable<Object>) a.key).compareTo(b.key);
