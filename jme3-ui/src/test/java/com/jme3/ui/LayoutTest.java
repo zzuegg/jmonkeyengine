@@ -130,6 +130,17 @@ public class LayoutTest {
     }
 
     @Test
+    public void testGrowingContentDoesNotWidenItsContainer() {
+        UiElement outer = box("align-self: start");
+        UiElement row = box("flex-direction: row");
+        UiElement text = box("flex: 1").add(box("size: 80px 20px"));
+        root.add(outer.add(row.add(text, box("size: 10px 20px")), box("size: 120px 10px")));
+        update();
+        check(outer, 0, 0, 120, 30);
+        check(text, 0, 0, 110, 20);
+    }
+
+    @Test
     public void testNestedContentDecidesSize() {
         UiElement outer = box("align-self: start; padding: 4px; border-width: 1px; flex-direction: row");
         UiElement inner = box("size: 30px 40px; margin: 2px");

@@ -56,6 +56,8 @@ public final class FlexLayout implements UiLayout {
     private static final class Item {
         private UiElement element;
         private float main;
+        /** The size that the content asks for, without the free space. */
+        private float natural;
         private float cross;
         private float marginMain;
         private float marginCross;
@@ -112,12 +114,14 @@ public final class FlexLayout implements UiLayout {
         while (start < count) {
             int end = start;
             float sum = 0;
+            float natural = 0;
             while (end < count) {
                 float next = items[end].main + items[end].marginMain + (end > start ? gap : 0);
                 if (wrap && end > start && sum + next > mainSize + 0.01f) {
                     break;
                 }
                 sum += next;
+                natural += next - items[end].main + items[end].natural;
                 end++;
             }
             if (mainSize < Float.POSITIVE_INFINITY) {
@@ -141,7 +145,8 @@ public final class FlexLayout implements UiLayout {
                 placeLine(container, items, start, end, direction, mainSize, mainSize - sum, gap, lineCross,
                         usedCross, x, y, width, height, size);
             }
-            usedMain = Math.max(usedMain, sum);
+            // Free space is only for containers whose size is set by others.
+            usedMain = Math.max(usedMain, Math.min(natural, mainSize));
             usedCross += lineCross;
             start = end;
         }
@@ -175,6 +180,12 @@ public final class FlexLayout implements UiLayout {
         float basis = length(s, Styles.FLEX_BASIS, mainSize, -1);
         if (basis >= 0 && mainSize < Float.POSITIVE_INFINITY) {
             item.main = basis;
+            item.natural = basis;
+            if (!place) {
+                e.measure(row ? Float.POSITIVE_INFINITY : width - item.marginCross,
+                        row ? height - item.marginCross : Float.POSITIVE_INFINITY, Float.NaN, Float.NaN, size);
+                item.natural = row ? size.x : size.y;
+            }
         } else {
             // How large it would be with all the space of the line.
             float cross = !row && width < Float.POSITIVE_INFINITY && stretches(container, item, false)
@@ -184,8 +195,10 @@ public final class FlexLayout implements UiLayout {
                     Float.NaN, size);
             float own = length(s, row ? Styles.WIDTH : Styles.HEIGHT, mainSize, -1);
             item.main = own >= 0 ? own : row ? size.x : size.y;
+            item.natural = item.main;
         }
         item.main = Math.max(Math.max(item.min, 0), Math.min(item.max, item.main));
+        item.natural = Math.max(Math.max(item.min, 0), Math.min(item.max, item.natural));
         return item;
     }
 

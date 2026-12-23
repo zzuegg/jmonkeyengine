@@ -80,3 +80,191 @@ button {
         &:pressed { background: rgba(255, 255, 255, 0.04); }
     }
 }
+
+/* ------------------------------------------------------ choices and values */
+
+checkbox, switch, radio {
+    flex-direction: row;
+    align-items: center;
+    align-self: start;
+    gap: 8px;
+    cursor: pointer;
+    &:disabled { opacity: 0.45; cursor: default; }
+}
+
+checkbox mark, radio mark {
+    size: 18px;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-sunken);
+    border: 1.5px #4a5060;
+    border-radius: 5px;
+    transition: background var(--quick) ease-out, border-color var(--quick) ease-out,
+                box-shadow var(--quick) ease-out;
+}
+checkbox:hover mark, radio:hover mark { border-color: var(--accent); }
+checkbox:focus-visible mark, radio:focus-visible mark { box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.5); }
+checkbox mark icon { opacity: 0; scale: 0.5; color: var(--on-accent); font-size: 13px;
+    transition: opacity var(--quick), scale var(--quick) ease-out; }
+checkbox:checked mark { background: var(--accent); border-color: var(--accent); }
+checkbox:checked mark icon { opacity: 1; scale: 1; }
+
+radio mark { border-radius: 50%; }
+radio mark dot { size: 8px; border-radius: 50%; background: var(--accent); opacity: 0; scale: 0.4;
+    transition: opacity var(--quick), scale var(--quick) ease-out; }
+radio:checked mark { border-color: var(--accent); }
+radio:checked mark dot { opacity: 1; scale: 1; }
+
+radio-group { gap: 8px; }
+radio-group.segmented {
+    flex-direction: row;
+    align-self: start;
+    gap: 2px;
+    padding: 2px;
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    & radio { padding: 4px 12px; border-radius: 4px; color: var(--text-dim);
+        transition: background var(--quick) ease-out, color var(--quick) ease-out; }
+    & radio mark { display: none; }
+    & radio:hover { color: var(--text); }
+    & radio:checked { background: var(--surface-raised); color: var(--text);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+    & radio:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+}
+
+switch track { size: 34px 20px; padding: 3px; border-radius: 10px; background: #434958;
+    transition: background 0.16s ease-out; }
+switch knob { size: 14px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    transition: translate-x 0.16s ease-out; }
+switch:hover track { background: #505768; }
+switch:checked track { background: var(--accent); }
+switch:checked knob { translate-x: 14px; }
+switch:focus-visible track { box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.5); }
+
+slider {
+    cursor: pointer;
+    & track { size: 4px; border-radius: 2px; background: #3a3f4c; }
+    & range { border-radius: 2px; background: var(--accent); }
+    & thumb { size: 16px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        transition: box-shadow var(--quick) ease-out; }
+    &:hover thumb { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 5px rgba(76, 141, 255, 0.2); }
+    &:dragging thumb { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 7px rgba(76, 141, 255, 0.3); }
+    &:focus-visible thumb { box-shadow: 0 0 0 3px var(--accent); }
+    &:disabled { opacity: 0.45; cursor: default; }
+}
+
+progress { height: 8px; border-radius: 4px; overflow: hidden; background: #3a3f4c;
+    & bar { border-radius: 4px; background: var(--accent); }
+}
+
+/* -------------------------------------------------------------------- text */
+
+text-field, text-area, number-field, dropdown {
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    transition: border-color var(--quick) ease-out, box-shadow var(--quick) ease-out;
+    &:hover { border-color: #4a5060; }
+    &:disabled { opacity: 0.45; }
+}
+text-field, text-area { cursor: text; }
+text-field { padding: 6px 10px; white-space: nowrap; }
+text-area { padding: 8px 4px 8px 10px; line-height: 1.15; min-height: 60px; }
+text-field:focus, text-area:focus, number-field:focus-within, dropdown:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3);
+}
+caret { width: 2px; border-radius: 1px; background: var(--accent-hover); }
+caret:off { opacity: 0; }
+.placeholder { color: #6b7284; pointer-events: none; }
+
+number-field {
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+    cursor: ew-resize;
+    & .number { flex: 1; padding: 0 8px; text-align: center; white-space: nowrap; }
+    & .prefix { padding: 0 0 0 8px; color: var(--text-dim); font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
+    & text-field { flex: 1; padding: 0 8px; border-width: 0; background: transparent; }
+    & text-field:focus { box-shadow: none; }
+    &.x .prefix { color: #ff6b6b; }
+    &.y .prefix { color: #7ddc6f; }
+    &.z .prefix { color: #6fa8ff; }
+}
+
+/* --------------------------------------------------------------- scrolling */
+
+scroll-pane { min-height: 0; }
+scroll-bar {
+    padding: 2px;
+    & thumb { border-radius: 3px; background: rgba(255, 255, 255, 0.18);
+        transition: background var(--quick) ease-out; }
+    &:hover thumb { background: rgba(255, 255, 255, 0.32); }
+    &:dragging thumb { background: rgba(255, 255, 255, 0.45); }
+    &.vertical { width: 10px; }
+    &.horizontal { height: 10px; }
+}
+
+/* ------------------------------------------------------------------- menus */
+
+popup {
+    background: #262a33;
+    border: 1px #3f4553;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+    padding: 4px;
+}
+menu { min-width: 180px; }
+menu-item, option {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px 5px 6px;
+    border-radius: 5px;
+    white-space: nowrap;
+    cursor: pointer;
+    &:focus, &:open { background: var(--accent); color: var(--on-accent); }
+    &:disabled { color: #6b7284; cursor: default; }
+}
+menu-item mark { width: 18px; align-items: center; }
+menu-item mark icon { opacity: 0; }
+menu-item:checked mark icon { opacity: 1; }
+menu-item .shortcut { color: var(--text-dim); margin-left: 24px; }
+menu-item:focus .shortcut { color: rgba(255, 255, 255, 0.75); }
+menu separator { height: 1px; margin: 4px 8px; background: #3f4553; }
+
+menu-bar {
+    flex-direction: row;
+    align-items: center;
+    padding: 2px 6px;
+    background: var(--surface);
+    & menu-title { padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+    & menu-title:hover, & menu-title:open { background: rgba(255, 255, 255, 0.09); }
+    & menu-title:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+}
+
+dropdown {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
+    white-space: nowrap;
+    cursor: pointer;
+    & icon { color: var(--text-dim); transition: rotate 0.16s ease-out; }
+    &:open icon { rotate: 180deg; }
+    &:open { border-color: var(--accent); }
+}
+.dropdown-list { margin-top: 4px; margin-bottom: 4px; }
+.dropdown-list scroll-pane { max-height: 260px; }
+option { padding: 6px 10px; }
+option:checked { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
+
+tooltip {
+    padding: 5px 9px;
+    max-width: 280px;
+    background: #0d0f13;
+    border: 1px #3f4553;
+    border-radius: 6px;
+    font-size: 13px;
+}

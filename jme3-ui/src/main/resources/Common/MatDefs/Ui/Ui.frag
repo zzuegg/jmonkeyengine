@@ -200,8 +200,9 @@ float lineCoverage(vec2 dx, vec2 dy) {
     vec2 a = local + vec2(len, 0.0);
     vec2 b = local - vec2(len, 0.0);
     // At a joint each pixel belongs to exactly one of the two segments, so
-    // transparent curves have no darker spots.
-    if (dot(a, radii.xy) < 0.0 || (dot(radii.zw, radii.zw) > 0.0 && dot(b, radii.zw) >= 0.0)) {
+    // transparent curves have no darker spots. The small overlap keeps rounding
+    // errors from leaving a gap.
+    if (dot(a, radii.xy) < 0.0 || (dot(radii.zw, radii.zw) > 0.0 && dot(b, radii.zw) >= 0.002 * length(radii.zw))) {
         return 0.0;
     }
     float wy = max(length(vec2(dx.y, dy.y)), 1e-6);
