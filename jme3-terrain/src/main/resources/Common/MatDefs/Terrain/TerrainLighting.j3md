@@ -145,6 +145,12 @@ MaterialDef Terrain Lighting {
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+
+        // Set by ForwardPlusLighting, see ClusteredLights.glsllib
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
     }
 
     Technique {
@@ -337,6 +343,7 @@ MaterialDef Terrain Lighting {
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
             SUN_SHADOWS : SunShadowMap
+            CLUSTERED_LIGHTS : ClusterLights
         }
     }
 
@@ -407,6 +414,7 @@ MaterialDef Terrain Lighting {
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
 
             SUN_SHADOWS : SunShadowMap
+            CLUSTERED_LIGHTS : ClusterLights
         }
     }
 
