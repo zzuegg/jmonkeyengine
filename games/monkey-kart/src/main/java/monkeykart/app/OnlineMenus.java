@@ -282,7 +282,7 @@ final class OnlineMenus {
             own.add(Menus.label("Players from the internet who join learn your internet address.", "small", "wrap"));
         }
         own.add(Menus.row(menus.button("Back", this::back)).css("margin: 10px 0 0 0"));
-        UiElement content = Menus.page("choice").add(Menus.label("Race online", "heading"));
+        UiElement content = Menus.page("choice").add(Menus.label("Play with friends", "heading"));
         if (problem != null) {
             content.add(Menus.panel().addClass("problem", "online").add(Menus.label(problem, "wrap")));
         }
