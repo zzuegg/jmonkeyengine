@@ -174,11 +174,12 @@ mat2x3 AreaShadows_getAxes(vec3 direction) {
 }
 
 /**
- * Finds out in which layers there are objects between the surface and the light.
+ * Finds out in which layers there are objects between the surface and the light. The result is
+ * about how many samples found one, less for those that only hide the edge of the light.
  */
-void AreaShadows_findBlockers(AreaShadows_View view, mat2x3 axes, out bool found[AREA_SHADOW_LAYERS]) {
+void AreaShadows_findBlockers(AreaShadows_View view, mat2x3 axes, out float found[AREA_SHADOW_LAYERS]) {
     for (int i = 0; i < AREA_SHADOW_LAYERS; i++) {
-        found[i] = false;
+        found[i] = 0.0;
     }
     float invWidth = 1.0 / dot(view.right, view.right);
     float invHeight = 1.0 / dot(view.up, view.up);
@@ -218,12 +219,13 @@ void AreaShadows_findBlockers(AreaShadows_View view, mat2x3 axes, out bool found
         float closeness = clamp(part / (1.0 - part), AREA_SHADOW_CLOSEST, AREA_SHADOW_FARTHEST);
         vec2 more = view.smallest * view.distance / closeness * sqrt(vec2(invWidth, invHeight));
         onLight /= 1.0 + more;
-        if ((view.isRound ? length(onLight) : max(onLight.x, onLight.y)) > 1.0) {
+        float outwards = view.isRound ? length(onLight) : max(onLight.x, onLight.y);
+        if (outwards > 1.0) {
             continue;
         }
         int layer = int(clamp(log(closeness / AREA_SHADOW_CLOSEST) * AREA_SHADOW_LAYER_SCALE + 0.5, 0.0,
                 float(AREA_SHADOW_LAYERS) - 0.5));
-        found[layer] = true;
+        found[layer] += min(4.0 - 4.0 * outwards, 1.0);
     }
 }
 
@@ -303,15 +305,17 @@ vec2 AreaShadows_getLight(AreaLight light, vec3 position, vec3 meshNormal, vec3 
     view.planeOffset = dot(view.plane, view.position) + error;
 
     mat2x3 axes = AreaShadows_getAxes(view.position);
-    bool found[AREA_SHADOW_LAYERS];
+    float found[AREA_SHADOW_LAYERS];
     AreaShadows_findBlockers(view, axes, found);
-    // The layers next to these are used too, so that nothing changes suddenly.
+    // The layers next to these are used too, and layers with few hits only count in part, so that
+    // nothing changes suddenly.
     int firstLayer = AREA_SHADOW_LAYERS;
     int lastLayer = 0;
-    bool used[AREA_SHADOW_LAYERS];
+    float used[AREA_SHADOW_LAYERS];
     for (int i = 0; i < AREA_SHADOW_LAYERS; i++) {
-        used[i] = found[max(i - 1, 0)] || found[i] || found[min(i + 1, AREA_SHADOW_LAYERS - 1)];
-        if (used[i]) {
+        used[i] = found[i] + (i > 0 ? found[i - 1] : 0.0) + (i < AREA_SHADOW_LAYERS - 1 ? found[i + 1] : 0.0);
+        used[i] = min(0.4 * used[i], 1.0);
+        if (used[i] > 0.0) {
             firstLayer = min(firstLayer, i);
             lastLayer = i;
         }
@@ -326,7 +330,7 @@ vec2 AreaShadows_getLight(AreaLight light, vec3 position, vec3 meshNormal, vec3 
     float alpha = max(roughness * roughness, 1e-3);
     float visibleSize = length(cross(view.right, view.up)) * 4.0 * view.height
             / pow(dot(view.center, view.center), 1.5);
-    float sharpness = min(0.5 / (alpha * alpha), 33.0 / max(visibleSize, 1e-3));
+    float sharpness = min(0.5 / (alpha * alpha), 14.0 / max(visibleSize, 1e-3));
 
     vec2 sum = vec2(0.0);
     vec2 weights = vec2(0.0);
@@ -348,18 +352,18 @@ vec2 AreaShadows_getLight(AreaLight light, vec3 position, vec3 meshNormal, vec3 
         float shift = fract(float(i) * 0.7548776662) - 0.5;
         float hidden = 0.0;
         for (int k = firstLayer; k <= lastLayer && hidden < 0.99; k++) {
-            if (!used[k]) {
+            if (used[k] <= 0.0) {
                 continue;
             }
             float closeness = AREA_SHADOW_CLOSEST * exp((float(k) + shift) / AREA_SHADOW_LAYER_SCALE);
             vec2 result = AreaShadows_getHidden(view, view.position + small + (center + onLight) * closeness,
                     closeness, away);
-            hidden = max(hidden, result.x);
+            hidden = max(hidden, result.x * used[k]);
             if (result.y > 0.0 && hidden < 0.99) {
                 // There is a surface, but closer or farther away than the line is here.
                 closeness = sqrt(closeness * result.y);
                 hidden = max(hidden, AreaShadows_getHidden(view,
-                        view.position + small + (center + onLight) * closeness, closeness, away).x);
+                        view.position + small + (center + onLight) * closeness, closeness, away).x * used[k]);
             }
         }
         sum += weight * (1.0 - hidden);

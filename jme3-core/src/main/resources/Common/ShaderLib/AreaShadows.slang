@@ -152,11 +152,12 @@ float2x3 getAxes(float3 direction) {
 }
 
 /**
- * Finds out in which layers there are objects between the surface and the light.
+ * Finds out in which layers there are objects between the surface and the light. The result is
+ * about how many samples found one, less for those that only hide the edge of the light.
  */
-void findBlockers(View view, float2x3 axes, out bool found[LAYERS]) {
+void findBlockers(View view, float2x3 axes, out float found[LAYERS]) {
     for (int i = 0; i < LAYERS; i++) {
-        found[i] = false;
+        found[i] = 0.0;
     }
     float invWidth = 1.0 / dot(view.right, view.right);
     float invHeight = 1.0 / dot(view.up, view.up);
@@ -196,11 +197,12 @@ void findBlockers(View view, float2x3 axes, out bool found[LAYERS]) {
         float closeness = clamp(part / (1.0 - part), CLOSEST, FARTHEST);
         float2 more = view.smallest * view.distance / closeness * sqrt(float2(invWidth, invHeight));
         onLight /= 1.0 + more;
-        if ((view.isRound ? length(onLight) : max(onLight.x, onLight.y)) > 1.0) {
+        float outwards = view.isRound ? length(onLight) : max(onLight.x, onLight.y);
+        if (outwards > 1.0) {
             continue;
         }
         int layer = int(clamp(log(closeness / CLOSEST) * LAYER_SCALE + 0.5, 0.0, float(LAYERS) - 0.5));
-        found[layer] = true;
+        found[layer] += min(4.0 - 4.0 * outwards, 1.0);
     }
 }
 
@@ -276,15 +278,17 @@ public float2 getAreaShadow(AreaLight light, float3 position, float3 meshNormal,
     view.planeOffset = dot(view.plane, view.position) + error;
 
     float2x3 axes = getAxes(view.position);
-    bool found[LAYERS];
+    float found[LAYERS];
     findBlockers(view, axes, found);
-    // The layers next to these are used too, so that nothing changes suddenly.
+    // The layers next to these are used too, and layers with few hits only count in part, so that
+    // nothing changes suddenly.
     int firstLayer = LAYERS;
     int lastLayer = 0;
-    bool used[LAYERS];
+    float used[LAYERS];
     for (int i = 0; i < LAYERS; i++) {
-        used[i] = found[max(i - 1, 0)] || found[i] || found[min(i + 1, LAYERS - 1)];
-        if (used[i]) {
+        used[i] = found[i] + (i > 0 ? found[i - 1] : 0.0) + (i < LAYERS - 1 ? found[i + 1] : 0.0);
+        used[i] = min(0.4 * used[i], 1.0);
+        if (used[i] > 0.0) {
             firstLayer = min(firstLayer, i);
             lastLayer = i;
         }
@@ -299,7 +303,7 @@ public float2 getAreaShadow(AreaLight light, float3 position, float3 meshNormal,
     float alpha = max(roughness * roughness, 1e-3);
     float visibleSize = length(cross(view.right, view.up)) * 4.0 * view.height
             / pow(dot(view.center, view.center), 1.5);
-    float sharpness = min(0.5 / (alpha * alpha), 33.0 / max(visibleSize, 1e-3));
+    float sharpness = min(0.5 / (alpha * alpha), 14.0 / max(visibleSize, 1e-3));
 
     float2 sum = 0.0;
     float2 weights = 0.0;
@@ -321,18 +325,18 @@ public float2 getAreaShadow(AreaLight light, float3 position, float3 meshNormal,
         float shift = frac(float(i) * 0.7548776662) - 0.5;
         float hidden = 0.0;
         for (int k = firstLayer; k <= lastLayer && hidden < 0.99; k++) {
-            if (!used[k]) {
+            if (used[k] <= 0.0) {
                 continue;
             }
             float closeness = CLOSEST * exp((float(k) + shift) / LAYER_SCALE);
             float2 result = getHidden(view, view.position + small + (center + onLight) * closeness,
                     closeness, away);
-            hidden = max(hidden, result.x);
+            hidden = max(hidden, result.x * used[k]);
             if (result.y > 0.0 && hidden < 0.99) {
                 // There is a surface, but closer or farther away than the line is here.
                 closeness = sqrt(closeness * result.y);
                 hidden = max(hidden, getHidden(view,
-                        view.position + small + (center + onLight) * closeness, closeness, away).x);
+                        view.position + small + (center + onLight) * closeness, closeness, away).x * used[k]);
             }
         }
         sum += weight * (1.0 - hidden);
