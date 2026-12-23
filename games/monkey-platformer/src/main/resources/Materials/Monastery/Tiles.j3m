@@ -1,0 +1,7 @@
+Material Tiles : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Monastery/Tiles_Color.png
+        SurfaceMap : Repeat Textures/Monastery/Tiles_Surface.png
+        TintVariation : 0.10
+    }
+}
