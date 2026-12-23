@@ -1530,13 +1530,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             objManager.registerObject(ab);
         }
 
-        ByteBuffer data = ab.getData();
-
-        data.clear(); // Ensure buffer is ready for reading
+        // From the start to the limit, which is what getDuration() counts too.
+        // A file can end within a sample, which OpenAL doesn't accept.
+        ByteBuffer data = ab.getData().duplicate();
+        int frameSize = ab.getChannels() * ab.getBitsPerSample() / 8;
+        data.rewind();
+        data.limit(data.limit() - data.limit() % frameSize);
         int format = getOpenALFormat(ab);
         int sampleRate = ab.getSampleRate();
 
-        al.alBufferData(id, format, data, data.capacity(), sampleRate);
+        al.alBufferData(id, format, data, data.limit(), sampleRate);
         ab.clearUpdateNeeded();
     }
 
