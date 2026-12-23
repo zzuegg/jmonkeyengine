@@ -70,6 +70,37 @@ public class Uniform extends ShaderVariable {
      */
     protected boolean setByCurrentMaterial = false;
 
+    /**
+     * The shader that counts changes of material parameters, or null.
+     */
+    Shader shader;
+    /**
+     * The state of the {@link UniformBindingManager} that this value was set
+     * from, or 0 if it was set in another way.
+     */
+    long bindingVersion;
+    private int changeCount;
+    private float[] matrixData;
+
+    /**
+     * Returns a number that is different after each change of the value. For
+     * internal use: whoever has set a value can test whether it is still there.
+     *
+     * @return the number of changes
+     */
+    public int getChangeCount() {
+        return changeCount;
+    }
+
+    private void changed() {
+        updateNeeded = true;
+        changeCount++;
+        bindingVersion = 0;
+        if (shader != null) {
+            shader.parameterChanged();
+        }
+    }
+
     @Override
     public int hashCode() {
         int hash = 5;
@@ -140,7 +171,7 @@ public class Uniform extends ShaderVariable {
     }
 
     public void clearValue(){
-        updateNeeded = true;
+        changed();
 
         if (multiData != null){
             multiData.clear();
@@ -228,7 +259,11 @@ public class Uniform extends ShaderVariable {
                 if (multiData == null) {
                     multiData = BufferUtils.createFloatBuffer(9);
                 }
-                m3.fillFloatBuffer(multiData, true);
+                if (matrixData == null) {
+                    matrixData = new float[9];
+                }
+                m3.fillFloatArray(matrixData, true);
+                multiData.put(matrixData);
                 multiData.clear();
                 if (this.value == null) {
                     this.value = new Matrix3f(m3);
@@ -244,7 +279,11 @@ public class Uniform extends ShaderVariable {
                 if (multiData == null) {
                     multiData = BufferUtils.createFloatBuffer(16);
                 }
-                m4.fillFloatBuffer(multiData, true);
+                if (matrixData == null) {
+                    matrixData = new float[16];
+                }
+                m4.fillFloatArray(matrixData, true);
+                multiData.put(matrixData);
                 multiData.clear();
                 if (this.value == null) {
                     this.value = new Matrix4f(m4);
@@ -416,7 +455,29 @@ public class Uniform extends ShaderVariable {
 //        }
 
         varType = type;
-        updateNeeded = true;
+        changed();
+    }
+
+    /**
+     * Sets an array of vectors.
+     *
+     * @param values four numbers for each vector (not null, copied)
+     */
+    public void setVector4Array(float[] values) {
+        if (location == LOC_NOT_DEFINED) {
+            return;
+        }
+        if (varType != null && varType != VarType.Vector4Array) {
+            throw new IllegalArgumentException("Expected a " + varType.name() + " value!");
+        }
+
+        multiData = BufferUtils.ensureLargeEnough(multiData, values.length);
+        multiData.put(values);
+        multiData.clear();
+        value = multiData;
+        varType = VarType.Vector4Array;
+        changed();
+        setByCurrentMaterial = true;
     }
 
     public void setVector4Length(int length){
@@ -427,7 +488,7 @@ public class Uniform extends ShaderVariable {
         multiData = BufferUtils.ensureLargeEnough(multiData, length * 4);
         value = multiData;
         varType = VarType.Vector4Array;
-        updateNeeded = true;
+        changed();
         setByCurrentMaterial = true;
     }
 
@@ -443,7 +504,7 @@ public class Uniform extends ShaderVariable {
         multiData.position(index * 4);
         multiData.put(x).put(y).put(z).put(w);
         multiData.rewind();
-        updateNeeded = true;
+        changed();
         setByCurrentMaterial = true;
     }
 
@@ -458,13 +519,15 @@ public class Uniform extends ShaderVariable {
     public void reset(){
         setByCurrentMaterial = false;
         location = -2;
-        updateNeeded = true;
+        // Values are not stored while the shader doesn't use a uniform.
+        changed();
     }
 
     public void deleteNativeBuffers() {
         if (value instanceof Buffer) {
             BufferUtils.destroyDirectBuffer((Buffer)value);
             value = null; // ????
+            changed();
         }
     }
 }

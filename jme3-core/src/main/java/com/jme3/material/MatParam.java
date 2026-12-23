@@ -66,6 +66,10 @@ public class MatParam implements Savable, Cloneable {
     protected Object value;
     protected boolean typeCheck = true;
     private UniformName uniformName;
+    /**
+     * The material that has this parameter, or null. It must know when the value changes.
+     */
+    private Material owner;
 
     /**
      * Create a new material parameter. For internal use only.
@@ -205,6 +209,17 @@ public class MatParam implements Savable, Cloneable {
             }
         }
         this.value = value;
+        if (owner != null) {
+            owner.parameterChanged();
+        }
+    }
+
+    Material getOwner() {
+        return owner;
+    }
+
+    void setOwner(Material owner) {
+        this.owner = owner;
     }
 
     /**
@@ -376,6 +391,7 @@ When arrays can be inserted in J3M files
     public MatParam clone() {
         try {
             MatParam param = (MatParam) super.clone();
+            param.owner = null;
             return param;
         } catch (CloneNotSupportedException ex) {
             throw new AssertionError();
