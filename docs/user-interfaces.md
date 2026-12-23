@@ -42,7 +42,7 @@ public class MenuGame extends SimpleApplication {
             ui.getContext().addStyleSheet("Interface/menu.jss");
 
             Label volume = new Label("Volume");
-            Slider slider = new Slider(0f, 1f, app.getListener().getVolume());
+            Slider slider = new Slider(0f, 1f, 1f);
             slider.onChange(value -> app.getListener().setVolume(value));
             menu = new UiElement().id("menu").add(
                     new Label("My game").addClass("title"),

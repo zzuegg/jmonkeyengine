@@ -135,7 +135,8 @@ camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), ca
 ### Ray tracing
 
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
-graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with `-Djme.vulkan.rayTracing=false`.
+graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
+`-Djme.vulkan.rayTracing=false`.
 
 ## Filters and shadow renderers that you already use
 

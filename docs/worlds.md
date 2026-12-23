@@ -171,7 +171,8 @@ The sky is much brighter than a screen, so it needs tone mapping.
 | Shadows of clouds | `CloudShadowTechnique`, in the slot of `CascadedSunShadows` and before it | none |
 
 `AirShadowTechnique` goes after the water: `graph.addTechnique(RenderSlots.WATER, new AirShadowTechnique(...))`.
-If there is an ocean, call its `setSeaLevel(0f)`. If the camera flies above the clouds, put `CloudsTechnique` into `RenderSlots.VOLUMETRICS`.
+If there is an ocean, call its `setSeaLevel(0f)`. If the camera flies above the clouds, put
+`CloudsTechnique` into `RenderSlots.VOLUMETRICS`.
 
 <!-- given: AtmosphereState sky, CloudsTechnique clouds -->
 ```java
