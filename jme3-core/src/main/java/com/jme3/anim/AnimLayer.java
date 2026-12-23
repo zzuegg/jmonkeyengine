@@ -32,6 +32,7 @@
 package com.jme3.anim;
 
 import com.jme3.anim.tween.action.Action;
+import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -288,7 +289,15 @@ public class AnimLayer implements JmeCloneable, Savable {
         }
 
         if (!running) { // went past the end of the current Action
-            time = 0.0;
+            double length = action.getLength();
+            if (loop && action instanceof BlendableAction && length > 0.0) {
+                // Carry the overshoot into the next cycle, so that the
+                // duration of a loop doesn't depend on the frame rate.
+                // Other actions may contain tweens that need to restart at 0.
+                time %= length;
+            } else {
+                time = 0.0;
+            }
             if (!loop) {
                 // Clear the current action
                 setCurrentAction(null);
