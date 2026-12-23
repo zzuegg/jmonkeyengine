@@ -3313,7 +3313,10 @@ public final class GLRenderer implements Renderer {
             for (int i = 0; i < data.size(); i++) {
                 // upload each slice of 2D array in turn
                 // this time with the appropriate index
-                texUtil.uploadTexture(imageForUpload, target, i, linearizeSrgbImages);
+                // Slices without data are only allocated, for rendering to them.
+                if (data.get(i) != null) {
+                    texUtil.uploadTexture(imageForUpload, target, i, linearizeSrgbImages);
+                }
             }
         } else {
             texUtil.uploadTexture(imageForUpload, target, 0, linearizeSrgbImages);
