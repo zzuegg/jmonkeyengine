@@ -89,12 +89,11 @@ public class InputManager implements RawInputListener {
     private final JoyInput joystick;
     private final TouchInput touch;
     private float frameTPF;
-    private long lastLastUpdateTime = 0;
+    // The current frame covers the time from lastUpdateTime to currentTime.
     private long lastUpdateTime = 0;
-    private long frameDelta = 0;
+    private long currentTime = 0;
     private boolean eventsPermitted = false;
     private boolean mouseVisible = true;
-    private boolean safeMode = false;
     private float globalAxisDeadZone = 0.05f;
     private final Vector2f cursorPos = new Vector2f();
     private Joystick[] joysticks;
@@ -220,10 +219,17 @@ public class InputManager implements RawInputListener {
         dispatch(hash, ACTION, pressed, 0f, null);
     }
 
-    private void invokeHeldAnalog(int hash, long timeDelta) {
-        if (timeDelta > 0) {
-            float portion = safeMode || frameDelta == 0 ? 1f
-                    : FastMath.clamp(timeDelta / (float) frameDelta, 0, 1);
+    /**
+     * Reports how long a button was held during the current frame.
+     *
+     * @param hash the trigger
+     * @param heldNanos the time in nanoseconds
+     */
+    private void invokeHeldAnalog(int hash, long heldNanos) {
+        if (heldNanos > 0) {
+            // Scaled by the frame time, because it can differ from the
+            // elapsed time, e.g. if the application changed its speed.
+            float portion = FastMath.clamp(heldNanos / (float) (currentTime - lastUpdateTime), 0, 1);
             dispatch(hash, ANALOG, false, portion * frameTPF, null);
         }
     }
@@ -231,6 +237,11 @@ public class InputManager implements RawInputListener {
     private void invokeTimedActions(int hash, long time, boolean pressed) {
         if (!bindings.containsKey(hash)) {
             return;
+        }
+
+        if (time == 0) {
+            // Not every backend sets the time of its events.
+            time = currentTime;
         }
 
         if (pressed) {
@@ -241,7 +252,7 @@ public class InputManager implements RawInputListener {
                 return; // under certain circumstances it can be null, ignore
             }                        // the event then.
 
-            invokeHeldAnalog(hash, time - Math.max(pressTime, lastLastUpdateTime));
+            invokeHeldAnalog(hash, time - Math.max(pressTime, lastUpdateTime));
         }
     }
 
@@ -252,7 +263,7 @@ public class InputManager implements RawInputListener {
             int hash = hashScratch[i];
             Long pressTime = pressedButtons.get(hash);
             if (pressTime != null) {
-                invokeHeldAnalog(hash, lastUpdateTime - Math.max(lastLastUpdateTime, pressTime));
+                invokeHeldAnalog(hash, currentTime - Math.max(pressTime, lastUpdateTime));
             }
         }
 
@@ -938,12 +949,7 @@ public class InputManager implements RawInputListener {
     public void update(float tpf) {
         frameTPF = tpf;
 
-        // Activate safemode if the TPF value is so small
-        // that rounding errors are inevitable
-        safeMode = tpf < 0.015f;
-
-        long currentTime = keys.getInputTimeNanos();
-        frameDelta = currentTime - lastUpdateTime;
+        currentTime = keys.getInputTimeNanos();
 
         eventsPermitted = true;
 
@@ -961,7 +967,6 @@ public class InputManager implements RawInputListener {
         processQueue();
         invokeUpdateActions();
 
-        lastLastUpdateTime = lastUpdateTime;
         lastUpdateTime = currentTime;
     }
 
