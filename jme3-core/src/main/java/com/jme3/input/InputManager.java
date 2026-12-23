@@ -101,6 +101,8 @@ public class InputManager implements RawInputListener {
     private final HashMap<String, Mapping> mappings = new HashMap<>();
     private final IntMap<Long> pressedButtons = new IntMap<>();
     private final IntMap<Float> axisValues = new IntMap<>();
+    // The axes pressed in this update, which no analog listener knows about yet.
+    private final IntMap<Boolean> newAxes = new IntMap<>();
     private final SafeArrayList<RawInputListener> rawListeners = new SafeArrayList<>(RawInputListener.class);
     private final ArrayList<InputEvent> inputQueue = new ArrayList<>();
     private final SafeArrayList<JoystickConnectionListener> joystickConnectionListeners
@@ -275,6 +277,7 @@ public class InputManager implements RawInputListener {
                 dispatch(hash, ANALOG, false, value * frameTPF, null);
             }
         }
+        newAxes.clear();
     }
 
     private int copyHashes(IntMap<?> map) {
@@ -286,6 +289,17 @@ public class InputManager implements RawInputListener {
             hashScratch[count++] = entry.getKey();
         }
         return count;
+    }
+
+    /**
+     * Forgets the value of an axis. If it was pressed in the same update,
+     * invokeUpdateActions() won't see it, so it is reported here.
+     */
+    private void removeAxis(int hash) {
+        Float value = axisValues.remove(hash);
+        if (value != null && newAxes.remove(hash) != null) {
+            dispatch(hash, ANALOG, false, value * frameTPF, null);
+        }
     }
 
     /**
@@ -336,8 +350,8 @@ public class InputManager implements RawInputListener {
                 invokeActions(hash2, false);
             }
 
-            axisValues.remove(hash1);
-            axisValues.remove(hash2);
+            removeAxis(hash1);
+            removeAxis(hash2);
 
         } else if (value < 0) {
             int hash = JoyAxisTrigger.joyAxisHash(joyId, axis, true);
@@ -351,7 +365,7 @@ public class InputManager implements RawInputListener {
             }
 
             pressAxis(hash, -value);
-            axisValues.remove(otherHash);
+            removeAxis(otherHash);
         } else {
             int hash = JoyAxisTrigger.joyAxisHash(joyId, axis, false);
             int otherHash = JoyAxisTrigger.joyAxisHash(joyId, axis, true);
@@ -364,13 +378,17 @@ public class InputManager implements RawInputListener {
             }
 
             pressAxis(hash, value);
-            axisValues.remove(otherHash);
+            removeAxis(otherHash);
         }
     }
 
     private void pressAxis(int hash, float value) {
-        boolean valueChanged = axisValues.put(hash, value) == null;
-        dispatch(hash, valueChanged ? ACTION | ANALOG : ANALOG, true, value * frameTPF, null);
+        // The analog listeners are called once per frame by
+        // invokeUpdateActions(), for as long as the axis is held.
+        if (axisValues.put(hash, value) == null) {
+            newAxes.put(hash, true);
+            invokeActions(hash, true);
+        }
     }
 
     /**
@@ -722,6 +740,7 @@ public class InputManager implements RawInputListener {
     public void reset() {
         pressedButtons.clear();
         axisValues.clear();
+        newAxes.clear();
     }
 
     /**

@@ -33,6 +33,7 @@ package com.jme3.input;
 
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.AnalogListener;
+import com.jme3.input.controls.JoyAxisTrigger;
 import com.jme3.input.controls.JoyButtonTrigger;
 import com.jme3.input.controls.KeyTrigger;
 import com.jme3.input.dummy.DummyKeyInput;
@@ -81,6 +82,46 @@ public class InputManagerTest {
         // Leave the clock at a non-zero time, as in a running application.
         keys.now = 1000 * MS;
         inputManager.update(0.01f);
+    }
+
+    @Test
+    public void axisAnalogIsNotCountedTwiceWhileTheStickMoves() {
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addListener(recordAnalog, "Move");
+
+        for (int i = 0; i < 10; i++) {
+            axis(0.5f + i * 0.01f);
+            frame(10);
+        }
+
+        // Sum of value * tpf over the ten frames.
+        assertEquals(10 * 0.01f * 0.545f, analogSum, TOLERANCE);
+    }
+
+    @Test
+    public void axisHeldStillKeepsReporting() {
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addListener(recordAnalog, "Move");
+
+        axis(1f);
+        frame(10);
+        frame(10);
+        frame(10);
+
+        assertEquals(0.03f, analogSum, TOLERANCE);
+    }
+
+    @Test
+    public void axisTappedWithinOneFrameIsReportedOnce() {
+        inputManager.addMapping("Move", new JoyAxisTrigger(0, 0, false));
+        inputManager.addListener(recordAnalog, "Move");
+
+        axis(1f);
+        axis(0f);
+        frame(10);
+        frame(10);
+
+        assertEquals(0.01f, analogSum, TOLERANCE);
     }
 
     @Test
@@ -191,6 +232,10 @@ public class InputManagerTest {
 
         assertEquals(Arrays.asList("once", "always", "always"), calls);
         assertTrue(inputManager.getJoysticks() != null);
+    }
+
+    private void axis(float value) {
+        joy.queue.add(new JoyAxisEvent(stick.axis, value, value));
     }
 
     /** Queues a key event the given time after the previous frame. */
