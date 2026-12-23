@@ -5,6 +5,7 @@
 checkstyle = "13.3.0"
 jacoco = "0.8.12"
 jmh = "1.37"
+jolt-jni = "8.0.0"
 lwjgl3 = "3.4.3"
 slang = "2026.18.3"
 angle = "2026-05-09"
@@ -47,6 +48,12 @@ jme3-testdata = { module = "org.jmonkeyengine:jme3-testdata", version.ref = "jme
 jbullet = "com.github.stephengold:jbullet:1.0.3"
 jinput = "net.java.jinput:jinput:2.0.9"
 jna = "net.java.dev.jna:jna:5.19.1"
+jolt-jni = { module = "com.github.stephengold:jolt-jni-Linux64", version.ref = "jolt-jni" }
+jolt-jni-linux-arm64 = { module = "com.github.stephengold:jolt-jni-Linux_ARM64", version.ref = "jolt-jni" }
+jolt-jni-windows-x8664 = { module = "com.github.stephengold:jolt-jni-Windows64", version.ref = "jolt-jni" }
+jolt-jni-windows-arm64 = { module = "com.github.stephengold:jolt-jni-Windows_ARM64", version.ref = "jolt-jni" }
+jolt-jni-macos-x8664 = { module = "com.github.stephengold:jolt-jni-MacOSX64", version.ref = "jolt-jni" }
+jolt-jni-macos-arm64 = { module = "com.github.stephengold:jolt-jni-MacOSX_ARM64", version.ref = "jolt-jni" }
 jnaerator-runtime = "com.nativelibs4java:jnaerator-runtime:0.12"
 jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
 jmh-generator-annprocess = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh" }
@@ -61,6 +68,7 @@ lwjgl3-base     = { module = "org.lwjgl:lwjgl",          version.ref = "lwjgl3" 
 lwjgl3-glfw     = { module = "org.lwjgl:lwjgl-glfw",     version.ref = "lwjgl3" }
 lwjgl3-jawt     = { module = "org.lwjgl:lwjgl-jawt",     version.ref = "lwjgl3" }
 lwjgl3-jemalloc = { module = "org.lwjgl:lwjgl-jemalloc", version.ref = "lwjgl3" }
+lwjgl3-ktx      = { module = "org.lwjgl:lwjgl-ktx",      version.ref = "lwjgl3" }
 lwjgl3-openal   = { module = "org.lwjgl:lwjgl-openal",   version.ref = "lwjgl3" }
 lwjgl3-opengl   = { module = "org.lwjgl:lwjgl-opengl",   version.ref = "lwjgl3" }
 lwjgl3-sdl      = { module = "org.lwjgl:lwjgl-sdl",      version.ref = "lwjgl3" }
@@ -68,6 +76,9 @@ lwjgl3-spvc     = { module = "org.lwjgl:lwjgl-spvc",     version.ref = "lwjgl3" 
 lwjgl3-meshoptimizer = { module = "org.lwjgl:lwjgl-meshoptimizer", version.ref = "lwjgl3" }
 lwjgl3-opengles = { module = "org.lwjgl:lwjgl-opengles", version.ref = "lwjgl3" }
 lwjgl3-egl   = { module = "org.lwjgl:lwjgl-egl", version.ref = "lwjgl3" }
+lwjgl3-vulkan   = { module = "org.lwjgl:lwjgl-vulkan",   version.ref = "lwjgl3" }
+lwjgl3-vma      = { module = "org.lwjgl:lwjgl-vma",      version.ref = "lwjgl3" }
+lwjgl3-shaderc  = { module = "org.lwjgl:lwjgl-shaderc",  version.ref = "lwjgl3" }
 
 mokito-core = "org.mockito:mockito-core:5.24.0"
 mokito-junit-jupiter = "org.mockito:mockito-junit-jupiter:5.24.0"

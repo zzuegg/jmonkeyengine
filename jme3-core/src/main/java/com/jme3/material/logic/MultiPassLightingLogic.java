@@ -58,15 +58,12 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
     private static final UniformName LIGHT_COLOR = UniformName.of("g_LightColor");
     private static final UniformName LIGHT_POSITION = UniformName.of("g_LightPosition");
     private static final UniformName AMBIENT_LIGHT_COLOR = UniformName.of("g_AmbientLightColor");
-    private static final RenderState ADDITIVE_LIGHT = new RenderState();
+    private static final UniformName IS_FIRST_LIGHT_PASS = UniformName.of("g_IsFirstLightPass");
+    private final RenderState additiveState = new RenderState();
     private static final Quaternion NULL_DIR_LIGHT = new Quaternion(0, -1, 0, -1);
     
     private final ColorRGBA ambientLightColor = new ColorRGBA(0, 0, 0, 1);
     
-    static {
-        ADDITIVE_LIGHT.setBlendMode(RenderState.BlendMode.AlphaAdditive);
-        ADDITIVE_LIGHT.setDepthWrite(false);
-    }
     
     public MultiPassLightingLogic(TechniqueDef techniqueDef) {
         super(techniqueDef);
@@ -79,6 +76,9 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
         Uniform lightColor = shader.getUniform(LIGHT_COLOR);
         Uniform lightPos = shader.getUniform(LIGHT_POSITION);
         Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
+        // Fog belongs to the first pass only.
+        Uniform isFirstPass = shader.getUniform(IS_FIRST_LIGHT_PASS);
+        isFirstPass.setValue(VarType.Boolean, true);
         boolean isFirstLight = true;
         boolean isSecondLight = false;
         
@@ -97,8 +97,9 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
                 isSecondLight = true;
             } else if (isSecondLight) {
                 ambientColor.setValue(VarType.Vector4, ColorRGBA.Black);
+                isFirstPass.setValue(VarType.Boolean, false);
                 // apply additive blending for 2nd and future lights
-                r.applyRenderState(ADDITIVE_LIGHT);
+                applyAdditiveState(renderManager, geometry, additiveState);
                 isSecondLight = false;
             }
 

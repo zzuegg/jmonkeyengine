@@ -820,13 +820,20 @@ public final class GLRenderer implements Renderer {
             caps.add(Caps.TesselationShader);
         }
 
+        if (gl4 != null && (caps.contains(Caps.OpenGL43)
+                || caps.contains(Caps.OpenGL42) && hasExtension("GL_ARB_compute_shader"))) {
+            caps.add(Caps.ComputeShader);
+        }
+
         if (hasExtension("GL_ARB_shader_storage_buffer_object") || caps.contains(Caps.OpenGL43)
                 || caps.contains(Caps.OpenGLES31)) {
             caps.add(Caps.ShaderStorageBufferObject);
             limits.put(Limits.ShaderStorageBufferObjectMaxBlockSize,
                     getInteger(GL4.GL_MAX_SHADER_STORAGE_BLOCK_SIZE));
-            // Commented out until we support ComputeShaders and the ComputeShader Cap
-            // limits.put(Limits.ShaderStorageBufferObjectMaxComputeBlocks, getInteger(GL4.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS));
+            if (caps.contains(Caps.ComputeShader)) {
+                limits.put(Limits.ShaderStorageBufferObjectMaxComputeBlocks,
+                        getInteger(GL4.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS));
+            }
             if (caps.contains(Caps.GeometryShader)) {
                 limits.put(Limits.ShaderStorageBufferObjectMaxGeometryBlocks,
                         getInteger(GL4.GL_MAX_GEOMETRY_SHADER_STORAGE_BLOCKS));
@@ -1994,6 +2001,8 @@ public final class GLRenderer implements Renderer {
                 return GL4.GL_TESS_CONTROL_SHADER;
             case TessellationEvaluation:
                 return GL4.GL_TESS_EVALUATION_SHADER;
+            case Compute:
+                return GL4.GL_COMPUTE_SHADER;
             default:
                 throw new UnsupportedOperationException("Unrecognized shader type.");
         }
@@ -2217,6 +2226,16 @@ public final class GLRenderer implements Renderer {
             updateShaderBufferBlocks(shader);
             bindProgram(shader);
         }
+    }
+
+    @Override
+    public void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
+        if (!caps.contains(Caps.ComputeShader)) {
+            throw new RendererException("Compute shaders are not supported by the video hardware");
+        }
+        setShader(shader);
+        gl4.glDispatchCompute(groupsX, groupsY, groupsZ);
+        gl4.glMemoryBarrier(GL4.GL_ALL_BARRIER_BITS);
     }
 
     @Override
@@ -3699,10 +3718,11 @@ public final class GLRenderer implements Renderer {
         if (unit < 0 || unit >= RenderContext.maxTextureUnits) {
             throw new TextureUnitException();
         }
-        WeakReference<Image> ref = context.boundTextures[unit];
-        boolean bindRequired = tex.clearUpdateNeeded() || ref == null || ref.get() != tex.getImage().getWeakRef().get();
         setTexture(unit, tex.getTexture());
-        if (gl4 != null && bindRequired) {
+        tex.clearUpdateNeeded();
+        if (gl4 != null) {
+            // Images are bound separately from textures, so the texture that is bound to the unit says
+            // nothing about its image.
             tex.bindImage(gl4, texUtil, unit);
         }
     }

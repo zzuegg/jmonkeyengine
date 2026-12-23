@@ -8,18 +8,25 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
+import org.jmonkeyengine.games.jaime.Sounds;
 
 /** What it is all about: a lost sky lantern. */
 public final class Lantern extends Entity {
 
+    private static final ColorRGBA LIGHT = new ColorRGBA(5, 2.75f, 1.1f, 1);
+
     private final String id;
     private final String title;
+    private final String group;
+    private boolean hidden;
     private final Vector3f home;
     private final PointLight light;
     private float time;
     private float takenTime = -1;
 
-    public Lantern(Session session, String id, String title, Vector3f at) {
+    /** @param group the quest that has to be complete before the lantern appears, or null */
+    public Lantern(Session session, String id, String title, String group, Vector3f at) {
+        this.group = group;
         this.id = id;
         this.title = title;
         home = at.clone();
@@ -27,13 +34,26 @@ public final class Lantern extends Entity {
         model.setShadowMode(ShadowMode.Cast);
         node.attachChild(model);
         node.setLocalTranslation(at);
-        light = new PointLight(at, new ColorRGBA(1, .55f, .22f, 1).multLocal(5), 7);
-        session.getScene().addLight(light);
+        light = new PointLight(at, LIGHT, 7);
+        hidden = group != null;
+        if (!hidden) {
+            session.getScene().addLight(light);
+        }
     }
 
     @Override
     public void step(Session session, float dt) {
         time += dt;
+        if (hidden) {
+            if (!session.getQuests().isComplete(group)) {
+                return;
+            }
+            hidden = false;
+            session.getScene().addLight(light);           // not before, because every light costs time
+            time = 0;
+            session.getSounds().play(Sounds.Id.CHECKPOINT, session.getPlayer().getPosition());
+            session.getEffects().sparks(home, 40, 5, new ColorRGBA(1, .7f, .3f, 1));
+        }
         if (takenTime >= 0) {
             takenTime += dt;
             return;
@@ -66,6 +86,7 @@ public final class Lantern extends Entity {
             }
             spin += takenTime * 3;
         }
+        node.setCullHint(hidden ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
         node.setLocalTranslation(at);
         node.setLocalRotation(new Quaternion().fromAngleAxis(spin, Vector3f.UNIT_Y));
         node.setLocalScale(scale);

@@ -38,7 +38,6 @@ import com.jme3.light.LightList;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.RenderState;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.TechniqueDef;
 import com.jme3.material.Material.BindUnits;
 import com.jme3.math.ColorRGBA;
@@ -60,17 +59,13 @@ public final class SinglePassLightingLogic extends DefaultTechniqueDefLogic {
 
     private static final UniformName LIGHT_DATA = UniformName.of("g_LightData");
     private static final UniformName LIGHT_COUNT = UniformName.of("g_LightCount");
+    private static final UniformName IS_FIRST_LIGHT_PASS = UniformName.of("g_IsFirstLightPass");
     private static final UniformName AMBIENT_LIGHT_COLOR = UniformName.of("g_AmbientLightColor");
     private static final String DEFINE_SINGLE_PASS_LIGHTING = "SINGLE_PASS_LIGHTING";
     private static final String DEFINE_NB_LIGHTS = "NB_LIGHTS";
-    private static final RenderState ADDITIVE_LIGHT = new RenderState();
+    private final RenderState additiveState = new RenderState();
 
     private final ColorRGBA ambientLightColor = new ColorRGBA(0, 0, 0, 1);
-
-    static {
-        ADDITIVE_LIGHT.setBlendMode(BlendMode.AlphaAdditive);
-        ADDITIVE_LIGHT.setDepthWrite(false);
-    }
 
     private final int singlePassLightingDefineId;
     private final int nbLightsDefineId;
@@ -119,10 +114,12 @@ public final class SinglePassLightingLogic extends DefaultTechniqueDefLogic {
         lightData.setVector4Length(numLights * 3);//8 lights * max 3
         Uniform lightCount = shader.getUniform(LIGHT_COUNT);
         Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
+        // Fog belongs to the first pass only.
+        shader.getUniform(IS_FIRST_LIGHT_PASS).setValue(VarType.Boolean, startIndex == 0);
 
         if (startIndex != 0) {
             // apply additive blending for 2nd and future passes
-            rm.getRenderer().applyRenderState(ADDITIVE_LIGHT);
+            applyAdditiveState(rm, g, additiveState);
             ambientColor.setValue(VarType.Vector4, ColorRGBA.Black);
         } else {
             ambientColor.setValue(VarType.Vector4, getAmbientColor(lightList, true, ambientLightColor));

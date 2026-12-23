@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "assets-src" / "nature"))
-from artlib import (Gltf, Part, bake_ao, basis, box, grid_faces, join, rot_axis,  # noqa: E402
-                    rot_z, smooth_normals, tube, unit)
+from artlib import (Part, bake_ao, basis, box, grid_faces, join, rot_axis,  # noqa: E402
+                    rot_z, smooth_normals, tube, unit, write_model)
 
 WOOD, ROPE, STONE, THATCH = "Nature/Planks", "Nature/Rope", "Nature/RuinStone", "Nature/Thatch"
 BRASS, GLASS, RUNE, CRYSTAL, SAIL = "Cove/Brass", "Cove/LanternGlass", "Cove/Rune", "Cove/Crystal", "Cove/Sail"
@@ -384,9 +384,7 @@ def write_models(resources):
         "ColumnBroken": (True, moss(finish([(STONE, [column(3.2, rng(9), broken=True)])], 0.0))),
         "Temple": (True, temple(rng(10))), "Wreck": (True, wreck(rng(11)))}
     for name, (solid, parts) in models.items():
-        g = Gltf()
-        g.node(name, g.mesh(name, parts), extras=None if solid else {"collide": False})
-        g.write(out / f"{name}.gltf")
+        write_model(out / name, [(name, solid, parts)], far=False)
 
 
 if __name__ == "__main__":

@@ -66,6 +66,38 @@ public final class Playground {
             marker(new Node("Mango"), "mango", 15 + FastMath.cos(i * FastMath.TWO_PI / 8) * 1.4f, 4.8f,
                     14 + FastMath.sin(i * FastMath.TWO_PI / 8) * 1.4f);
         }
+        marker(new Node("Glow flower"), "glowflower", -14, 0, -4);
+        for (int i = 0; i < 4; i++) {
+            Node ring = marker(new Node("Ring"), "ring", -14 - i * 3, 5 - i * .7f, -20 - i * 9);
+            ring.setUserData("group", "flight");
+            ring.setUserData("order", i + 1);
+            ring.setUserData("radius", 2.2f);
+            ring.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI + .32f, Vector3f.UNIT_Y));
+        }
+        for (int i = 0; i < 3; i++) {
+            Node totem = marker(new Node("Totem"), "totem", 26 + i * 9, 0, 22);
+            totem.setUserData("group", "echo");
+            totem.setUserData("order", i + 1);
+            totem.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
+        }
+        for (int i = 0; i < 4; i++) {
+            marker(new Node("Hook"), "hook", -26, 6.5f, 2 + i * 8);
+        }
+        for (int i = 0; i < 3; i++) {
+            marker(new Node("Shell"), "shell", 12 + i * 2.5f, 0, 28);
+        }
+        marker(new Node("Toucan"), "toucan", 30, 5, 6);
+        marker(new Node("Snapvine"), "snapvine", 26, 0, -8);
+        marker(new Node("Scrap"), "scrap", 24, 0, -30);
+        marker(new Node("Scrap"), "scrap", 30, 0, -30);
+        marker(new Node("Metal"), "metal", 30, .7f, -22);
+        box(30, 3, -36, 2, 3, 2, stone);                                                       // the crate helps up here
+        box(-40, 3, 10, .3f, 3, 14, stone);                                                   // a wall to run along
+        box(-34, 2.5f, -8, 2, 2, 2, stone);                                                   // a gap for a small monkey
+        marker(new Node("Bandit"), "bandit", 16, 0, -18);
+        marker(new Node("Chime"), "chime", 6, 1.2f, -2);
+        lantern("echo", "Three stone sleepers", "echo", 35, 1.2f, 16);
+        lantern("flight", "First flight", "flight", -27, 1.5f, -58);
         Node lantern = marker(new Node("Lantern"), "lantern", -4, 8.4f, -20);
         lantern.setUserData("id", "vine");
         lantern.setUserData("name", "Up the vine");
@@ -77,6 +109,13 @@ public final class Playground {
             crab.setUserData("radius", 3f);
         }
         return root;
+    }
+
+    private void lantern(String id, String name, String group, float x, float y, float z) {
+        Node node = marker(new Node("Lantern"), "lantern", x, y, z);
+        node.setUserData("id", id);
+        node.setUserData("name", name);
+        node.setUserData("group", group);
     }
 
     private Node marker(Node node, String kind, float x, float y, float z) {

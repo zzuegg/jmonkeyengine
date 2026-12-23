@@ -196,13 +196,16 @@ final class GpuParticleSimulation {
     }
 
     /**
-     * Advances all particles, with the parameters in the material.
+     * Advances the particles, with the parameters in the material.
+     *
+     * @param first the first slot in use
+     * @param count the number of slots in use
      */
-    void step(RenderManager renderManager) {
+    void step(RenderManager renderManager, int first, int count) {
         simulate.setTexture("StateA", getStateA());
         simulate.setTexture("StateB", getStateB());
         int target = 1 - currentState;
-        draw(renderManager, stateBuffers[target], height, simulate, "Simulate");
+        drawSlots(renderManager, stateBuffers[target], 0, 0, first, count, simulate, "Simulate");
         currentState = target;
         stateId = getStateA().getImage().getId();
     }
@@ -245,8 +248,10 @@ final class GpuParticleSimulation {
      *
      * @param time the time of the current positions
      * @param interval the shortest time between two positions
+     * @param first the first slot in use
+     * @param count the number of slots in use
      */
-    void recordTrail(RenderManager renderManager, double time, double interval) {
+    void recordTrail(RenderManager renderManager, double time, double interval, int first, int count) {
         if (trailTiles == 0 || time - tileTimes[newestTile] < interval * 0.999) {
             return;
         }
@@ -257,13 +262,7 @@ final class GpuParticleSimulation {
         record.setTexture("StateA", getStateA());
         record.setTexture("StateB", getStateB());
         record.setVector2("TileOffset", new Vector2f(x, y));
-        begin(renderManager, trailBuffer, height);
-        renderManager.getRenderer().setViewPort(x, y, width, height);
-        renderManager.getRenderer().setClipRect(x, y, width, height);
-        render(renderManager, record, "RecordTrail");
-        // the render manager does not know about the other viewport
-        renderManager.getRenderer().setViewPort(0, 0, width, height);
-        renderManager.getRenderer().setClipRect(0, 0, width, height);
+        drawSlots(renderManager, trailBuffer, x, y, first, count, record, "RecordTrail");
     }
 
     Texture2D getTrailPoints() {
@@ -311,9 +310,8 @@ final class GpuParticleSimulation {
                 orderBuffers[i].setName("Particle order " + i);
             }
         }
-        int bits = Math.max(32 - Integer.numberOfLeadingZeros(count - 1),
-                Integer.numberOfTrailingZeros(width));
-        int rows = 1 << (bits - Integer.numberOfTrailingZeros(width));
+        int bits = 32 - Integer.numberOfLeadingZeros(count - 1);
+        int rows = (count + width - 1) / width;
 
         // distance in front of the camera = dot(plane, (position, 1))
         Vector3f direction = camera.getDirection();
@@ -335,6 +333,7 @@ final class GpuParticleSimulation {
             while (step >= 0) {
                 int levels = Math.min(MAX_STEPS_PER_SORT_PASS, step + 1);
                 sort.setTexture("Order", getOrder());
+                sort.setInt("Count", count);
                 sort.setInt("SortBlock", block);
                 sort.setInt("SortStep", step);
                 sort.setInt("SortLevels", levels);
@@ -353,6 +352,41 @@ final class GpuParticleSimulation {
     private void draw(RenderManager renderManager, FrameBuffer target, int rows, Material material,
             String technique) {
         begin(renderManager, target, rows);
+        render(renderManager, material, technique);
+    }
+
+    /**
+     * Draws only the rows of a texture that hold particles.
+     *
+     * @param x the left side of the part of the target to draw to
+     * @param y the lower side of the part of the target to draw to
+     */
+    private void drawSlots(RenderManager renderManager, FrameBuffer target, int x, int y, int first,
+            int count, Material material, String technique) {
+        begin(renderManager, target, height);
+        int from = first / width;
+        int end = first + count;
+        if (end <= capacity) {
+            drawRows(renderManager, x, y, from, (end + width - 1) / width, material, technique);
+        } else {
+            // the slots in use continue at the start
+            int wrapped = (end - capacity + width - 1) / width;
+            if (wrapped >= from) {
+                drawRows(renderManager, x, y, 0, (capacity + width - 1) / width, material, technique);
+            } else {
+                drawRows(renderManager, x, y, 0, wrapped, material, technique);
+                drawRows(renderManager, x, y, from, (capacity + width - 1) / width, material, technique);
+            }
+        }
+        // the render manager does not know about the other viewport
+        renderManager.getRenderer().setViewPort(0, 0, width, height);
+        renderManager.getRenderer().setClipRect(0, 0, width, height);
+    }
+
+    private void drawRows(RenderManager renderManager, int x, int y, int from, int to, Material material,
+            String technique) {
+        renderManager.getRenderer().setViewPort(x, y + from, width, to - from);
+        renderManager.getRenderer().setClipRect(x, y + from, width, to - from);
         render(renderManager, material, technique);
     }
 

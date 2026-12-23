@@ -37,18 +37,29 @@ import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
+import com.jme3.anim.property.AnimatedProperty;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
+import com.jme3.anim.property.LightProperty;
+import com.jme3.anim.property.MaterialProperty;
+import com.jme3.anim.property.VisibilityProperty;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.light.PointLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.mesh.MorphTarget;
+import com.jme3.system.JmeSystem;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -57,9 +68,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -497,6 +510,258 @@ public class AnimationGraphTest {
         model.updateLogicalState(0.5f);
         assertEquals(0.25f, face.getMorphState()[0], 1e-6f);
         assertEquals(0.5f, face.getMorphState()[1], 1e-6f);
+    }
+
+    private AnimClip addPropertyClip(String name, AnimatedProperty property, float... values) {
+        int count = values.length / property.getComponentCount();
+        float[] times = new float[count];
+        for (int i = 0; i < count; ++i) {
+            times[i] = i;
+        }
+        AnimClip clip = new AnimClip(name);
+        clip.setTracks(new AnimTrack[]{new PropertyTrack(property, times, values)});
+        composer.addAnimClip(clip);
+        return clip;
+    }
+
+    private static Material createMaterial(ColorRGBA color) {
+        Material material = new Material(JmeSystem.newAssetManager(
+                AnimationGraphTest.class.getResource("/com/jme3/asset/Desktop.cfg")),
+                "Common/MatDefs/Misc/Unshaded.j3md");
+        if (color != null) {
+            material.setColor("Color", color);
+        }
+        return material;
+    }
+
+    /**
+     * Clips have their own instances for the same property, which must not
+     * overwrite each other. A clip without the property puts it at rest.
+     */
+    @Test
+    public void testPropertiesBlend() {
+        Material material = createMaterial(new ColorRGBA(0f, 0f, 1f, 0.5f));
+        addPropertyClip("dark", new MaterialProperty("Color", 3, material), 0f, 0f, 0f);
+        addPropertyClip("bright", new MaterialProperty("Color", 3, material), 1f, 0.5f, 0f);
+        addPropertyClip("hidden", new VisibilityProperty(model), 0f);
+        AnimationGraphControl control = play(new BlendSpace1D("x")
+                .add(0f, "dark").add(1f, "bright").add(2f, "hidden"));
+        model.updateLogicalState(0.1f);
+        assertEquals(2, control.getPose().getLayout().getPropertyCount());
+        assertEquals(new ColorRGBA(0f, 0f, 0f, 0.5f), material.getParamValue("Color"));
+        control.setParameter("x", 0.5f);
+        model.updateLogicalState(0.1f);
+        assertEquals(new ColorRGBA(0.5f, 0.25f, 0f, 0.5f), material.getParamValue("Color"));
+        control.setParameter("x", 1.25f);
+        model.updateLogicalState(0.1f);
+        assertEquals(new ColorRGBA(0.75f, 0.375f, 0.25f, 0.5f), material.getParamValue("Color"));
+        assertEquals(Spatial.CullHint.Inherit, model.getLocalCullHint());
+        control.setParameter("x", 2f);
+        model.updateLogicalState(0.1f);
+        assertEquals(new ColorRGBA(0f, 0f, 1f, 0.5f), material.getParamValue("Color"));
+        assertEquals(Spatial.CullHint.Always, model.getLocalCullHint());
+        assertFalse(control.canUpdateInParallel(), "several models can share a material");
+    }
+
+    @Test
+    public void testPropertyWithoutValue() {
+        Material material = createMaterial(null);
+        addPropertyClip("color", new MaterialProperty("Color", 4, material), 1f, 0.5f, 0f, 1f, 0f, 0f, 0f, 1f);
+        addClip("move", 1f, 0f, 1f, hips);
+        AnimationGraphControl control = play(new BlendSpace1D("x").add(0f, "color").add(1f, "move"));
+        control.setParameter("x", 1f);
+        model.updateLogicalState(0.5f);
+        assertNull(material.getParamValue("Color"));
+        control.setParameter("x", 0f);
+        model.updateLogicalState(0f);
+        assertEquals(new ColorRGBA(0.5f, 0.25f, 0f, 1f), material.getParamValue("Color"));
+    }
+
+    /**
+     * While no clip animates a property, the game can change it. Afterwards, it
+     * goes back to that value, also if the graph is replaced.
+     */
+    @Test
+    public void testGameChangesProperty() {
+        Material material = createMaterial(ColorRGBA.Red);
+        addPropertyClip("color", new MaterialProperty("Color", 4, material), 0f, 0f, 0f, 1f);
+        addClip("move", 1f, 0f, 1f, hips);
+        AnimationGraphControl control = play(new BlendSpace1D("x").add(0f, "color").add(1f, "move"));
+        control.setParameter("x", 1f);
+        model.updateLogicalState(0.1f);
+        material.setColor("Color", ColorRGBA.Green);
+        model.updateLogicalState(0.1f);
+        assertEquals(ColorRGBA.Green, material.getParamValue("Color"));
+        control.setParameter("x", 0.5f);
+        model.updateLogicalState(0.1f);
+        assertEquals(new ColorRGBA(0f, 0.5f, 0f, 1f), material.getParamValue("Color"));
+        control.setRoot(new ClipNode("color"));
+        model.updateLogicalState(0.1f);
+        assertEquals(ColorRGBA.Black, material.getParamValue("Color"));
+        control.setRoot(new ClipNode("move"));
+        model.updateLogicalState(0.1f);
+        assertEquals(ColorRGBA.Green, material.getParamValue("Color"));
+    }
+
+    /**
+     * Clips may animate the same material in groups or with fewer components.
+     */
+    @Test
+    public void testOverlappingProperties() {
+        Material first = createMaterial(ColorRGBA.Red);
+        Material second = createMaterial(ColorRGBA.Blue);
+        addPropertyClip("both", new MaterialProperty("Color", 4, first, second), 0f, 0f, 0f, 0f);
+        addPropertyClip("one", new MaterialProperty("Color", 3, second), 1f, 1f, 1f);
+        addClip("move", 1f, 0f, 1f, hips);
+        AnimationGraphControl control = play(new BlendSpace1D("x").add(0f, "both").add(1f, "one").add(2f, "move"));
+        model.updateLogicalState(0.1f);
+        assertEquals(2, control.getPose().getLayout().getPropertyCount());
+        assertEquals(new ColorRGBA(0f, 0f, 0f, 0f), first.getParamValue("Color"));
+        assertEquals(new ColorRGBA(0f, 0f, 0f, 0f), second.getParamValue("Color"));
+        control.setParameter("x", 1f);
+        model.updateLogicalState(0.1f);
+        assertEquals(ColorRGBA.Red, first.getParamValue("Color"));
+        assertEquals(ColorRGBA.White, second.getParamValue("Color"));
+        control.setParameter("x", 2f);
+        model.updateLogicalState(0.1f);
+        assertEquals(ColorRGBA.Red, first.getParamValue("Color"));
+        assertEquals(ColorRGBA.Blue, second.getParamValue("Color"));
+    }
+
+    @Test
+    public void testVisibilityFollowsMostOfTheWeight() {
+        Node follower = new Node("follower");
+        VisibilityProperty hidden = new VisibilityProperty(model);
+        hidden.addFollower(model, follower);
+        addPropertyClip("hidden", hidden, 0f);
+        addPropertyClip("visible1", new VisibilityProperty(model), 1f);
+        addPropertyClip("visible2", new VisibilityProperty(model), 1f);
+        for (String[] order : new String[][]{{"visible1", "visible2", "hidden"}, {"hidden", "visible1", "visible2"}}) {
+            BlendSpace2D space = new BlendSpace2D("x", "y").add(0f, 0f, order[0]).add(1f, 0f, order[1])
+                    .add(0f, 1f, order[2]);
+            AnimationGraphControl control = play(space);
+            control.setParameter("x", 0.4f);
+            control.setParameter("y", 0.4f);
+            model.updateLogicalState(0.1f);
+            assertEquals(Spatial.CullHint.Inherit, model.getLocalCullHint());
+            boolean isLast = order[2].equals("hidden");
+            control.setParameter("x", 0f);
+            control.setParameter("y", isLast ? 1f : 0f);
+            model.updateLogicalState(0.1f);
+            assertEquals(Spatial.CullHint.Always, model.getLocalCullHint());
+            assertEquals(Spatial.CullHint.Always, follower.getLocalCullHint());
+            control.setRoot(new ClipNode("visible1"));
+            model.updateLogicalState(0.1f);
+            model.removeControl(control);
+        }
+    }
+
+    /**
+     * A light that just switched on must not become brighter and brighter when
+     * a transition is interrupted.
+     */
+    @Test
+    public void testInterruptedTransitionKeepsRange() {
+        PointLight light = new PointLight();
+        for (String name : new String[]{"a", "b", "c"}) {
+            AnimClip clip = addPropertyClip(name, new LightProperty(light, LightProperty.Type.Color),
+                    0f, 0f, 0f, 1f, 1f, 1f, 1f, 1f, 1f);
+            ((PropertyTrack) clip.getTracks()[0]).setInterpolation(KeyframeInterpolation.Step);
+        }
+        StateMachineNode states = new StateMachineNode().addState("a", new ClipNode("a"))
+                .addState("b", new ClipNode("b")).addState("c", new ClipNode("c"));
+        play(states);
+        model.updateLogicalState(0.985f);
+        states.enter("b", 0.5f);
+        model.updateLogicalState(0.02f);
+        states.enter("c", 0.5f);
+        for (int i = 0; i < 40; ++i) {
+            model.updateLogicalState(1f / 60f);
+            float red = light.getColor().r;
+            assertTrue(red >= 0f && red <= 1f, "frame " + i + ": " + red);
+        }
+    }
+
+    /**
+     * A model that is saved in the middle of an animation knows the values from
+     * before.
+     */
+    @Test
+    public void testSaveAnimatedProperties() {
+        Node part = new Node("part");
+        model.attachChild(part);
+        addPropertyClip("vanish", new VisibilityProperty(part), 0f);
+        addClip("move", 1f, 0f, 1f, hips);
+        play(new BlendSpace1D("x").add(0f, "vanish").add(1f, "move"));
+        model.updateLogicalState(0.1f);
+        assertEquals(Spatial.CullHint.Always, part.getLocalCullHint());
+        Node loaded = BinaryExporter.saveAndLoad(new DesktopAssetManager(), model);
+        assertEquals(Spatial.CullHint.Always, loaded.getChild("part").getLocalCullHint());
+        loaded.getControl(AnimationGraphControl.class).setParameter("x", 1f);
+        loaded.updateLogicalState(0.1f);
+        assertEquals(Spatial.CullHint.Inherit, loaded.getChild("part").getLocalCullHint());
+    }
+
+    /**
+     * An additive layer adds colors. A mask of joints keeps properties of the
+     * base.
+     */
+    @Test
+    public void testPropertiesInLayers() {
+        Material material = createMaterial(new ColorRGBA(0.25f, 0f, 0f, 1f));
+        addClip("base", 1f, 0f, 1f, hips);
+        AnimClip flash = addPropertyClip("flash", new MaterialProperty("Color", 3, material),
+                0f, 0f, 0f, 0f, 1f, 0f);
+        AnimTrack<?> hidden = new PropertyTrack(new VisibilityProperty(model), new float[]{0f, 0.1f},
+                new float[]{1f, 0f});
+        flash.setTracks(new AnimTrack[]{flash.getTracks()[0], hidden});
+        LayerNode layer = new LayerNode(new ClipNode("base"), new ClipNode("flash")).setAdditive("flash");
+        AnimationGraphControl control = play(layer);
+        model.updateLogicalState(0.5f);
+        assertEquals(new ColorRGBA(0.25f, 0.5f, 0f, 1f), material.getParamValue("Color"));
+        assertEquals(Spatial.CullHint.Always, model.getLocalCullHint());
+
+        control.setRoot(new LayerNode(new ClipNode("base"), new ClipNode("flash")).setMask("spine", 0));
+        model.updateLogicalState(0.5f);
+        assertEquals(new ColorRGBA(0.25f, 0f, 0f, 1f), material.getParamValue("Color"));
+        assertEquals(Spatial.CullHint.Inherit, model.getLocalCullHint());
+        material.setColor("Color", ColorRGBA.Red);
+        model.updateLogicalState(0.1f);
+        assertEquals(ColorRGBA.Red, material.getParamValue("Color"));
+        PoseMask mask = new PoseMask(control.getPose().getLayout());
+        mask.setPropertyWeight(0, 0.5f);
+        Pose pose = new Pose(control.getPose().getLayout());
+        Pose other = new Pose(control.getPose().getLayout());
+        other.setPropertyValue(0, new float[]{0f, 1f, 0f});
+        other.setPropertyValue(1, new float[]{0f});
+        pose.blend(other, 1f, mask);
+        float[] value = new float[3];
+        pose.getPropertyValue(0, value);
+        assertArrayEquals(new float[]{0.5f, 0.5f, 0f}, value);
+        pose.getPropertyValue(1, value);
+        assertEquals(1f, value[0]);
+    }
+
+    @Test
+    public void testPropertiesOfClone() {
+        Geometry box = new Geometry("box", new Box(1f, 1f, 1f));
+        box.setMaterial(createMaterial(ColorRGBA.Blue));
+        model.attachChild(box);
+        addPropertyClip("color", new MaterialProperty("Color", 4, box.getMaterial()),
+                1f, 0f, 0f, 1f, 0f, 1f, 0f, 1f);
+        addClip("move", 1f, 0f, 1f, hips);
+        play(new BlendSpace1D("x").add(0f, "color").add(1f, "move"));
+        model.updateLogicalState(0f);
+        assertEquals(ColorRGBA.Red, box.getMaterial().getParamValue("Color"));
+
+        // The clone knows the value from before the animation.
+        Node clone = (Node) model.clone();
+        Material material = ((Geometry) clone.getChild("box")).getMaterial();
+        assertNotSame(box.getMaterial(), material);
+        clone.getControl(AnimationGraphControl.class).setParameter("x", 1f);
+        clone.updateLogicalState(0.5f);
+        assertEquals(ColorRGBA.Blue, material.getParamValue("Color"));
+        assertEquals(ColorRGBA.Red, box.getMaterial().getParamValue("Color"));
     }
 
     /**

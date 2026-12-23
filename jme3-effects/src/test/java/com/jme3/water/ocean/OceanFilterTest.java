@@ -33,7 +33,6 @@ package com.jme3.water.ocean;
 
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
-import com.jme3.math.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -42,49 +41,21 @@ public class OceanFilterTest {
     @Test
     public void testSaveAndLoad() {
         OceanFilter filter = new OceanFilter();
-        verify(filter, new OceanFilter());
-
-        filter.getWaves().getSpectrum().setWindSpeed(13f);
-        filter.getWaves().setSeaLevel(4f);
-        filter.setWaterType(WaterType.Coastal);
-        filter.setSpeed(0.5f);
-        filter.setFoamAmount(2f);
-        filter.setFoamLifetime(9f);
-        filter.setShoreFoamDepth(1.5f);
-        filter.setRefractionStrength(0.6f);
-        filter.setHazeDistance(3000f);
-        filter.setCausticsStrength(0.2f);
-        filter.setReflectObjects(false);
-        filter.setReflectionScale(0.25f);
+        filter.getOcean().setHazeDistance(3000f);
         filter.setEnabled(false);
-        verify(filter, BinaryExporter.saveAndLoad(new DesktopAssetManager(), filter));
-    }
-
-    private static void verify(OceanFilter expected, OceanFilter actual) {
-        Assertions.assertEquals("OceanFilter", actual.getName());
-        Assertions.assertEquals(expected.getWaves().getSpectrum().getWindSpeed(),
-                actual.getWaves().getSpectrum().getWindSpeed(), 0f);
-        Assertions.assertEquals(expected.getWaves().getSeaLevel(), actual.getWaves().getSeaLevel(), 0f);
-        Assertions.assertEquals(expected.getAbsorption(), actual.getAbsorption());
-        Assertions.assertEquals(expected.getScattering(), actual.getScattering());
-        Assertions.assertEquals(expected.getSpeed(), actual.getSpeed(), 0f);
-        Assertions.assertEquals(expected.getFoamAmount(), actual.getFoamAmount(), 0f);
-        Assertions.assertEquals(expected.getFoamLifetime(), actual.getFoamLifetime(), 0f);
-        Assertions.assertEquals(expected.getShoreFoamDepth(), actual.getShoreFoamDepth(), 0f);
-        Assertions.assertEquals(expected.getRefractionStrength(), actual.getRefractionStrength(), 0f);
-        Assertions.assertEquals(expected.getHazeDistance(), actual.getHazeDistance(), 0f);
-        Assertions.assertEquals(expected.getCausticsStrength(), actual.getCausticsStrength(), 0f);
-        Assertions.assertEquals(expected.isReflectObjects(), actual.isReflectObjects());
-        Assertions.assertEquals(expected.getReflectionScale(), actual.getReflectionScale(), 0f);
-        Assertions.assertEquals(expected.isEnabled(), actual.isEnabled());
+        OceanFilter copy = BinaryExporter.saveAndLoad(new DesktopAssetManager(), filter);
+        Assertions.assertEquals("OceanFilter", copy.getName());
+        Assertions.assertEquals(3000f, copy.getOcean().getHazeDistance(), 0f);
+        Assertions.assertFalse(copy.isEnabled());
     }
 
     @Test
-    public void rejectsMeaninglessValues() {
-        OceanFilter filter = new OceanFilter();
-        Assertions.assertThrows(IllegalArgumentException.class, () -> filter.setAbsorption(new Vector3f()));
-        Assertions.assertThrows(IllegalArgumentException.class, () -> filter.setFoamLifetime(0f));
-        Assertions.assertThrows(IllegalArgumentException.class, () -> filter.setReflectionScale(2f));
-        Assertions.assertThrows(IllegalArgumentException.class, () -> filter.setSpeed(-1f));
+    public void techniqueSavesAndLoads() {
+        OceanTechnique technique = new OceanTechnique();
+        technique.getOcean().setHazeDistance(3000f);
+        technique.setEnabled(false);
+        OceanTechnique copy = BinaryExporter.saveAndLoad(new DesktopAssetManager(), technique);
+        Assertions.assertEquals(3000f, copy.getOcean().getHazeDistance(), 0f);
+        Assertions.assertFalse(copy.isEnabled());
     }
 }

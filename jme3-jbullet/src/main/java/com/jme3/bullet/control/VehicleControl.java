@@ -183,8 +183,8 @@ public class VehicleControl extends PhysicsVehicle implements PhysicsControl, Jm
         control.setFrictionSlip(getFrictionSlip());
         control.setMaxSuspensionTravelCm(getMaxSuspensionTravelCm());
         control.setSuspensionStiffness(getSuspensionStiffness());
-        control.setSuspensionCompression(tuning.suspensionCompression);
-        control.setSuspensionDamping(tuning.suspensionDamping);
+        control.setSuspensionCompression(getSuspensionCompression());
+        control.setSuspensionDamping(getSuspensionDamping());
         control.setMaxSuspensionForce(getMaxSuspensionForce());
     
         for (Iterator<VehicleWheel> it = wheels.iterator(); it.hasNext();) {

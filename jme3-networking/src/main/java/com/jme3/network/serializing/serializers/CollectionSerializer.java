@@ -32,6 +32,7 @@
 package com.jme3.network.serializing.serializers;
 
 import com.jme3.network.serializing.Serializer;
+import com.jme3.network.serializing.SerializerException;
 import com.jme3.network.serializing.SerializerRegistration;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -56,13 +57,16 @@ public class CollectionSerializer extends Serializer {
     @Override
     public <T> T readObject(ByteBuffer data, Class<T> c) throws IOException {
         int length = data.getInt();
+        if (length < 0) {
+            throw new SerializerException("Invalid collection length: " + length);
+        }
 
         Collection collection;
         try {
             collection = (Collection) c.getDeclaredConstructor().newInstance();
         } catch (Exception e) {
             log.log(Level.FINE, "[Serializer][???] Could not determine collection type. Using ArrayList.");
-            collection = new ArrayList(length);
+            collection = new ArrayList(Math.min(length, data.remaining()));
         }
 
         if (length == 0) return (T)collection;
@@ -92,11 +96,11 @@ public class CollectionSerializer extends Serializer {
         if (length == 0) return;
 
         Iterator it = collection.iterator();
-        Class elementClass = it.next().getClass();
-        while (it.hasNext()) {
+        Class elementClass = getClass(it.next());
+        while (elementClass != null && it.hasNext()) {
             Object obj = it.next();
 
-            if (obj.getClass() != elementClass) {
+            if (getClass(obj) != elementClass) {
                 elementClass = null;
                 break;
             }
@@ -116,5 +120,9 @@ public class CollectionSerializer extends Serializer {
                 Serializer.writeClassAndObject(buffer, elem);
             }
         }
+    }
+
+    private static Class getClass(Object element) {
+        return element == null ? null : element.getClass();
     }
 }

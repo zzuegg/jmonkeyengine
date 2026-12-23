@@ -246,7 +246,7 @@ public class ScenarioShadowFeatures {
             scene.attachChild(morphed);
 
             InstancedNode instances = MaterialFeatures.createInstances(
-                    createMaterial(definition, false));
+                    MaterialFeatures.createSphere(), createMaterial(definition, false));
             instances.setLocalTranslation(1, 1.2f, -1);
             scene.attachChild(instances);
             return scene;

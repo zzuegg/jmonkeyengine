@@ -33,9 +33,11 @@ package com.jme3.material.logic;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.light.*;
+import com.jme3.material.RenderState;
 import com.jme3.material.TechniqueDef;
 import com.jme3.material.Material.BindUnits;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
@@ -72,6 +74,39 @@ public class DefaultTechniqueDefLogic implements TechniqueDefLogic {
         } else {
             renderer.renderMesh(mesh, lodLevel, 1, null);
         }
+    }
+
+    /**
+     * Applies the render state for the passes that add the light of further
+     * light sources to a geometry. It differs from the state of the first pass
+     * only in the blending and in that it doesn't write the depth.
+     *
+     * @param renderManager the RenderManager
+     * @param geometry the geometry being drawn
+     * @param additiveState temporary storage (modified)
+     */
+    void applyAdditiveState(RenderManager renderManager, Geometry geometry, RenderState additiveState) {
+        RenderState techniqueState = techniqueDef.getRenderState();
+        additiveState.copyFrom(RenderState.DEFAULT);
+        if (renderManager.getForcedRenderState() != null) {
+            additiveState.copyFrom(renderManager.getForcedRenderState());
+        } else {
+            (techniqueState != null ? techniqueState : RenderState.DEFAULT)
+                    .copyMergedTo(geometry.getMaterial().getAdditionalRenderState(), additiveState);
+        }
+        Vector3f scale = geometry.getWorldScale();
+        if (additiveState.isFaceCullFlippable() && scale.x * scale.y * scale.z < 0f) {
+            additiveState.flipFaceCull();
+        }
+        additiveState.setBlendMode(RenderState.BlendMode.AlphaAdditive);
+        additiveState.setDepthWrite(false);
+        // The first pass has written the depth of the same surface.
+        if (additiveState.getDepthFunc() == RenderState.TestFunction.Less) {
+            additiveState.setDepthFunc(RenderState.TestFunction.LessOrEqual);
+        } else if (additiveState.getDepthFunc() == RenderState.TestFunction.Greater) {
+            additiveState.setDepthFunc(RenderState.TestFunction.GreaterOrEqual);
+        }
+        renderManager.getRenderer().applyRenderState(additiveState);
     }
 
     protected static ColorRGBA getAmbientColor(LightList lightList, boolean removeLights, ColorRGBA ambientLightColor) {

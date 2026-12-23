@@ -113,8 +113,9 @@ public class DefaultServer implements Server
         channels.add( reliableAdapter );
         if( fast != null ) {
             fastAdapter = new KernelAdapter(this, fast, protocol, dispatcher, false);
-            channels.add( fastAdapter );
         }
+        // Null without a fast kernel, to keep the indexes right
+        channels.add( fastAdapter );
     }   
 
     /**
@@ -195,12 +196,14 @@ public class DefaultServer implements Server
             
         // Initialize the kernels
         for( KernelAdapter ka : channels ) {
-            ka.initialize();
+            if( ka != null )
+                ka.initialize();
         }
  
         // Start em up
         for( KernelAdapter ka : channels ) {
-            ka.start();
+            if( ka != null )
+                ka.start();
         }
         
         isRunning = true;
@@ -228,7 +231,8 @@ public class DefaultServer implements Server
         try {
             // Kill the adapters, they will kill the kernels
             for( KernelAdapter ka : channels ) {
-                ka.close();
+                if( ka != null )
+                    ka.close();
             }
             
             isRunning = false;
@@ -258,7 +262,7 @@ public class DefaultServer implements Server
  
         ByteBuffer buffer = protocol.toByteBuffer(message, null);
  
-        FilterAdapter adapter = filter == null ? null : new FilterAdapter(filter);
+        FilterAdapter adapter = new FilterAdapter(filter);
                
         if( message.isReliable() || fastAdapter == null ) {
             // Don't need to copy the data because message protocol is already
@@ -283,7 +287,7 @@ public class DefaultServer implements Server
         
         ByteBuffer buffer = protocol.toByteBuffer(message, null);
  
-        FilterAdapter adapter = filter == null ? null : new FilterAdapter(filter);
+        FilterAdapter adapter = new FilterAdapter(filter);
 
         channels.get(channel+CH_FIRST).broadcast( adapter, buffer, true, false );               
     }
@@ -416,6 +420,11 @@ public class DefaultServer implements Server
         // Generally this will only be called by one thread, but it's
         // so important that I won't take chances.
         synchronized( this ) {       
+            if( endpointConnections.containsKey(p) ) {
+                // The client repeats this message until it hears from us
+                return;
+            }
+
             // Grab the random ID that the client created when creating
             // its two registration messages
             long tempId = m.getId();
@@ -424,6 +433,9 @@ public class DefaultServer implements Server
             Connection c = connecting.remove(tempId);
             if( c == null ) {
                 c = new Connection(channels.size());
+                if( fastAdapter == null ) {
+                    c.setChannelCount++;
+                }
                 log.log( Level.FINE, "Registering client for endpoint, pass 1:{0}.", p );
             } else {
                 log.log( Level.FINE, "Refining client registration for endpoint:{0}.", p );
@@ -616,8 +628,9 @@ public class DefaultServer implements Server
                 throw new RuntimeException( "Channel has already been set:" + channel 
                                             + " = " + channels[channel] + ", cannot be set to:" + p );
             }
+            Endpoint previous = channels[channel];
             channels[channel] = p;
-            if( p != null )
+            if( p != null && previous == null )
                 setChannelCount++;
         }
         
@@ -767,7 +780,8 @@ public class DefaultServer implements Server
         /**
          * Creates a filter adapter.
          *
-         * @param delegate the hosted-connection filter to delegate to
+         * @param delegate the hosted-connection filter to delegate to, or null
+         *     to accept every endpoint that belongs to a connected client
          */
         public FilterAdapter( Filter<? super HostedConnection> delegate )
         {
@@ -780,7 +794,7 @@ public class DefaultServer implements Server
             HostedConnection conn = getConnection( input );
             if( conn == null )
                 return false;
-            return delegate.apply(conn);
+            return delegate == null || delegate.apply(conn);
         } 
     }     
 }

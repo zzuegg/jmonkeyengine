@@ -248,6 +248,23 @@ public class PBRMaterialExtensionLoader implements ExtensionLoader {
     }
 
     /**
+     * Finds the material parameter of a number or color.
+     *
+     * @param path the path of the property in the extension, such as "clearcoatNormalTexture/scale"
+     * @return the name of the parameter, or null if the property is unknown
+     */
+    static String getMaterialParam(String extensionName, String path) {
+        for (Property property : EXTENSIONS.getOrDefault(extensionName, Collections.emptyList())) {
+            boolean isNumber = property.kind.type == VarType.Float || property.kind.type == VarType.Vector4;
+            String name = property.kind == Kind.NormalScale ? property.gltfName + "/scale" : property.gltfName;
+            if (isNumber && name.equals(path)) {
+                return property.materialParam;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Sets the material parameters for the extensions of a glTF material. Skips parameters that the material
      * definition doesn't declare.
      */
