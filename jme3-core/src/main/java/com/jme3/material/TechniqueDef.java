@@ -48,6 +48,8 @@ import com.jme3.shader.slang.SlangPrograms;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Describes a technique definition.
@@ -157,6 +159,8 @@ public class TechniqueDef implements Savable, Cloneable {
     private int sortId;
 
     private EnumMap<Shader.ShaderType,String> shaderLanguages;
+    private static final Logger logger = Logger.getLogger(TechniqueDef.class.getName());
+
     private EnumMap<Shader.ShaderType,String> shaderNames;
 
     private String shaderPrologue;
@@ -771,7 +775,14 @@ public class TechniqueDef implements Savable, Cloneable {
     private void addShader(Map<DefineList, Shader> shaders, DefineList defines,
             AssetManager assetManager, Renderer renderer) {
         if (!shaders.containsKey(defines)) {
-            Shader shader = loadShader(assetManager, renderer.getCaps(), defines);
+            Shader shader;
+            try {
+                shader = loadShader(assetManager, renderer.getCaps(), defines);
+            } catch (SlangProgramMissingException ex) {
+                // This is no mistake in the shader. Materials will use another technique.
+                logger.log(Level.FINE, "Skipped a shader", ex);
+                return;
+            }
             renderer.setShader(shader);
             shaders.put(defines, shader);
         }

@@ -41,6 +41,7 @@ import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Quad;
+import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.UniformBlockLayout;
@@ -274,21 +275,75 @@ public class SlangStorageTest {
 
     private static boolean selectsSlang(AssetManager assetManager, boolean vertexColor,
             EnumSet<Caps> caps) {
-        RenderManager renderManager = new RenderManager(new NullRenderer() {
+        Material material = createMaterial(assetManager, vertexColor);
+        return selectsSlang(material, createRenderManager(caps));
+    }
+
+    private static RenderManager createRenderManager(EnumSet<Caps> caps) {
+        return new RenderManager(new NullRenderer() {
             @Override
             public EnumSet<Caps> getCaps() {
                 return caps;
             }
+
+            @Override
+            public void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
+            }
         });
+    }
+
+    private static Material createMaterial(AssetManager assetManager, boolean vertexColor) {
         Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
         material.setColor("Color", ColorRGBA.Red);
         if (vertexColor) {
             material.setBoolean("VertexColor", true);
         }
+        return material;
+    }
+
+    private static boolean selectsSlang(Material material, RenderManager renderManager) {
         Geometry geometry = new Geometry("Quad", new Quad(1, 1));
         geometry.setMaterial(material);
         geometry.updateGeometricState();
         material.render(geometry, renderManager);
+        return isUsingSlang(material);
+    }
+
+    private static boolean isUsingSlang(Material material) {
         return material.getActiveTechnique().getDef().getRequiredCaps().contains(Caps.Slang);
+    }
+
+    @Test
+    public void testComputeFallsBackToOtherShaders() {
+        EnumSet<Caps> caps = createCaps();
+        caps.add(Caps.Slang);
+        Material material = createMaterial(assetManager, false);
+        material.dispatchCompute(createRenderManager(caps), 1, 1, 1);
+        assertFalse(isUsingSlang(material));
+    }
+
+    @Test
+    public void testCanCompile() {
+        EnumSet<Caps> caps = createCaps();
+        caps.add(Caps.Slang);
+        assertFalse(SlangPrograms.canCompile(caps));
+        assertFalse(caps.contains(Caps.Slang));
+    }
+
+    /**
+     * A changed material may need a program that is not precompiled.
+     */
+    @Test
+    public void testReloadWithMissingProgram() throws IOException {
+        SlangKey key = key(COLOR_DEFINES, "GLSL330");
+        AssetManager withBundle = withBundle(key, writeProgram(key));
+        RenderManager renderManager = createRenderManager(createCaps());
+        Material material = createMaterial(withBundle, false);
+        assertTrue(selectsSlang(material, renderManager));
+
+        material.reloadFrom(createMaterial(withBundle, false), createMaterial(withBundle, true),
+                renderManager);
+        assertNotNull(material.getParam("VertexColor"));
+        assertFalse(selectsSlang(material, renderManager));
     }
 }

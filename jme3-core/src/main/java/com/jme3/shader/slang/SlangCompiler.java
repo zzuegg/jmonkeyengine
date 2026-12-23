@@ -76,6 +76,14 @@ public interface SlangCompiler {
     boolean isSupported();
 
     /**
+     * Starts the compiler if it is not running yet. There is no need to call
+     * this before {@link #compile}.
+     *
+     * @return true if it is running, false if it cannot be started
+     */
+    boolean start();
+
+    /**
      * Returns the compiler of this application.
      *
      * @return the shared instance, or null if there is no usable compiler

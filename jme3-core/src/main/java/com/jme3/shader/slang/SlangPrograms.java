@@ -31,12 +31,12 @@
  */
 package com.jme3.shader.slang;
 
-import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.AssetNotFoundException;
 import com.jme3.renderer.Caps;
 import com.jme3.shader.Shader.ShaderType;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -107,20 +107,20 @@ public final class SlangPrograms {
                         + " and this program is not precompiled for " + key.getTargetLanguage()
                         + ": " + SlangVariants.format(key));
             }
-            String change = program.getFiles().findChange(assetManager, true);
-            if (change != null) {
+            List<String> changed = new ArrayList<>();
+            program.getFiles().compare(assetManager, changed, new ArrayList<>());
+            if (!changed.isEmpty()) {
                 logger.log(Level.WARNING, "{0} has changed since {1} was precompiled.",
-                        new Object[]{change, key.getName()});
+                        new Object[]{changed.get(0), key.getName()});
             }
             return program;
         }
-        if (isUsable(program, assetManager, compiler)
-                || program != null && !hasSources(assetManager, key)) {
+        if (program != null && isPrecompiledUsable(program, assetManager, key, compiler)) {
             return program;
         }
 
         SlangProgram cached = SlangCache.load(key, compiler.getVersion());
-        if (isUsable(cached, assetManager, compiler)) {
+        if (cached != null && isUnchanged(cached, assetManager)) {
             return cached;
         }
         try {
@@ -135,21 +135,27 @@ public final class SlangPrograms {
         }
     }
 
-    private static boolean isUsable(SlangProgram program, AssetManager assetManager,
-            SlangCompiler compiler) {
-        return program != null && program.getCompilerVersion().equals(compiler.getVersion())
-                && program.getFiles().findChange(assetManager, false) == null;
+    private static boolean isUnchanged(SlangProgram program, AssetManager assetManager) {
+        List<String> changed = new ArrayList<>();
+        program.getFiles().compare(assetManager, changed, changed);
+        return changed.isEmpty();
     }
 
     /**
-     * Tests whether the file of each stage is there. An application may only
-     * include precompiled programs.
+     * Tests whether to use a precompiled program although there is a compiler.
      */
-    private static boolean hasSources(AssetManager assetManager, SlangKey key) {
+    private static boolean isPrecompiledUsable(SlangProgram program, AssetManager assetManager,
+            SlangKey key, SlangCompiler compiler) {
+        List<String> changed = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        program.getFiles().compare(assetManager, changed, missing);
+        if (missing.isEmpty()) {
+            return changed.isEmpty() && program.getCompilerVersion().equals(compiler.getVersion());
+        }
+        // The application does not include all sources, so this cannot be compiled again. But
+        // whoever edits a shader may have removed an import together with its file.
         for (String stagePath : key.getStages().values()) {
-            try {
-                assetManager.loadAsset(new AssetKey<String>(SlangKey.getFile(stagePath)));
-            } catch (AssetNotFoundException ex) {
+            if (changed.contains(SlangKey.getFile(stagePath))) {
                 return false;
             }
         }
@@ -173,6 +179,28 @@ public final class SlangPrograms {
             logger.log(Level.WARNING, "Cannot use " + SlangBundle.getName(key), ex);
         }
         return null;
+    }
+
+    /**
+     * Tests whether programs can be compiled for a renderer. In contrast to
+     * {@link Caps#Slang}, this starts the compiler to find out, which can take a
+     * second the first time. It is for code that has no other shaders to use
+     * when loading a program fails. {@link Caps#Slang} is removed if the
+     * compiler cannot start.
+     *
+     * @param caps the capabilities of the renderer (not null, modified)
+     * @return true if programs can be compiled
+     */
+    public static boolean canCompile(Collection<Caps> caps) {
+        if (!caps.contains(Caps.Slang)) {
+            return false;
+        }
+        SlangCompiler compiler = SlangCompiler.getInstance();
+        if (compiler == null || !compiler.start()) {
+            caps.remove(Caps.Slang);
+            return false;
+        }
+        return true;
     }
 
     /**

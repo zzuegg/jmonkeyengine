@@ -45,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -90,24 +91,23 @@ public final class SlangSources {
      * the program depends on them.
      *
      * @param assetManager for reading the files (not null)
-     * @param acceptMissing true to accept that files are missing now
-     * @return the name of a file that has changed, or null if there is none
+     * @param changed receives the names of files with another content, and of
+     *     new files that the compiler looked for (not null)
+     * @param missing receives the names of files that are missing now (not null)
      */
-    String findChange(AssetManager assetManager, boolean acceptMissing) {
-        String result = null;
+    void compare(AssetManager assetManager, Collection<String> changed, Collection<String> missing) {
         for (Map.Entry<String, byte[]> entry : digests.entrySet()) {
-            boolean isSame;
             try {
                 byte[] content = read(assetManager, entry.getKey());
-                isSame = Arrays.equals(digest(content), entry.getValue());
+                if (!Arrays.equals(digest(content), entry.getValue())) {
+                    changed.add(entry.getKey());
+                }
             } catch (AssetNotFoundException ex) {
-                isSame = acceptMissing || entry.getValue().length == 0;
-            }
-            if (!isSame && result == null) {
-                result = entry.getKey();
+                if (entry.getValue().length != 0) {
+                    missing.add(entry.getKey());
+                }
             }
         }
-        return result;
     }
 
     void write(DataOutput out) throws IOException {

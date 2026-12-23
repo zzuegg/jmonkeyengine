@@ -105,7 +105,8 @@ public class LwjglSlangCompiler implements SlangCompiler {
         return isSupported;
     }
 
-    private void start() {
+    @Override
+    public synchronized boolean start() {
         if (library == null && isSupported) {
             try {
                 SpirvReader.checkLibrary();
@@ -116,6 +117,7 @@ public class LwjglSlangCompiler implements SlangCompiler {
                         + " Materials use their GLSL shaders.", ex);
             }
         }
+        return library != null;
     }
 
     /**
@@ -132,8 +134,7 @@ public class LwjglSlangCompiler implements SlangCompiler {
 
     @Override
     public synchronized SlangProgram compile(AssetManager assetManager, SlangKey key) {
-        start();
-        if (library == null) {
+        if (!start()) {
             throw new SlangProgramMissingException("The Slang compiler cannot run on this computer,"
                     + " and this program is not precompiled: " + SlangVariants.format(key));
         }
