@@ -132,6 +132,8 @@ public abstract class RenderTechnique implements Savable {
     }
 
     private boolean enabled = true;
+    /** Whether it takes part in the current frame. */
+    boolean running;
     FrameGraph graph;
     /** The graph this was removed from, until that graph has cleaned it up. */
     FrameGraph cleanupOwner;
@@ -232,7 +234,8 @@ public abstract class RenderTechnique implements Savable {
 
     /**
      * Turns this technique on or off. While it is off, the graph behaves as if its
-     * slot was empty.
+     * slot was empty. Changes that are made while a frame is rendered count from the
+     * next one on.
      *
      * @param enabled true to turn on, false to turn off
      */

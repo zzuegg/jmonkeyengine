@@ -5,6 +5,7 @@ MaterialDef Opaque Scene {
         Texture2D Texture
         Texture2D Depth
         Matrix4 ClipToView
+        Float MaxDistance
     }
 
     Technique {

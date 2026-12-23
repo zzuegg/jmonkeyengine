@@ -33,6 +33,7 @@ package com.jme3.renderer.framegraph.technique;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParam;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Caps;
@@ -44,8 +45,10 @@ import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.GeometryList;
+import com.jme3.scene.Geometry;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
+import com.jme3.util.SafeArrayList;
 import java.util.EnumSet;
 
 /**
@@ -66,7 +69,7 @@ public final class OpaqueScene {
     public static final String USE_PARAM = "UseOpaqueColorMap";
 
     private Material material;
-    private boolean precise;
+    private Format distanceFormat;
     private final Vector3f info = new Vector3f();
     private FrameTexture color;
     private FrameTexture depth;
@@ -79,8 +82,17 @@ public final class OpaqueScene {
      */
     public static boolean isNeeded(GeometryList objects) {
         for (int i = 0; i < objects.size(); i++) {
-            MatParam param = objects.get(i).getMaterial().getParam(USE_PARAM);
-            if (param != null && Boolean.TRUE.equals(param.getValue())) {
+            Geometry object = objects.get(i);
+            MatParam param = object.getMaterial().getParam(USE_PARAM);
+            boolean needed = param != null && Boolean.TRUE.equals(param.getValue());
+            SafeArrayList<MatParamOverride> overrides = object.getWorldMatParamOverrides();
+            for (int j = 0; j < overrides.size(); j++) {
+                MatParamOverride override = overrides.get(j);
+                if (override.isEnabled() && override.getName().equals(USE_PARAM)) {
+                    needed = Boolean.TRUE.equals(override.getValue());
+                }
+            }
+            if (needed) {
                 return true;
             }
         }
@@ -107,8 +119,10 @@ public final class OpaqueScene {
      * @param renderer the renderer (not null)
      */
     public void initialize(AssetManager assetManager, Renderer renderer) {
-        precise = renderer.getCaps().contains(Caps.FloatColorBufferR);
+        boolean precise = renderer.getCaps().contains(Caps.FloatColorBufferR);
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/OpaqueScene.j3md");
+        distanceFormat = precise ? Format.R32F : Format.R16F;
+        material.setFloat("MaxDistance", precise ? 1e30f : 60000f);
     }
 
     /**
@@ -129,7 +143,7 @@ public final class OpaqueScene {
         color = builder.createTexture("OpaqueColor",
                 TextureDesc.fixed(Format.RGBA16F, width, height).withMipMaps(true));
         depth = builder.createTexture("OpaqueDepth",
-                TextureDesc.fixed(precise ? Format.R32F : Format.R16F, width, height).withLinearFilter(false));
+                TextureDesc.fixed(distanceFormat, width, height).withLinearFilter(false));
         builder.addPass("Opaque scene").write(color).write(depth)
                 .fullscreen(material)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))

@@ -41,6 +41,8 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Renders the transparent and then the translucent bucket over the scene, sorted
@@ -48,17 +50,23 @@ import com.jme3.renderer.queue.RenderQueue.Bucket;
  * rendered after them, like in the default pipeline. The default for {@link RenderSlots#TRANSPARENCY}.
  * <p>
  * Materials in these buckets can show the scene behind them, see {@link OpaqueScene}. In
- * the translucent bucket that does not work together with scene processors.
+ * the translucent bucket that does not work together with scene processors. While such a
+ * material is visible, the scene goes through a texture. So without other effects in the
+ * graph, multisampling of the output has no effect then; use
+ * {@link RenderSlots#ANTI_ALIASING} instead.
  */
 public class ForwardTransparency extends RenderTechnique {
 
-    /** For how many frames the copy of the scene is still made after its last use. */
-    private static final int KEEP_FRAMES = 300;
+    /**
+     * For how many frames the copy of the scene is still made after its last use, so that
+     * the graph doesn't change all the time.
+     */
+    private static final int KEEP_FRAMES = 60;
 
     private final OpaqueScene opaqueScene = new OpaqueScene();
+    /** For how many frames each view port still needs the copy. */
+    private final Map<ViewPort, Integer> views = new WeakHashMap<>();
     private boolean opaqueSceneSupported;
-    /** Greater than 0 while the graph contains the copy of the scene. */
-    private int keepOpaqueScene;
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
@@ -74,21 +82,22 @@ public class ForwardTransparency extends RenderTechnique {
             return;
         }
         RenderQueue queue = viewPort.getQueue();
-        boolean before = keepOpaqueScene > 0;
+        int before = views.getOrDefault(viewPort, 0);
+        int now = Math.max(0, before - 1);
         if (OpaqueScene.isNeeded(queue.getList(Bucket.Transparent))
                 || viewPort.getProcessors().isEmpty() && OpaqueScene.isNeeded(queue.getList(Bucket.Translucent))) {
-            keepOpaqueScene = KEEP_FRAMES;
-        } else if (before) {
-            keepOpaqueScene--;
+            now = KEEP_FRAMES;
         }
-        if (before != keepOpaqueScene > 0) {
+        views.put(viewPort, now);
+        if (before > 0 != now > 0) {
             invalidate();
         }
     }
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        if (keepOpaqueScene > 0) {
+        boolean copy = views.getOrDefault(builder.getViewPort(), 0) > 0;
+        if (copy) {
             opaqueScene.build(builder);
         }
         FramePass pass = builder.addPass("Transparent")
@@ -102,7 +111,7 @@ public class ForwardTransparency extends RenderTechnique {
                         context.renderQueue(Bucket.Translucent);
                     }
                 });
-        if (keepOpaqueScene > 0) {
+        if (copy) {
             opaqueScene.bind(pass);
         }
     }

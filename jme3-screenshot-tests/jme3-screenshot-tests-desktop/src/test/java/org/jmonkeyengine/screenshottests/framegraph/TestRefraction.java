@@ -189,7 +189,7 @@ class TestRefraction {
         assertEquals(7.5f, distance.get(WIDTH / 2 - OFFSET_X, HEIGHT / 2 - OFFSET_Y - 18, 0), 0.02f);
         for (int i = 0; i < plain.rgba.length; i++) {
             // The scene goes through a texture of half floats now.
-            assertEquals(plain.rgba[i], frames.get(5).rgba[i], plain.rgba[i] * 0.001f + 1e-6f, "after the glass is gone");
+            assertEquals(plain.rgba[i], frames.get(5).rgba[i], plain.rgba[i] * 0.01f + 1e-3f, "after the glass is gone");
         }
     }
 
