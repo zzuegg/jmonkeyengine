@@ -12,7 +12,9 @@ import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.ProgressBar;
 import com.jme3.ui.widget.Slider;
+import com.jme3.ui.widget.Switch;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import monkeykart.race.Ability;
@@ -27,6 +29,8 @@ public final class Menus extends BaseAppState {
     private static final float PAGE_HEIGHT = 720f;
     /** A button that was held to drive must not press one in the results. */
     private static final float SAFE_TIME = 0.6f;
+    static final float LARGE_TEXT = 1.25f;
+    private static final String CUP = "Mango Cup";
     private static final String[] LEVELS = {"Easy", "Medium", "Hard"};
     private static final float[] SKILLS = {0.25f, 0.6f, 0.95f};
 
@@ -45,9 +49,14 @@ public final class Menus extends BaseAppState {
     private Driver driver;
     private String track;
     private int level;
+    /** The cup that is being driven, or null. */
+    private Cup cup;
+    private int cupLevel;
     /** What the results show, which is only rebuilt when this changes. */
     private String shownResults;
     private UiElement resultLines;
+    /** Whether the points of the cup have taken the place of the results. */
+    private boolean inStandings;
 
     private AudioNode move;
     private AudioNode select;
@@ -69,6 +78,7 @@ public final class Menus extends BaseAppState {
         ui.getContext().addStyleSheet("Interface/Styles/Kart.jss");
         driver = records.driver();
         track = tracks.get(0);
+        applyHelp();
         level = (int) records.number("level", 0f, 2f, 1f);
         if (app.getAudioRenderer() != null) {
             move = sound("Sounds/MenuMove.ogg");
@@ -83,6 +93,13 @@ public final class Menus extends BaseAppState {
         } else {
             showTitleSoon();
         }
+    }
+
+    /** Takes over the settings that help people who see or react differently. */
+    private void applyHelp() {
+        ui.getContext().setHighContrast(records.isOn("contrast"));
+        ui.getContext().setTextScale(records.isOn("large") ? LARGE_TEXT : 1f);
+        ui.getContext().setReducedMotion(records.isOn("calm"));
     }
 
     private AudioNode sound(String name) {
@@ -111,6 +128,8 @@ public final class Menus extends BaseAppState {
 
     @Override
     protected void cleanup(Application app) {
+        // Also when the window was closed while a page with settings was open.
+        records.save();
         close();
         if (music != null) {
             music.stop();
@@ -156,7 +175,7 @@ public final class Menus extends BaseAppState {
             backdrop.update(tpf);
         }
         if (race != null && race.isInitialized()) {
-            if (race.isDone() && resultLines == null) {
+            if (race.isDone() && resultLines == null && !inStandings) {
                 showResults();
             } else if (resultLines != null) {
                 fillResults();
@@ -271,6 +290,7 @@ public final class Menus extends BaseAppState {
     // ------------------------------------------------------------------ title
 
     private void showTitleSoon() {
+        cup = null;
         loading(() -> {
             leaveRace();
             // The old race is only gone in the next frame.
@@ -291,14 +311,20 @@ public final class Menus extends BaseAppState {
 
     private void showTitle() {
         backdrop.showRace();
-        Button go = button("Race", () -> chooseDriver(RaceSetup.Mode.RACE));
+        Button go = button(CUP, () -> chooseDriver(RaceSetup.Mode.CUP));
         go.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(go,
+                button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
                 button("Options", () -> showOptions(this::showTitle)),
                 button("Quit", () -> getApplication().stop()));
         UiElement logo = new UiElement().add(label("Canopy", "logo"), label("Kart", "logo", "second"));
-        open(page("title-page").add(logo, choices), null, go);
+        UiElement page = page("title-page").add(logo, choices);
+        if (records.isOn("large")) {
+            // The name of the game needs no help, but the choices need its place.
+            page.addClass("large");
+        }
+        open(page, null, go);
     }
 
     private void showOptions(Runnable back) {
@@ -320,8 +346,20 @@ public final class Menus extends BaseAppState {
         UiElement content = panel().add(label("Options", "heading"),
                 new UiElement().addClass("setting").add(label("Music"), musicVolume),
                 new UiElement().addClass("setting").add(label("Sounds"), effectVolume),
+                help("High contrast", "contrast"), help("Large texts", "large"), help("Less motion", "calm"),
                 button("Back", done));
         open(page("shade").add(content), done, musicVolume);
+    }
+
+    private Switch help(String text, String setting) {
+        Switch help = new Switch(text, records.isOn(setting));
+        help.onChange(on -> {
+            records.setOn(setting, on);
+            applyHelp();
+            play(select);
+        });
+        help.on(EventType.FOCUS, event -> play(move));
+        return help;
     }
 
     // ---------------------------------------------------------------- choices
@@ -332,7 +370,7 @@ public final class Menus extends BaseAppState {
         Label name = label("", "heading");
         Label ability = label("", "ability");
         Label words = label("", "wrap");
-        words.css("width: 340px; height: 74px");
+        words.css("width: 340sp; height: 74sp");
         ProgressBar speed = new ProgressBar(0f);
         ProgressBar acceleration = new ProgressBar(0f);
         ProgressBar handling = new ProgressBar(0f);
@@ -355,7 +393,11 @@ public final class Menus extends BaseAppState {
         };
         Runnable next = () -> {
             records.setDriver(driver);
-            chooseTrack();
+            if (mode == RaceSetup.Mode.CUP) {
+                chooseLevel();
+            } else {
+                chooseTrack();
+            }
         };
         for (Driver each : Driver.values()) {
             UiElement portrait = new UiElement().addClass("portrait");
@@ -414,10 +456,78 @@ public final class Menus extends BaseAppState {
         }
     }
 
+    /** @return the buttons for how good the rivals are */
+    private UiElement levels(Runnable changed) {
+        UiElement levels = new UiElement().addClass("segments");
+        List<Button> buttons = new ArrayList<>();
+        for (int i = 0; i < LEVELS.length; i++) {
+            int number = i;
+            Button button = button(LEVELS[i], () -> {
+                level = number;
+                records.setNumber("level", level);
+                for (int k = 0; k < LEVELS.length; k++) {
+                    buttons.get(k).setState("checked", k == level);
+                }
+                changed.run();
+            });
+            button.setState("checked", i == level);
+            buttons.add(button);
+            levels.add(button);
+        }
+        return levels;
+    }
+
+    private static String placeText(int place) {
+        switch (place) {
+            case 1:
+                return "1st place";
+            case 2:
+                return "2nd place";
+            case 3:
+                return "3rd place";
+            default:
+                return place + "th place";
+        }
+    }
+
+    /** The page before a cup. */
+    private void chooseLevel() {
+        backdrop.showDriver(driver);
+        UiElement list = new UiElement().css("gap: 4px");
+        for (int i = 0; i < tracks.size(); i++) {
+            list.add(new UiElement().addClass("line").add(label(i + 1 + ".", "rank"),
+                    label(load(tracks.get(i)).definition().name, "name")));
+        }
+        Label best = new Label("");
+        Runnable look = () -> {
+            int place = records.cupPlace(CUP, level);
+            best.setText(place == 0 ? "not driven yet" : placeText(place));
+        };
+        look.run();
+        Runnable back = () -> chooseDriver(mode);
+        Button go = button("Go!", () -> {
+            records.save();
+            startCup();
+        });
+        go.addClass("primary");
+        Label words = label("Four races against the same seven rivals. The winner of a race gets 10 points, the last one 1.",
+                "wrap");
+        UiElement facts = panel().addClass("narrow").add(words, list,
+                new UiElement().addClass("record").add(label("Best result", "small"), best), levels(look),
+                row(button("Back", back), go));
+        open(page("choice").add(label(CUP, "heading"), facts.css("margin: 14px 0 0 0; align-self: start")), back, go);
+    }
+
+    private void startCup() {
+        cupLevel = level;
+        cup = new Cup(CUP, tracks, driver, SKILLS[level], System.nanoTime());
+        start(cup.nextRace(System.nanoTime()));
+    }
+
     private void chooseTrack() {
         backdrop.showDriver(driver);
         Label idea = label("", "wrap");
-        idea.css("width: 380px; height: 54px");
+        idea.css("width: 380sp; height: 54sp");
         Label name = label("", "heading");
         Label trial = new Label("");
         Label lap = new Label("");
@@ -458,22 +568,7 @@ public final class Menus extends BaseAppState {
                 new UiElement().addClass("record").add(label("Best trial", "small"), trial),
                 new UiElement().addClass("record").add(label("Best lap", "small"), lap));
         if (mode == RaceSetup.Mode.RACE) {
-            UiElement levels = new UiElement().addClass("segments");
-            List<Button> levelButtons = new ArrayList<>();
-            for (int i = 0; i < LEVELS.length; i++) {
-                int number = i;
-                Button button = button(LEVELS[i], () -> {
-                    level = number;
-                    records.setNumber("level", level);
-                    for (int k = 0; k < LEVELS.length; k++) {
-                        levelButtons.get(k).setState("checked", k == level);
-                    }
-                });
-                button.setState("checked", i == level);
-                levelButtons.add(button);
-                levels.add(button);
-            }
-            facts.add(levels);
+            facts.add(levels(() -> { }));
         }
         Runnable back = () -> chooseDriver(mode);
         facts.add(row(button("Back", back), button("Go!", this::begin).addClass("primary")));
@@ -517,6 +612,7 @@ public final class Menus extends BaseAppState {
     private void leaveRace() {
         resultLines = null;
         shownResults = null;
+        inStandings = false;
         if (race != null) {
             getStateManager().detach(race);
             race = null;
@@ -532,14 +628,18 @@ public final class Menus extends BaseAppState {
     private void showPause() {
         Button go = button("Continue", this::resume);
         go.addClass("primary");
-        UiElement content = panel().add(label("Pause", "heading"), go, button("Start again", this::again),
-                button("Options", () -> showOptions(this::showPause)), button("Leave", this::showTitleSoon));
+        UiElement content = panel().add(label("Pause", "heading"), go);
+        if (cup == null) {
+            // In a cup every race counts.
+            content.add(button("Start again", this::again));
+        }
+        content.add(button("Options", () -> showOptions(this::showPause)), button(cup == null ? "Leave" : "Give up the cup", this::showTitleSoon));
         open(page("shade").add(content), this::resume, go);
     }
 
     private void showResults() {
         resultLines = new UiElement().css("gap: 3px");
-        Button again = button("Once more", this::again);
+        Button again = cup == null ? button("Once more", this::again) : button("Next", this::finishCupRace);
         again.addClass("primary");
         String title = "Results";
         if (race.setup().mode == RaceSetup.Mode.TIME_TRIAL) {
@@ -547,8 +647,11 @@ public final class Menus extends BaseAppState {
         } else if (race.player().finishPlace == 1) {
             title = "You won!";
         }
-        UiElement content = panel().add(label(title, "heading"), resultLines,
-                row(again, button("Menu", this::showTitleSoon)).css("margin: 10px 0 0 0"));
+        UiElement buttons = row(again).css("margin: 10px 0 0 0");
+        if (cup == null) {
+            buttons.add(button("Menu", this::showTitleSoon));
+        }
+        UiElement content = panel().add(label(title, "heading"), resultLines, buttons);
         open(page("shade").add(content), null, again);
         fillResults();
     }
@@ -574,17 +677,102 @@ public final class Menus extends BaseAppState {
             return;
         }
         for (Kart kart : race.race().standings()) {
+            String time = kart.finished ? RaceDisplay.formatTime(kart.finishTime) : "...";
             line(kart.rank + ".", race.view().driver(kart).label,
-                    kart.finished ? RaceDisplay.formatTime(kart.finishTime) : "...", kart == player);
+                    cup == null ? time : time + "   +" + Cup.pointsFor(kart.rank), kart == player);
         }
     }
 
+    /** Whoever is still driving gets the points for the present place. */
+    private void finishCupRace() {
+        List<Driver> order = new ArrayList<>();
+        for (Kart kart : race.race().standings()) {
+            order.add(race.view().driver(kart));
+        }
+        cup.finishRace(order);
+        showStandings();
+    }
+
+    /** The points of a cup after a race. */
+    private void showStandings() {
+        resultLines = new UiElement().css("gap: 3px");
+        shownResults = null;
+        List<Driver> standings = cup.standings();
+        for (int i = 0; i < standings.size(); i++) {
+            Driver each = standings.get(i);
+            line(i + 1 + ".", each.label, "+" + cup.lastPoints(each) + "   " + cup.points(each), each == cup.player());
+        }
+        Button next = cup.isOver() ? button("To the podium", this::showPodiumSoon)
+                : button("Next race", () -> start(cup.nextRace(System.nanoTime())));
+        next.addClass("primary");
+        UiElement content = panel().add(label("After race " + cup.racesDone() + " of " + cup.tracks.size(), "heading"),
+                resultLines);
+        if (!cup.isOver()) {
+            content.add(label("Next: " + load(cup.tracks.get(cup.racesDone())).definition().name, "small"));
+        }
+        content.add(row(next).css("margin: 10px 0 0 0"));
+        // Nothing fills these lines in later.
+        resultLines = null;
+        inStandings = true;
+        open(page("shade").add(content), null, next);
+    }
+
+    private void showPodiumSoon() {
+        Cup done = cup;
+        cup = null;
+        loading(() -> {
+            leaveRace();
+            work = () -> {
+                backdrop = new Backdrop(getApplication(), load(done.tracks.get(0)));
+                if (music != null) {
+                    music.play();
+                }
+                showPodium(done);
+            };
+            workDelay = 2;
+        });
+    }
+
+    private void showPodium(Cup done) {
+        List<Driver> standings = done.standings();
+        backdrop.showPodium(standings);
+        int place = done.playerPlace();
+        boolean isBest = records.offerCupPlace(done.name, cupLevel, place);
+        records.save();
+        UiElement lines = new UiElement().css("gap: 3px");
+        for (int i = 0; i < 3; i++) {
+            Driver each = standings.get(i);
+            lines.add(resultLine(i + 1 + ".", each.label, Integer.toString(done.points(each)), each == done.player()));
+        }
+        if (place > 3) {
+            lines.add(resultLine(place + ".", done.player().label, Integer.toString(done.points(done.player())), true));
+        }
+        Button again = button("Once more", () -> {
+            driver = done.player();
+            level = cupLevel;
+            startCup();
+        });
+        again.addClass("primary");
+        UiElement facts = panel().addClass("narrow").add(lines);
+        if (isBest) {
+            facts.add(label("Your best result on this level", "ability"));
+        }
+        facts.add(row(again, button("Menu", this::showTitle)).css("margin: 10px 0 0 0"));
+        String title = place == 1 ? "You won the " + done.name + "!" : placeText(place) + " in the " + done.name;
+        open(page("choice").add(label(title, "heading"), facts.css("margin: 14px 0 0 0; align-self: start")),
+                this::showTitle, again);
+    }
+
     private void line(String rank, String name, String time, boolean highlighted) {
+        resultLines.add(resultLine(rank, name, time, highlighted));
+    }
+
+    private static UiElement resultLine(String rank, String name, String time, boolean highlighted) {
         UiElement line = new UiElement().addClass("line").add(label(rank, "rank"), label(name, "name"), label(time));
         if (highlighted) {
             line.addClass("player");
         }
-        resultLines.add(line);
+        return line;
     }
 
     /** @return the race that is running, or null in the menus */
@@ -602,6 +790,17 @@ public final class Menus extends BaseAppState {
                 mode = RaceSetup.Mode.RACE;
                 chooseTrack();
                 break;
+            case "cup":
+                mode = RaceSetup.Mode.CUP;
+                chooseLevel();
+                break;
+            case "standings":
+                cup = captureCup();
+                showStandings();
+                break;
+            case "podium":
+                showPodium(captureCup());
+                break;
             case "options":
                 showOptions(this::showTitle);
                 break;
@@ -611,6 +810,17 @@ public final class Menus extends BaseAppState {
             default:
                 break;
         }
+    }
+
+    /** @return a cup after four races, for pictures */
+    private Cup captureCup() {
+        Cup made = new Cup(CUP, tracks, driver, 0.6f, 5L);
+        for (int i = 0; i < tracks.size(); i++) {
+            List<Driver> order = made.standings();
+            Collections.rotate(order.subList(0, 4), i);
+            made.finishRace(order);
+        }
+        return made;
     }
 
     /** @return whether nothing is loading */
