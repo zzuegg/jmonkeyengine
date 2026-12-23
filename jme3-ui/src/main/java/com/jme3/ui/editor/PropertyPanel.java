@@ -61,6 +61,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
@@ -141,6 +142,8 @@ public class PropertyPanel extends UiElement {
 
     /** Connects a widget, and remembers its changes if there is a history. */
     private <T, W extends ValueElement<T>> W bind(String name, W widget, Supplier<T> getter, Consumer<T> setter) {
+        // One key press or click chooses these. Others change step by step.
+        boolean atOnce = widget instanceof CheckBox || widget instanceof Dropdown;
         History h = history;
         if (h == null) {
             widget.bind(getter, setter);
@@ -149,7 +152,11 @@ public class PropertyPanel extends UiElement {
                 T before = getter.get();
                 setter.accept(value);
                 h.changed(name, widget, before, value, setter);
+                if (atOnce) {
+                    h.finish();
+                }
             });
+            widget.on(EventType.POINTER_CANCEL, e -> h.finish());
             widget.on(EventType.POINTER_UP, e -> h.finish());
             widget.on(EventType.BLUR, e -> h.finish());
         }
@@ -323,21 +330,33 @@ public class PropertyPanel extends UiElement {
                 continue;
             }
             if (value instanceof Float) {
-                number(words(name), () -> material.<Float>getParamValue(name),
+                number(words(name), this.<Float>param(material, name)::get,
                         v -> material.setFloat(name, (float) v)).setStep(0.01);
             } else if (value instanceof Boolean) {
-                flag(words(name), () -> material.<Boolean>getParamValue(name), v -> material.setBoolean(name, v));
+                flag(words(name), param(material, name), v -> material.setBoolean(name, v));
             } else if (value instanceof Integer) {
-                number(words(name), () -> material.<Integer>getParamValue(name),
+                number(words(name), this.<Integer>param(material, name)::get,
                         v -> material.setInt(name, (int) v)).setDecimals(0).setStep(0.2);
             } else if (value instanceof ColorRGBA) {
-                color(words(name), () -> material.<ColorRGBA>getParamValue(name), v -> material.setColor(name, v));
+                color(words(name), param(material, name), v -> material.setColor(name, v));
             } else if (type == VarType.Vector3) {
-                vector(words(name), 0.01, () -> material.<Vector3f>getParamValue(name),
+                vector(words(name), 0.01, param(material, name),
                         v -> material.setVector3(name, v));
             }
         }
         return this;
+    }
+
+    /** Reads a parameter. The last value stays while the parameter is cleared. */
+    private <T> Supplier<T> param(Material material, String name) {
+        AtomicReference<T> last = new AtomicReference<>(material.getParamValue(name));
+        return () -> {
+            T now = material.getParamValue(name);
+            if (now != null) {
+                last.set(now);
+            }
+            return last.get();
+        };
     }
 
     /**

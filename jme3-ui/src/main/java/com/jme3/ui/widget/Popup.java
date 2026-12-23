@@ -65,6 +65,7 @@ public class Popup extends UiElement implements UiRoot.Updating {
     private float pointX;
     private float pointY;
     private Spatial focusBefore;
+    private UiInput input;
     private Vector2f lastAnchor = new Vector2f();
 
     /**
@@ -84,21 +85,21 @@ public class Popup extends UiElement implements UiRoot.Updating {
      */
     public void open(UiElement anchor, Side side) {
         close();
-        this.anchor = anchor;
-        this.side = side;
         UiRoot root = anchor.getRoot();
         if (root == null) {
             throw new IllegalStateException("The anchor " + anchor + " is not in a panel");
         }
-        UiInput input = root.getContext().getInput();
+        this.anchor = anchor;
+        this.side = side;
+        input = root.getContext().getInput();
         focusBefore = input.getFocus();
         root.add(this);
         root.addUpdating(this);
         if (isDismissable()) {
             input.addOverlay(this, anchor, this::close);
+            anchor.setState("open", true);
         }
         setState("open", true);
-        anchor.setState("open", true);
     }
 
     /**
@@ -144,11 +145,11 @@ public class Popup extends UiElement implements UiRoot.Updating {
         if (anchor == null) {
             return;
         }
-        UiInput input = anchor.getRoot() == null ? getRoot().getContext().getInput()
-                : anchor.getRoot().getContext().getInput();
         boolean hadFocus = input.getFocus() != null && isAround(input.getFocus());
         input.removeOverlay(this);
-        anchor.setState("open", false);
+        if (isDismissable()) {
+            anchor.setState("open", false);
+        }
         setState("open", false);
         anchor = null;
         removeFromParent();
@@ -159,6 +160,13 @@ public class Popup extends UiElement implements UiRoot.Updating {
         for (Runnable listener : new ArrayList<>(closeListeners)) {
             listener.run();
         }
+    }
+
+    @Override
+    protected void onDetached() {
+        // The whole screen can be taken away while a popup is open.
+        close();
+        super.onDetached();
     }
 
     private boolean isAround(Spatial s) {

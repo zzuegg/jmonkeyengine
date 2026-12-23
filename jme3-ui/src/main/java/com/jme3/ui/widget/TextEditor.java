@@ -71,6 +71,7 @@ final class TextEditor extends UiElement {
     private final TextInput host;
     private final boolean multiline;
     private final UiElement caretElement = new UiElement("caret");
+    private int pageLines = 10;
     private final List<State> undo = new ArrayList<>();
     private final List<State> redo = new ArrayList<>();
     private String text = "";
@@ -109,6 +110,11 @@ final class TextEditor extends UiElement {
             anchor = Math.min(anchor, text.length());
             textChanged();
         }
+    }
+
+    /** Sets how many lines the page keys move. */
+    void setPageLines(int lines) {
+        pageLines = Math.max(1, lines);
     }
 
     void setPassword(boolean password) {
@@ -374,6 +380,13 @@ final class TextEditor extends UiElement {
                     return;
                 }
                 moveLines(e.getKeyCode() == KeyInput.KEY_UP ? -1 : 1, shift);
+                break;
+            case KeyInput.KEY_PGUP:
+            case KeyInput.KEY_PGDN:
+                if (!multiline) {
+                    return;
+                }
+                moveLines(e.getKeyCode() == KeyInput.KEY_PGUP ? -pageLines : pageLines, shift);
                 break;
             case KeyInput.KEY_HOME:
                 setCaret(e.isCommand() ? 0 : t.getLineStart(t.getCaretLine(caret)), shift);

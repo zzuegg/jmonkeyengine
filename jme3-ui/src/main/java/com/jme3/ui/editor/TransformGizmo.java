@@ -131,6 +131,7 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
         on(EventType.DRAG_START, this::start);
         on(EventType.DRAG, this::drag);
         on(EventType.DRAG_END, e -> end());
+        on(EventType.POINTER_CANCEL, e -> cancel());
         // A click on a handle must not select what is behind it.
         onClick(PointerEvent::consume);
     }
@@ -468,11 +469,30 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
             }
         }
         seen = 0;
-        if (history != null) {
-            Spatial changed = target;
-            history.changed(mode == Mode.MOVE ? "move" : mode == Mode.ROTATE ? "rotation" : "scale", this,
-                    startLocal.clone(), target.getLocalTransform().clone(), t -> changed.setLocalTransform(t.clone()));
+        changed();
+    }
+
+    /** Puts the target back to where the drag began. */
+    private void cancel() {
+        if (active != NONE) {
+            apply(startLocal);
+            end();
         }
+    }
+
+    /** Remembers that the target has changed since the drag began. */
+    private void changed() {
+        if (history != null) {
+            Spatial moved = target;
+            history.changed(mode == Mode.MOVE ? "move" : mode == Mode.ROTATE ? "rotation" : "scale", this,
+                    startLocal.clone(), target.getLocalTransform().clone(), t -> moved.setLocalTransform(t.clone()));
+        }
+    }
+
+    private void apply(Transform next) {
+        target.setLocalTransform(next.clone());
+        seen = 0;
+        changed();
     }
 
     private void move(Vector3f offset, boolean snap) {

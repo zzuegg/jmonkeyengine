@@ -88,6 +88,13 @@ public final class Selector {
             return true;
         }
 
+        private void collectStates(Set<String> target) {
+            target.addAll(states);
+            if (nthStep >= 0) {
+                target.add("nth-child");
+            }
+        }
+
         private static boolean inState(Styleable e, String state) {
             switch (state) {
                 case "first-child":
@@ -205,9 +212,9 @@ public final class Selector {
     void collectStates(Set<String> own, Set<String> outer) {
         for (int i = 0; i < compounds.size(); i++) {
             Set<String> target = i == compounds.size() - 1 ? own : outer;
-            target.addAll(compounds.get(i).states);
+            compounds.get(i).collectStates(target);
             for (Compound c : compounds.get(i).not) {
-                target.addAll(c.states);
+                c.collectStates(target);
             }
         }
     }

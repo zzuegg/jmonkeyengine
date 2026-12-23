@@ -48,7 +48,15 @@ public class TextArea extends TextInput {
      */
     public TextArea(String text) {
         super("text-area", text, true);
-        pane = new ScrollPane(getEditor());
+        pane = new ScrollPane(getEditor()) {
+            @Override
+            protected void onScrolled() {
+                float line = getEditor().getCaretBox()[3];
+                if (line > 0) {
+                    getEditor().setPageLines((int) (getViewHeight() / line) - 1);
+                }
+            }
+        };
         fill(getPlaceholderLabel());
         UiElement stack = new UiElement("text-view").css("flex: 1");
         stack.add(pane.css("flex: 1"), getPlaceholderLabel());

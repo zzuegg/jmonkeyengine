@@ -235,6 +235,14 @@ public class UiElement extends Node implements Styleable {
     }
 
     @Override
+    public void detachAllChildren() {
+        // An element that goes can take others along, such as a menu of its own.
+        while (!children.isEmpty()) {
+            detachChildAt(children.size() - 1);
+        }
+    }
+
+    @Override
     public void swapChildren(int index1, int index2) {
         super.swapChildren(index1, index2);
         childrenChanged();
@@ -244,7 +252,12 @@ public class UiElement extends Node implements Styleable {
      * Makes this the last child of its parent, which is drawn over the others.
      */
     public void toFront() {
-        if (parent != null) {
+        UiElement p = getParentElement();
+        if (p != null && p.getChild(p.getQuantity() - 1) != this) {
+            p.children.remove(this);
+            p.children.add(this);
+            p.childrenChanged();
+        } else if (p == null && parent != null) {
             for (int i = parent.getChildIndex(this); i + 1 < parent.getQuantity(); i++) {
                 parent.swapChildren(i, i + 1);
             }
@@ -254,9 +267,12 @@ public class UiElement extends Node implements Styleable {
     private void childrenChanged() {
         elements = null;
         flow = null;
-        // States such as :last-child can change for the siblings.
-        for (UiElement e : getElements()) {
-            e.requestStyle(true);
+        if (root != null && root.getContext().isPositionStyled(false)) {
+            // States such as :last-child can change for the siblings.
+            boolean deep = root.getContext().isPositionStyled(true);
+            for (UiElement e : getElements()) {
+                e.requestStyle(deep);
+            }
         }
         requestLayout();
     }
@@ -449,6 +465,11 @@ public class UiElement extends Node implements Styleable {
      */
     public <T> T getStyle(StyleProperty<T> property) {
         return style.get(property);
+    }
+
+    /** Tells whether the element is surely not displayed. New styles can still show it. */
+    boolean isKnownHidden() {
+        return !styleDirty && !isDisplayed();
     }
 
     boolean isDisplayed() {

@@ -62,7 +62,8 @@ public class ProgressBar extends UiElement implements UiRoot.Updating {
     }
 
     private static float clamp(float v) {
-        return Math.max(0, Math.min(1, v));
+        // Something like "health 0 of 0" is not a number.
+        return Float.isNaN(v) ? 0 : Math.max(0, Math.min(1, v));
     }
 
     /**

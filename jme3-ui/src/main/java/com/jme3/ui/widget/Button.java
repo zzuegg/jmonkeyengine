@@ -71,7 +71,24 @@ public class Button extends UiElement {
         this(action.getText());
         this.action = action;
         getInteraction().setAction(action);
-        action.addListener(follower);
+    }
+
+    @Override
+    protected void onAttached() {
+        super.onAttached();
+        // An action often lives longer than its buttons, and must not keep them.
+        if (action != null) {
+            action.addListener(follower);
+            followAction();
+        }
+    }
+
+    @Override
+    protected void onDetached() {
+        if (action != null) {
+            action.removeListener(follower);
+        }
+        super.onDetached();
     }
 
     private void followAction() {

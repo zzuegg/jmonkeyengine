@@ -260,7 +260,7 @@ public class UiInputTest {
             logEvents(e, List.of(EventType.CLICK));
         }
         update();
-        input.setModal(dialog);
+        input.addModal(dialog, null);
         clickAt(50, 25);
         clickAt(50, 125);
         clickAt(50, 75);

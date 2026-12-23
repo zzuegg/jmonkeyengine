@@ -45,8 +45,10 @@ import com.jme3.ui.style.Styles;
 import com.jme3.ui.widget.Label;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -181,6 +183,18 @@ public class NodeGraph extends UiElement {
             set(Styles.POSITION, Styles.Position.ABSOLUTE);
             moveTo(x, y);
             add(new UiElement("node-title").add(new Label(title)), ports);
+            on(EventType.POINTER_DOWN, e -> inGraph(g -> g.pressNode(this, e)));
+            on(EventType.DRAG_START, e -> inGraph(g -> g.startNodes(e)));
+            on(EventType.DRAG, e -> inGraph(g -> g.moveNodes(e)));
+            on(EventType.DRAG_END, e -> inGraph(g -> g.endNodes(true)));
+            on(EventType.POINTER_CANCEL, e -> inGraph(g -> g.endNodes(false)));
+        }
+
+        /** The listeners stay when the box is taken out and put back, for example by undo. */
+        private void inGraph(Consumer<NodeGraph> task) {
+            if (graph != null) {
+                task.accept(graph);
+            }
         }
 
         /**
@@ -222,10 +236,28 @@ public class NodeGraph extends UiElement {
             UiElement row = new UiElement("port").addClass(output ? "output" : "input");
             row.add(port.socket, new Label(name));
             ports.add(row);
-            if (graph != null) {
-                graph.prepare(port);
-            }
+            prepare(port, row);
             return port;
+        }
+
+        private void prepare(Port port, UiElement row) {
+            UiElement socket = port.socket;
+            socket.on(EventType.DRAG_START, e -> inGraph(g -> g.startWire(port, e)));
+            socket.on(EventType.DRAG, e -> inGraph(g -> g.dragWire(e)));
+            socket.on(EventType.DRAG_END, e -> inGraph(NodeGraph::endWire));
+            socket.on(EventType.POINTER_CANCEL, e -> inGraph(NodeGraph::endWire));
+            row.on(EventType.DRAG_OVER, e -> inGraph(g -> {
+                if (g.wireTo(port, e) != null) {
+                    e.consume();
+                }
+            }));
+            row.on(EventType.DROP, e -> inGraph(g -> {
+                Port other = g.wireTo(port, e);
+                if (other != null) {
+                    e.consume();
+                    g.connect(other.output ? other : port, other.output ? port : other);
+                }
+            }));
         }
 
         /**
@@ -277,6 +309,9 @@ public class NodeGraph extends UiElement {
     private float panX;
     private float panY;
     private float zoom = 1;
+    /** Where a drag of boxes began, and where they were. */
+    private final Map<GraphNode, Vector2f> placesBefore = new LinkedHashMap<>();
+    private Vector2f grabbed;
     private Port wireFrom;
     private Vector2f wireEnd;
     private Vector2f boxStart;
@@ -309,6 +344,7 @@ public class NodeGraph extends UiElement {
         on(EventType.DRAG_START, this::startDrag);
         on(EventType.DRAG, this::drag);
         on(EventType.DRAG_END, e -> endDrag());
+        on(EventType.POINTER_CANCEL, e -> endDrag());
         onClick(e -> {
             if (e.getTarget() == this) {
                 select(null, false);
@@ -326,37 +362,57 @@ public class NodeGraph extends UiElement {
      * @return this graph
      */
     public NodeGraph add(GraphNode node) {
+        if (node.graph != null) {
+            node.graph.remove(node);
+        }
         node.graph = this;
         nodes.add(node);
         canvas.add(node);
-        for (Port port : node.portList) {
-            prepare(port);
-        }
-        node.on(EventType.POINTER_DOWN, e -> {
-            if (e.getButton() == PointerEvent.PRIMARY && !selection.contains(node)) {
-                select(node, e.isHeld(KeyEvent.SHIFT) || e.isHeld(KeyEvent.CTRL));
-            }
-        });
-        Vector2f last = new Vector2f();
-        node.on(EventType.DRAG_START, e -> {
-            if (e.getButton() == PointerEvent.PRIMARY) {
-                e.consume();
-                last.set(toGraph(e.getPoint(this)));
-            }
-        });
-        node.on(EventType.DRAG, e -> {
-            if (e.getButton() == PointerEvent.PRIMARY) {
-                e.consume();
-                Vector2f p = toGraph(e.getPoint(this));
-                for (GraphNode n : selection) {
-                    n.moveTo(n.placeX + p.x - last.x, n.placeY + p.y - last.y);
-                }
-                last.set(p);
-                wireLayer.requestPaint();
-            }
-        });
-        node.on(EventType.DRAG_END, e -> changed());
         return this;
+    }
+
+    private void pressNode(GraphNode node, PointerEvent e) {
+        if (e.getButton() == PointerEvent.PRIMARY && !selection.contains(node)) {
+            select(node, e.isHeld(KeyEvent.SHIFT) || e.isHeld(KeyEvent.CTRL));
+        }
+    }
+
+    private void startNodes(PointerEvent e) {
+        if (e.getButton() == PointerEvent.PRIMARY) {
+            e.consume();
+            grabbed = toGraph(e.getPoint(this));
+            placesBefore.clear();
+            for (GraphNode n : selection) {
+                placesBefore.put(n, n.getPlace());
+            }
+        }
+    }
+
+    private void moveNodes(PointerEvent e) {
+        if (grabbed != null) {
+            e.consume();
+            Vector2f p = toGraph(e.getPoint(this));
+            for (Map.Entry<GraphNode, Vector2f> before : placesBefore.entrySet()) {
+                before.getKey().moveTo(before.getValue().x + p.x - grabbed.x, before.getValue().y + p.y - grabbed.y);
+            }
+            wireLayer.requestPaint();
+        }
+    }
+
+    private void endNodes(boolean keep) {
+        if (grabbed == null) {
+            return;
+        }
+        grabbed = null;
+        for (Map.Entry<GraphNode, Vector2f> before : placesBefore.entrySet()) {
+            if (!keep) {
+                before.getKey().moveTo(before.getValue().x, before.getValue().y);
+            }
+        }
+        wireLayer.requestPaint();
+        if (keep) {
+            changed();
+        }
     }
 
     /**
@@ -368,6 +424,7 @@ public class NodeGraph extends UiElement {
         if (nodes.remove(node)) {
             wires.removeIf(wire -> wire.from.node == node || wire.to.node == node);
             selection.remove(node);
+            placesBefore.remove(node);
             node.graph = null;
             node.removeFromParent();
             changed();
@@ -560,49 +617,43 @@ public class NodeGraph extends UiElement {
 
     // --------------------------------------------------------------- pointer
 
-    private void prepare(Port port) {
-        UiElement socket = port.socket;
-        socket.on(EventType.DRAG_START, e -> {
-            if (e.getButton() != PointerEvent.PRIMARY) {
-                return;
-            }
-            e.consume();
-            wireFrom = port;
-            if (!port.output) {
-                // Dragging away from an input takes the wire that is there.
-                for (Wire wire : new ArrayList<>(wires)) {
-                    if (wire.to == port) {
-                        wireFrom = wire.from;
-                        disconnect(wire);
-                    }
+    private void startWire(Port port, PointerEvent e) {
+        if (e.getButton() != PointerEvent.PRIMARY) {
+            return;
+        }
+        e.consume();
+        wireFrom = port;
+        if (!port.output) {
+            // Dragging away from an input takes the wire that is there.
+            for (Wire wire : new ArrayList<>(wires)) {
+                if (wire.to == port) {
+                    wireFrom = wire.from;
+                    disconnect(wire);
                 }
             }
-            e.setDragData(wireFrom);
-        });
-        socket.on(EventType.DRAG, e -> {
-            if (wireFrom != null) {
-                e.consume();
-                wireEnd = toGraph(e.getPoint(this));
-                wireLayer.requestPaint();
-            }
-        });
-        socket.on(EventType.DRAG_END, e -> {
-            wireFrom = null;
-            wireEnd = null;
-            wireLayer.requestPaint();
-        });
-        UiElement row = socket.getParentElement();
-        row.on(EventType.DRAG_OVER, e -> {
-            Port other = e.getDragData() instanceof Port ? (Port) e.getDragData() : null;
-            if (other != null && fits(other.output ? other : port, other.output ? port : other)) {
-                e.consume();
-            }
-        });
-        row.on(EventType.DROP, e -> {
-            Port other = (Port) e.getDragData();
+        }
+        e.setDragData(wireFrom);
+    }
+
+    private void dragWire(PointerEvent e) {
+        if (wireFrom != null) {
             e.consume();
-            connect(other.output ? other : port, other.output ? port : other);
-        });
+            wireEnd = toGraph(e.getPoint(this));
+            wireLayer.requestPaint();
+        }
+    }
+
+    private void endWire() {
+        wireFrom = null;
+        wireEnd = null;
+        wireLayer.requestPaint();
+    }
+
+    /** Returns the dragged end of a wire if it can go to a port. */
+    private Port wireTo(Port port, PointerEvent e) {
+        Port other = e.getDragData() instanceof Port ? (Port) e.getDragData() : null;
+        return other != null && other.node.graph == this && fits(other.output ? other : port,
+                other.output ? port : other) ? other : null;
     }
 
     private void startDrag(PointerEvent e) {

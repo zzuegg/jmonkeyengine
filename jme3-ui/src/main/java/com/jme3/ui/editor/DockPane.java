@@ -218,6 +218,7 @@ public class DockPane extends UiElement {
                 e.setDragData(tab);
             });
             tab.getButton().on(EventType.DRAG_END, e -> preview.setShown(false));
+            tab.getButton().on(EventType.POINTER_CANCEL, e -> preview.setShown(false));
         }
     }
 
@@ -334,6 +335,9 @@ public class DockPane extends UiElement {
             sb.append("tabs ").append(group.getTabs().indexOf(group.getSelected())).append(" (");
             for (Tab tab : group.getTabs()) {
                 sb.append('"').append(tab.getTitle().replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+                if (tab.isClosable()) {
+                    sb.append('*');
+                }
             }
             sb.append(')');
         }
@@ -421,9 +425,11 @@ public class DockPane extends UiElement {
             Tab chosen = null;
             for (int i = 0; at < text.length() && text.charAt(at) == '"'; i++) {
                 String title = title();
+                boolean closable = at < text.length() && text.charAt(at) == '*';
+                at += closable ? 1 : 0;
                 UiElement panel = panels.apply(title);
                 if (panel != null) {
-                    tabs.add(new Tab(title, panel));
+                    tabs.add(closable ? new Tab(title, panel).closable() : new Tab(title, panel));
                     chosen = i == selected ? tabs.get(tabs.size() - 1) : chosen;
                 }
             }

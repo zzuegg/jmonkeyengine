@@ -49,6 +49,12 @@ public final class EventType<E> {
     public static final EventType<PointerEvent> POINTER_DOWN = new EventType<>("pointer down");
     /** A button went up. The target of the press gets this, wherever the pointer is. */
     public static final EventType<PointerEvent> POINTER_UP = new EventType<>("pointer up");
+    /**
+     * The target does not hold the pointer any more, although the button did
+     * not go up: it was disabled or taken out of the scene, or the user pressed
+     * escape during a drag. No other event of the press follows.
+     */
+    public static final EventType<PointerEvent> POINTER_CANCEL = new EventType<>("pointer cancel");
     /** A press and a release on the same target, or a trigger by keyboard or gamepad. */
     public static final EventType<PointerEvent> CLICK = new EventType<>("click");
     /** A press and a release with the secondary button. */

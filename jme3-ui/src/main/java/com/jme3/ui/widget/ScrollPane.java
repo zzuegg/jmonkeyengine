@@ -60,6 +60,8 @@ public class ScrollPane extends UiElement implements UiRoot.Updating {
     private float targetY;
     private float glideX;
     private float glideY;
+    private boolean following;
+    private boolean atEnd = true;
 
     /** Gives the content the room that it needs. */
     private final class ViewLayout implements UiLayout {
@@ -121,6 +123,24 @@ public class ScrollPane extends UiElement implements UiRoot.Updating {
         this.horizontal = horizontal;
         requestLayout();
         return this;
+    }
+
+    /**
+     * Keeps the end in view while the content grows, for logs and chats. It
+     * stops when the user scrolls up, and goes on when they are back at the end.
+     *
+     * @param following true to follow the end
+     * @return this pane
+     */
+    public ScrollPane setFollowingEnd(boolean following) {
+        this.following = following;
+        requestLayout();
+        return this;
+    }
+
+    /** Tells the pane about new content before the next layout, so that it can scroll there. */
+    void setContentHeight(float height) {
+        contentSize.y = Math.max(height, getViewHeight());
     }
 
     private void wheel(PointerEvent e) {
@@ -204,6 +224,7 @@ public class ScrollPane extends UiElement implements UiRoot.Updating {
     public void scrollTo(float left, float top) {
         targetX = Math.max(0, Math.min(left, getMaxScroll(false)));
         targetY = Math.max(0, Math.min(top, getMaxScroll(true)));
+        atEnd = targetY >= getMaxScroll(true) - 1;
         if (getRoot() != null) {
             getRoot().addUpdating(this);
         }
@@ -228,6 +249,7 @@ public class ScrollPane extends UiElement implements UiRoot.Updating {
     public void jumpTo(float left, float top) {
         targetX = Math.max(0, Math.min(left, getMaxScroll(false)));
         targetY = Math.max(0, Math.min(top, getMaxScroll(true)));
+        atEnd = targetY >= getMaxScroll(true) - 1;
         glideX = targetX;
         glideY = targetY;
         move(targetX, targetY);
@@ -296,6 +318,11 @@ public class ScrollPane extends UiElement implements UiRoot.Updating {
         float thickY = needY ? size.x : 0;
         across.arrange(left, top + contentHeight - thickX, contentWidth - thickY, thickX);
         down.arrange(left + contentWidth - thickY, top, thickY, contentHeight - thickX);
+        if (following && atEnd && targetY < getMaxScroll(true)) {
+            targetY = getMaxScroll(true);
+            glideY = targetY;
+            view.setScroll(view.getScrollX(), targetY);
+        }
         targetX = Math.min(targetX, getMaxScroll(false));
         targetY = Math.min(targetY, getMaxScroll(true));
         glideX = Math.min(glideX, getMaxScroll(false));

@@ -32,20 +32,14 @@
 package com.jme3.ui.chart;
 
 import com.jme3.app.Application;
-import com.jme3.profile.AppProfiler;
-import com.jme3.profile.AppStep;
-import com.jme3.profile.SpStep;
-import com.jme3.profile.VpStep;
 import com.jme3.renderer.Statistics;
-import com.jme3.renderer.ViewPort;
-import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.widget.Label;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * Shows live how long frames take and what takes the time. Attach it to any
@@ -55,10 +49,6 @@ import java.util.Locale;
  */
 public class PerformancePanel extends UiElement implements UiRoot.Updating {
 
-    private static final int GAME = 0;
-    private static final int SCENE = 1;
-    private static final int RENDERING = 2;
-    private static final int REST = 3;
     private static final float REFRESH = 0.25f;
 
     private final Application app;
@@ -71,77 +61,11 @@ public class PerformancePanel extends UiElement implements UiRoot.Updating {
     private final Label objects = new Label("");
     private final Label triangles = new Label("");
     private final Label memory = new Label("");
-    private final Meter meter = new Meter();
+    private final Consumer<long[]> recorder = this::record;
+    private FrameTimes times;
     private int frame;
+    private boolean complete;
     private float sinceRefresh = REFRESH;
-    private AppProfiler before;
-    private boolean countedBefore;
-
-    /** Adds up the time of each part of a frame. */
-    private final class Meter implements AppProfiler {
-        private final long[] nanos = new long[4];
-        private int part = REST;
-        private long last;
-
-        @Override
-        public void appStep(AppStep step) {
-            if (before != null) {
-                before.appStep(step);
-            }
-            long now = System.nanoTime();
-            if (last != 0) {
-                nanos[part] += now - last;
-            }
-            last = now;
-            switch (step) {
-                case BeginFrame:
-                    record(nanos);
-                    Arrays.fill(nanos, 0);
-                    part = REST;
-                    break;
-                case QueuedTasks:
-                case ProcessInput:
-                case ProcessAudio:
-                case StateManagerUpdate:
-                    part = GAME;
-                    break;
-                case SpatialUpdate:
-                    part = SCENE;
-                    break;
-                case StateManagerRender:
-                case RenderFrame:
-                case RenderPreviewViewPorts:
-                case RenderMainViewPorts:
-                case RenderPostViewPorts:
-                    part = RENDERING;
-                    break;
-                default:
-                    part = REST;
-                    break;
-            }
-        }
-
-        @Override
-        public void appSubStep(String... additionalInfo) {
-            if (before != null) {
-                before.appSubStep(additionalInfo);
-            }
-        }
-
-        @Override
-        public void vpStep(VpStep step, ViewPort vp, Bucket bucket) {
-            if (before != null) {
-                before.vpStep(step, vp, bucket);
-            }
-        }
-
-        @Override
-        public void spStep(SpStep step, String... additionalInfo) {
-            if (before != null) {
-                before.spStep(step, additionalInfo);
-            }
-        }
-    }
 
     /**
      * Creates a panel that shows the last 240 frames.
@@ -194,38 +118,29 @@ public class PerformancePanel extends UiElement implements UiRoot.Updating {
     }
 
     private void record(long[] nanos) {
-        // The first frame is not complete.
-        if (frame++ > 0) {
+        // The first frame was not measured from its beginning.
+        if (complete) {
+            frame++;
             for (int i = 0; i < parts.length; i++) {
                 parts[i].add(frame, nanos[i] / 1e6f);
             }
             chart.getXAxis().setRange(frame - frames + 1, frame);
         }
+        complete = true;
     }
 
     @Override
     protected void onAttached() {
         super.onAttached();
-        before = app.getAppProfiler();
-        meter.last = 0;
-        app.setAppProfiler(meter);
-        if (app.getRenderer() != null) {
-            countedBefore = app.getRenderer().getStatistics().isEnabled();
-            app.getRenderer().getStatistics().setEnabled(true);
-        }
+        complete = false;
+        times = FrameTimes.start(app, recorder);
         getRoot().addUpdating(this);
     }
 
     @Override
     protected void onDetached() {
-        // Another profiler that was set since then stays.
-        if (app.getAppProfiler() == meter) {
-            app.setAppProfiler(before);
-        }
-        before = null;
-        if (app.getRenderer() != null) {
-            app.getRenderer().getStatistics().setEnabled(countedBefore);
-        }
+        times.stop(recorder);
+        times = null;
         super.onDetached();
     }
 

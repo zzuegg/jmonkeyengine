@@ -39,6 +39,7 @@ import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.event.UiAction;
+import java.util.function.Function;
 
 /**
  * A list of actions that opens on demand, with menus inside of menus. Style
@@ -46,6 +47,36 @@ import com.jme3.ui.event.UiAction;
  * text of a shortcut has the class "shortcut".
  */
 public class Menu extends Popup {
+
+    /** Follows an action while it is shown. */
+    private static final class ActionText extends Label {
+        private final UiAction action;
+        private final Function<UiAction, String> text;
+        private final Runnable follower = this::follow;
+
+        ActionText(UiAction action, Function<UiAction, String> text) {
+            super(text.apply(action));
+            this.action = action;
+            this.text = text;
+        }
+
+        private void follow() {
+            setText(text.apply(action));
+        }
+
+        @Override
+        protected void onAttached() {
+            super.onAttached();
+            action.addListener(follower);
+            follow();
+        }
+
+        @Override
+        protected void onDetached() {
+            action.removeListener(follower);
+            super.onDetached();
+        }
+    }
 
     private Menu parentMenu;
     private Menu openChild;
@@ -65,16 +96,15 @@ public class Menu extends Popup {
      * @return this menu
      */
     public Menu add(UiAction action) {
-        Label text = new Label(action.getText());
+        Label text = new ActionText(action, UiAction::getText);
         UiElement mark = new UiElement("mark");
         if (action.isCheckable()) {
             mark.add(new Icon("check"));
         }
         UiElement item = item(mark, text);
         if (action.getShortcut() != null) {
-            Label keys = new Label(action.getShortcut().toString());
-            keys.addClass("shortcut");
-            item.add(keys);
+            item.add(new ActionText(action, a -> a.getShortcut() == null ? "" : a.getShortcut().toString())
+                    .addClass("shortcut"));
         }
         item.on(EventType.POINTER_ENTER, e -> closeChild());
         item.onClick(e -> closeAll());

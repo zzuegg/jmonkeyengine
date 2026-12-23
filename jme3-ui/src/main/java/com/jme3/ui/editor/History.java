@@ -44,12 +44,14 @@ public final class History {
 
     private static final class Step {
         private final String name;
-        private final Object source;
+        private Object source;
+        private final Object before;
         private final Runnable undo;
         private Runnable redo;
 
-        private Step(String name, Object source, Runnable undo, Runnable redo) {
+        private Step(String name, Object source, Object before, Runnable undo, Runnable redo) {
             this.name = name;
+            this.before = before;
             this.source = source;
             this.undo = undo;
             this.redo = redo;
@@ -93,7 +95,7 @@ public final class History {
      */
     public void run(String name, Runnable redo, Runnable undo) {
         redo.run();
-        add(name, null, undo, redo);
+        add(name, null, null, undo, redo);
         finish();
     }
 
@@ -111,10 +113,16 @@ public final class History {
      */
     public <T> void changed(String name, Object source, T before, T after, Consumer<? super T> setter) {
         if (open && source != null && done == steps.size() && done > 0 && steps.get(done - 1).source == source) {
-            steps.get(done - 1).redo = () -> setter.accept(after);
+            if (Objects.equals(steps.get(done - 1).before, after)) {
+                // Back to where it was, so there is nothing to undo.
+                done--;
+                steps.remove(done);
+            } else {
+                steps.get(done - 1).redo = () -> setter.accept(after);
+            }
             changed();
         } else if (!Objects.equals(before, after)) {
-            add(name, source, () -> setter.accept(before), () -> setter.accept(after));
+            add(name, source, before, () -> setter.accept(before), () -> setter.accept(after));
         }
         open = true;
     }
@@ -124,9 +132,13 @@ public final class History {
      */
     public void finish() {
         open = false;
+        if (done > 0) {
+            // The widget can go away while the step stays.
+            steps.get(done - 1).source = null;
+        }
     }
 
-    private void add(String name, Object source, Runnable undo, Runnable redo) {
+    private void add(String name, Object source, Object before, Runnable undo, Runnable redo) {
         while (steps.size() > done) {
             steps.remove(steps.size() - 1);
         }
@@ -134,7 +146,7 @@ public final class History {
             // The saved state was undone and can't come back.
             saved = -1;
         }
-        steps.add(new Step(name, source, undo, redo));
+        steps.add(new Step(name, source, before, undo, redo));
         done++;
         if (steps.size() > limit) {
             steps.remove(0);

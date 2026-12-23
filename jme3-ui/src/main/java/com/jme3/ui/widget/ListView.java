@@ -40,8 +40,11 @@ import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -67,13 +70,39 @@ public class ListView<T> extends ScrollPane {
     private List<? extends T> items = List.of();
     private float rowHeight = 26;
     private boolean multiple;
-    private int lead = -1;
-    private int pivot = -1;
+    /** Where the arrow keys start, and where a range with the shift key does. */
+    private final Mark lead = new Mark();
+    private final Mark pivot = new Mark();
+    private T revealed;
 
     private static final class Row {
         private UiElement element;
         private int index = -1;
         private Object item;
+        private boolean stale;
+    }
+
+    /** An item, and where it was seen last, because finding it takes long in a large list. */
+    private final class Mark {
+        private T item;
+        private int index = -1;
+
+        void set(T newItem, int newIndex) {
+            item = newItem;
+            index = newIndex;
+        }
+
+        /** Returns the index of the item, or -1 if it is gone. */
+        int find() {
+            if (item == null) {
+                return -1;
+            }
+            int found = indexOf(item, index);
+            if (found >= 0) {
+                index = found;
+            }
+            return found;
+        }
     }
 
     /** Is as high as all rows together. */
@@ -138,7 +167,6 @@ public class ListView<T> extends ScrollPane {
      */
     public ListView<T> setItems(List<? extends T> items) {
         this.items = items;
-        lead = Math.min(lead, items.size() - 1);
         refresh();
         return this;
     }
@@ -157,10 +185,15 @@ public class ListView<T> extends ScrollPane {
      */
     public void refresh() {
         for (Row row : rows) {
-            row.index = -1;
-            row.item = null;
+            // It keeps its item, so that a drag or text in it goes on.
+            row.stale = true;
         }
+        setContentHeight(items.size() * rowHeight);
         getContent().requestLayout();
+    }
+
+    private int indexOf(Object item, int hint) {
+        return hint >= 0 && hint < items.size() && Objects.equals(items.get(hint), item) ? hint : items.indexOf(item);
     }
 
     /**
@@ -224,7 +257,12 @@ public class ListView<T> extends ScrollPane {
      */
     public List<T> getSelection() {
         List<T> result = new ArrayList<>();
-        if (!selected.isEmpty()) {
+        if (selected.size() == 1 && selected.contains(lead.item)) {
+            // The usual case must not depend on the length of the list.
+            if (lead.find() >= 0) {
+                result.add(items.get(lead.index));
+            }
+        } else if (!selected.isEmpty()) {
             for (T item : items) {
                 if (selected.contains(item)) {
                     result.add(item);
@@ -240,6 +278,11 @@ public class ListView<T> extends ScrollPane {
      * @param selection the items to select
      */
     public void setSelection(Collection<? extends T> selection) {
+        if (!selection.isEmpty() && !selection.contains(lead.item)) {
+            T first = selection.iterator().next();
+            lead.set(first, -1);
+            pivot.set(first, -1);
+        }
         select(selection, false);
     }
 
@@ -267,7 +310,12 @@ public class ListView<T> extends ScrollPane {
      * @param item the item
      */
     public void reveal(T item) {
-        int index = items.indexOf(item);
+        if (getViewHeight() <= 0) {
+            // Nothing is known about the room yet.
+            revealed = item;
+            return;
+        }
+        int index = item.equals(lead.item) ? lead.find() : items.indexOf(item);
         if (index >= 0) {
             reveal(getScroll(false), index * rowHeight, 0, rowHeight);
         }
@@ -288,6 +336,13 @@ public class ListView<T> extends ScrollPane {
 
     @Override
     protected void onScrolled() {
+        if (revealed != null && getViewHeight() > 0) {
+            int index = items.indexOf(revealed);
+            revealed = null;
+            if (index * rowHeight + rowHeight > getViewHeight()) {
+                jumpTo(getScroll(false), index * rowHeight + rowHeight - getViewHeight());
+            }
+        }
         placeRows();
     }
 
@@ -301,27 +356,44 @@ public class ListView<T> extends ScrollPane {
             rows.add(row);
             getContent().add(row.element);
         }
-        // An item keeps its row while it scrolls, so its animations go on.
-        int size = rows.size();
+        // An item keeps its row while it scrolls or moves in the list, so that
+        // animations, drags and typed text stay with it.
         List<Row> free = new ArrayList<>();
         Row[] byIndex = new Row[needed];
         for (Row row : rows) {
-            if (row.index >= first && row.index <= last && row.item == items.get(row.index)) {
+            if (row.index >= first && row.index <= last && Objects.equals(row.item, items.get(row.index))) {
                 byIndex[row.index - first] = row;
             } else {
                 free.add(row);
             }
         }
+        Map<Object, Row> moved = new HashMap<>();
+        for (Row row : free) {
+            if (row.stale && row.index >= 0) {
+                moved.put(row.item, row);
+            }
+        }
+        for (int i = 0; i < needed && !moved.isEmpty(); i++) {
+            Row row = byIndex[i] == null ? moved.remove(items.get(first + i)) : null;
+            if (row != null) {
+                byIndex[i] = row;
+                free.remove(row);
+            }
+        }
         for (int i = 0; i < needed; i++) {
             if (byIndex[i] == null) {
                 byIndex[i] = free.remove(free.size() - 1);
+                byIndex[i].stale = true;
+            }
+            if (byIndex[i].stale) {
                 show(byIndex[i], first + i);
             }
         }
         for (Row row : free) {
-            if (row.index >= 0 || row.element.isShown() && size > 0) {
-                row.index = -1;
-                row.item = null;
+            row.stale = false;
+            row.index = -1;
+            row.item = null;
+            if (row.element.isShown()) {
                 row.element.setShown(false);
             }
         }
@@ -337,31 +409,38 @@ public class ListView<T> extends ScrollPane {
         Row row = new Row();
         row.element = new UiElement("list-row").add(rowMaker.get());
         row.element.on(EventType.POINTER_DOWN, e -> {
-            // The press selects, because a drag may follow.
-            if (row.index >= 0 && !(selected.contains(row.item) && e.getButton() == PointerEvent.PRIMARY
-                    && e.getModifiers() == 0)) {
-                choose(row.index, e.getModifiers());
+            // The press selects, because a drag may follow. One on a selected item
+            // keeps the others, because the drag or a menu is for all of them.
+            if (row.index >= 0 && !(selected.contains(row.item) && (e.getModifiers() == 0
+                    || e.getButton() != PointerEvent.PRIMARY))) {
+                choose(indexOf(row), e.getModifiers());
             }
         });
         row.element.onClick(e -> {
             e.consume();
-            if (row.index < 0) {
-                return;
-            }
-            if (e.getClickCount() == 2) {
-                open(row.index);
-            } else if (e.getModifiers() == 0) {
-                choose(row.index, 0);
+            int index = indexOf(row);
+            if (index >= 0 && e.getClickCount() == 2) {
+                open(items.get(index));
+            } else if (index >= 0 && e.getModifiers() == 0) {
+                choose(index, 0);
             }
         });
         return row;
+    }
+
+    /** Finds the item of a row, which the program can have moved or taken out since it was placed. */
+    private int indexOf(Row row) {
+        return row.index < 0 ? -1 : indexOf(row.item, row.index);
     }
 
     private void show(Row row, int index) {
         T item = items.get(index);
         row.index = index;
         row.item = item;
-        row.element.setShown(true);
+        row.stale = false;
+        if (!row.element.isShown()) {
+            row.element.setShown(true);
+        }
         row.element.setState("selected", selected.contains(item));
         row.element.setState("odd", index % 2 != 0);
         binder.accept(row.element.getElements().get(0), item);
@@ -386,18 +465,21 @@ public class ListView<T> extends ScrollPane {
         return null;
     }
 
-    private void open(int index) {
-        T item = items.get(index);
+    private void open(T item) {
         for (Consumer<? super T> listener : new ArrayList<>(openListeners)) {
             listener.accept(item);
         }
     }
 
     private void choose(int index, int modifiers) {
+        if (index < 0) {
+            return;
+        }
         T item = items.get(index);
         Set<T> next = new HashSet<>();
-        if (multiple && (modifiers & KeyEvent.SHIFT) != 0 && pivot >= 0 && pivot < items.size()) {
-            for (int i = Math.min(index, pivot); i <= Math.max(index, pivot); i++) {
+        int start = multiple && (modifiers & KeyEvent.SHIFT) != 0 ? pivot.find() : -1;
+        if (start >= 0) {
+            for (int i = Math.min(index, start); i <= Math.max(index, start); i++) {
                 next.add(items.get(i));
             }
         } else {
@@ -409,19 +491,27 @@ public class ListView<T> extends ScrollPane {
             } else {
                 next.add(item);
             }
-            pivot = index;
+            pivot.set(item, index);
         }
-        lead = index;
+        lead.set(item, index);
         select(next, true);
     }
 
     /** Returns the item that the arrow keys start from, or null. */
     T getLead() {
-        return lead >= 0 && lead < items.size() ? items.get(lead) : null;
+        int index = lead.find();
+        return index < 0 ? null : items.get(index);
+    }
+
+    /** Selects an item as if the user had clicked it, and scrolls there. */
+    void goTo(int index, int modifiers) {
+        choose(index, modifiers);
+        reveal(getScroll(false), index * rowHeight, 0, rowHeight);
     }
 
     private void key(KeyEvent e) {
-        int to = lead;
+        // If the item is gone, its neighbors are still a good place to go on.
+        int to = lead.find() >= 0 ? lead.index : Math.min(lead.index, items.size() - 1);
         int page = Math.max(1, (int) (getViewHeight() / rowHeight) - 1);
         switch (e.getKeyCode()) {
             case KeyInput.KEY_UP:
@@ -452,7 +542,7 @@ public class ListView<T> extends ScrollPane {
             case KeyInput.KEY_NUMPADENTER:
                 if (getLead() != null) {
                     e.consume();
-                    open(lead);
+                    open(getLead());
                 }
                 return;
             default:
@@ -460,9 +550,7 @@ public class ListView<T> extends ScrollPane {
         }
         if (!items.isEmpty()) {
             e.consume();
-            to = Math.max(0, Math.min(items.size() - 1, to));
-            choose(to, e.getModifiers() & KeyEvent.SHIFT);
-            reveal(getScroll(false), to * rowHeight, 0, rowHeight);
+            goTo(Math.max(0, Math.min(items.size() - 1, to)), e.getModifiers() & KeyEvent.SHIFT);
         }
     }
 }

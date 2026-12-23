@@ -80,6 +80,18 @@ public class ColorField extends ValueElement<ColorRGBA> {
         setValue(color);
     }
 
+    /**
+     * Lets the user choose colors that are brighter than white, for lights and
+     * things that glow.
+     *
+     * @param bright true to show the intensity
+     * @return this widget
+     */
+    public ColorField setBright(boolean bright) {
+        picker.setBright(bright);
+        return this;
+    }
+
     @Override
     protected ColorRGBA accept(ColorRGBA next) {
         return next.clone();

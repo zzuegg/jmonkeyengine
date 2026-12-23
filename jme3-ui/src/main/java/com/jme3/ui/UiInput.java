@@ -134,13 +134,15 @@ public class UiInput {
     private Clipboard clipboard = new LocalClipboard();
     private List<Spatial> focusPath = new ArrayList<>();
     private final List<Layer> layers = new ArrayList<>();
-    private final List<UiAction> actions = new ArrayList<>();
+    private final List<ScopedAction> actions = new ArrayList<>();
+    private final List<Modal> modals = new ArrayList<>();
     private List<Spatial> hovered = new ArrayList<>();
     private Target over = new Target();
     private Layer captureLayer;
     private Spatial captured;
-    private Spatial modal;
     private int capturedButton = -1;
+    private int lostButton = -1;
+    private boolean capturedWorks;
     private Spatial dragSource;
     private Spatial dropTarget;
     private boolean dropAccepted;
@@ -177,13 +179,51 @@ public class UiInput {
         layers.removeIf(layer -> layer.scene == scene);
     }
 
+    /** An action whose shortcut works. */
+    private static final class ScopedAction {
+        private final UiAction action;
+        private final Spatial scope;
+
+        private ScopedAction(UiAction action, Spatial scope) {
+            this.action = action;
+            this.scope = scope;
+        }
+    }
+
+    /** Something that keeps all input to itself. */
+    private static final class Modal {
+        private final Spatial spatial;
+        private final Runnable dismiss;
+        private Spatial focusBefore;
+
+        private Modal(Spatial spatial, Runnable dismiss, Spatial focusBefore) {
+            this.spatial = spatial;
+            this.dismiss = dismiss;
+            this.focusBefore = focusBefore;
+        }
+    }
+
     /**
-     * Makes the shortcut of an action work.
+     * Makes the shortcut of an action work, except while a dialog blocks
+     * everything else. While the user types, only shortcuts with the control,
+     * alt or meta key and the function keys work.
      *
      * @param action the action
      */
     public void addAction(UiAction action) {
-        actions.add(action);
+        addAction(action, null);
+    }
+
+    /**
+     * Makes the shortcut of an action work as long as a part of the interface
+     * can be used, for example the actions of a dialog.
+     *
+     * @param action the action
+     * @param scope what the action belongs to; the shortcut waits while this is
+     *     not in a scene, or behind a dialog
+     */
+    public void addAction(UiAction action, Spatial scope) {
+        actions.add(new ScopedAction(action, scope));
     }
 
     /**
@@ -192,21 +232,51 @@ public class UiInput {
      * @param action the action
      */
     public void removeAction(UiAction action) {
-        actions.remove(action);
+        actions.removeIf(scoped -> scoped.action == action);
     }
 
     /**
      * Keeps all input inside of one spatial, for dialogs. Everything else acts
-     * as if it were covered.
+     * as if it were covered. If there are several, the last one gets the input.
+     * It ends with {@link #removeModal(Spatial)}, or when the spatial is taken
+     * out of the scene.
      *
-     * @param modal the only spatial that gets input, or null for all
+     * @param spatial the only spatial that gets input
+     * @param dismiss called when the user presses the escape key, or null to
+     *     ignore it
      */
-    public void setModal(Spatial modal) {
-        this.modal = modal;
-        if (modal != null && focus != null && !belongsTo(focus, modal)) {
+    public void addModal(Spatial spatial, Runnable dismiss) {
+        removeModal(spatial);
+        modals.add(new Modal(spatial, dismiss, focus));
+        if (focus != null && !belongsTo(focus, spatial)) {
             setFocus(null, false);
         }
         update(0);
+    }
+
+    /**
+     * Ends what {@link #addModal} started, and gives the keyboard back to what
+     * had it before.
+     *
+     * @param spatial the spatial that got all input
+     */
+    public void removeModal(Spatial spatial) {
+        for (int i = modals.size() - 1; i >= 0; i--) {
+            Modal ended = modals.get(i);
+            if (ended.spatial != spatial) {
+                continue;
+            }
+            modals.remove(i);
+            if (i < modals.size()) {
+                // One that was opened later still has the input.
+                Modal next = modals.get(i);
+                if (next.focusBefore == null || isInside(next.focusBefore, spatial)) {
+                    next.focusBefore = ended.focusBefore;
+                }
+            } else if (ended.focusBefore != null && isAttached(ended.focusBefore)) {
+                setFocus(ended.focusBefore, false);
+            }
+        }
     }
 
     /**
@@ -215,7 +285,15 @@ public class UiInput {
      * @return the spatial, or null if there is none
      */
     public Spatial getModal() {
-        return modal;
+        return modals.isEmpty() ? null : modals.get(modals.size() - 1).spatial;
+    }
+
+    private void dropDetachedModals() {
+        for (int i = modals.size() - 1; i >= 0; i--) {
+            if (i < modals.size() && !isAttached(modals.get(i).spatial)) {
+                removeModal(modals.get(i).spatial);
+            }
+        }
     }
 
     private static boolean isInside(Spatial s, Spatial ancestor) {
@@ -320,6 +398,17 @@ public class UiInput {
         return s == null ? "default" : ((UiElement) s).getStyle(Styles.CURSOR);
     }
 
+    /**
+     * Returns the place of the pointer in an element.
+     *
+     * @param element an element below the pointer, or one that holds it
+     * @return the distances from the left and the top, or null if the pointer is
+     *     not over the interface
+     */
+    public Vector2f getPointer(UiElement element) {
+        return over.ray == null ? null : event(element, -1, 0, 0).getPoint(element);
+    }
+
     /** Tells whether a spatial is still in one of the scenes. */
     private boolean isAttached(Spatial s) {
         for (Layer layer : layers) {
@@ -391,6 +480,7 @@ public class UiInput {
 
     private void find(CollisionResults results, Ray ray, boolean lastWins, Target target) {
         float distance = Float.NaN;
+        Spatial modal = getModal();
         for (CollisionResult result : results) {
             if (target.spatial != null && (!lastWins || result.getDistance() > distance + 1e-3f)) {
                 return;
@@ -602,10 +692,14 @@ public class UiInput {
             pointerMoved(x, y);
         }
         if (pressed) {
+            lostButton = -1;
             return press(button);
         }
         if (captured == null) {
-            return false;
+            // The press was used, so the game must not see a release on its own.
+            boolean lost = button == lostButton;
+            lostButton = -1;
+            return lost;
         }
         if (button == capturedButton) {
             release();
@@ -613,7 +707,47 @@ public class UiInput {
         return true;
     }
 
+    /**
+     * Ends a press or a drag without its effect, for example when the window
+     * loses the focus. What holds the pointer gets a {@link
+     * EventType#POINTER_CANCEL}.
+     */
+    public void cancelPointer() {
+        if (captured == null) {
+            return;
+        }
+        Spatial target = captured;
+        Spatial source = dragSource;
+        Spatial drop = dropTarget;
+        PointerEvent event = event(target, capturedButton, 0, 0);
+        PointerEvent sourceEvent = event(source, capturedButton, 0, 0);
+        lostButton = capturedButton;
+        captured = null;
+        dragSource = null;
+        dropTarget = null;
+        dropAccepted = false;
+        capturedButton = -1;
+        drag = null;
+        for (Spatial s : hovered) {
+            setState(s, "pressed", false);
+        }
+        if (drop != null) {
+            setState(drop, "drop", false);
+            send(EventType.DRAG_LEAVE, drop, event(drop, lostButton, 0, 0));
+        }
+        // Disabled elements have to hear this too, or they would stay as they are.
+        UiEvent.dispatch(EventType.POINTER_CANCEL, event);
+        if (source != null && !isInside(target, source)) {
+            UiEvent.dispatch(EventType.POINTER_CANCEL, sourceEvent);
+        }
+    }
+
+    private static boolean isDisabled(Spatial s) {
+        return s instanceof UiElement && !((UiElement) s).isEnabled();
+    }
+
     private boolean press(int button) {
+        dropDetachedModals();
         if (captured != null) {
             // Another button while one is down belongs to the same target.
             return true;
@@ -633,6 +767,7 @@ public class UiInput {
         clicks = again ? clicks + 1 : 1;
         captured = target;
         capturedButton = button;
+        capturedWorks = !isDisabled(target);
         captureLayer = layerOf(target);
         pressX = lastX;
         pressY = lastY;
@@ -660,6 +795,11 @@ public class UiInput {
     }
 
     private void release() {
+        if (isDisabled(captured)) {
+            cancelPointer();
+            lostButton = -1;
+            return;
+        }
         Spatial target = captured;
         Spatial source = dragSource;
         Spatial drop = dropAccepted ? dropTarget : null;
@@ -745,20 +885,53 @@ public class UiInput {
      */
     public void update(float tpf) {
         time += tpf;
-        if (captured != null && !isAttached(captured)) {
-            captured = null;
-            dragSource = null;
-            dropTarget = null;
-            capturedButton = -1;
-            drag = null;
+        dropDetachedModals();
+        if (captured != null && (!isAttached(captured) || isDisabled(captured) && capturedWorks)) {
+            cancelPointer();
         }
-        if (focus != null && (!isAttached(focus) || !isFocusable(focus))) {
+        if (focus != null && (!isAttached(focus) || !isFocusable(focus) || isHidden(focus))) {
             setFocus(null, false);
         }
         setOver(find(lastX, lastY));
     }
 
     // ------------------------------------------------------------- keyboard
+
+    private static boolean isHidden(Spatial s) {
+        for (Spatial p = s; p != null; p = p.getParent()) {
+            if (p instanceof UiElement && ((UiElement) p).isKnownHidden()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Tells whether a shortcut would keep the user from typing. */
+    private boolean isForTyping(int keyCode) {
+        Interaction interaction = focus == null ? null : Interaction.peek(focus);
+        return interaction != null && interaction.listensTo(EventType.TEXT)
+                && (modifiers & (KeyEvent.CTRL | KeyEvent.ALT | KeyEvent.META)) == 0
+                && !(keyCode >= KeyInput.KEY_F1 && keyCode <= KeyInput.KEY_F10)
+                && !(keyCode >= KeyInput.KEY_F11 && keyCode <= KeyInput.KEY_F15) && keyCode != KeyInput.KEY_ESCAPE;
+    }
+
+    private boolean runShortcut(KeyEvent event) {
+        if (isForTyping(event.getKeyCode())) {
+            return false;
+        }
+        Spatial modal = getModal();
+        for (int i = actions.size() - 1; i >= 0; i--) {
+            UiAction action = actions.get(i).action;
+            Spatial scope = actions.get(i).scope;
+            boolean reachable = scope == null ? modal == null
+                    : isAttached(scope) && (modal == null || belongsTo(scope, modal));
+            if (reachable && action.getShortcut() != null && action.getShortcut().matches(event)
+                    && (!event.isRepeating() || !action.isCheckable()) && action.run()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static boolean isFocusable(Spatial s) {
         Interaction interaction = Interaction.peek(s);
@@ -839,7 +1012,12 @@ public class UiInput {
      * @return true if the user interface used it
      */
     public boolean key(int keyCode, boolean pressed, boolean repeating) {
-        KeyEvent event = new KeyEvent(focus != null ? focus : modal, keyCode, modifiers, repeating);
+        if (pressed && keyCode == KeyInput.KEY_ESCAPE && dragSource != null) {
+            cancelPointer();
+            return true;
+        }
+        dropDetachedModals();
+        KeyEvent event = new KeyEvent(focus != null ? focus : getModal(), keyCode, modifiers, repeating);
         UiEvent.dispatch(pressed ? EventType.KEY_DOWN : EventType.KEY_UP, event);
         if (event.isConsumed() || !pressed) {
             return event.isConsumed();
@@ -848,12 +1026,13 @@ public class UiInput {
             overlays.get(overlays.size() - 1).dismiss.run();
             return true;
         }
-        for (int i = actions.size() - 1; i >= 0; i--) {
-            UiAction action = actions.get(i);
-            if (action.getShortcut() != null && action.getShortcut().matches(event)
-                    && (!repeating || !action.isCheckable()) && action.run()) {
-                return true;
-            }
+        if (runShortcut(event)) {
+            return true;
+        }
+        if (keyCode == KeyInput.KEY_ESCAPE && !repeating && !modals.isEmpty()
+                && modals.get(modals.size() - 1).dismiss != null) {
+            modals.get(modals.size() - 1).dismiss.run();
+            return true;
         }
         if (focus == null) {
             return false;
@@ -931,8 +1110,8 @@ public class UiInput {
         Overlay top = overlays.isEmpty() ? null : overlays.get(overlays.size() - 1);
         if (top != null && focus != null && isInside(focus, top.element)) {
             collectFocusable(top.element, all);
-        } else if (modal != null) {
-            collectFocusable(modal, all);
+        } else if (getModal() != null) {
+            collectFocusable(getModal(), all);
         } else if (focus != null) {
             collectFocusable(layerOf(focus).scene, all);
         } else {

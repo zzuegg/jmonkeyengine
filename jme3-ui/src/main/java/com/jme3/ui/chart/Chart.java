@@ -89,6 +89,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
     private int seenVersion = -1;
     private float zoomMin = Float.NaN;
     private float zoomMax = Float.NaN;
+    private float dataMin;
+    private float dataMax;
     private float panFrom;
 
     private final UiElement marks = new UiElement("chart-marks") {
@@ -274,8 +276,19 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     private void zoom(float from, float to) {
-        zoomMin = from;
-        zoomMax = to;
+        if (Float.isNaN(from) || !(dataMax > dataMin)) {
+            zoomMin = Float.NaN;
+            zoomMax = Float.NaN;
+        } else {
+            // Not so close that numbers can't tell the ends apart, and not so far
+            // that the data gets lost.
+            float all = dataMax - dataMin;
+            float closest = Math.max(all * 1e-4f, Math.max(Math.abs(dataMin), Math.abs(dataMax)) * 1e-5f);
+            float range = Math.max(Math.min(closest, all), Math.min(all * 4, to - from));
+            float middle = Math.max(dataMin, Math.min(dataMax, (from + to) * 0.5f));
+            zoomMin = middle - range * 0.5f;
+            zoomMax = middle + range * 0.5f;
+        }
         requestLayout();
     }
 
@@ -321,7 +334,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         tip.add(tipTitle);
         for (Series s : series) {
             int i = s.isShown() ? s.nearest(x) : -1;
-            if (i >= 0 && !Float.isNaN(s.getY(i)) && Math.abs(s.getX(i) - x) <= (xAxis.getMax() - xAxis.getMin()) * 0.05f) {
+            if (i >= 0 && Float.isFinite(s.getY(i)) && Math.abs(s.getX(i) - x) <= (xAxis.getMax() - xAxis.getMin()) * 0.05f) {
                 Label name = new Label(s.getName());
                 Label value = new Label(yAxis.valueText(s.getY(i)));
                 name.addClass("dim").css("flex: 1");
@@ -364,7 +377,13 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int v = version();
         if (v != seenVersion) {
             seenVersion = v;
-            requestLayout();
+            if (getWidth() > 0 && getHeight() > 0) {
+                // The size does not depend on the data, so the panel around it can stay.
+                arrangeInside(getContentLeft(), getContentTop(), getContentWidth(), getContentHeight());
+                requestPaint();
+            } else {
+                requestLayout();
+            }
             if (!Float.isNaN(hoverX)) {
                 updateTip();
             }
@@ -392,7 +411,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             boolean stack = isStackable(s);
             for (int i = 0; i < s.size(); i++) {
                 float y = s.getY(i);
-                if (Float.isNaN(y)) {
+                if (!Float.isFinite(y) || !Float.isFinite(s.getX(i))) {
                     continue;
                 }
                 minX = Math.min(minX, s.getX(i));
@@ -414,6 +433,8 @@ public class Chart extends UiElement implements UiRoot.Updating {
             minX -= 0.5f;
             maxX += 0.5f;
         }
+        dataMin = Float.isNaN(xAxis.getFixedMin()) ? minX : xAxis.getFixedMin();
+        dataMax = Float.isNaN(xAxis.getFixedMax()) ? maxX : xAxis.getFixedMax();
         if (!Float.isNaN(zoomMin)) {
             minX = zoomMin;
             maxX = zoomMax;
@@ -425,13 +446,16 @@ public class Chart extends UiElement implements UiRoot.Updating {
     /** The sum of the series below a stacked one, at one of its points. */
     private float stackBelow(Series s, int index) {
         float sum = 0;
+        // Bars below zero are stacked downwards.
+        boolean up = !(s.getY(index) < 0);
         for (Series other : series) {
             if (other == s) {
                 break;
             }
             if (isStackable(other) && other.getKind() == s.getKind() && index < other.size()) {
                 float y = other.getY(index);
-                sum += Float.isNaN(y) ? 0 : y;
+                boolean sameSide = s.getKind() != Series.Kind.BAR || y >= 0 == up;
+                sum += Float.isFinite(y) && sameSide ? y : 0;
             }
         }
         return sum;
@@ -557,7 +581,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             } else if (s.isShown() && s.getKind() == Series.Kind.POINT) {
                 Paint paint = Paint.color(colorOf(s));
                 for (int i = 0; i < s.size(); i++) {
-                    if (!Float.isNaN(s.getY(i))) {
+                    if (Float.isFinite(s.getY(i))) {
                         p.circle(toPlotX(s.getX(i)), toPlotY(s.getY(i)), 4, paint);
                     }
                 }
@@ -585,7 +609,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int i = from;
         while (i < to) {
             float y = s.getY(i);
-            if (Float.isNaN(y)) {
+            if (!Float.isFinite(y)) {
                 strip(p, s, points, below, n, area);
                 n = 0;
                 i++;
@@ -596,7 +620,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             int next = i + 1;
             if (dense) {
                 double bin = Math.floor(s.getX(i) / column);
-                while (next < to && Math.floor(s.getX(next) / column) == bin && !Float.isNaN(s.getY(next))) {
+                while (next < to && Math.floor(s.getX(next) / column) == bin && Float.isFinite(s.getY(next))) {
                     low = s.getY(next) < s.getY(low) ? next : low;
                     high = s.getY(next) > s.getY(high) ? next : high;
                     next++;
@@ -667,7 +691,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             Paint paint = Paint.color(colorOf(s));
             for (int i = 0; i < s.size(); i++) {
                 float value = s.getY(i);
-                if (Float.isNaN(value) || value == 0) {
+                if (!Float.isFinite(value) || value == 0) {
                     continue;
                 }
                 float base = stacked ? stackBelow(s, i) : 0;
@@ -716,7 +740,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         p.rect(Math.round(toPlotX(x)), 0, 1, plot.getHeight(), Paint.color(new ColorRGBA(ink.r, ink.g, ink.b, 0.35f)));
         for (Series s : series) {
             int i = s.isShown() && s.getKind() != Series.Kind.BAR ? s.nearest(x) : -1;
-            if (i >= 0 && s.getX(i) == x && !Float.isNaN(s.getY(i))) {
+            if (i >= 0 && s.getX(i) == x && Float.isFinite(s.getY(i))) {
                 float y = toPlotY(s.getY(i) + (isStackable(s) ? stackBelow(s, i) : 0));
                 p.circle(toPlotX(x), y, 6, getStyle(Styles.BACKGROUND).isVisible() ? getStyle(Styles.BACKGROUND)
                         : Paint.color(new ColorRGBA(0.1f, 0.11f, 0.14f, 1)));

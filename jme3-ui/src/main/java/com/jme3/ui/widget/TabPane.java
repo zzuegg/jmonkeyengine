@@ -96,6 +96,15 @@ public class TabPane extends UiElement {
         }
 
         /**
+         * Tells whether the user can close the page.
+         *
+         * @return true if the tab has a button for it
+         */
+        public boolean isClosable() {
+            return closable;
+        }
+
+        /**
          * Returns the text of the tab.
          *
          * @return the title

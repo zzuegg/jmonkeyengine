@@ -41,6 +41,7 @@ import com.jme3.ui.style.Length;
 import com.jme3.ui.style.Styles;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -89,6 +90,8 @@ public class TreeView<T> extends UiElement {
     private Function<? super T, String> icon;
     private final ListView<T> list;
     private final Map<T, Integer> depths = new IdentityHashMap<>();
+    /** What each visible item is in. The outermost ones are in null. */
+    private final Map<T, T> parents = new HashMap<>();
     private final Set<T> expanded = new HashSet<>();
     private final List<T> visible = new ArrayList<>();
     private List<T> roots = List.of();
@@ -100,6 +103,7 @@ public class TreeView<T> extends UiElement {
         private final Icon symbol = new Icon("file");
         private final Label label = new Label("");
         private T item;
+        private T pressed;
 
         Row() {
             super("tree-item");
@@ -113,10 +117,12 @@ public class TreeView<T> extends UiElement {
                 }
             });
             arrow.onClick(PointerEvent::consume);
+            // Selecting the item can scroll, and give this row another one.
+            on(EventType.POINTER_DOWN, e -> pressed = e.getButton() == PointerEvent.PRIMARY ? item : null);
             on(EventType.DRAG_START, e -> {
-                if (mover != null) {
+                if (mover != null && pressed != null) {
                     e.consume();
-                    e.setDragData(item);
+                    e.setDragData(pressed);
                 }
             });
             on(EventType.DRAG_OVER, e -> {
@@ -137,9 +143,8 @@ public class TreeView<T> extends UiElement {
 
         @SuppressWarnings("unchecked")
         private T dropped(PointerEvent e) {
-            // Only items of this tree have a depth.
             Object data = e.getDragData();
-            return mover != null && data != item && depths.containsKey(data) && !isInside(item, (T) data)
+            return mover != null && data != null && parents.containsKey(data) && !isInside(item, data)
                     && mover.canMove((T) data, item) ? (T) data : null;
         }
 
@@ -179,14 +184,14 @@ public class TreeView<T> extends UiElement {
         ((Row) row).show(item);
     }
 
-    private boolean isInside(T item, T ancestor) {
-        if (item == ancestor) {
-            return true;
-        }
-        for (T child : childrenOf.apply(ancestor)) {
-            if (isInside(item, child)) {
+    private boolean isInside(T item, Object ancestor) {
+        T at = item;
+        // The number of steps is limited in case equal items lie in each other.
+        for (int i = 0; at != null && i <= parents.size(); i++) {
+            if (at.equals(ancestor)) {
                 return true;
             }
+            at = parents.get(at);
         }
         return false;
     }
@@ -252,18 +257,20 @@ public class TreeView<T> extends UiElement {
     public final void refresh() {
         visible.clear();
         depths.clear();
+        parents.clear();
         for (T root : roots) {
-            collect(root, 0);
+            collect(root, null, 0);
         }
         list.setItems(visible);
     }
 
-    private void collect(T item, int depth) {
+    private void collect(T item, T parent, int depth) {
         visible.add(item);
         depths.put(item, depth);
+        parents.putIfAbsent(item, parent);
         if (expanded.contains(item)) {
             for (T child : childrenOf.apply(item)) {
-                collect(child, depth + 1);
+                collect(child, item, depth + 1);
             }
         }
     }
@@ -311,10 +318,7 @@ public class TreeView<T> extends UiElement {
             }
         }
         refresh();
-        if (getRoot() != null) {
-            getRoot().update(0);
-            list.reveal(item);
-        }
+        list.reveal(item);
     }
 
     private boolean expandTo(T from, T item) {
@@ -335,12 +339,21 @@ public class TreeView<T> extends UiElement {
         if (item == null) {
             return;
         }
+        boolean open = isExpanded(item) && !childrenOf.apply(item).isEmpty();
         if (e.getKeyCode() == KeyInput.KEY_RIGHT && !childrenOf.apply(item).isEmpty()) {
             e.consume();
-            setExpanded(item, true);
+            if (open) {
+                list.goTo(visible.indexOf(item) + 1, 0);
+            } else {
+                setExpanded(item, true);
+            }
         } else if (e.getKeyCode() == KeyInput.KEY_LEFT) {
             e.consume();
-            setExpanded(item, false);
+            if (open) {
+                setExpanded(item, false);
+            } else if (parents.get(item) != null) {
+                list.goTo(visible.indexOf(parents.get(item)), 0);
+            }
         }
     }
 

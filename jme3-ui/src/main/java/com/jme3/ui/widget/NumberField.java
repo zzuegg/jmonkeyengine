@@ -54,6 +54,7 @@ public class NumberField extends ValueElement<Double> {
     private boolean typing;
     private boolean dragging;
     private double dragValue;
+    private double dragStart;
 
     /**
      * Creates a number field.
@@ -73,15 +74,22 @@ public class NumberField extends ValueElement<Double> {
             startTyping();
         });
         on(EventType.DRAG_START, e -> {
+            if (e.getButton() != PointerEvent.PRIMARY) {
+                return;
+            }
             e.consume();
             dragging = !typing;
-            dragValue = getValue();
+            dragStart = getValue();
+            dragValue = dragStart;
             setState("dragging", dragging);
         });
         on(EventType.DRAG, this::drag);
-        on(EventType.DRAG_END, e -> {
-            dragging = false;
-            setState("dragging", false);
+        on(EventType.DRAG_END, e -> letGo());
+        on(EventType.POINTER_CANCEL, e -> {
+            if (dragging) {
+                letGo();
+                edit(dragStart);
+            }
         });
         on(EventType.KEY_DOWN, this::key);
         field.on(EventType.BLUR, e -> stopTyping(true));
@@ -148,9 +156,14 @@ public class NumberField extends ValueElement<Double> {
         return (modifiers & KeyEvent.SHIFT) != 0 ? 0.1 : (modifiers & KeyEvent.CTRL) != 0 ? 10 : 1;
     }
 
+    private void letGo() {
+        dragging = false;
+        setState("dragging", false);
+    }
+
     private void drag(PointerEvent e) {
-        e.consume();
         if (dragging) {
+            e.consume();
             // Collected apart from the value, so that rounding does not eat slow moves.
             dragValue += e.getDeltaX() * step * factor(e.getModifiers());
             dragValue = Math.max(min, Math.min(max, dragValue));
@@ -163,6 +176,7 @@ public class NumberField extends ValueElement<Double> {
             if (e.getKeyCode() == KeyInput.KEY_ESCAPE) {
                 e.consume();
                 stopTyping(false);
+                getRoot().getContext().getInput().setFocus(this, true);
             }
             return;
         }
@@ -194,7 +208,8 @@ public class NumberField extends ValueElement<Double> {
         typing = false;
         field.setShown(false);
         shown.setShown(true);
-        if (keep) {
+        // The number has more digits than the text, which must not get lost by looking at it.
+        if (keep && !field.getValue().equals(format(getValue()))) {
             try {
                 edit(Double.parseDouble(field.getValue().trim().replace(',', '.')));
             } catch (NumberFormatException ex) {

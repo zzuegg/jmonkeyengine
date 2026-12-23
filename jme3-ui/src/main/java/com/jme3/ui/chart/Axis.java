@@ -105,6 +105,14 @@ public final class Axis {
         return this;
     }
 
+    float getFixedMin() {
+        return fixedMin;
+    }
+
+    float getFixedMax() {
+        return fixedMax;
+    }
+
     boolean isShown() {
         return shown;
     }

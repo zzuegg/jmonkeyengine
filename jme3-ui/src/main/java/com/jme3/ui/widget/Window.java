@@ -32,7 +32,6 @@
 package com.jme3.ui.widget;
 
 import com.jme3.math.Vector2f;
-import com.jme3.scene.Spatial;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.UiRoot;
@@ -49,18 +48,36 @@ import java.util.List;
  */
 public class Window extends UiElement {
 
+    /** Covers what is behind a modal window, and goes when the window goes. */
+    private final class Shade extends UiElement implements UiRoot.Updating {
+        Shade() {
+            super("shade");
+        }
+
+        @Override
+        protected void onAttached() {
+            getRoot().addUpdating(this);
+        }
+
+        @Override
+        public void update(float tpf) {
+            if (Window.this.getRoot() == null) {
+                removeFromParent();
+            }
+        }
+    }
+
     private static final float MIN_WIDTH = 120;
     private static final float MIN_HEIGHT = 60;
 
     private final UiElement titleBar = new UiElement("window-title");
     private final UiElement content = new UiElement("window-content");
-    private final UiElement shade = new UiElement("shade");
+    private final UiElement shade = new Shade();
     private final Label title;
     private final List<Runnable> closeListeners = new ArrayList<>();
     private boolean placed;
-    private boolean modal;
-    private Spatial modalBefore;
-    private Spatial focusBefore;
+    private boolean closing;
+    private UiInput modalIn;
     private float left;
     private float top;
 
@@ -81,7 +98,7 @@ public class Window extends UiElement {
         on(EventType.POINTER_DOWN, e -> toFront());
         float[] grab = new float[2];
         titleBar.on(EventType.DRAG_START, e -> {
-            Vector2f p = e.getPoint(this);
+            Vector2f p = e.getButton() == PointerEvent.PRIMARY ? e.getPoint(this) : null;
             if (p != null) {
                 e.consume();
                 grab[0] = p.x;
@@ -89,13 +106,12 @@ public class Window extends UiElement {
             }
         });
         titleBar.on(EventType.DRAG, e -> {
-            Vector2f p = e.getPoint(getParentElement());
+            Vector2f p = e.getButton() == PointerEvent.PRIMARY ? e.getPoint(getParentElement()) : null;
             if (p != null) {
                 e.consume();
-                // A part of the title always stays where it can be reached.
-                float x = Math.max(40 - getWidth(), Math.min(p.x - grab[0], getParentElement().getWidth() - 40));
-                float y = Math.max(0, Math.min(p.y - grab[1], getParentElement().getHeight() - 24));
-                moveTo(x, y);
+                UiElement around = getParentElement();
+                moveTo(reachable(p.x - grab[0], 40 - getWidth(), around.getWidth() - 40),
+                        reachable(p.y - grab[1], 0, around.getHeight() - 24));
             }
         });
         addEdge("left: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize", -1, 0);
@@ -114,7 +130,7 @@ public class Window extends UiElement {
             fixed[0] = getX() + getWidth();
         });
         edge.on(EventType.DRAG, e -> {
-            Vector2f p = e.getPoint(getParentElement());
+            Vector2f p = e.getButton() == PointerEvent.PRIMARY ? e.getPoint(getParentElement()) : null;
             if (p == null) {
                 return;
             }
@@ -165,7 +181,8 @@ public class Window extends UiElement {
     }
 
     /**
-     * Opens the window and blocks everything else until it is closed.
+     * Opens the window and blocks everything else until it is closed. The
+     * escape key closes it.
      *
      * @param root the panel to open it in
      */
@@ -173,14 +190,11 @@ public class Window extends UiElement {
         if (getRoot() != null) {
             return;
         }
-        UiInput input = root.getContext().getInput();
-        modal = true;
-        modalBefore = input.getModal();
-        focusBefore = input.getFocus();
+        modalIn = root.getContext().getInput();
         shade.css("position: absolute; inset: 0; z-index: 900");
         set(Styles.Z_INDEX, 901f);
         root.add(shade, this);
-        input.setModal(this);
+        modalIn.addModal(this, this::close);
     }
 
     /**
@@ -205,20 +219,36 @@ public class Window extends UiElement {
         if (getRoot() == null) {
             return;
         }
-        UiInput input = getRoot().getContext().getInput();
-        shade.removeFromParent();
+        closing = true;
         removeFromParent();
-        if (modal) {
-            modal = false;
-            set(Styles.Z_INDEX, null);
-            input.setModal(modalBefore);
-            input.setFocus(focusBefore, false);
-            modalBefore = null;
-            focusBefore = null;
-        }
+        closing = false;
+        shade.removeFromParent();
+        tellClosed();
+    }
+
+    private void tellClosed() {
         for (Runnable listener : new ArrayList<>(closeListeners)) {
             listener.run();
         }
+    }
+
+    @Override
+    protected void onDetached() {
+        // The whole screen can be taken away while the window is open.
+        super.onDetached();
+        if (modalIn != null) {
+            UiInput input = modalIn;
+            modalIn = null;
+            set(Styles.Z_INDEX, null);
+            input.removeModal(this);
+        }
+        if (!closing) {
+            tellClosed();
+        }
+    }
+
+    private static float reachable(float at, float low, float high) {
+        return Math.max(low, Math.min(at, high));
     }
 
     /**
@@ -238,6 +268,7 @@ public class Window extends UiElement {
             left = Math.max(0, Math.round((areaWidth - size.x) * 0.5f));
             top = Math.max(0, Math.round((areaHeight - size.y) * 0.4f));
         }
-        return new Vector2f(left, top);
+        // A part of the title always stays where it can be reached.
+        return new Vector2f(reachable(left, 40 - size.x, areaWidth - 40), reachable(top, 0, areaHeight - 24));
     }
 }

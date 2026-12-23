@@ -87,6 +87,7 @@ public class SplitPane extends UiElement {
             }
         });
         divider.on(EventType.POINTER_UP, e -> divider.setState("dragging", false));
+        divider.on(EventType.POINTER_CANCEL, e -> divider.setState("dragging", false));
         divider.on(EventType.DRAG, PointerEvent::consume);
     }
 

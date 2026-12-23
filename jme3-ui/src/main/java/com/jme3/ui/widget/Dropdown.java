@@ -58,6 +58,7 @@ public class Dropdown<T> extends ValueElement<T> {
     private final ScrollPane pane = new ScrollPane();
     private final Function<? super T, String> text;
     private List<T> options = List.of();
+    private boolean pointed;
 
     /**
      * Creates a dropdown.
@@ -124,8 +125,17 @@ public class Dropdown<T> extends ValueElement<T> {
         for (T option : options) {
             UiElement e = new UiElement("option").add(new Label(text.apply(option)));
             e.getInteraction().setFocusable(true);
-            e.on(EventType.POINTER_ENTER, x -> input.setFocus(e, false));
-            e.on(EventType.FOCUS, x -> pane.reveal(0, e.getY(), 1, e.getHeight()));
+            e.on(EventType.POINTER_ENTER, x -> {
+                // What is below the pointer can be seen, and scrolling would fight the wheel.
+                pointed = true;
+                input.setFocus(e, false);
+                pointed = false;
+            });
+            e.on(EventType.FOCUS, x -> {
+                if (!pointed) {
+                    pane.reveal(0, e.getY(), 1, e.getHeight());
+                }
+            });
             e.onClick(x -> {
                 x.consume();
                 popup.close();

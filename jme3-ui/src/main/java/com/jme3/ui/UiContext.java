@@ -185,6 +185,12 @@ public class UiContext {
         return resolver().usesState(state, false);
     }
 
+    /** Tells whether styles depend on the place of an element among the others. */
+    boolean isPositionStyled(boolean forChildren) {
+        return resolver().usesState("first-child", forChildren) || resolver().usesState("last-child", forChildren)
+                || resolver().usesState("nth-child", forChildren);
+    }
+
     boolean isStateStyledForChildren(String state) {
         return resolver().usesState(state, true);
     }

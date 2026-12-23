@@ -53,6 +53,8 @@ public class Slider extends ValueElement<Float> {
     private final float max;
     private final float step;
     private boolean dragging;
+    /** Where the thumb was taken, from its middle. */
+    private float grab;
 
     /**
      * Creates a slider.
@@ -85,10 +87,8 @@ public class Slider extends ValueElement<Float> {
         getInteraction().setFocusable(true);
         on(EventType.POINTER_DOWN, this::point);
         on(EventType.POINTER_MOVE, this::point);
-        on(EventType.POINTER_UP, e -> {
-            dragging = false;
-            setState("dragging", false);
-        });
+        on(EventType.POINTER_UP, e -> letGo());
+        on(EventType.POINTER_CANCEL, e -> letGo());
         // Keeps a panel around it from being dragged along.
         on(EventType.DRAG, UiEvent::consume);
         on(EventType.KEY_DOWN, this::key);
@@ -97,6 +97,11 @@ public class Slider extends ValueElement<Float> {
 
     private boolean isVertical() {
         return hasStyleClass("vertical");
+    }
+
+    private void letGo() {
+        dragging = false;
+        setState("dragging", false);
     }
 
     private void point(PointerEvent e) {
@@ -108,12 +113,20 @@ public class Slider extends ValueElement<Float> {
         if (p == null) {
             return;
         }
-        dragging = true;
-        setState("dragging", true);
         boolean vertical = isVertical();
         float half = (vertical ? thumb.getHeight() : thumb.getWidth()) * 0.5f;
+        if (!dragging) {
+            dragging = true;
+            setState("dragging", true);
+            float middle = half + (vertical ? thumb.getY() : thumb.getX());
+            grab = (vertical ? p.y : p.x) - middle;
+            if (Math.abs(grab) > half) {
+                // The press was beside the thumb, which jumps there.
+                grab = 0;
+            }
+        }
         float length = (vertical ? getContentHeight() : getContentWidth()) - 2 * half;
-        float at = (vertical ? p.y - getContentTop() : p.x - getContentLeft()) - half;
+        float at = (vertical ? p.y - getContentTop() : p.x - getContentLeft()) - half - grab;
         float fraction = length <= 0 ? 0 : at / length;
         edit(min + (max - min) * (vertical ? 1 - fraction : fraction));
     }

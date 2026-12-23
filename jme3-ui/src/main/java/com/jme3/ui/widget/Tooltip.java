@@ -33,8 +33,7 @@ package com.jme3.ui.widget;
 
 import com.jme3.math.Vector2f;
 import com.jme3.ui.UiElement;
-import com.jme3.ui.event.EventType;
-import com.jme3.ui.event.PointerEvent;
+import com.jme3.ui.UiRoot;
 import com.jme3.ui.style.Styles;
 
 /**
@@ -45,9 +44,13 @@ public final class Tooltip extends Popup {
 
     private static final float DELAY = 0.45f;
 
+    private final UiElement target;
+    private UiRoot waitingIn;
+    private Vector2f place;
     private float time;
 
-    private Tooltip(UiElement content) {
+    private Tooltip(UiElement target, UiElement content) {
+        this.target = target;
         addType("tooltip");
         set(Styles.POINTER_EVENTS, Styles.PointerEvents.NONE);
         add(content);
@@ -70,24 +73,32 @@ public final class Tooltip extends Popup {
      * @param content what the tooltip shows
      */
     public static void attach(UiElement target, UiElement content) {
-        Tooltip tip = new Tooltip(content);
-        target.on(EventType.POINTER_ENTER, e -> tip.wait(target, e));
-        target.on(EventType.POINTER_MOVE, e -> {
-            if (tip.isOpen() && tip.time < DELAY) {
-                tip.wait(target, e);
+        Tooltip tip = new Tooltip(target, content);
+        // Disabled elements get no events, but they need an explanation most.
+        target.getInteraction().onState("hover", on -> {
+            tip.stop();
+            if (on) {
+                tip.start();
             }
         });
-        target.on(EventType.POINTER_LEAVE, e -> tip.close());
-        target.on(EventType.POINTER_DOWN, e -> tip.close());
+        target.getInteraction().onState("pressed", on -> tip.stop());
     }
 
-    private void wait(UiElement target, PointerEvent e) {
-        Vector2f p = e.getPoint(target);
-        if (p != null) {
-            time = 0;
-            setShown(false);
-            openAt(target, p.x + 10, p.y + 18);
+    private void start() {
+        waitingIn = target.getRoot();
+        place = null;
+        if (waitingIn != null) {
+            // It only becomes a part of the panel once it is shown.
+            waitingIn.addUpdating(this);
         }
+    }
+
+    private void stop() {
+        if (waitingIn != null) {
+            waitingIn.removeUpdating(this);
+            waitingIn = null;
+        }
+        close();
     }
 
     @Override
@@ -97,8 +108,24 @@ public final class Tooltip extends Popup {
 
     @Override
     public void update(float tpf) {
-        super.update(tpf);
+        if (isOpen()) {
+            super.update(tpf);
+            return;
+        }
+        if (waitingIn == null || target.getRoot() != waitingIn) {
+            stop();
+            return;
+        }
+        Vector2f p = waitingIn.getContext().getInput().getPointer(target);
+        if (p == null || place == null || p.distanceSquared(place) > 0.01f) {
+            place = p;
+            time = 0;
+            return;
+        }
         time += tpf;
-        setShown(time >= DELAY);
+        if (time >= DELAY) {
+            waitingIn = null;
+            openAt(target, p.x + 10, p.y + 18);
+        }
     }
 }

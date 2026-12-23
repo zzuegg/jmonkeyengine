@@ -59,12 +59,22 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
     private float saturation;
     private float brightness;
     private float alpha = 1;
+    /** How much brighter than white the color is, in linear space. At least 1. */
+    private float intensity = 1;
+    private final NumberField intensityField = new NumberField(1);
+    private boolean bright;
     private boolean own;
 
     /** Reports where the pointer is while it is held, from 0 to 1. */
     private static class Area extends UiElement {
         private final BiConsumer<Area, Painter> drawing;
         private boolean held;
+
+        /** Converts a place on a bar, whose knob stays inside of the round ends. */
+        float alongBar(float x) {
+            float knob = getHeight();
+            return FastMath.clamp((x * getWidth() - knob * 0.5f) / Math.max(1, getWidth() - knob), 0, 1);
+        }
 
         Area(String type, BiConsumer<Area, Painter> drawing, BiConsumer<Float, Float> chosen) {
             super(type);
@@ -82,6 +92,7 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
                 });
             }
             on(EventType.POINTER_UP, e -> held = false);
+            on(EventType.POINTER_CANCEL, e -> held = false);
             on(EventType.DRAG, PointerEvent::consume);
         }
 
@@ -104,22 +115,58 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
             chosen();
         });
         hueBar = new Area("color-hue", this::paintHue, (x, y) -> {
-            hue = Math.min(x, 0.9999f);
+            hue = Math.min(alongHue(x), 0.9999f);
             chosen();
         });
         alphaBar = new Area("color-alpha", this::paintAlpha, (x, y) -> {
-            alpha = x;
+            alpha = alongAlpha(x);
             chosen();
         });
-        add(field, hueBar, alphaBar, code);
+        intensityField.setPrefix("Intensity").setRange(1, 1e6).setStep(0.02);
+        intensityField.onChange(v -> {
+            intensity = v.floatValue();
+            chosen();
+        });
+        add(field, hueBar, alphaBar, code, intensityField);
         code.onSubmit(this::enter);
         code.on(EventType.BLUR, e -> enter(code.getValue()));
         setValue(color);
     }
 
+    /**
+     * Lets the user choose colors that are brighter than white, for lights and
+     * things that glow. This is always possible while the color is one.
+     *
+     * @param bright true to show the intensity
+     * @return this widget
+     */
+    public ColorPicker setBright(boolean bright) {
+        this.bright = bright;
+        intensityField.setShown(bright || intensity > 1);
+        return this;
+    }
+
+    private float alongHue(float x) {
+        return hueBar.alongBar(x);
+    }
+
+    private float alongAlpha(float x) {
+        return alphaBar.alongBar(x);
+    }
+
+    /** The chosen color with its intensity, in sRGB. */
+    private ColorRGBA withIntensity(ColorRGBA c) {
+        ColorRGBA result = c;
+        if (intensity > 1) {
+            ColorRGBA linear = new ColorRGBA().setAsSrgb(c.r, c.g, c.b, 1);
+            result = linear.multLocal(intensity).getAsSrgb();
+        }
+        result.a = alpha;
+        return result;
+    }
+
     private void chosen() {
-        ColorRGBA c = fromHsb(hue, saturation, brightness);
-        c.a = alpha;
+        ColorRGBA c = withIntensity(fromHsb(hue, saturation, brightness));
         own = true;
         edit(c);
         own = false;
@@ -127,11 +174,20 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
     }
 
     private void enter(String text) {
-        ColorRGBA c = parse(text);
+        String shown = shownCode();
+        ColorRGBA c = text.trim().equalsIgnoreCase(shown) ? null : parse(text);
         if (c != null) {
-            edit(c);
+            alpha = c.a;
+            edit(withIntensity(c));
         }
-        code.setValue(toHex(getValue()));
+        code.setValue(shownCode());
+    }
+
+    /** The code of the color without its intensity. */
+    private String shownCode() {
+        ColorRGBA c = intensity > 1 ? fromHsb(hue, saturation, brightness) : getValue().clone();
+        c.a = getValue().a;
+        return toHex(c);
     }
 
     private static ColorRGBA parse(String text) {
@@ -185,6 +241,18 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
     protected void onValueChanged() {
         ColorRGBA c = getValue();
         if (!own) {
+            intensity = 1;
+            if (Math.max(c.r, Math.max(c.g, c.b)) > 1) {
+                ColorRGBA linear = new ColorRGBA().setAsSrgb(c.r, c.g, c.b, c.a);
+                intensity = Math.max(linear.r, Math.max(linear.g, linear.b));
+                linear.multLocal(1 / intensity);
+                linear.a = c.a;
+                c = linear.getAsSrgb();
+            }
+            if (!intensityField.isEditing()) {
+                intensityField.setValue((double) intensity);
+            }
+            setBright(bright);
             // Gray has no hue and black no saturation, so these stay as they are.
             float max = Math.max(c.r, Math.max(c.g, c.b));
             float min = Math.min(c.r, Math.min(c.g, c.b));
@@ -201,7 +269,7 @@ public class ColorPicker extends ValueElement<ColorRGBA> {
             alpha = c.a;
         }
         if (!code.hasState("focus")) {
-            code.setValue(toHex(c));
+            code.setValue(shownCode());
         }
         repaint();
     }

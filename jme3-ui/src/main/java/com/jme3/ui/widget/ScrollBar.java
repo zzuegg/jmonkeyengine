@@ -58,11 +58,14 @@ final class ScrollBar extends UiElement {
         add(thumb);
         on(EventType.POINTER_DOWN, this::down);
         on(EventType.POINTER_MOVE, this::move);
-        on(EventType.POINTER_UP, e -> {
-            grab = Float.NaN;
-            setState("dragging", false);
-        });
+        on(EventType.POINTER_UP, e -> letGo());
+        on(EventType.POINTER_CANCEL, e -> letGo());
         on(EventType.DRAG, UiEvent::consume);
+    }
+
+    private void letGo() {
+        grab = Float.NaN;
+        setState("dragging", false);
     }
 
     private float length() {
