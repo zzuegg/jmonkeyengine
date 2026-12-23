@@ -37,6 +37,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumSet;
 
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
@@ -53,6 +54,7 @@ import com.jme3.material.plugin.TestMaterialWrite;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.scene.CameraNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -60,6 +62,10 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.system.JmeSystem;
+import com.jme3.texture.CompressedTextureSupport;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -198,6 +204,31 @@ public class GltfLoaderTest {
             Assertions.fail("Failed to load TriangleUnsupportedExtensionRequired");
         }
 
+    }
+
+    @Test
+    public void testBasisuExtension() {
+        for (boolean supported : new boolean[]{false, true}) {
+            if (supported) {
+                assetManager.clearCache();
+                CompressedTextureSupport.register(assetManager,
+                        EnumSet.of(Caps.NonPowerOfTwoTextures, Caps.TextureCompressionBPTC));
+            }
+            Node scene = (Node) assetManager.loadModel("gltf/basisu/basisu.gltf");
+            Geometry[] geometry = new Geometry[1];
+            scene.depthFirstTraversal(spatial -> {
+                if (spatial instanceof Geometry) {
+                    geometry[0] = (Geometry) spatial;
+                }
+            });
+            Texture texture = geometry[0].getMaterial().getTextureParam("BaseColorMap").getTextureValue();
+            Assertions.assertEquals(64, texture.getImage().getWidth());
+            Assertions.assertEquals(7, texture.getImage().getMipMapSizes().length);
+            Assertions.assertEquals(ColorSpace.sRGB, texture.getImage().getColorSpace());
+            Assertions.assertEquals(Texture.MinFilter.Trilinear, texture.getMinFilter());
+            Assertions.assertEquals(supported ? Image.Format.BC7_UNORM : Image.Format.RGBA8,
+                    texture.getImage().getFormat());
+        }
     }
 
     @Test
