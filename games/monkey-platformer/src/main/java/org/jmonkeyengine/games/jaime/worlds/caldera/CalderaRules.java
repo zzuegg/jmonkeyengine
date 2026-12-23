@@ -104,7 +104,7 @@ public final class CalderaRules extends WorldRules {
     public void start(Session session) {
         safePlace.set(session.getPlayer().getPosition());
         for (String file : List.of(CALM_MUSIC, RACING_MUSIC)) {
-            loadedMusic.add(session.getAssets().loadAudio(new AudioKey(file, false)));  // kept, so that a change is instant
+            loadedMusic.add(session.getAssets().loadAudio(new AudioKey(file, false, true)));  // kept, so that a change is instant
         }
         for (Geyser g : geysers) {
             listen(session, g.getGroup());

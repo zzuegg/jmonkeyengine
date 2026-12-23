@@ -78,7 +78,7 @@ public final class MaestroRules extends WorldRules {
 
     @Override
     public void start(Session session) {
-        loadedMusic = session.getAssets().loadAudio(new AudioKey(MUSIC, false));
+        loadedMusic = session.getAssets().loadAudio(new AudioKey(MUSIC, false, true));
         session.getSounds().music(MUSIC, 0);
         audience = new Audience(session);
         if (!test) {

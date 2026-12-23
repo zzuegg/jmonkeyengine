@@ -84,7 +84,7 @@ public final class CanopyRules extends WorldRules {
     public void start(Session session) {
         session.getPlayer().setSmallSize(1);
         for (String file : List.of(BIG_MUSIC, SMALL_MUSIC)) {
-            loadedMusic.add(session.getAssets().loadAudio(new AudioKey(file, false)));  // kept, so that a change is instant
+            loadedMusic.add(session.getAssets().loadAudio(new AudioKey(file, false, true)));  // kept, so that a change is instant
         }
         session.getSounds().music(BIG_MUSIC, 0);
     }
