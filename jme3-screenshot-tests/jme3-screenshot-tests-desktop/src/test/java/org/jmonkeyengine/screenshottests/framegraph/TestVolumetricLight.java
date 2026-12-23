@@ -37,6 +37,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
@@ -47,12 +48,17 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.FogVolume;
 import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.shape.Box;
+import com.jme3.texture.Image;
+import com.jme3.texture.TextureCubeMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -549,11 +555,24 @@ class TestVolumetricLight {
         double leak = 0;
         double worst = 0;
         int count = 0;
+        // The pixels in the middle of the light
+        double light = 0;
+        double squares = 0;
+        int litCount = 0;
         for (int y = 4; y < exact.height - 4; y++) {
             for (int x = 4; x < exact.width - 4; x++) {
                 double around = 0;
+                double darkest = Double.MAX_VALUE;
                 for (int i = 0; i < 81; i++) {
-                    around = Math.max(around, exact.get(x + i % 9 - 4, y + i / 9 - 4, 0));
+                    double value = exact.get(x + i % 9 - 4, y + i / 9 - 4, 0);
+                    around = Math.max(around, value);
+                    darkest = Math.min(darkest, value);
+                }
+                if (darkest > 1e-4) {
+                    double d = frame.get(x * GAP, y * GAP, 0) - exact.get(x, y, 0);
+                    light += exact.get(x, y, 0);
+                    squares += d * d;
+                    litCount++;
                 }
                 brightest = Math.max(brightest, exact.get(x, y, 0));
                 if (around < 1e-4) {
@@ -563,10 +582,114 @@ class TestVolumetricLight {
                 }
             }
         }
-        String result = String.format("fog thin wall: %.5f of the light leaks, at most %.5f, %d pixels%n",
-                leak / count / brightest, worst / brightest, count);
+        double error = Math.sqrt(squares / litCount) / (light / litCount);
+        String result = String.format("fog thin wall: %.5f of the light leaks, at most %.5f, %d pixels, "
+                + "error %.4f in %d lit pixels%n", leak / count / brightest, worst / brightest, count, error, litCount);
         System.out.print(result);
-        assertTrue(count > 1000 && worst / brightest < 0.002, result);
+        assertTrue(count > 1000 && worst / brightest < 0.002 && litCount > 100 && error < 0.05, result);
+    }
+
+    /** Lamps shine wherever they are attached, also if none of the objects there is visible. */
+    @Test
+    void findsLampsOfHiddenObjects() throws Exception {
+        PointLight lamp = new PointLight(new Vector3f(-4f, 2f, -2f), new ColorRGBA(6f, 6f, 6f, 1f), 12f);
+        PointLight alone = new PointLight(new Vector3f(4f, 2f, -2f), new ColorRGBA(6f, 6f, 6f, 1f), 12f);
+        PointLight off = new PointLight(new Vector3f(0f, 2f, 0f), new ColorRGBA(60f, 60f, 60f, 1f), 12f);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 32);
+        run("hidden-lamps", steps, app -> {
+            createHall(app);
+            Node behind = new Node("Behind the camera");
+            behind.attachChild(add(app, 0f, 2f, 40f, 0.5f, 0.5f, 0.5f));
+            behind.addLight(lamp);
+            Node empty = new Node("Empty");
+            empty.addLight(alone);
+            behind.attachChild(empty);
+            Node culled = new Node("Switched off");
+            culled.setCullHint(CullHint.Always);
+            culled.addLight(off);
+            behind.attachChild(culled);
+            app.getRootNode().attachChild(behind);
+            lights.add(lamp);
+            lights.add(alone);
+        }, 0.05, 0.2);
+    }
+
+    /** Flat volumes have no fog, and must not break the rest. */
+    @Test
+    void ignoresFlatVolumes() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 32);
+        run("flat-volume", steps, app -> {
+            createHall(app);
+            add(app, new AmbientLight(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f)));
+            FogVolume flat = new FogVolume("Flat", FogVolume.Shape.Box, new Vector3f(2f, 2f, 2f));
+            flat.setDensity(5f);
+            flat.setLocalScale(1f, 0f, 1f);
+            app.getRootNode().attachChild(flat);
+        }, 0.05, 0.2);
+    }
+
+    /** Ambient light changes the brightness of light probes, as in PBRLighting. */
+    @Test
+    void ambientLightScalesProbes() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 32);
+        run("probe", steps, app -> {
+            createHall(app);
+            Vector3f[] coefficients = new Vector3f[9];
+            for (int i = 0; i < 9; i++) {
+                coefficients[i] = new Vector3f();
+            }
+            coefficients[0].set(0.8f, 0.8f, 0.8f);
+            LightProbe probe = new LightProbe();
+            probe.setShCoeffs(coefficients);
+            probe.setPrefilteredMap(new TextureCubeMap(1, 1, Image.Format.RGBA8));
+            probe.getArea().setRadius(1000f);
+            probe.setReady(true);
+            app.getRootNode().addLight(probe);
+            app.getRootNode().addLight(new AmbientLight(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f)));
+            // Together they are as bright as this.
+            lights.add(new AmbientLight(new ColorRGBA(0.4f, 0.4f, 0.4f, 1f)));
+        }, 0.05, 0.2);
+    }
+
+    /** The fog of a view port that lies over another one is in front of that one. */
+    @Test
+    void coversViewPortBelow() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 32);
+        run("view-port-below", steps, app -> {
+            createHall(app);
+            add(app, new AmbientLight(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f)));
+            ViewPort top = app.getRenderManager().createMainView("Top", app.getCamera());
+            top.setClearFlags(false, true, true);
+            top.setOutputFrameBuffer(app.getViewPort().getOutputFrameBuffer());
+            top.attachScene(app.getRootNode());
+            top.setPipeline(app.getViewPort().getPipeline());
+            // Only shows its background
+            surface = 0.3f;
+            boxes.clear();
+            app.getRootNode().detachAllChildren();
+            app.getViewPort().setPipeline(null);
+            app.getViewPort().setBackgroundColor(new ColorRGBA(surface, surface, surface, 1f));
+        }, 0.05, 0.2);
+    }
+
+    /** A light with broken values must not leave anything behind. */
+    @Test
+    void recoversFromBrokenValues() throws Exception {
+        PointLight lamp = new PointLight(new Vector3f(0f, 2f, 0f), new ColorRGBA(6f, 6f, 6f, 1f), 12f);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 10);
+        steps.add(app -> lamp.setColor(new ColorRGBA(Float.NaN, Float.POSITIVE_INFINITY, 1f, 1f)));
+        repeat(steps, 2);
+        steps.add(app -> lamp.setColor(new ColorRGBA(6f, 6f, 6f, 1f)));
+        repeat(steps, 32);
+        run("broken-lamp", steps, app -> {
+            createHall(app);
+            add(app, lamp);
+        }, 0.05, 0.2);
     }
 
     /** All settings have to give the same picture. */

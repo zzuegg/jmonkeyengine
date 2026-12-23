@@ -150,7 +150,9 @@ vec4 sampleCell(ivec3 cell, vec3 offset) {
             sunPositions[i] = m_ViewToWorld * getPlace(cell, place);
         }
     #endif
-    return vec4(fog.rgb * getLight(position, fromCamera, ray, sunPositions), fog.a);
+    vec4 result = vec4(fog.rgb * getLight(position, fromCamera, ray, sunPositions), fog.a);
+    // One broken value, from a light with a wrong color for example, would spread and stay.
+    return any(isnan(result)) || any(isinf(result)) ? vec4(0.0) : result;
 }
 
 void main() {
@@ -171,5 +173,5 @@ void main() {
     for (int i = 0; i < count; i++) {
         result += sampleCell(cell, fract(m_Offset + float(i) * vec3(0.8191725134, 0.6710436067, 0.5497004779)));
     }
-    gl_FragColor = min(result / float(count), vec4(60000.0));
+    gl_FragColor = clamp(result / float(count), vec4(0.0), vec4(60000.0));
 }

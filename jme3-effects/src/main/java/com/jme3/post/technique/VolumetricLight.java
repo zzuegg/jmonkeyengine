@@ -38,7 +38,6 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.Light;
-import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
@@ -66,9 +65,6 @@ import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.framegraph.technique.ClusteredLights;
-import com.jme3.renderer.queue.GeometryList;
-import com.jme3.renderer.queue.RenderQueue.Bucket;
-import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
@@ -79,13 +75,11 @@ import com.jme3.util.BufferUtils;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -96,12 +90,15 @@ import java.util.WeakHashMap;
  * </pre>
  * The sun casts shadows into the fog if the graph has a technique in
  * {@link RenderSlots#SHADOWS} that publishes {@link FrameKeys#SUN_SHADOWS}. Point lights, spot
- * lights, ambient light and light probes light it too.
+ * lights, ambient light and light probes light it too, wherever they are attached in the
+ * scene. If there are light probes, ambient light changes their brightness, as in the material
+ * PBRLighting.
  * <p>
  * The fog is the same everywhere ({@link #setDensity}), lies on the ground
  * ({@link #setHeightFog}), or is in some places of the scene ({@link FogVolume}). It ends at a
  * distance from the camera ({@link #setDistance}), and what is farther away looks as if it
- * was there. It is separate from the air of an atmosphere, so both can be used together.
+ * was there. Transparent objects, particles for example, get no fog yet, so they look too
+ * clear in thick fog. It is separate from the air of an atmosphere, so both can be used together.
  * <p>
  * The passes run right before {@link RenderSlots#TRANSPARENCY}, after the haze and the shadows
  * of an atmosphere. Clouds that are in the VOLUMETRICS slot cover the fog. Needs OpenGL 3.3 or OpenGL
@@ -166,6 +163,7 @@ public class VolumetricLight extends RenderTechnique {
     /** What is known about a view port. */
     private static final class View {
         final Vector4f[] data = {new Vector4f(), new Vector4f()};
+        final SceneLights sceneLights = new SceneLights();
         final List<Light> lights = new ArrayList<>();
         final List<FogVolume> volumes = new ArrayList<>();
         final Vector4f viewScaleOffset = new Vector4f();
@@ -211,7 +209,6 @@ public class VolumetricLight extends RenderTechnique {
     private ClusteredLights clusters;
     private Texture2D volumeTexture;
     private final Map<ViewPort, View> views = new WeakHashMap<>();
-    private final Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Vector3f[] ambient = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
     private final Vector4f fog = new Vector4f();
     private final Vector3f heightFog = new Vector3f();
@@ -408,43 +405,22 @@ public class VolumetricLight extends RenderTechnique {
         View view = views.computeIfAbsent(viewPort, key -> new View());
         view.volumes.clear();
         view.volumes.addAll(FogVolume.take(viewPort));
+        view.volumes.removeIf(volume -> !hasSize(volume));
         if (view.volumes.size() > MAX_VOLUMES) {
             Vector3f camera = viewPort.getCamera().getLocation();
             view.volumes.sort((a, b) -> Float.compare(a.getWorldBound().distanceToEdge(camera),
                     b.getWorldBound().distanceToEdge(camera)));
             view.volumes.subList(MAX_VOLUMES, view.volumes.size()).clear();
         }
-        findLights(viewPort, view.lights);
+        view.lights.clear();
+        view.sceneLights.collect(viewPort.getScenes(), view.lights);
     }
 
-    /** Finds the lights of the visible objects, and those of the whole scene. */
-    private void findLights(ViewPort viewPort, List<Light> result) {
-        result.clear();
-        visited.clear();
-        for (Spatial scene : viewPort.getScenes()) {
-            addLights(scene.getLocalLightList(), result);
-        }
-        for (Bucket bucket : new Bucket[]{Bucket.Opaque, Bucket.Transparent, Bucket.Translucent}) {
-            GeometryList objects = viewPort.getQueue().getList(bucket);
-            for (int i = 0; i < objects.size(); i++) {
-                Spatial spatial = objects.get(i);
-                // Objects without lights of their own have those of their parent.
-                while (spatial != null && visited.add(spatial)) {
-                    addLights(spatial.getLocalLightList(), result);
-                    spatial = spatial.getParent();
-                }
-            }
-        }
-        visited.clear();
-    }
-
-    private void addLights(LightList list, List<Light> result) {
-        for (int i = 0; i < list.size(); i++) {
-            Light light = list.get(i);
-            if (light.isEnabled() && visited.add(light)) {
-                result.add(light);
-            }
-        }
+    /** Tests whether a volume is not flat, as there is no way back into the local space of flat ones. */
+    private static boolean hasSize(FogVolume volume) {
+        Vector3f scale = volume.getWorldScale();
+        float size = scale.x * scale.y * scale.z;
+        return size != 0f && Float.isFinite(size) && Float.isFinite(1f / size);
     }
 
     // ------------------------------------------------------------------- passes
@@ -639,28 +615,41 @@ public class VolumetricLight extends RenderTechnique {
         return result;
     }
 
-    /** Adds up the light that comes from everywhere, as it is at the camera. */
+    /**
+     * Adds up the light that comes from everywhere, as it is at the camera. Like in
+     * PBRLighting, ambient light changes the brightness of light probes. Where no probe
+     * reaches, it is the light itself.
+     */
     private void updateAmbient(View view) {
         for (Vector3f value : ambient) {
             value.set(0f, 0f, 0f);
         }
+        ColorRGBA ambientColor = new ColorRGBA(0f, 0f, 0f, 1f);
+        boolean hasAmbient = false;
         float weights = 0f;
         for (Light light : view.lights) {
-            if (light instanceof LightProbe && ((LightProbe) light).isReady()) {
+            if (light instanceof AmbientLight) {
+                hasAmbient = true;
+                ambientColor.addLocal(light.getColor());
+            } else if (light instanceof LightProbe && ((LightProbe) light).isReady()) {
                 weights += getWeight((LightProbe) light, view.location);
             }
         }
+        Vector3f brightness = hasAmbient ? new Vector3f(ambientColor.r, ambientColor.g, ambientColor.b)
+                : new Vector3f(1f, 1f, 1f);
+        if (hasAmbient) {
+            ambient[0].addLocal(brightness.mult(Math.max(1f - weights, 0f)));
+        }
         for (Light light : view.lights) {
-            if (light instanceof AmbientLight) {
-                ambient[0].addLocal(light.getColor().r, light.getColor().g, light.getColor().b);
-            } else if (light instanceof LightProbe && ((LightProbe) light).isReady()) {
-                float weight = getWeight((LightProbe) light, view.location) / Math.max(weights, 1f);
+            if (light instanceof LightProbe && ((LightProbe) light).isReady()) {
+                Vector3f weight = brightness.mult(getWeight((LightProbe) light, view.location) / Math.max(weights, 1f));
                 Vector3f[] sh = ((LightProbe) light).getShCoeffs();
                 ambient[0].addLocal(sh[0].mult(weight));
                 // These are for the light on a surface, which is smoother than the light itself.
-                ambient[1].addLocal(sh[3].mult(1.5f * weight));
-                ambient[2].addLocal(sh[1].mult(1.5f * weight));
-                ambient[3].addLocal(sh[2].mult(1.5f * weight));
+                weight.multLocal(1.5f);
+                ambient[1].addLocal(sh[3].mult(weight));
+                ambient[2].addLocal(sh[1].mult(weight));
+                ambient[3].addLocal(sh[2].mult(weight));
             }
         }
     }

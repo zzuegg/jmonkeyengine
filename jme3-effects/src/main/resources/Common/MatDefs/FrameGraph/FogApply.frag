@@ -18,5 +18,6 @@ void main() {
         distance = -position.z / position.w;
     }
     vec4 fog = FogGrid_get(m_FogGrid, texCoord, distance, true);
-    gl_FragColor = vec4(color.rgb * fog.a + fog.rgb, color.a);
+    // Alpha is below 1 if the view port lies over another one, which is behind the fog then.
+    gl_FragColor = vec4(color.rgb * fog.a + fog.rgb, 1.0 - (1.0 - color.a) * fog.a);
 }

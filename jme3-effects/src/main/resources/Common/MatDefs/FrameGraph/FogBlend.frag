@@ -40,6 +40,9 @@ void main() {
             float first = min(floor(slice), float(last.z) - 1.0);
             vec4 history = mix(FogGrid_read(m_History, previous.xy, first),
                     FogGrid_read(m_History, previous.xy, first + 1.0), slice - first);
+            if (any(isnan(history)) || any(isinf(history))) {
+                history = color;
+            }
             history = clamp(history, mean - range, mean + range);
             color = mix(history, color, FogCells_isChanging(position) ? NEWEST_CHANGING : NEWEST);
         }
