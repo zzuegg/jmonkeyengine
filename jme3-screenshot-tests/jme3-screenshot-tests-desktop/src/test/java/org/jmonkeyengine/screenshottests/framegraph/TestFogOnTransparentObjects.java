@@ -145,7 +145,8 @@ class TestFogOnTransparentObjects {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Unshaded", "Unshaded dark", "Unshaded parallel", "Unshaded right half", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
+    @ValueSource(strings = {"Unshaded", "Unshaded dark", "Unshaded parallel", "Unshaded right half",
+        "Unshaded reversed", "Unshaded parallel reversed", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
         "Particle"})
     void matchesOpaqueObjects(String variant) throws Exception {
         check(variant, false);
@@ -153,7 +154,7 @@ class TestFogOnTransparentObjects {
 
     /** The same shaders in the language that is used without the Slang compiler. */
     @ParameterizedTest
-    @ValueSource(strings = {"Unshaded", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
+    @ValueSource(strings = {"Unshaded", "Unshaded reversed", "Lighting", "Lighting MultiPass", "PBR", "PBR MultiPass",
         "Particle"})
     void matchesOpaqueObjectsInGlsl(String variant) throws Exception {
         check(variant, true);
@@ -199,7 +200,12 @@ class TestFogOnTransparentObjects {
             app.getRenderManager().setPreferredLightMode(
                     variant.endsWith("MultiPass") ? LightMode.MultiPass : LightMode.SinglePass);
             app.getRenderManager().setSinglePassLightBatchSize(variant.equals("PBR MultiPass") ? 1 : 4);
-            createScene(app, variant.endsWith("parallel"));
+            createScene(app, variant.contains("parallel"));
+            if (variant.endsWith("reversed")) {
+                ((FrameGraph) app.getViewPort().getPipeline()).setReversedDepth(true);
+                // Otherwise the test would repeat the one with ordinary depth.
+                assertTrue(app.getRenderer().getCaps().contains(Caps.ReversedDepth));
+            }
             if (variant.endsWith("dark")) {
                 app.getRootNode().getLocalLightList().clear();
             }

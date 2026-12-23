@@ -38,7 +38,6 @@ import com.jme3.material.RenderState;
 import com.jme3.material.RenderState.BlendFunc;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.material.TechniqueDef;
-import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
@@ -175,9 +174,7 @@ public final class FogGrid {
         data[2].set(camera.getWidth() * camera.getViewPortLeft(),
                 camera.getHeight() * camera.getViewPortBottom(),
                 1f / context.getWidth(), 1f / context.getHeight());
-        // From the depth to the distance, for both kinds of projections.
-        Matrix4f p = camera.getProjectionMatrix();
-        data[3].set(p.m23 + p.m33, -2f * p.m33, p.m22 + p.m32, -2f * p.m32);
+        context.getRenderManager().getDepthToDistance(camera, data[3]);
     }
 
     private static boolean isSupported(Geometry geometry, RenderManager manager) {
