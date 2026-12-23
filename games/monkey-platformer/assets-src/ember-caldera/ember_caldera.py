@@ -240,6 +240,8 @@ class Level:
     def marker(self, kind, x, y, z, /, turn=None, name=None, **extras):
         if kind in ("mango", "lantern", "chime") and self.v.sample(place(x, y, z)[None])[0] < 0.25:
             raise ValueError(f"{kind} is inside the ground at {x}, {y}, {z}")
+        if name:
+            extras["name"] = name
         self.g.node(name or kind, pos=place(x, y, z), rot=turn, extras={"kind": kind, **extras})
 
     def prop(self, asset, x, y, z, turn=0.0, scale=1.0, **extras):
@@ -419,6 +421,7 @@ def crystals(level, rng):
     v = level.v
     found = 0
     parts = {}
+    collars = []
     while found < 52:
         x, z, y = rng.uniform(-19, 37), rng.uniform(-70.5, -49.5), rng.uniform(2.5, 22)
         p = place(x, y, z)[None]
@@ -437,16 +440,37 @@ def crystals(level, rng):
         if not clear or py < 1.6 or py < 3 and px > 18 and abs(pz + 60) < 8.5:
             continue
         size = rng.uniform(1.2, 3.0)
-        cluster = [crystal(p[0] - n * 0.35 + (lambda t: t - n * (t @ n))(rng.normal(0, 0.22, 3) * size), unit(n + rng.normal(0, 0.42, 3)), size * rng.uniform(0.5, 1), rng) for _ in range(rng.integers(3, 7))]
+        cluster = []
+        for _ in range(rng.integers(3, 7)):
+            aside = rng.normal(0, 0.11, 3) * size
+            foot = p[0] + aside - n * (aside @ n)
+            for _ in range(40):                                # each one is rooted in the rock, however the wall bends
+                if v.sample(foot[None])[0] < -0.3:
+                    break
+                foot = foot - n * 0.1
+            else:
+                continue
+            cluster.append(crystal(foot, unit(n + rng.normal(0, 0.42, 3)), size * rng.uniform(0.6, 1.1), rng))
+        if not cluster:
+            continue
         parts.setdefault(int((px + 20) // 15), []).extend(cluster)
+        # A collar of broken rock, without which they seem to hover
+        side = unit(np.cross(n, [0.31, 0.77, 0.55]))
+        for a in np.arange(7) / 7 * 2 * np.pi + rng.uniform(0, 0.5, 7):
+            out = np.cos(a) * side + np.sin(a) * np.cross(n, side)
+            length = size * rng.uniform(0.48, 0.74)
+            stone = crystal(p[0] + out * size * rng.uniform(0.20, 0.30) - n * length * 0.55, unit(n + out * rng.uniform(0.3, 0.9)), length, rng, 0.30)
+            stone.color = np.tile([rng.uniform(0.6, 0.95), 0, 1, 1], (len(stone.pos), 1))
+            collars.append(stone)
         found += 1
     for k, some in parts.items():
         level.meshes(f"crystals {k}", [(CRYSTAL, join(some))], shadow=False)
+    level.meshes("collars", [(BASALT, join(collars))])
 
 
-def crystal(foot, way, length, rng):
+def crystal(foot, way, length, rng, thick=None):
     """A six-sided crystal with a slanted tip. The green color is 1 at the tip, which glows."""
-    r = length * rng.uniform(0.12, 0.19)
+    r = length * (thick or rng.uniform(0.12, 0.19))
     z = unit(way)
     x = unit(np.cross(z, [0.31, 0.77, 0.55]))
     y = np.cross(z, x)

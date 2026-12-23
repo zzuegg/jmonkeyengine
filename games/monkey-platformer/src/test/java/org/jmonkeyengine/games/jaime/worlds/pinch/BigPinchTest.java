@@ -1,6 +1,8 @@
 package org.jmonkeyengine.games.jaime.worlds.pinch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.math.Vector3f;
@@ -60,5 +62,15 @@ class BigPinchTest {
         run.getSession().getPlayer().wear(Ability.CHEST_DRUM);
         run.play("go 0 0; hit; hit; hit; hit", 10);
         assertEquals(3, pinch.getRound());
+    }
+
+    @Test
+    void heWaitsAgainWhenJaimeLeaves() {
+        run.play("at 0 .1 -10; wait 2", 5);
+        assertNotEquals(BigPinch.Act.WAIT, pinch.getAct());
+        run.getSession().returnToCheckpoint();
+        run.play("wait .2", 1);
+        assertEquals(BigPinch.Act.WAIT, pinch.getAct());
+        assertNull(run.getSession().getSight());
     }
 }

@@ -674,6 +674,10 @@ class Monkey:
         """Last changes to a sampled clip: may turn joints further, and returns joint -> offsets [time, xyz] for joints that come loose."""
         return {}
 
+    def swell(self, name, times):
+        """Joint -> size at every time, for joints that grow; the same joints in every clip."""
+        return {}
+
     def own_posture(self):
         """Names of clips to which posture() is not added."""
         return set(self.clips())
