@@ -140,6 +140,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
     private boolean bentNormals;
     private boolean temporal = true;
     private boolean ambientShareInAlpha;
+    private float unknownAmbientShare = 1f;
     private int maxFrames = 24;
 
     private Format distanceFormat = Format.R32F;
@@ -272,6 +273,28 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         }
     }
 
+    public float getUnknownAmbientShare() {
+        return unknownAmbientShare;
+    }
+
+    /**
+     * Sets how much of the light is taken as ambient where the alpha is 1, as usual materials
+     * write it. With less than 1 they get less dark in sunlight, next to materials that
+     * tell their share. Those must stay below 0.99 then. Only has an effect together with
+     * {@link #setAmbientShareInAlpha(boolean)}.
+     *
+     * @param share the share, from 0 to 1 (default 1)
+     */
+    public void setUnknownAmbientShare(float share) {
+        if (!(share >= 0f && share <= 1f)) {
+            throw new IllegalArgumentException("The share must be from 0 to 1.");
+        }
+        if (unknownAmbientShare != share) {
+            unknownAmbientShare = share;
+            invalidate();
+        }
+    }
+
     @Override
     public boolean isSupported(Renderer renderer) {
         EnumSet<Caps> caps = renderer.getCaps();
@@ -327,7 +350,8 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         FramePass pass = builder.addPass("Occlusion apply").write(color).fullscreen(applyMaterial)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
                 .texture("Occlusion", occlusion)
-                .param("AmbientShareInAlpha", ambientShareInAlpha);
+                .param("AmbientShareInAlpha", ambientShareInAlpha)
+                .param("UnknownShare", unknownAmbientShare);
         if (ambientShareInAlpha) {
             pass.texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
         }
@@ -521,6 +545,7 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         oc.write(bentNormals, "bentNormals", false);
         oc.write(temporal, "temporal", true);
         oc.write(ambientShareInAlpha, "ambientShareInAlpha", false);
+        oc.write(unknownAmbientShare, "unknownAmbientShare", 1f);
     }
 
     @Override
@@ -533,5 +558,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         bentNormals = ic.readBoolean("bentNormals", false);
         temporal = ic.readBoolean("temporal", true);
         ambientShareInAlpha = ic.readBoolean("ambientShareInAlpha", false);
+        unknownAmbientShare = ic.readFloat("unknownAmbientShare", 1f);
     }
 }

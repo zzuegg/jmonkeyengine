@@ -39,7 +39,7 @@ final class Lessons {
                 () -> isNear(session, "crab"));
         add("jump", "{jump} to jump. Run and jump three times in a row to get higher and higher",
                 () -> session.getPlayer().horizontalSpeed() > 2);
-        add("fly", "Glow flowers fill your fireflies. Jump three times in a row, then hold {ability} to fly",
+        add("fly", "Jump in a glow flower, and it throws you up. Your wings open by themselves, and {ability} folds them",
                 () -> isNear(session, "glowflower"));
     }
 

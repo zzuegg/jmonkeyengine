@@ -53,6 +53,9 @@ public final class WindChime extends Entity {
             session.getSounds().pitch(Sounds.Id.CHIME, at, pitch);
             session.getSounds().play(Sounds.Id.CHECKPOINT, at);
             session.getEffects().sparks(at, 24, 4, new ColorRGBA(.6f, .9f, 1, 1));
+            int found = session.getQuests().getDone(GROUP);
+            int all = session.getQuests().getTotal(GROUP);
+            session.hint(found == all ? "All wind chimes sing together. Somewhere a lantern answers!" : "Wind chime " + found + " of " + all);
             remove();
         }
     }

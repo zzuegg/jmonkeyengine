@@ -72,7 +72,8 @@ import java.util.function.Predicate;
  * parameters needs something that the G-buffer cannot hold. The technique lists such
  * parameters among its defines, with names that start with {@value #FORWARD_ONLY}.
  * Of the Lighting material, objects whose ambient color is not a darker shade of their
- * diffuse color are left out too.
+ * diffuse color are left out too, and so are plants with leaves that glow and also let light
+ * through.
  * <p>
  * In a scene graph, a light only lights the objects below the node it is attached
  * to, while a G-buffer has no nodes. Objects are therefore grouped by the lights they
@@ -328,9 +329,30 @@ public class GBufferObjects implements Predicate<Geometry> {
                 return false;
             }
         }
+        if (isGlowingLeaf(geometry)) {
+            return false;
+        }
         return !hasPhongColors(material)
                 || !Boolean.TRUE.equals(getValue(geometry, "UseMaterialColors"))
                 || canStoreAmbient(getValue(geometry, "Ambient"), getValue(geometry, "Diffuse"));
+    }
+
+    /**
+     * Tests for light that shines through a leaf that has light of its own, too. The G-buffer has
+     * the same place for both.
+     */
+    private boolean isGlowingLeaf(Geometry geometry) {
+        Object translucency = getValue(geometry, "Translucency");
+        if (!(translucency instanceof ColorRGBA) || isBlack((ColorRGBA) translucency)) {
+            return false;
+        }
+        Object emissive = getValue(geometry, "Emissive");
+        return emissive instanceof ColorRGBA ? !isBlack((ColorRGBA) emissive)
+                : getValue(geometry, "EmissiveMap") != null;
+    }
+
+    private static boolean isBlack(ColorRGBA color) {
+        return color.r <= 0f && color.g <= 0f && color.b <= 0f;
     }
 
     /** Tests for the light model of the Lighting material, which ignores light probes. */

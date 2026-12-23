@@ -9,8 +9,9 @@ uniform vec3 m_Wind;      // xz direction times strength in metres, y speed
     uniform vec4 m_PushAway;  // a point that bends grass aside: xyz position, w radius
 #endif
 
-vec3 Wind_apply(vec3 world, vec3 normal, vec4 weights){
-    float t = g_Time * m_Wind.y;
+// Where the wind has a point at a certain time, which may be that of the previous picture.
+vec3 Wind_applyAt(vec3 world, vec3 normal, vec4 weights, float time){
+    float t = time * m_Wind.y;
     vec2 dir = m_Wind.xz;
     float strength = length(dir);
     vec2 along = dir / max(strength, 0.0001);
@@ -31,6 +32,10 @@ vec3 Wind_apply(vec3 world, vec3 normal, vec4 weights){
         offset += vec3(away.x, -0.3 * m_PushAway.w, away.z) * push;
     #endif
     return world + offset;
+}
+
+vec3 Wind_apply(vec3 world, vec3 normal, vec4 weights){
+    return Wind_applyAt(world, normal, weights, g_Time);
 }
 
 #endif

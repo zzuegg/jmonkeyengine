@@ -179,6 +179,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -207,8 +208,9 @@ MaterialDef Vegetation {
             FIXED_NORMALS : FixedNormals
             COLOR_VARIATION : ColorVariation
 
-            // Plants that use one of these do not go into the G-buffer.
-            FORWARD_ONLY_TRANSLUCENCY : Translucency
+            // Translucent plants that also glow do not go into the G-buffer, see GBufferObjects.
+            TRANSLUCENCY : Translucency
+            // Plants that use this do not go into the G-buffer.
             FORWARD_ONLY_FOG : UseFog
         }
     }
@@ -350,6 +352,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {

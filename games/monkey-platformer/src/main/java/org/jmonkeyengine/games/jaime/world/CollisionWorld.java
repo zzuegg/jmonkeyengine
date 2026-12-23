@@ -60,7 +60,7 @@ public final class CollisionWorld {
     private boolean ray(Vector3f origin, Vector3f direction, float limit, Hit hit, boolean view) {
         hit.mesh = null;
         for (CollisionMesh mesh : meshes) {
-            if (view && !mesh.isHidingView()) {
+            if (view ? !mesh.isHidingView() : !mesh.isSolid()) {
                 continue;
             }
             toLocal(mesh, origin);
@@ -86,6 +86,9 @@ public final class CollisionWorld {
         filter = contactFilter;
         hit.mesh = null;
         for (CollisionMesh mesh : meshes) {
+            if (!mesh.isSolid()) {
+                continue;
+            }
             toLocal(mesh, center);
             current = mesh;
             float before = bestDepth;

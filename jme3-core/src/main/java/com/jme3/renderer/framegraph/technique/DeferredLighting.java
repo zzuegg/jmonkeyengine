@@ -238,6 +238,9 @@ public class DeferredLighting extends RenderTechnique {
             lampShadows.bindToScene(forward);
         }
         builder.publish(FrameKeys.SCENE_COLOR, color);
+        if (lampShadows != null) {
+            lampShadows.observe(builder);
+        }
     }
 
     private LightList prepareLights(PassContext context, GBufferObjects objects, Light[] shadowLights,
