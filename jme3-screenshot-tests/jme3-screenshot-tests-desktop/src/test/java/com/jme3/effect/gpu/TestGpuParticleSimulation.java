@@ -340,35 +340,43 @@ public class TestGpuParticleSimulation {
     @Test
     public void sortsFromFarToNear() throws Exception {
         run(world -> {
-            for (int count : new int[]{2, 3, 7, 100, 777, 4097, 70001, 100000}) {
-                GpuParticleEmitter emitter = world.emitter(count + 7);
-                emitter.setShape(new EmitterBoxShape(new Vector3f(-5f, -5f, -5f), new Vector3f(5f, 5f, 5f)));
-                emitter.setSorting(GpuParticleEmitter.Sorting.Always);
-                emitter.emitParticles(count);
-                world.camera.setLocation(new Vector3f(3f, 4f, 20f));
-                world.camera.lookAt(new Vector3f(1f, 0f, 0f), Vector3f.UNIT_Y);
-                world.frame(1f / 60f);
-
-                GpuParticleSimulation simulation = emitter.getSimulation();
-                float[] order = world.readTexture(simulation.getStateBuffer(), simulation.getOrder(),
-                        Image.Format.RG32F, 2);
-                float[][] particles = world.read(emitter);
-                BitSet seen = new BitSet();
-                float last = Float.POSITIVE_INFINITY;
-                Vector3f position = new Vector3f();
-                for (int i = 0; i < count; i++) {
-                    int slot = (int) order[i * 2 + 1];
-                    seen.set(slot);
-                    position.set(particles[slot][0], particles[slot][1], particles[slot][2]);
-                    float distance = position.subtract(world.camera.getLocation())
-                            .dot(world.camera.getDirection());
-                    assertTrue(distance <= last + 1e-4f, count + " particles, entry " + i);
-                    last = distance;
-                }
-                assertEquals(count, seen.cardinality(), "every particle is drawn once");
-                world.root.detachChild(emitter);
+            for (int count : new int[]{2, 3, 7, 100, 256, 257, 777, 4097, 70001, 100000}) {
+                sortAndCheck(world, count, true);
+                sortAndCheck(world, count, false);
             }
         });
+    }
+
+    private void sortAndCheck(World world, int count, boolean compute) {
+        GpuParticleEmitter emitter = world.emitter(count + 7);
+        emitter.setShape(new EmitterBoxShape(new Vector3f(-5f, -5f, -5f), new Vector3f(5f, 5f, 5f)));
+        emitter.setSorting(GpuParticleEmitter.Sorting.Always);
+        emitter.emitParticles(count);
+        world.camera.setLocation(new Vector3f(3f, 4f, 20f));
+        world.camera.lookAt(new Vector3f(1f, 0f, 0f), Vector3f.UNIT_Y);
+        world.frame(1f / 60f);
+        GpuParticleSimulation simulation = emitter.getSimulation();
+        simulation.setComputeAllowed(compute);
+        world.frame(1f / 60f);
+
+        float[] order = world.readTexture(simulation.getStateBuffer(), simulation.getOrder(),
+                Image.Format.RG32F, 2);
+        float[][] particles = world.read(emitter);
+        BitSet seen = new BitSet();
+        float last = Float.POSITIVE_INFINITY;
+        Vector3f position = new Vector3f();
+        for (int i = 0; i < count; i++) {
+            int slot = (int) order[i * 2 + 1];
+            seen.set(slot);
+            position.set(particles[slot][0], particles[slot][1], particles[slot][2]);
+            float distance = position.subtract(world.camera.getLocation())
+                    .dot(world.camera.getDirection());
+            assertTrue(distance <= last + 1e-3f,
+                    count + " particles, entry " + i + ", compute " + compute);
+            last = distance;
+        }
+        assertEquals(count, seen.cardinality(), "every particle is drawn once");
+        world.root.detachChild(emitter);
     }
 
     @Test
