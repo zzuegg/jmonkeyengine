@@ -37,6 +37,7 @@ import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.CloudParameters;
 import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsTechnique;
+import com.jme3.light.DirectionalLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.renderer.Renderer;
@@ -57,6 +58,7 @@ import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /** Adds a sky to the scene, and changes the time of day, the clouds and the haze. */
@@ -105,7 +107,8 @@ final class SkyPanel {
         CloudsTechnique clouds = find(graph, CloudsTechnique.class);
         AerialPerspectiveTechnique air = find(graph, AerialPerspectiveTechnique.class);
         CloudShadowTechnique shadows = find(graph, CloudShadowTechnique.class);
-        List<Object> state = Arrays.asList(sky, isTaken(), graph, clouds, air, shadows, document.getSun() == null);
+        List<Object> state = Arrays.asList(sky, isTaken(), graph, clouds, air, shadows,
+                SceneSky.sunOf(document.getRoot()), SceneSky.hasSun(document), SceneSky.findSun(document));
         if (state.equals(shown)) {
             return;
         }
@@ -125,7 +128,7 @@ final class SkyPanel {
         }
         describe(sky);
         describeClouds(sky, clouds, shadows, graph);
-        effect("Haze far away", air, RenderSlots.ATMOSPHERE, () -> new AerialPerspectiveTechnique(sky));
+        effect("Haze far away", AerialPerspectiveTechnique.class, air, RenderSlots.ATMOSPHERE, () -> new AerialPerspectiveTechnique(sky));
         if (clouds != null || air != null) {
             panel.number("Units in 1 km", sky::getUnitsPerKilometer,
                     v -> sky.setUnitsPerKilometer((float) v)).setRange(1, 1e6);
@@ -145,26 +148,33 @@ final class SkyPanel {
         if (!Atmosphere.isSupported(renderer)) {
             panel.row("", new Label("This computer can't show it.").addClass("quiet"));
         }
-        if (document.getSun() == null) {
-            note("There is no sun in this scene, so nothing is lit by the one in the sky.");
+        if (!SceneSky.hasSun(document)) {
+            DirectionalLight sun = SceneSky.findSun(document);
+            if (sun != null) {
+                Button use = new Button("Use the sun of the scene");
+                use.onClick(e -> SceneSky.useSun(document, sun));
+                panel.row("", use);
+            }
+            note("No light of the scene follows the sun of this sky.");
         }
+        BooleanSupplier present = () -> SceneSky.of(document) == sky;
         History history = document.getHistory();
         panel.row("Time of day", StateRow.bind(history, "Time of day", new Slider(0, 24, SceneSky.getTime(document)),
-                () -> SceneSky.getTime(document), v -> SceneSky.setTime(document, v),
+                present, () -> SceneSky.getTime(document), v -> SceneSky.setTime(document, v),
                 () -> SceneSky.getPlace(document), place -> SceneSky.setPlace(document, place)));
-        panel.row("", StateRow.bind(history, "Time of day", new TimeField(getClock()), this::getClock,
+        panel.row("", StateRow.bind(history, "Time of day", new TimeField(getClock()), present, this::getClock,
                 v -> SceneSky.setTime(document, v.toSecondOfDay() / 3600f),
                 () -> SceneSky.getPlace(document), place -> SceneSky.setPlace(document, place)));
-        panel.row("Sun at noon", StateRow.bind(history, "Sun at noon", new NumberField(0),
+        panel.row("Sun at noon", StateRow.bind(history, "Sun at noon", new NumberField(0), present,
                 () -> (double) SceneSky.getNoon(document), v -> SceneSky.setNoon(document, v.floatValue()),
                 () -> SceneSky.getPlace(document), place -> SceneSky.setPlace(document, place)).setRange(1, 179));
-        panel.row("Turned by", StateRow.bind(history, "Turned by", new NumberField(0),
+        panel.row("Turned by", StateRow.bind(history, "Turned by", new NumberField(0), present,
                 () -> (double) SceneSky.getTurn(document), v -> SceneSky.setTurn(document, v.floatValue()),
                 () -> SceneSky.getPlace(document), place -> SceneSky.setPlace(document, place)).setRange(-360, 360));
-        panel.row("Brightness", StateRow.bind(history, "Brightness", new NumberField(0),
+        panel.row("Brightness", StateRow.bind(history, "Brightness", new NumberField(0), present,
                 () -> (double) sky.getSunIlluminance(null).getColorArray()[1], v -> scale(sky, v.floatValue()),
                 () -> sky.getSunIlluminance(null), sky::setSunIlluminance).setRange(0.001, 1000).setStep(0.02));
-        panel.row("Haze", StateRow.bind(history, "Haze", new NumberField(0),
+        panel.row("Haze", StateRow.bind(history, "Haze", new NumberField(0), present,
                 () -> (double) SceneSky.getHaze(sky.getParameters()), v -> sky.getParameters().setHaze(v.floatValue()),
                 () -> SceneSky.getDust(sky.getParameters()), dust -> SceneSky.setDust(sky.getParameters(), dust))
                 .setRange(0, 50).setStep(0.02));
@@ -184,7 +194,7 @@ final class SkyPanel {
 
     private void describeClouds(Atmosphere sky, CloudsTechnique clouds, CloudShadowTechnique shadows,
             FrameGraph graph) {
-        effect("Clouds", clouds, RenderSlots.CLOUDS, () -> new CloudsTechnique(sky));
+        effect("Clouds", CloudsTechnique.class, clouds, RenderSlots.CLOUDS, () -> new CloudsTechnique(sky));
         if (clouds == null) {
             return;
         }
@@ -203,20 +213,22 @@ final class SkyPanel {
                 v -> weather.setWind(new Vector2f(weather.getWind(null).x, (float) v))).setStep(0.1);
         // They come to the ground together with the other shadows of the sun.
         if (shadows != null || graph.getTechnique(CascadedSunShadows.class) != null) {
-            effect("Their shadows", shadows, RenderSlots.SHADOWS, () -> new CloudShadowTechnique(clouds));
+            effect("Their shadows", CloudShadowTechnique.class, shadows, RenderSlots.SHADOWS,
+                    () -> new CloudShadowTechnique(clouds));
         }
     }
 
     /** Adds a switch for a technique. */
-    private void effect(String name, RenderTechnique now, RenderSlot slot, Supplier<RenderTechnique> maker) {
+    private <T extends RenderTechnique> void effect(String name, Class<T> type, T now, RenderSlot slot,
+            Supplier<T> maker) {
         CheckBox box = new CheckBox("", now != null);
         box.onChange(next -> {
             RenderTechnique made = maker.get();
             SceneSky.change(document, "change " + name.toLowerCase(Locale.ROOT), look::create, graph -> {
                 // One that is only switched off would be there twice.
                 for (RenderTechnique old : new TechniqueChoices(graph).getWanted()) {
-                    if (old.getClass() == made.getClass()
-                            || made instanceof CloudsTechnique && old instanceof CloudShadowTechnique) {
+                    if (type.isInstance(old)
+                            || type == CloudsTechnique.class && old instanceof CloudShadowTechnique) {
                         graph.removeTechnique(old);
                     }
                 }

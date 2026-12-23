@@ -142,7 +142,7 @@ final class ObjectProperties {
     /** Changes when there are other rows, and not when only a value is different. */
     private long state() {
         // A sun under a sky has no color of its own.
-        long hash = SceneSky.of(document) == null ? 17 : 19;
+        long hash = 17 + System.identityHashCode(SceneSky.sunOf(document.getRoot()));
         for (Spatial item : document.getSelection().getItems()) {
             hash = hash * 31 + System.identityHashCode(item);
             Material material = Materials.of(item);
@@ -470,7 +470,7 @@ final class ObjectProperties {
         panel.section(LightHandle.describe(light));
         panel.text("Name", handle::getName, handle::setName);
         panel.flag("Enabled", light::isEnabled, light::setEnabled);
-        if (light == document.getSun() && SceneSky.of(document) != null) {
+        if (light == SceneSky.sunOf(document.getRoot())) {
             hint("The sky gives it its color, and it moves the sun in the sky.");
         } else if (!(light instanceof LightProbe)) {
             // Lights can be brighter than white, which a color field can't show.

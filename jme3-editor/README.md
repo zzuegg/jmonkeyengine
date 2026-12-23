@@ -128,6 +128,8 @@ Games need the module jme3-effects for the effects. Copies of a scene from the a
 
 - "Time of day" moves the sun, which rises at 6 and sets at 18 o'clock. "Sun at noon" is its height in degrees, and with
   more than 90 it stands on the other side. "Turned by" turns the whole path. Turning the light of the sun moves the sun too.
+- The first sun of the scene becomes the sun of the sky, and other suns stay as they are. If it is deleted, "Use the sun
+  of the scene" chooses another one.
 - The sky decides the color of the sunlight. It also lights the scene, as long as there are no light probes. Bake those
   again when the time has changed. Old materials (`Lighting.j3md`) only get light from the sky with an ambient light.
 - "Clouds", "Their shadows" and "Haze far away" are techniques of the lighting settings, so the scene gets some if it has
@@ -139,7 +141,13 @@ The sky is an `Atmosphere` in the user data of the scene, which clouds and haze 
 ```java
 Atmosphere atmosphere = scene.getUserData("Atmosphere");
 if (atmosphere != null) {
-    // The sun is the first directional light of the scene.
+    DirectionalLight sun = null;
+    for (Light light : scene.getLocalLightList()) {
+        if (light instanceof DirectionalLight && ((DirectionalLight) light).getDirection().negate()
+                .distance(atmosphere.getSunDirection(null)) < 0.001f) {
+            sun = (DirectionalLight) light;
+        }
+    }
     AtmosphereState sky = new AtmosphereState(assetManager, sun, atmosphere);
     // Only if the scene has no light probes.
     EnvironmentProbeControl light = new EnvironmentProbeControl(assetManager, 128);

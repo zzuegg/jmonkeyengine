@@ -258,4 +258,88 @@ class SceneSkyTest {
         document.open(read, "Sky.j3o", List.of(), null);
         assertEquals(8, SceneSky.getTime(document), 0.01f);
     }
+
+    @Test
+    void otherSunsKeepTheirColor() {
+        SceneCommands commands = new SceneCommands(document, assetManager);
+        DirectionalLight first = new DirectionalLight(new Vector3f(1, -1, 0).normalizeLocal(), ColorRGBA.White);
+        DirectionalLight second = new DirectionalLight(new Vector3f(0, -1, 1).normalizeLocal(), ColorRGBA.Blue);
+        root.addLight(first);
+        root.addLight(second);
+        frame();
+        panel.add();
+        frame();
+        document.getSelection().set(document.getHandle(first));
+        commands.delete();
+        frame();
+        assertEquals(ColorRGBA.Blue, second.getColor());
+        SceneSky.useSun(document, second);
+        frame();
+        assertTrue(second.getColor().r > second.getColor().b);
+        assertTrue(second.getDirection().negate().distance(SceneSky.of(document).getSunDirection(null)) < 1e-5f);
+        while (document.getHistory().getUndoAction().isEnabled()) {
+            undo();
+        }
+        assertEquals(ColorRGBA.White, first.getColor());
+        assertEquals(ColorRGBA.Blue, second.getColor());
+    }
+
+    @Test
+    void timeComesBackWithADeletedSun() throws Exception {
+        panel.add();
+        frame();
+        set("Time of day", 17f);
+        document.getSelection().set(document.getHandle(document.getSun()));
+        new SceneCommands(document, assetManager).delete();
+        frame();
+        // Both in one frame.
+        document.getHistory().undo();
+        document.getHistory().undo();
+        frame();
+        assertEquals(10, SceneSky.getTime(document), 0.01f);
+    }
+
+    @Test
+    void undoWhilePlayingChangesTheScene() throws Exception {
+        panel.add();
+        frame();
+        set("Time of day", 17f);
+        ScenePlayer player = new ScenePlayer(document, new SceneFiles(assetManager));
+        player.playScene();
+        frame();
+        document.getHistory().undo();
+        player.stop();
+        frame();
+        assertEquals(10, SceneSky.getTime(document), 0.01f);
+    }
+
+    @Test
+    void typingAfterUndoIsIgnored() throws Exception {
+        panel.add();
+        frame();
+        UiElement field = find(panel.getPanel(), "Haze");
+        document.getHistory().undo();
+        Method edit = ValueElement.class.getDeclaredMethod("edit", Object.class);
+        edit.setAccessible(true);
+        edit.invoke(field, 5.0);
+        UiElement clock = find(panel.getPanel(), "Time of day");
+        edit.invoke(clock, 5f);
+        frame();
+        assertNull(SceneSky.of(document));
+        assertTrue(document.getHistory().getRedoAction().isEnabled());
+    }
+
+    @Test
+    void lightWithoutADirectionIsNoSun() {
+        DirectionalLight broken = new DirectionalLight();
+        broken.setDirection(new Vector3f());
+        root.addLight(broken);
+        frame();
+        panel.add();
+        frame();
+        assertTrue(SceneSky.sunOf(root) != broken);
+        SceneSky.sunOf(root).setDirection(new Vector3f());
+        frame();
+        look.release();
+    }
 }

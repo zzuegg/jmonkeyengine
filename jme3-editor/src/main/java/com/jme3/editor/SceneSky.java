@@ -32,11 +32,13 @@
 package com.jme3.editor;
 
 import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.AtmosphereParameters;
 import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsTechnique;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.Light;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -59,6 +61,8 @@ final class SceneSky {
 
     /** The user data of the scene that holds its atmosphere. Games find it under this name. */
     static final String ATMOSPHERE = "Atmosphere";
+    /** The light that is the sun of the sky. Only the editor uses it, because copies of a scene have other lights. */
+    private static final String SUN = "SkySun";
     /** The highest place of the sun, in degrees above the horizon. Only the editor uses it. */
     private static final String NOON = "SkyNoon";
     /** How far sunrise is turned away from the X axis, in degrees. Only the editor uses it. */
@@ -82,14 +86,45 @@ final class SceneSky {
         return of(document.getRoot());
     }
 
+    /** Returns the light that is the sun of the sky, or null. It can have been deleted. */
+    static DirectionalLight sunOf(Spatial scene) {
+        Object value = of(scene) == null ? null : scene.getUserData(SUN);
+        return value instanceof DirectionalLight ? (DirectionalLight) value : null;
+    }
+
+    /** Tells whether the sky lights the scene with a sun. */
+    static boolean hasSun(SceneDocument document) {
+        DirectionalLight sun = sunOf(document.getRoot());
+        return sun != null && document.getHandle(sun) != null;
+    }
+
+    /** Returns a light that can be the sun, or null. Those in linked models can't be changed. */
+    static DirectionalLight findSun(SceneDocument document) {
+        for (LightHandle handle : document.getHandles()) {
+            Light light = handle.getLight();
+            if (light instanceof DirectionalLight && light.isEnabled()
+                    && isDirection(((DirectionalLight) light).getDirection())) {
+                return (DirectionalLight) light;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isDirection(Vector3f direction) {
+        return Vector3f.isValidVector(direction) && direction.lengthSquared() > 0;
+    }
+
     /** Creates a sky that suits the brightness of other lights. */
     static Atmosphere create(SceneDocument document, Supplier<Atmosphere> maker) {
         FrameGraph graph = SceneDocument.lightingOf(document.getRoot());
         CloudsTechnique clouds = graph == null ? null : graph.getTechnique(CloudsTechnique.class);
         AerialPerspectiveTechnique air = graph == null ? null : graph.getTechnique(AerialPerspectiveTechnique.class);
-        if (clouds != null || air != null) {
-            // Techniques of a game have an atmosphere already, and there can only be one.
-            return clouds != null ? clouds.getAtmosphere() : air.getAtmosphere();
+        AirShadowTechnique beams = graph == null ? null : graph.getTechnique(AirShadowTechnique.class);
+        // Techniques of a game have an atmosphere already, and there can only be one.
+        Atmosphere present = clouds != null ? clouds.getAtmosphere() : air != null ? air.getAtmosphere()
+                : beams != null ? beams.getAtmosphere() : null;
+        if (present != null) {
+            return present;
         }
         Atmosphere result = maker.get();
         result.setSunIlluminance(new ColorRGBA(USUAL_BRIGHTNESS, USUAL_BRIGHTNESS, USUAL_BRIGHTNESS, 1));
@@ -99,7 +134,7 @@ final class SceneSky {
     /** Adds a sky, and a sun if there is none, in one step that can be undone. */
     static void add(SceneDocument document, Atmosphere atmosphere) {
         Spatial root = document.getRoot();
-        DirectionalLight present = document.getSun();
+        DirectionalLight present = findSun(document);
         DirectionalLight sun = present == null ? new DirectionalLight() : present;
         if (present == null) {
             sun.setName("Sun");
@@ -112,8 +147,10 @@ final class SceneSky {
                 root.addLight(sun);
             }
             root.setUserData(ATMOSPHERE, atmosphere);
+            root.setUserData(SUN, sun);
         }, () -> {
             root.setUserData(ATMOSPHERE, null);
+            root.setUserData(SUN, null);
             atmosphere.setSunDirection(before);
             sun.setColor(color);
             if (present == null) {
@@ -124,10 +161,25 @@ final class SceneSky {
         update(document);
     }
 
+    /** Makes another light the sun of the sky, in one step that can be undone. */
+    static void useSun(SceneDocument document, DirectionalLight sun) {
+        Spatial root = document.getRoot();
+        Atmosphere atmosphere = of(document);
+        Object old = root.getUserData(SUN);
+        Vector3f before = atmosphere.getSunDirection(null);
+        ColorRGBA color = sun.getColor().clone();
+        document.getHistory().run("use sun", () -> root.setUserData(SUN, sun), () -> {
+            root.setUserData(SUN, old);
+            atmosphere.setSunDirection(before);
+            sun.setColor(color);
+        });
+    }
+
     /** Removes the sky and the techniques that belong to it, in one step that can be undone. The sun stays. */
     static void remove(SceneDocument document) {
         Spatial root = document.getRoot();
-        List<Object> data = Arrays.asList(of(document), root.getUserData(NOON), root.getUserData(TURN));
+        List<Object> data = Arrays.asList(of(document), root.getUserData(SUN), root.getUserData(NOON),
+                root.getUserData(TURN));
         FrameGraph graph = SceneDocument.lightingOf(root);
         TechniqueChoices before = graph == null ? null : new TechniqueChoices(graph);
         if (graph != null) {
@@ -135,7 +187,7 @@ final class SceneSky {
         }
         TechniqueChoices after = graph == null ? null : new TechniqueChoices(graph);
         document.getHistory().run("remove sky", () -> {
-            setData(root, Arrays.asList(null, null, null));
+            setData(root, Arrays.asList(null, null, null, null));
             if (after != null) {
                 after.restore();
             }
@@ -149,14 +201,15 @@ final class SceneSky {
 
     private static void setData(Spatial root, List<Object> data) {
         root.setUserData(ATMOSPHERE, data.get(0));
-        root.setUserData(NOON, data.get(1));
-        root.setUserData(TURN, data.get(2));
+        root.setUserData(SUN, data.get(1));
+        root.setUserData(NOON, data.get(2));
+        root.setUserData(TURN, data.get(3));
     }
 
     /** Tells whether a technique draws a part of the sky. */
     static boolean isPartOf(RenderTechnique technique) {
         return technique instanceof CloudsTechnique || technique instanceof CloudShadowTechnique
-                || technique instanceof AerialPerspectiveTechnique;
+                || technique instanceof AerialPerspectiveTechnique || technique instanceof AirShadowTechnique;
     }
 
     /**
@@ -189,8 +242,8 @@ final class SceneSky {
     /** Puts the sun of the sky where the light of the scene says, and gives this light its color. */
     static void update(SceneDocument document) {
         Atmosphere atmosphere = of(document.getShown());
-        DirectionalLight sun = document.getSun();
-        if (atmosphere == null || sun == null) {
+        DirectionalLight sun = sunOf(document.getShown());
+        if (sun == null || !document.getLights().contains(sun) || !isDirection(sun.getDirection())) {
             return;
         }
         Vector3f direction = sun.getDirection().negate();
@@ -255,32 +308,34 @@ final class SceneSky {
     }
 
     private static Vector3f turnedBack(SceneDocument document) {
-        DirectionalLight light = document.getSun();
+        DirectionalLight light = sunOf(document.getRoot());
         Vector3f sun = light == null ? of(document).getSunDirection(null) : light.getDirection().negate();
         return new Quaternion().fromAngleAxis(-getTurn(document) * FastMath.DEG_TO_RAD, Vector3f.UNIT_Y).mult(sun);
     }
 
     private static void place(SceneDocument document, float hours, float noon, float turn) {
         Vector3f direction = direction(hours, noon, turn);
-        setPlace(document, Arrays.asList(direction, direction.negate(), noon, turn));
+        DirectionalLight sun = sunOf(document.getRoot());
+        setPlace(document, Arrays.asList(direction, sun, sun == null ? null : direction.negate(), noon, turn));
     }
 
     /** Returns everything that decides where the sun is. */
     static List<Object> getPlace(SceneDocument document) {
-        DirectionalLight light = document.getSun();
         Spatial root = document.getRoot();
-        return Arrays.asList(of(document).getSunDirection(null), light == null ? null : light.getDirection().clone(),
+        DirectionalLight sun = sunOf(root);
+        return Arrays.asList(of(document).getSunDirection(null), sun, sun == null ? null : sun.getDirection().clone(),
                 root.getUserData(NOON), root.getUserData(TURN));
     }
 
     static void setPlace(SceneDocument document, List<Object> place) {
-        DirectionalLight light = document.getSun();
+        Spatial root = document.getRoot();
         of(document).setSunDirection((Vector3f) place.get(0));
-        if (light != null && place.get(1) != null) {
-            light.setDirection(((Vector3f) place.get(1)).clone());
+        if (place.get(1) != null) {
+            // Also if it is not in the scene now, because undo can bring it back.
+            ((DirectionalLight) place.get(1)).setDirection(((Vector3f) place.get(2)).clone());
         }
-        document.getRoot().setUserData(NOON, place.get(2));
-        document.getRoot().setUserData(TURN, place.get(3));
+        root.setUserData(NOON, place.get(3));
+        root.setUserData(TURN, place.get(4));
     }
 
     // ----------------------------------------------------------------- haze

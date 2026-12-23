@@ -88,6 +88,14 @@ final class SkyView {
 
     /** Follows the scene. Call it once a frame, before anything is drawn. */
     void update() {
+        follow();
+        if (geometry != null) {
+            updateLight();
+        }
+        world.updateGeometricState();
+    }
+
+    private void follow() {
         Atmosphere now = SceneSky.of(document.getShown());
         if (now != atmosphere) {
             world.detachAllChildren();
@@ -106,9 +114,7 @@ final class SkyView {
         if (geometry != null) {
             atmosphere.update(renderManager, viewPort.getCamera());
             atmosphere.applyToSky(geometry.getMaterial());
-            updateLight();
         }
-        world.updateGeometricState();
     }
 
     /** Returns the light of the sky, or null if there is none or the scene has probes that know better. */
@@ -123,6 +129,12 @@ final class SkyView {
 
     /** Creates the sky for light probes, or returns null. The light of the sun itself does not come from there. */
     Geometry createForProbes() {
+        // Playing can have stopped in this frame.
+        follow();
+        return make();
+    }
+
+    private Geometry make() {
         if (geometry == null) {
             return null;
         }
@@ -149,7 +161,7 @@ final class SkyView {
         lit = now;
         age = 0;
         Node sky = new Node("Sky");
-        sky.attachChild(createForProbes());
+        sky.attachChild(make());
         light = lightMaker.apply(sky);
         light.setName("Light of the sky");
     }

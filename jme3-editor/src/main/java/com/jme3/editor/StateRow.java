@@ -36,6 +36,7 @@ import com.jme3.ui.editor.History;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.widget.ValueElement;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -53,17 +54,22 @@ final class StateRow {
      *
      * @param name what undo is called
      * @param widget the widget
+     * @param present tells whether what it changes is still there. A widget can finish what was typed after undo has
+     *     taken it away
      * @param getter reads the value of the widget
      * @param setter changes everything that depends on the value
      * @param saver reads everything that the setter changes. Equal states must be equal objects
      * @param restorer brings back such a state
      * @return the widget
      */
-    static <T, S, W extends ValueElement<T>> W bind(History history, String name, W widget, Supplier<T> getter,
-            Consumer<T> setter, Supplier<S> saver, Consumer<S> restorer) {
+    static <T, S, W extends ValueElement<T>> W bind(History history, String name, W widget, BooleanSupplier present,
+            Supplier<T> getter, Consumer<T> setter, Supplier<S> saver, Consumer<S> restorer) {
         // What there was before the change that is not finished yet.
         AtomicReference<S> first = new AtomicReference<>();
         Consumer<Runnable> change = action -> {
+            if (!present.getAsBoolean()) {
+                return;
+            }
             S before = saver.get();
             first.compareAndSet(null, before);
             action.run();

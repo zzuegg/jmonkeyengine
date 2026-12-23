@@ -310,7 +310,7 @@ final class PlantPanel {
     private void distance(Vegetation plants, VegetationType type, String name, DoubleSupplier getter, double most,
             Stretch stretch) {
         panel.row(name, StateRow.bind(document.getHistory(), name, new NumberField(getter.getAsDouble()),
-                getter::getAsDouble, value -> {
+                () -> plants.getTypes().contains(type), getter::getAsDouble, value -> {
                     float[] next = Plants.getDistances(type);
                     stretch.apply(next, value / getter.getAsDouble());
                     Plants.setDistances(type, next);
