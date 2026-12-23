@@ -28,7 +28,6 @@ MaterialDef Fog Blend {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             ORTHOGRAPHIC : Orthographic
             HISTORY : UseHistory
-            CHANGES : ChangeCount
         }
     }
 }

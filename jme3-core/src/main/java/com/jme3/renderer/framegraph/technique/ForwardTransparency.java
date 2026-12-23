@@ -38,11 +38,14 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FogGrid;
+import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.PassExecutor;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SunShadows;
@@ -57,11 +60,11 @@ import java.util.WeakHashMap;
 
 /**
  * Renders the transparent and then the translucent bucket over the scene, sorted
- * from back to front. If the view port has scene processors, the translucent bucket is
- * rendered after them, like in the default pipeline. The default for {@link RenderSlots#TRANSPARENCY}.
+ * from back to front. If the view port has a {@link com.jme3.post.FilterPostProcessor} or
+ * a shadow renderer, the translucent bucket is rendered after it, like in the default pipeline. The default for {@link RenderSlots#TRANSPARENCY}.
  * <p>
  * Materials in these buckets can show the scene behind them, see {@link OpaqueScene}. In
- * the translucent bucket that does not work together with scene processors. While such a
+ * the translucent bucket that does not work together with these processors. While such a
  * material is visible, the scene goes through a texture. So without other effects in the
  * graph, multisampling of the output has no effect then; use
  * {@link RenderSlots#ANTI_ALIASING} instead.
@@ -108,9 +111,9 @@ public class ForwardTransparency extends RenderTechnique {
     }
 
     private boolean isDrawn(Bucket bucket, ViewPort viewPort) {
-        // With scene processors, the graph renders the translucent bucket after them.
+        // The graph renders the translucent bucket itself after some scene processors.
         return buckets.contains(bucket)
-                && (bucket == Bucket.Transparent || viewPort.getProcessors().isEmpty());
+                && (bucket == Bucket.Transparent || !FrameGraph.isTranslucentLast(viewPort));
     }
 
     @Override
@@ -148,11 +151,16 @@ public class ForwardTransparency extends RenderTechnique {
         }
         ClusteredLights lights = builder.find(FrameKeys.CLUSTERED_LIGHTS);
         LampShadowMaps lampShadows = lights == null ? null : builder.find(FrameKeys.LAMP_SHADOWS);
+        PassExecutor draw = lights == null ? this::draw
+                : context -> lights.render(context, lampShadows, this::draw);
+        FogGrid fog = builder.find(FrameKeys.FOG_GRID);
         FramePass pass = builder.addPass("Transparent")
                 .modify(builder.get(FrameKeys.SCENE_COLOR))
                 .modify(builder.get(FrameKeys.SCENE_DEPTH))
-                .execute(lights == null ? this::draw
-                        : context -> lights.render(context, lampShadows, this::draw));
+                .execute(fog == null ? draw : context -> fog.render(context, draw));
+        if (fog != null) {
+            pass.read(fog.getTexture());
+        }
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
             shadows.bindToScene(pass);

@@ -57,6 +57,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
+import com.jme3.texture.Texture;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -132,6 +133,7 @@ public final class MotionVectors {
     private final Vector4f[] data = new Vector4f[DATA_LENGTH];
     private final MatParamOverride dataOverride = new MatParamOverride(VarType.Vector4Array, "MotionData", data);
     private final MatParamOverride depthOverride = new MatParamOverride(VarType.Texture2D, "MotionDepth", null);
+    private final MatParamOverride depthStepOverride = new MatParamOverride(VarType.Float, "MotionDepthStep", 0f);
     private final MatParamOverride matricesOverride = new MatParamOverride(VarType.Texture2D, "PreviousMatrices", null);
 
     private final Matrix4f projection = new Matrix4f();
@@ -280,6 +282,10 @@ public final class MotionVectors {
     private boolean updateInstances(ViewState view, InstancedGeometry group, ObjectState groupState, long frame,
             boolean posed) {
         int count = group.getNumVisibleInstances();
+        if (count > 0 && group.getVisibleInstance(0) == group) {
+            // The instances are only matrices on the GPU, such as plants. They never change.
+            return posed;
+        }
         int start = matrixCount * 12;
         boolean draw = posed;
         if (draw) {
@@ -410,7 +416,11 @@ public final class MotionVectors {
         Matrix4f viewProjection = projection.mult(rotation);
         Matrix4f previousViewProjection = previousProjection.mult(previousRotation);
         Matrix4f relative = new Matrix4f();
-        objectMotion.setTexture("Depth", context.getTexture(depth));
+        Texture depthTexture = context.getTexture(depth);
+        // Far away, reversed depth is much smaller than the steps of an integer format.
+        float depthStep = depthTexture.getImage().getFormat() == Format.Depth32F ? 0f : 1f / (1 << 24);
+        objectMotion.setTexture("Depth", depthTexture);
+        objectMotion.setFloat("DepthStep", depthStep);
         objectMotion.setTexture("PreviousMatrices", previousMatrices.texture);
         objectMotion.setVector2("InverseResolution",
                 new Vector2f(1f / context.getWidth(), 1f / context.getHeight()));
@@ -421,10 +431,12 @@ public final class MotionVectors {
         LightFilter lightFilter = renderManager.getLightFilter();
         renderManager.setForcedMaterial(objectMotion);
         renderManager.setForcedTechnique(null);
-        depthOverride.setValue(context.getTexture(depth));
+        depthOverride.setValue(depthTexture);
+        depthStepOverride.setValue(depthStep);
         matricesOverride.setValue(previousMatrices.texture);
         renderManager.addForcedMatParam(dataOverride);
         renderManager.addForcedMatParam(depthOverride);
+        renderManager.addForcedMatParam(depthStepOverride);
         renderManager.addForcedMatParam(matricesOverride);
         setCameras(viewProjection, previousViewProjection);
         renderManager.setForcedRenderState(null);
@@ -462,6 +474,7 @@ public final class MotionVectors {
         } finally {
             renderManager.removeForcedMatParam(dataOverride);
             renderManager.removeForcedMatParam(depthOverride);
+            renderManager.removeForcedMatParam(depthStepOverride);
             renderManager.removeForcedMatParam(matricesOverride);
             depthOverride.setValue(null);
             renderManager.setForcedMaterial(forcedMaterial);

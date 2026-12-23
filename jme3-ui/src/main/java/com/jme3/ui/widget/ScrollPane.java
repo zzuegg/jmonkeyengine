@@ -288,7 +288,7 @@ public class ScrollPane extends UiElement implements UiRoot.Updating {
 
     @Override
     public void update(float tpf) {
-        float ease = 1 - (float) Math.exp(-22 * tpf);
+        float ease = getRoot().getContext().isReducedMotion() ? 1 : 1 - (float) Math.exp(-22 * tpf);
         glideX += (targetX - glideX) * ease;
         glideY += (targetY - glideY) * ease;
         if (Math.abs(targetX - glideX) + Math.abs(targetY - glideY) < 0.5f) {

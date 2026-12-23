@@ -1,0 +1,21 @@
+MaterialDef Motion Blur Gather {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Streaks
+        Texture2D Tiles
+        Float TileSize
+        Int Samples
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/MotionBlur/Gather.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SAMPLES : Samples
+        }
+    }
+}

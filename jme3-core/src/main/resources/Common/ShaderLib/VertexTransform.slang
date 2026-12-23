@@ -202,6 +202,18 @@ public struct VertexTransform {
     }
 
     /**
+     * Tells whether the scale mirrors the object. That swaps the front and
+     * back of its triangles.
+     */
+    public bool isMirrored() {
+#ifdef INSTANCING
+        return dot(cross(inInstanceData[0].xyz, inInstanceData[1].xyz), inInstanceData[2].xyz) < 0;
+#else
+        return determinant((float3x3) g_WorldMatrix) < 0;
+#endif
+    }
+
+    /**
      * Returns the position relative to the camera.
      */
     public float3 toView(float3 position) {
@@ -228,9 +240,20 @@ public struct VertexTransform {
      */
     public float3 normalToWorld(float3 normal) {
 #ifdef INSTANCING
-        float4 rotation = float4(inInstanceData[0].w, inInstanceData[1].w, inInstanceData[2].w,
-                inInstanceData[3].w);
-        return normal + 2 * cross(cross(normal, rotation.xyz) + rotation.w * normal, rotation.xyz);
+        // The quaternion in inInstanceData can't hold a mirrored or uneven
+        // scale, so this uses the cofactors of the world matrix. Their sign
+        // turns around if the scale mirrors the object.
+        float3 axisX = inInstanceData[0].xyz;
+        float3 axisY = inInstanceData[1].xyz;
+        float3 axisZ = inInstanceData[2].xyz;
+        float3 cofactorX = cross(axisY, axisZ);
+        float3 result = normal.x * cofactorX + normal.y * cross(axisZ, axisX)
+                + normal.z * cross(axisX, axisY);
+        float side = dot(axisX, cofactorX) < 0 ? -1 : 1;
+        // Without a size along an axis, some normals have no direction. Meshes
+        // without tangents have vectors of length 0.
+        float size = length(result);
+        return size > 0 ? result * (side / size) : normal;
 #else
         return normalize(mul(g_WorldNormalMatrix, normal));
 #endif

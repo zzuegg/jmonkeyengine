@@ -9,6 +9,7 @@ import Common.ShaderLib.World;
 import Common.ShaderLib.VertexTransform;
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.FogGrid;
 import Common.ShaderLib.Lights;
 #ifndef SINGLE_PASS_LIGHTING
 import Common.ShaderLib.PassLight;
@@ -67,7 +68,9 @@ struct Varyings {
 #ifdef USE_TANGENTS
     float4 tangent;
 #endif
-#ifndef SINGLE_PASS_LIGHTING
+#ifdef SINGLE_PASS_LIGHTING
+    nointerpolation int isMirrored; // 1 if a negative scale swaps front and back
+#else
     float4 lightDirection; // and the part of the light that arrives
     float3 toLight;
 #endif
@@ -122,7 +125,9 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #endif
 #else
     output.varyings.normal = normal;
-#ifndef SINGLE_PASS_LIGHTING
+#ifdef SINGLE_PASS_LIGHTING
+    output.varyings.isMirrored = transform.isMirrored() ? 1 : 0;
+#else
     LightData light = getPassLight();
     output.varyings.lightDirection = getLightDirection(light.colorAndType.w, light.position,
             viewPosition);
@@ -187,7 +192,11 @@ float3 applyFog(float3 color, float distance) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
+float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace
+#ifdef FOG_GRID
+        , float4 pixel : SV_Position
+#endif
+        ) : SV_Target {
     SurfaceInput point;
     point.position = input.position;
     point.texCoord = TextureCoord(input.texCoord);
@@ -200,7 +209,7 @@ float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Targ
 #ifndef VERTEX_LIGHTING
     point.normal = input.normal;
 #ifdef SINGLE_PASS_LIGHTING
-    point.isFrontFace = isFrontFace;
+    point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
 #endif
 #ifdef USE_TANGENTS
@@ -215,5 +224,9 @@ float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Targ
     if (!evaluateSurface(point, surface, alpha)) {
         discard;
     }
-    return float4(applyFog(lightSurface(input, surface), length(input.position)), alpha);
+    float4 color = float4(applyFog(lightSurface(input, surface), length(input.position)), alpha);
+#ifdef FOG_GRID
+    color = applyFogGrid(color, pixel.xyz, g_IsFirstLightPass, true);
+#endif
+    return color;
 }

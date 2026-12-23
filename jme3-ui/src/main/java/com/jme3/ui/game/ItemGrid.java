@@ -32,6 +32,7 @@
 package com.jme3.ui.game;
 
 import com.jme3.input.KeyInput;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
@@ -124,7 +125,30 @@ public class ItemGrid<T> extends UiElement {
     }
 
     private UiElement makeSlot(int index) {
-        UiElement slot = new UiElement("item-slot");
+        UiElement slot =
+                new UiElement("item-slot") {
+                    private T told;
+                    private String text = "";
+
+                    @Override
+                    protected String findSpokenName(Narrator narrator) {
+                        return "";
+                    }
+
+                    @Override
+                    protected String getSpokenValue(Narrator narrator) {
+                        T item = items.get(index);
+                        if (item == null) {
+                            return narrator.translate("empty");
+                        }
+                        if (item != told) {
+                            told = item;
+                            UiElement words = explanation == null ? null : explanation.apply(item);
+                            text = Narrator.textIn(words == null ? this : words);
+                        }
+                        return text;
+                    }
+                };
         slot.setState("empty", true);
         slot.getInteraction().setFocusable(true);
         slot.on(EventType.DRAG_START, e -> {

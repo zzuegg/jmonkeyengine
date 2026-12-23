@@ -173,6 +173,21 @@ public class LwjglSlangCompilerTest {
                 ShaderType.Fragment).getSource().contains("layout(location = 0) out"));
     }
 
+    /**
+     * OpenGL ES 3.0 has no textureGather, which SunShadows.slang uses elsewhere.
+     */
+    @Test
+    public void testSunShadowsOfOpenGlEs() {
+        for (String file : new String[]{"Common/MatDefs/Light/PBRLighting.slang",
+                "Common/MatDefs/Terrain/PBRTerrain.slang"}) {
+            String defines = "#define SUN_SHADOWS 1\n";
+            assertFalse(source(load(file, file, defines, "GLSL300"), ShaderType.Fragment)
+                    .getSource().contains("textureGather"), file);
+            assertTrue(source(load(file, file, defines, "GLSL330"), ShaderType.Fragment)
+                    .getSource().contains("textureGather"), file);
+        }
+    }
+
     @Test
     public void testMatrixAttribute() {
         for (String language : new String[]{"GLSL330", "GLSL300"}) {

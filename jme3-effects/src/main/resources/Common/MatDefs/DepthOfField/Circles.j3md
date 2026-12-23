@@ -1,0 +1,31 @@
+MaterialDef Depth Of Field Circles {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth
+        // The focus as one divided by its distance, from a texture or fixed
+        Texture2D FocusTexture
+        Float Focus
+        Float Strength
+        Float MaxRadius
+        // The circles of the previous frame
+        Texture2D History
+        Texture2D Velocity
+        Boolean HistoryValid
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/DepthOfField/Circles.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            FOCUS_TEXTURE : FocusTexture
+            HISTORY_VALID : HistoryValid
+        }
+    }
+}

@@ -50,6 +50,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -76,12 +77,14 @@ import com.jme3.util.BufferUtils;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
+import java.util.stream.Stream;
 
 /**
  * Fog that the lights of the scene shine through, with beams of light where something casts
@@ -99,8 +102,10 @@ import java.util.WeakHashMap;
  * The fog is the same everywhere ({@link #setDensity}), lies on the ground
  * ({@link #setHeightFog}), or is in some places of the scene ({@link FogVolume}). It ends at a
  * distance from the camera ({@link #setDistance}), and what is farther away looks as if it
- * was there. Transparent objects, particles for example, get no fog yet, so they look too
- * clear in thick fog. It is separate from the air of an atmosphere, so both can be used together.
+ * was there. Transparent objects have fog too if their material supports it: Unshaded,
+ * Lighting, PBRLighting and Particle do, except for glass that shows the scene behind it
+ * ({@link com.jme3.renderer.framegraph.technique.OpaqueScene}). With scene processors in the
+ * view port, objects in the translucent bucket have none. It is separate from the air of an atmosphere, so both can be used together.
  * <p>
  * The passes run right before {@link RenderSlots#TRANSPARENCY}, after the haze and the shadows
  * of an atmosphere. Clouds that are in the VOLUMETRICS slot cover the fog. Needs OpenGL 3.3 or OpenGL
@@ -164,7 +169,7 @@ public class VolumetricLight extends RenderTechnique {
 
     /** What is known about a view port. */
     private static final class View {
-        final Vector4f[] data = {new Vector4f(), new Vector4f()};
+        final Vector4f[] data = Stream.generate(Vector4f::new).limit(FogGrid.DATA_LENGTH).toArray(Vector4f[]::new);
         final SceneLights sceneLights = new SceneLights();
         final List<Light> lights = new ArrayList<>();
         final List<FogVolume> volumes = new ArrayList<>();
@@ -192,7 +197,10 @@ public class VolumetricLight extends RenderTechnique {
     /** Must match FogLight.frag. */
     private static final int VOLUME_ROWS = 5;
     private static final int MAX_SLICES = 128;
-    /** More changes than this are only followed as well as the history allows. */
+    /**
+     * More changes than this are only followed as well as the history allows. Must match
+     * FogCells.glsllib.
+     */
     private static final int MAX_CHANGES = 16;
     /** How many frames it takes until the places in the cells repeat. */
     private static final int OFFSETS = 16;
@@ -213,6 +221,7 @@ public class VolumetricLight extends RenderTechnique {
     private Material applyMaterial;
     private ClusteredLights clusters;
     private Texture2D volumeTexture;
+    private int maxTextureSize;
     private final Map<ViewPort, View> views = new WeakHashMap<>();
     private final Vector3f[] ambient = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
     private final Vector4f fog = new Vector4f();
@@ -379,6 +388,9 @@ public class VolumetricLight extends RenderTechnique {
         sumMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/FogSum.j3md");
         applyMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/FogApply.j3md");
         clusters = new ClusteredLights();
+        Integer limit = renderManager.getRenderer().getLimits().get(Limits.TextureSize);
+        // What OpenGL ES 3.0 guarantees
+        maxTextureSize = limit == null ? 2048 : limit;
         int width = MAX_VOLUMES + 1;
         int height = VOLUME_ROWS + MAX_SLICES;
         volumeTexture = new Texture2D(new Image(Format.RGBA32F, width, height,
@@ -435,9 +447,19 @@ public class VolumetricLight extends RenderTechnique {
         float size = FastMath.sqrt((float) builder.getWidth() * builder.getHeight() / (quality.rows * quality.rows * 16f / 9f));
         int columns = Math.max(2, (int) Math.ceil(builder.getWidth() / size));
         int rows = Math.max(2, (int) Math.ceil(builder.getHeight() / size));
-        view.data[0].set(columns, rows, quality.slices, quality.slicesPerRow);
-        TextureDesc desc = TextureDesc.fixed(Format.RGBA16F, columns * quality.slicesPerRow,
-                rows * (quality.slices / quality.slicesPerRow));
+        // Very wide or high views need another arrangement of the slices to fit into a texture.
+        int slicesPerRow = quality.slicesPerRow;
+        while (slicesPerRow > 1 && columns * slicesPerRow > maxTextureSize) {
+            slicesPerRow /= 2;
+        }
+        while (slicesPerRow < quality.slices && rows * (quality.slices / slicesPerRow) > maxTextureSize) {
+            slicesPerRow *= 2;
+        }
+        columns = Math.min(columns, maxTextureSize / slicesPerRow);
+        rows = Math.min(rows, maxTextureSize / (quality.slices / slicesPerRow));
+        view.data[0].set(columns, rows, quality.slices, slicesPerRow);
+        TextureDesc desc = TextureDesc.fixed(Format.RGBA16F, columns * slicesPerRow,
+                rows * (quality.slices / slicesPerRow));
 
         FrameHistory history = builder.createHistory("Fog cells", desc);
         FrameTexture light = builder.createTexture("Fog light", desc);
@@ -574,18 +596,10 @@ public class VolumetricLight extends RenderTechnique {
             material.setMatrix4("ViewToPreviousView", view.viewToPreviousView);
             material.setVector4("PreviousViewScaleOffset", view.previousViewScaleOffset);
             material.setVector4("PreviousMapping", view.previousMapping);
-            int changes = view.changes.size();
-            if (changes == 0) {
-                material.clearParam("ChangeCount");
-            } else {
-                // Few different counts, because each needs a shader of its own.
-                Vector4f[] spheres = view.changes.toArray(new Vector4f[changes <= 4 ? 4 : MAX_CHANGES]);
-                for (int i = changes; i < spheres.length; i++) {
-                    spheres[i] = Vector4f.ZERO;
-                }
-                material.setParam("Changes", VarType.Vector4Array, spheres);
-                material.setInt("ChangeCount", spheres.length);
-            }
+            Vector4f[] spheres = view.changes.toArray(new Vector4f[MAX_CHANGES]);
+            Arrays.fill(spheres, view.changes.size(), MAX_CHANGES, Vector4f.ZERO);
+            material.setParam("Changes", VarType.Vector4Array, spheres);
+            material.setInt("ChangeCount", view.changes.size());
         }
     }
 
@@ -664,8 +678,21 @@ public class VolumetricLight extends RenderTechnique {
 
     /** Fades a probe out at the edge of its area. */
     private static float getWeight(LightProbe probe, Vector3f position) {
-        float radius = probe.getArea().getRadius();
-        return FastMath.clamp(5f * (1f - position.distance(probe.getPosition()) / radius), 0f, 1f);
+        Vector3f fromProbe = position.subtract(probe.getPosition());
+        float outwards;
+        if (probe.getAreaType() == LightProbe.AreaType.OrientedBox) {
+            // The axes of the box are in the columns, with its size below.
+            Matrix4f area = probe.getUniformMatrix();
+            outwards = 0f;
+            for (int i = 0; i < 3; i++) {
+                float along = fromProbe.x * area.get(0, i) + fromProbe.y * area.get(1, i)
+                        + fromProbe.z * area.get(2, i);
+                outwards = Math.max(outwards, Math.abs(along / area.get(3, i)));
+            }
+        } else {
+            outwards = fromProbe.length() / probe.getArea().getRadius();
+        }
+        return FastMath.clamp(5f * (1f - outwards), 0f, 1f);
     }
 
     /** Writes the visible volumes, and which of them each slice touches. */

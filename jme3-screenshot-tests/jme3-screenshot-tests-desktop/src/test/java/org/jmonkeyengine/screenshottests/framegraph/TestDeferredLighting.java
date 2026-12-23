@@ -53,7 +53,6 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
@@ -81,6 +80,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
+import org.jmonkeyengine.screenshottests.testframework.ShaderLanguage;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -173,7 +173,8 @@ class TestDeferredLighting {
         place(root, moved, 4f, 0.45f, 2f);
         Acceptance acceptance = new Acceptance();
         acceptance.update(app.getViewPort(), app.getRenderManager());
-        assertEquals(app.getRenderer().getCaps().contains(Caps.Slang), acceptance.accepts(moved));
+        boolean slang = ShaderLanguage.hasSlang(app);
+        assertEquals(slang, acceptance.accepts(moved));
 
         // An object with the older light model, and objects that a G-buffer cannot hold.
         Geometry phong = ball();
@@ -354,7 +355,7 @@ class TestDeferredLighting {
         int[] next = new int[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             if (!slang) {
-                app.getRenderer().getCaps().remove(Caps.Slang);
+                ShaderLanguage.useGlsl(app);
             }
             setUp(app);
         }, steps, frame -> {

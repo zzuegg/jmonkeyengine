@@ -38,6 +38,7 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.system.Timer;
 
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * <code>UniformBindingManager</code> helps {@link RenderManager} to manage
@@ -77,6 +78,16 @@ public class UniformBindingManager {
     private final Matrix3f normalMatrixInv = new Matrix3f();
     private final Matrix4f worldViewProjMatrixInv = new Matrix4f();
     private final Vector4f viewPort = new Vector4f();
+
+    /**
+     * All managers use different numbers, because they can share shaders.
+     */
+    private static final AtomicLong VERSIONS = new AtomicLong();
+    /**
+     * Identifies the values that don't depend on the world matrix. Uniforms that
+     * were set from them stay as they are until it changes.
+     */
+    private long version = VERSIONS.incrementAndGet();
     private final Vector2f resolution = new Vector2f();
     private final Vector2f resolutionInv = new Vector2f();
     private final Vector2f nearFar = new Vector2f();
@@ -95,18 +106,24 @@ public class UniformBindingManager {
         ArrayList<Uniform> params = shader.getBoundUniforms();
         for (int i = 0; i < params.size(); i++) {
             Uniform u = params.get(i);
+            if (u.bindingVersion == version) {
+                continue; // it doesn't depend on the object
+            }
             switch (u.getBinding()) {
                 case WorldMatrix:
                     u.setValue(VarType.Matrix4, worldMatrix);
                     break;
                 case ViewMatrix:
                     u.setValue(VarType.Matrix4, viewMatrix);
+                    u.bindingVersion = version;
                     break;
                 case ProjectionMatrix:
                     u.setValue(VarType.Matrix4, projMatrix);
+                    u.bindingVersion = version;
                     break;
                 case ViewProjectionMatrix:
                     u.setValue(VarType.Matrix4, viewProjMatrix);
+                    u.bindingVersion = version;
                     break;
                 case WorldViewMatrix:
                     worldViewMatrix.set(viewMatrix);
@@ -147,16 +164,19 @@ public class UniformBindingManager {
                     viewMatrixInv.set(viewMatrix);
                     viewMatrixInv.invertLocal();
                     u.setValue(VarType.Matrix4, viewMatrixInv);
+                    u.bindingVersion = version;
                     break;
                 case ProjectionMatrixInverse:
                     projMatrixInv.set(projMatrix);
                     projMatrixInv.invertLocal();
                     u.setValue(VarType.Matrix4, projMatrixInv);
+                    u.bindingVersion = version;
                     break;
                 case ViewProjectionMatrixInverse:
                     viewProjMatrixInv.set(viewProjMatrix);
                     viewProjMatrixInv.invertLocal();
                     u.setValue(VarType.Matrix4, viewProjMatrixInv);
+                    u.bindingVersion = version;
                     break;
                 case WorldViewMatrixInverse:
                     worldViewMatrixInv.set(viewMatrix);
@@ -182,46 +202,58 @@ public class UniformBindingManager {
                 case ViewPort:
                     viewPort.set(viewX, viewY, viewWidth, viewHeight);
                     u.setValue(VarType.Vector4, viewPort);
+                    u.bindingVersion = version;
                     break;
                 case Resolution:
                     resolution.set(viewWidth, viewHeight);
                     u.setValue(VarType.Vector2, resolution);
+                    u.bindingVersion = version;
                     break;
                 case ResolutionInverse:
                     resolutionInv.set(1f / viewWidth, 1f / viewHeight);
                     u.setValue(VarType.Vector2, resolutionInv);
+                    u.bindingVersion = version;
                     break;
                 case Aspect:
                     float aspect = ((float) viewWidth) / viewHeight;
                     u.setValue(VarType.Float, aspect);
+                    u.bindingVersion = version;
                     break;
                 case FrustumNearFar:
                     nearFar.set(near, far);
                     u.setValue(VarType.Vector2, nearFar);
+                    u.bindingVersion = version;
                     break;
                 case DepthToDistance:
                     u.setValue(VarType.Vector4, depthToDistance);
                     break;
                 case CameraPosition:
                     u.setValue(VarType.Vector3, camLoc);
+                    u.bindingVersion = version;
                     break;
                 case CameraDirection:
                     u.setValue(VarType.Vector3, camDir);
+                    u.bindingVersion = version;
                     break;
                 case CameraLeft:
                     u.setValue(VarType.Vector3, camLeft);
+                    u.bindingVersion = version;
                     break;
                 case CameraUp:
                     u.setValue(VarType.Vector3, camUp);
+                    u.bindingVersion = version;
                     break;
                 case Time:
                     u.setValue(VarType.Float, time);
+                    u.bindingVersion = version;
                     break;
                 case Tpf:
                     u.setValue(VarType.Float, tpf);
+                    u.bindingVersion = version;
                     break;
                 case FrameRate:
                     u.setValue(VarType.Float, timer.getFrameRate());
+                    u.bindingVersion = version;
                     break;
             }
         }
@@ -245,6 +277,7 @@ public class UniformBindingManager {
      * @param timer The timer to query time world parameters
      */
     public void setTimer(com.jme3.system.Timer timer) {
+        version = VERSIONS.incrementAndGet();
         this.timer = timer;
     }
 
@@ -258,6 +291,7 @@ public class UniformBindingManager {
     }
 
     public void setCamera(Camera cam, Matrix4f viewMatrix, Matrix4f projMatrix, Matrix4f viewProjMatrix) {
+        version = VERSIONS.incrementAndGet();
         this.viewMatrix.set(viewMatrix);
         this.projMatrix.set(projMatrix);
         this.viewProjMatrix.set(viewProjMatrix);
@@ -320,6 +354,7 @@ public class UniformBindingManager {
     }
 
     public void setViewPort(int viewX, int viewY, int viewWidth, int viewHeight) {
+        version = VERSIONS.incrementAndGet();
         this.viewX = viewX;
         this.viewY = viewY;
         this.viewWidth = viewWidth;
@@ -331,6 +366,7 @@ public class UniformBindingManager {
      *  new application frame.
      */   
     public void newFrame() {
+        version = VERSIONS.incrementAndGet();
         // Avoid per-material Float allocations and lock in the
         // time for this frame to avoid inter-frame drift.
         time = timer.getTimeInSeconds();
