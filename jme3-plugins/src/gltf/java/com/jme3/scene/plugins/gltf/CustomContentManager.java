@@ -39,10 +39,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.jme3.anim.PropertyTrack;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
@@ -83,6 +85,8 @@ public class CustomContentManager {
         defaultExtensionLoaders.put("KHR_mesh_quantization", MeshQuantizationExtensionLoader.class);
         defaultExtensionLoaders.put("EXT_mesh_gpu_instancing", MeshGpuInstancingExtensionLoader.class);
         defaultExtensionLoaders.put("KHR_node_visibility", NodeVisibilityExtensionLoader.class);
+        defaultExtensionLoaders.put(AnimationPointerExtensionLoader.EXTENSION_NAME,
+                AnimationPointerExtensionLoader.class);
         defaultExtensionLoaders.put(MaterialVariantsExtensionLoader.EXTENSION_NAME,
                 MaterialVariantsExtensionLoader.class);
         for (String name : PBRMaterialExtensionLoader.getExtensionNames()) {
@@ -286,11 +290,39 @@ public class CustomContentManager {
         if (extension == null) {
             return;
         }
-        ExtensionLoader loader = findExtensionLoader(MaterialVariantsExtensionLoader.EXTENSION_NAME);
-        if (loader instanceof MaterialVariantsExtensionLoader) {
-            ((MaterialVariantsExtensionLoader) loader).readVariants(gltfLoader, primitive, extension, geometry,
+        MaterialVariantsExtensionLoader loader = findExtensionLoader(MaterialVariantsExtensionLoader.EXTENSION_NAME,
+                MaterialVariantsExtensionLoader.class);
+        if (loader != null) {
+            loader.readVariants(gltfLoader, primitive, extension, geometry,
                     originalMesh, useVertexColors);
         }
+    }
+
+    /**
+     * Creates the tracks for animations of anything but the transforms and weights of nodes.
+     *
+     * @param channels
+     *            The animation channels
+     * @param tracks
+     *            Storage for the tracks
+     * @param nodes
+     *            Storage for the indices of the nodes that are affected by the tracks
+     */
+    void readAnimationPointers(List<AnimationPointerExtensionLoader.Channel> channels, List<PropertyTrack> tracks,
+            Set<Integer> nodes) {
+        AnimationPointerExtensionLoader loader = findExtensionLoader(AnimationPointerExtensionLoader.EXTENSION_NAME,
+                AnimationPointerExtensionLoader.class);
+        if (loader != null && !channels.isEmpty()) {
+            loader.readTracks(gltfLoader, this, channels, tracks, nodes);
+        }
+    }
+
+    /**
+     * Returns the loader of an extension if it has the given type, or null if there is none or a custom one.
+     */
+    <T extends ExtensionLoader> T findExtensionLoader(String extensionName, Class<T> type) {
+        ExtensionLoader loader = findExtensionLoader(extensionName);
+        return type.isInstance(loader) ? type.cast(loader) : null;
     }
 
     /**

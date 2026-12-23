@@ -21,11 +21,12 @@ import org.jmonkeyengine.games.jaime.world.CollisionWorld;
  */
 public final class Shell extends Entity {
 
-    private enum State { REST, HELD, SLIDE }
+    private enum State { REST, HELD, CARRIED, SLIDE }
 
     public static final float HEIGHT = .42f;
     private static final float HELD_HEIGHT = 1.18f;
     private static final float RADIUS = .40f;
+    private static final float REACH = 1.45f;                  // how high he can put it
     private static final float BOWL_SPEED = 13;
     private static final float RIDE_SPEED = 11;
     private static final Vector3f DOWN = new Vector3f(0, -1, 0);
@@ -36,6 +37,7 @@ public final class Shell extends Entity {
     private final Vector3f previous;
     private final Vector3f velocity = new Vector3f();
     private final CollisionMesh collision;
+    private final Vector3f carriedTo = new Vector3f();
     private State state = State.REST;
     private float turn;
     private float spin;
@@ -67,7 +69,7 @@ public final class Shell extends Entity {
         float dx = position.x - p.x;
         float dz = position.z - p.z;
         float dy = position.y - p.y;
-        return state != State.HELD && dx * dx + dz * dz < 1.35f && dy > -.35f && dy < 1.1f;
+        return state != State.HELD && state != State.CARRIED && dx * dx + dz * dz < 1.35f && dy > -.35f && dy < 1.1f;
     }
 
     public void pickUp(Session session) {
@@ -82,7 +84,7 @@ public final class Shell extends Entity {
         PlayerBody player = session.getPlayer();
         float sin = FastMath.sin(player.getFacing());
         float cos = FastMath.cos(player.getFacing());
-        release(session, .75f);
+        release(session, .75f, .5f);
         state = State.SLIDE;
         velocity.set(sin * BOWL_SPEED, player.isGrounded() ? 0 : 2, cos * BOWL_SPEED);
         session.getSounds().pitch(Sounds.Id.SPIN, position, .8f);
@@ -91,7 +93,7 @@ public final class Shell extends Entity {
     /** Puts it down in front of him, on top of whatever is there. In the air he drops it under his feet. */
     public void putDown(Session session, boolean hop) {
         PlayerBody player = session.getPlayer();
-        release(session, player.isGrounded() ? .85f : 0);
+        release(session, player.isGrounded() ? .85f : 0, REACH);
         if (hop && !player.isGrounded() && player.getVelocity().y < 0) {
             player.bounce(false);                              // a small extra hop, so that he lands on it
         }
@@ -100,7 +102,8 @@ public final class Shell extends Entity {
         session.getSounds().play(Sounds.Id.LAND, position);
     }
 
-    private void release(Session session, float ahead) {
+    /** @param over how high something ahead of him must be to count as a wall; he puts it on top of lower things */
+    private void release(Session session, float ahead, float over) {
         PlayerBody player = session.getPlayer();
         Vector3f p = player.getPosition();
         float x = p.x + FastMath.sin(player.getFacing()) * ahead;
@@ -108,13 +111,17 @@ public final class Shell extends Entity {
         CollisionWorld.Hit hit = session.getHit();
         CollisionWorld world = session.getLevel().getWorld();
         Vector3f way = new Vector3f(x - p.x, 0, z - p.z);
-        if (ahead > 0 && world.ray(p.add(0, .5f, 0), way.normalizeLocal(), ahead + RADIUS, hit)) {
+        if (ahead > 0 && world.ray(p.add(0, over, 0), way.normalizeLocal(), ahead + RADIUS, hit)) {
             x = p.x;                                           // a wall is in the way
             z = p.z;
         }
-        float from = player.isGrounded() ? 1.45f : -.1f;
-        boolean floor = world.ray(new Vector3f(x, p.y + from, z), DOWN, from + 1.2f, hit);
-        position.set(x, player.isGrounded() ? floor ? p.y + from - hit.distance : p.y : p.y - HEIGHT, z);
+        float from = player.isGrounded() ? REACH : .3f;
+        float y = player.isGrounded() ? p.y : p.y - HEIGHT;
+        if (world.ray(new Vector3f(x, p.y + from, z), DOWN, from + 1.2f, hit)) {
+            float floor = p.y + from - hit.distance;
+            y = player.isGrounded() ? floor : Math.max(y, floor);  // in the air it only must not end up in the ground
+        }
+        position.set(x, y, z);
         previous.set(position);
         collision.moveTo(position, Quaternion.IDENTITY, 0);
         collision.setEnabled(true);
@@ -131,6 +138,10 @@ public final class Shell extends Entity {
             Vector3f p = player.getPosition();
             position.set(p.x, p.y + HELD_HEIGHT, p.z);
             turn = player.getFacing();
+            return;
+        }
+        if (state == State.CARRIED) {
+            position.set(carriedTo);
             return;
         }
         CollisionWorld world = session.getLevel().getWorld();
@@ -175,7 +186,8 @@ public final class Shell extends Entity {
         }
         collision.moveTo(position, Quaternion.IDENTITY, dt);
         collision.setEnabled(true);
-        idle = state == State.REST && !ridden ? idle + dt : 0;
+        boolean near = player.getPosition().distanceSquared(position) < 900;   // he may still need it where it is
+        idle = state == State.REST && !ridden && !near ? idle + dt : 0;
         boolean lost = position.y < session.getLevel().getKillHeight() || idle > 60 && !position.equals(home);
         if (lost && returns) {
             position.set(home);
@@ -235,6 +247,15 @@ public final class Shell extends Entity {
         }
     }
 
+    /** Someone else than Jaime holds it, and says in every step where. It is free again after {@link #push}. */
+    public void carry(Vector3f to) {
+        state = State.CARRIED;
+        carriedTo.set(to);
+        collision.setEnabled(false);
+        velocity.set(0, 0, 0);
+        idle = 0;
+    }
+
     /** Starts to slide under his feet when he runs onto it or dives. */
     public void push(Vector3f way, float speed) {
         if (state != State.HELD) {
@@ -247,13 +268,14 @@ public final class Shell extends Entity {
         return state == State.SLIDE;
     }
 
+    /** True while Jaime or someone else has it in his hands. */
     public boolean isHeld() {
-        return state == State.HELD;
+        return state == State.HELD || state == State.CARRIED;
     }
 
     @Override
     public boolean hit(Session session, Vector3f push) {
-        if (state == State.HELD) {
+        if (isHeld()) {
             return false;
         }
         state = State.SLIDE;                                   // one shell passes its speed on to the next
@@ -272,6 +294,10 @@ public final class Shell extends Entity {
         }
         float wobble = state == State.SLIDE ? .06f * FastMath.sin(time * 23) : 0;
         node.setLocalRotation(new Quaternion().fromAngles(wobble, turn + spin, wobble));
+    }
+
+    public Vector3f getVelocity() {
+        return velocity;
     }
 
     public Vector3f getPosition() {
