@@ -98,22 +98,22 @@ void main(){
         #if defined(NORMALMAP) || defined(PARALLAXMAP)
             vec3 tbnNormal = normalize(vNormal.xyz);
             vec3 tbnTangent = vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal);
-            // Without tangents, no direction leans to a side of the texture.
             // Large objects have short tangents.
             float tangentLength = length(tbnTangent);
-            tbnTangent = tangentLength > 0.0001 * length(vTangent.xyz) ? tbnTangent / tangentLength : vec3(0.0);
-            vec3 tbnBinormal = cross(tbnNormal, tbnTangent) * vTangent.w;
-            mat3 tbnMat = mat3(tbnTangent, tbnBinormal, tbnNormal);
-
-            if (!isFrontFace)
+            bool hasTangents = tangentLength > 0.0001 * length(vTangent.xyz);
+            vec3 meshNormal = isFrontFace ? tbnNormal : -tbnNormal;
+            // Without tangents, the lighting stays in view space and uses the normal of the mesh.
+            mat3 tbnMat = mat3(1.0);
+            vec3 tangentViewDir = vec3(0.0, 0.0, 1.0);
+            if (hasTangents)
             {
-                tbnMat[2] = -tbnMat[2];
+                tbnTangent /= tangentLength;
+                tbnMat = mat3(tbnTangent, cross(tbnNormal, tbnTangent) * vTangent.w, meshNormal);
+                tangentViewDir = normalize(toCamera * tbnMat);
             }
-
-            vec3 tangentViewDir = normalize(toCamera * tbnMat);
         #endif
         #if defined(NORMALMAP)
-            vec3 viewDir = tangentViewDir;
+            vec3 viewDir = hasTangents ? tangentViewDir : normalize(toCamera);
         #else
             vec3 viewDir = normalize(toCamera);
         #endif
@@ -172,6 +172,10 @@ void main(){
     #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
       vec4 normalHeight = texture2D(m_NormalMap, newTexCoord);
       vec3 normal = normalize((normalHeight.xyz * vec3(2.0, NORMAL_TYPE * 2.0 ,2.0) - vec3(1.0, NORMAL_TYPE * 1.0,1.0)));
+      if (!hasTangents)
+      {
+          normal = meshNormal;
+      }
     #elif !defined(VERTEX_LIGHTING)
       vec3 normal = normalize(vNormal); 
 

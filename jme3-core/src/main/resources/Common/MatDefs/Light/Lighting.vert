@@ -135,17 +135,20 @@ void main(){
      // Large objects have short tangents.
      float shortestTangent = 0.0001 * length(wvTangent);
      wvTangent = wvTangent - tbnNormal * dot(wvTangent, tbnNormal);
-     // Without tangents, no direction leans to a side of the texture.
      float tangentLength = length(wvTangent);
-     wvTangent = tangentLength > shortestTangent ? wvTangent / tangentLength : vec3(0.0);
-     vec3 wvBinormal = cross(tbnNormal, wvTangent) * inTangent.w;
+     bool hasTangents = tangentLength > shortestTangent;
+     // Without tangents, any direction along the surface keeps the light right.
+     wvTangent = hasTangents ? wvTangent / tangentLength
+             : normalize(cross(tbnNormal, abs(tbnNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+     vec3 wvBinormal = cross(tbnNormal, wvTangent) * (hasTangents ? inTangent.w : 1.0);
      mat3 tbnMat = mat3(wvTangent, wvBinormal, tbnNormal);
    #endif
  
    #if defined(NORMALMAP) && !defined(VERTEX_LIGHTING)
      vViewDir  = toCamera * tbnMat;    
      #if (defined(PARALLAXMAP) || (defined(NORMALMAP_PARALLAX) && defined(NORMALMAP))) 
-         vViewDirPrlx = vViewDir;
+         // Without tangents, no direction leans to a side of the texture.
+         vViewDirPrlx = hasTangents ? vViewDir : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
      vLightDir.xyz = (vLightDir.xyz * tbnMat).xyz;
@@ -153,7 +156,7 @@ void main(){
      vNormal = wvNormal;
      vViewDir = viewDir;
      #if defined(PARALLAXMAP)
-        vViewDirPrlx  =  toCamera * tbnMat;
+        vViewDirPrlx  =  hasTangents ? toCamera * tbnMat : vec3(0.0, 0.0, 1.0);
      #endif
      lightComputeDir(wvPosition, lightColor.w, wvLightPos, vLightDir, lightVec);
    #endif
