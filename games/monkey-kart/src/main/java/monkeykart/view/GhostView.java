@@ -3,7 +3,6 @@ package monkeykart.view;
 import com.jme3.anim.AnimComposer;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -37,7 +36,7 @@ public final class GhostView {
         this.ghost = ghost;
         light = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
         light.setColor("Color", COLOR.clone());
-        light.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
+        Blending.cover(light);
         Spatial kart = new Models(assets).load("Models/Karts/Kart.glb");
         node.attachChild(kart);
         Cast.Member character = Cast.load(assets).get(driver.character);

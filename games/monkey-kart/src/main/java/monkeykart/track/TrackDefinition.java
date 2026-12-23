@@ -121,6 +121,8 @@ public final class TrackDefinition {
         public float maxScale = 1.3f;
         public long seed = 1;
         public boolean castShadow = true;
+        /** Metres from the camera beyond which it is not drawn. */
+        public float visibleDistance = 1000f;
     }
 
     public static final class Theme {

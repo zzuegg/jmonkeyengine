@@ -1,6 +1,7 @@
 package monkeykart.view;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -12,10 +13,13 @@ import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import monkeykart.track.Track;
@@ -24,6 +28,8 @@ import monkeykart.track.TrackPosition;
 
 /** Everything of a track that can be seen: road, land, water, sky, plants and the sun. */
 public final class TrackView {
+    /** Shadows have faded out at this distance. */
+    private static final float SHADOW_DISTANCE = 150f;
     /** The wheels of a kart reach a little further than the circle that it collides with. */
     private static final float FENCE_GAP = 0.45f;
 
@@ -39,6 +45,7 @@ public final class TrackView {
     private final DirectionalLight sun = new DirectionalLight();
     /** The fences across the side roads that are not open yet, by the number of the road. */
     private final Map<Integer, Geometry> gates = new HashMap<>();
+    private final List<Patch> patches = new ArrayList<>();
     /** Null on tracks without water. */
     private Geometry water;
     /** How far the water has fallen. */
@@ -56,7 +63,7 @@ public final class TrackView {
                 .normalizeLocal());
         sun.setColor(light.mult(theme.sunBrightness));
 
-        Material ground = assets.loadMaterial(theme.groundMaterial);
+        Material ground = Blending.load(assets, theme.groundMaterial);
         fog(ground);
         Node land = new Node("Land");
         for (Mesh mesh : terrain.buildMeshes()) {
@@ -103,7 +110,7 @@ public final class TrackView {
     }
 
     private Material material(String name) {
-        Material material = assets.loadMaterial("Materials/" + name + ".j3m");
+        Material material = Blending.load(assets, "Materials/" + name + ".j3m");
         if (material.getMaterialDef().getMaterialParam("UseFog") != null) {
             fog(material);
         }
@@ -574,7 +581,7 @@ public final class TrackView {
     private void buildSky(ColorRGBA light) {
         TrackDefinition.Theme theme = definition.theme;
         Vector3f toSun = sun.getDirection().negate();
-        Material material = assets.loadMaterial(theme.skyMaterial);
+        Material material = Blending.load(assets, theme.skyMaterial);
         material.setVector3("SunDirection", toSun);
         material.setColor("SunColor", light);
         Geometry dome = new Geometry("Sky", new Box(10f, 10f, 10f));
@@ -585,7 +592,7 @@ public final class TrackView {
         sky.attachChild(dome);
 
         if (theme.waterMaterial != null) {
-            Material water = assets.loadMaterial(theme.waterMaterial);
+            Material water = Blending.load(assets, theme.waterMaterial);
             water.setVector3("SunDirection", toSun);
             water.setColor("SunColor", light);
             water.setColor("FogColor", color(theme.fogColor));
@@ -615,6 +622,30 @@ public final class TrackView {
                 }
             }
         });
+    }
+
+    /** Plants and rocks of one kind that stand close together. */
+    private static final class Patch {
+        final Node node;
+        final boolean castsShadow;
+        final float visibleDistance;
+
+        Patch(Node node, boolean castsShadow, float visibleDistance) {
+            this.node = node;
+            this.castsShadow = castsShadow;
+            this.visibleDistance = visibleDistance;
+        }
+    }
+
+    /** Leaves out what is too far away to matter. @param eye where the camera is */
+    public void hideDistant(Vector3f eye) {
+        for (Patch patch : patches) {
+            BoundingBox bound = (BoundingBox) patch.node.getWorldBound();
+            float distance = bound.distanceToEdge(eye);
+            patch.node.setCullHint(distance < patch.visibleDistance ? CullHint.Inherit : CullHint.Always);
+            patch.node.setShadowMode(patch.castsShadow && distance < SHADOW_DISTANCE
+                    ? ShadowMode.CastAndReceive : ShadowMode.Receive);
+        }
     }
 
     /** Places copies of the plants and rocks beside the road, drawn together per area. */
@@ -662,6 +693,8 @@ public final class TrackView {
                 });
                 group.instance();
                 scenery.attachChild(group);
+                group.updateGeometricState();
+                patches.add(new Patch(group, kind.castShadow, kind.visibleDistance));
             }
         }
         node.attachChild(scenery);

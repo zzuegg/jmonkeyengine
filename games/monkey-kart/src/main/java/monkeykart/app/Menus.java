@@ -258,13 +258,15 @@ public final class Menus extends BaseAppState {
     private void showTitleSoon() {
         loading(() -> {
             leaveRace();
-            if (backdrop == null) {
+            // The old race is only gone in the next frame.
+            work = () -> {
                 backdrop = new Backdrop(getApplication(), load(tracks.get(0)));
-            }
-            if (music != null) {
-                music.play();
-            }
-            showTitle();
+                if (music != null) {
+                    music.play();
+                }
+                showTitle();
+            };
+            workDelay = 2;
         });
     }
 

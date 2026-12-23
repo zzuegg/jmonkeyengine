@@ -10,12 +10,11 @@ import com.jme3.post.filters.KHRToneMapFilter;
 import com.jme3.post.filters.SoftBloomFilter;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
-import com.jme3.shadow.DirectionalLightShadowRenderer;
-import com.jme3.shadow.EdgeFilteringMode;
 import com.jme3.texture.Image;
 import monkeykart.track.Track;
 import monkeykart.view.GradeFilter;
 import monkeykart.view.TrackView;
+import org.jmonkeyengine.games.shared.world.SunShadowFilter;
 
 /** A track with its light and everything that makes the picture, for races and for menus. */
 final class TrackScene {
@@ -29,7 +28,6 @@ final class TrackScene {
             super.updateLogicalState(paused ? 0f : tpf);
         }
     };
-    private final DirectionalLightShadowRenderer shadows;
     private final FilterPostProcessor filters;
     private boolean paused;
     private boolean lit;
@@ -44,19 +42,18 @@ final class TrackScene {
         Camera camera = app.getCamera();
         camera.setFrustumPerspective(62f, camera.getWidth() / (float) camera.getHeight(), 0.2f, 1500f);
         app.getRenderer().setDefaultAnisotropicFilter(8);
-        shadows = new DirectionalLightShadowRenderer(app.getAssetManager(), 2048, 4);
-        shadows.setLight(view.sun());
-        shadows.setShadowZExtend(170f);
-        shadows.setShadowZFadeLength(30f);
-        shadows.setLambda(0.75f);
-        shadows.setShadowIntensity(0.62f);
-        shadows.setEdgeFilteringMode(EdgeFilteringMode.PCFPOISSON);
-        shadows.setEnabledStabilization(true);
-
         filters = new FilterPostProcessor(app.getAssetManager());
         filters.setFrameBufferFormat(Image.Format.RGBA16F);
         // Leaves are thinner than a pixel in the distance and flicker without several samples.
         filters.setNumSamples(4);
+        // Unlike a shadow renderer, this does not draw everything that receives shadows once more.
+        SunShadowFilter shadows = new SunShadowFilter(app.getAssetManager(), 2048, 3);
+        shadows.setLight(view.sun());
+        shadows.getRenderer().setShadowZExtend(150f);
+        shadows.getRenderer().setShadowZFadeLength(30f);
+        shadows.getRenderer().setLambda(0.75f);
+        shadows.getRenderer().setRenderBackFacesShadows(false);
+        filters.addFilter(shadows);
         SoftBloomFilter bloom = new SoftBloomFilter();
         bloom.setGlowFactor(0.045f);
         filters.addFilter(bloom);
@@ -80,14 +77,18 @@ final class TrackScene {
     /** Starts drawing it. */
     void show(Node root) {
         root.attachChild(node);
-        app.getViewPort().addProcessor(shadows);
         app.getViewPort().addProcessor(filters);
     }
 
     void hide() {
         node.removeFromParent();
         app.getViewPort().removeProcessor(filters);
-        app.getViewPort().removeProcessor(shadows);
+    }
+
+    /** Moves what belongs to the track. */
+    void update(float tpf, int stage, int openRoads) {
+        view.update(tpf, stage, openRoads);
+        view.hideDistant(app.getCamera().getLocation());
     }
 
     /**

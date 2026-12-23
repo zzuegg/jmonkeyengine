@@ -111,7 +111,7 @@ final class Backdrop {
             view.handle(event);
         }
         race.clearEvents();
-        scene.view().update(tpf, race.stage(), race.openRoads());
+        scene.update(tpf, race.stage(), race.openRoads());
         view.update(tpf, progress);
         if (driver == null) {
             film(tpf);

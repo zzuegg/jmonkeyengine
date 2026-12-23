@@ -51,16 +51,16 @@ final class AbilityView {
         if (kart.ability == Ability.TAIL_HOOK) {
             Mesh mesh = new Cylinder(2, 8, 0.06f, 1f, false);
             rope = new Geometry("Rope", mesh);
-            rope.setMaterial(assets.loadMaterial("Materials/Rope.j3m"));
+            rope.setMaterial(Blending.load(assets, "Materials/Rope.j3m"));
             rope.setShadowMode(ShadowMode.Cast);
             rope.setCullHint(CullHint.Always);
             world.attachChild(rope);
         }
         if (kart.ability == Ability.STRIPE_RUSH) {
-            trails = new Trail[] {new Trail(assets.loadMaterial("Materials/Stripes.j3m"))};
+            trails = new Trail[] {new Trail(Blending.load(assets, "Materials/Stripes.j3m"))};
         } else if (kart.ability == Ability.LANTERN_WINGS) {
-            trails = new Trail[] {new Trail(assets.loadMaterial("Materials/WingTrail.j3m")),
-                new Trail(assets.loadMaterial("Materials/WingTrail.j3m"))};
+            trails = new Trail[] {new Trail(Blending.load(assets, "Materials/WingTrail.j3m")),
+                new Trail(Blending.load(assets, "Materials/WingTrail.j3m"))};
         }
         for (Trail trail : trails) {
             world.attachChild(trail.geometry());
