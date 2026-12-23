@@ -510,12 +510,12 @@ final class Snowball extends Entity {
         }
         session.getSounds().pitch(Sounds.Id.POUND_HIT, position, 1.5f);
         session.getEffects().dust(position, 8 + (int) (14 * radius), 2 + radius, POWDER);
-        stowaways.forEach(s -> s.imp().shakeOff(session, position));
-        stowaways.clear();
         discard(session);
     }
 
     void discard(Session session) {
+        stowaways.forEach(s -> s.imp().shakeOff(session, position));
+        stowaways.clear();
         session.getLevel().getWorld().remove(collision);
         rules.forget(this);
         remove();
@@ -578,7 +578,10 @@ final class Snowball extends Entity {
     /** Swallows a smaller one, and whoever pushed that. */
     void swallow(Session session, Snowball other) {
         radius = Math.min(LARGEST, (float) Math.cbrt(radius * radius * radius + other.radius * other.radius * other.radius));
-        stowaways.addAll(other.stowaways);
+        for (Stowaway s : other.stowaways) {
+            s.imp().moveInto(this);
+            stowaways.add(s);
+        }
         other.stowaways.clear();
         session.getSounds().pitch(Sounds.Id.POUND_HIT, position, pitch());
         session.getEffects().dust(other.position, 16, 2.4f, POWDER);
