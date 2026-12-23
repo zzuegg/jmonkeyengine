@@ -26,8 +26,14 @@ layout(location = 0) out vec4 outLight;
 // The light of a white surface with the bumps of the decals, and without them
 layout(location = 1) out vec4 outBumps;
 
+vec3 getDirectionToCamera() {
+    // All lines of sight are parallel with a parallel projection.
+    return normalize(m_ClipToView[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0)
+            : g_CameraPosition - wPosition);
+}
+
 vec3 light(vec3 color, vec3 normal, float roughness, float metallic) {
-    PBRSurface surface = PBRLightingUtils_createPBRSurface(normalize(g_CameraPosition - wPosition));
+    PBRSurface surface = PBRLightingUtils_createPBRSurface(getDirectionToCamera());
     surface.albedo = color;
     surface.normal = normal;
     surface.roughness = clamp(roughness, 1e-2, 1.0);

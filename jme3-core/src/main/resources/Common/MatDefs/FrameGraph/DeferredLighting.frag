@@ -79,10 +79,12 @@ void main() {
     vec4 view = m_ClipToView * vec4(vec3(texCoord, depth) * 2.0 - 1.0, 1.0);
     view.xyz /= view.w;
     vec3 fromCamera = m_ViewToWorld * view.xyz;
+    // All lines of sight are parallel with a parallel projection.
+    vec3 toCamera = m_ClipToView[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0) : -fromCamera;
 
     wPosition = g_CameraPosition + fromCamera;
     wNormal = data.normal;
-    PBRSurface surface = PBRLightingUtils_createPBRSurface(-normalize(fromCamera));
+    PBRSurface surface = PBRLightingUtils_createPBRSurface(normalize(toCamera));
     surface.albedo = data.baseColor;
     surface.metallic = data.metallic;
     surface.roughness = clamp(data.roughness, 1e-2, 1.0);

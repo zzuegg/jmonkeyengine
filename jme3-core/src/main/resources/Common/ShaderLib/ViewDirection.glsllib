@@ -1,0 +1,16 @@
+// The direction from a surface to the camera. Lines of sight meet at the camera's
+// position, but with a parallel projection all of them have the same direction.
+// Needs the world parameters ViewMatrix and ViewProjectionMatrix.
+
+bool ViewDirection_isParallel(mat4 viewProjectionMatrix) {
+    return vec4(viewProjectionMatrix[0][3], viewProjectionMatrix[1][3], viewProjectionMatrix[2][3],
+            viewProjectionMatrix[3][3]) == vec4(0.0, 0.0, 0.0, 1.0);
+}
+
+/** Returns the direction from a position in world space to the camera, with a length of 1. */
+vec3 ViewDirection_get(vec3 position, vec3 cameraPosition, mat4 viewMatrix, mat4 viewProjectionMatrix) {
+    if (ViewDirection_isParallel(viewProjectionMatrix)) {
+        return normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+    }
+    return normalize(cameraPosition - position);
+}
