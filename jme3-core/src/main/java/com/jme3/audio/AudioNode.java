@@ -77,6 +77,14 @@ public class AudioNode extends Node implements AudioSource {
      * How important the sound is if not all sounds can be heard.
      */
     protected int priority = 0;
+    /**
+     * The group that controls this sound together with others, or null.
+     */
+    protected AudioGroup group;
+    /**
+     * How much the sound is blocked, from 0 to 1.
+     */
+    protected transient float occlusion = 0;
     protected Filter dryFilter;
     protected AudioKey audioKey;
     protected transient AudioData data = null;
@@ -496,6 +504,41 @@ public class AudioNode extends Node implements AudioSource {
         return priority;
     }
 
+    /**
+     * Makes this sound a part of a group, which controls many sounds together.
+     * Only the name of the group is saved with the node.
+     *
+     * @param group the group (alias created) or null for none (default=null)
+     */
+    public void setGroup(AudioGroup group) {
+        this.group = group;
+    }
+
+    @Override
+    public AudioGroup getGroup() {
+        return group;
+    }
+
+    /**
+     * Alters how much the sound is blocked by what is between it and the
+     * listener. Blocked sounds are quieter and muffled. An
+     * {@link AudioOcclusionControl} does this automatically.
+     *
+     * @param occlusion from 0 (not at all) to 1 (as if it was behind thick
+     * walls) (default=0)
+     */
+    public void setOcclusion(float occlusion) {
+        if (!(occlusion >= 0f && occlusion <= 1f)) {
+            throw new IllegalArgumentException("Occlusion must be between 0 and 1");
+        }
+        this.occlusion = occlusion;
+    }
+
+    @Override
+    public float getOcclusion() {
+        return occlusion;
+    }
+
     @Override
     public float getPlaybackTime() {
         if (channel >= 0 || status != AudioSource.Status.Stopped)
@@ -851,6 +894,7 @@ public class AudioNode extends Node implements AudioSource {
         oc.write(pitch, "pitch", 1);
         oc.write(timeOffset, "time_offset", 0);
         oc.write(priority, "priority", 0);
+        oc.write(group == null ? null : group.getName(), "group", null);
         oc.write(dryFilter, "dry_filter", null);
 
         oc.write(velocity, "velocity", null);
@@ -887,6 +931,8 @@ public class AudioNode extends Node implements AudioSource {
         pitch = ic.readFloat("pitch", 1);
         timeOffset = ic.readFloat("time_offset", 0);
         priority = ic.readInt("priority", 0);
+        String groupName = ic.readString("group", null);
+        group = groupName == null ? null : AudioGroup.get(groupName);
         dryFilter = (Filter) ic.readSavable("dry_filter", null);
 
         velocity = (Vector3f) ic.readSavable("velocity", null);

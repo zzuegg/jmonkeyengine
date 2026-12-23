@@ -219,4 +219,23 @@ public interface AudioSource {
         return 0;
     }
 
+    /**
+     * Returns the group that controls this sound together with others.
+     *
+     * @return the group, or null
+     */
+    public default AudioGroup getGroup() {
+        return null;
+    }
+
+    /**
+     * Returns how much the sound is blocked by what is between it and the
+     * listener. Only used for positional sounds.
+     *
+     * @return from 0 (not at all) to 1 (as if it was behind thick walls)
+     */
+    public default float getOcclusion() {
+        return 0f;
+    }
+
 }

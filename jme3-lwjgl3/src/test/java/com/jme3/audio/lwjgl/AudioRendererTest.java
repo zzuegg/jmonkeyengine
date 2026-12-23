@@ -34,6 +34,7 @@ package com.jme3.audio.lwjgl;
 import com.jme3.audio.AudioBuffer;
 import com.jme3.audio.AudioContext;
 import com.jme3.audio.AudioData;
+import com.jme3.audio.AudioGroup;
 import com.jme3.audio.AudioKey;
 import com.jme3.audio.AudioNode;
 import com.jme3.audio.AudioSource;
@@ -48,6 +49,7 @@ import com.jme3.util.BufferUtils;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.time.Duration;
 import java.util.Arrays;
 import org.junit.jupiter.api.AfterEach;
@@ -477,6 +479,116 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void groupsControlTheirSounds() throws Exception {
+        AudioGroup effects = AudioGroup.get("Test effects");
+        AudioGroup all = AudioGroup.get("Test all");
+        effects.setParent(all);
+        assertThrows(IllegalArgumentException.class, () -> all.setParent(effects));
+        AudioNode node = node(buffer(level(0.8f, 9f)));
+        node.setGroup(effects);
+        effects.setVolume(0.5f);
+        node.play();
+        node(buffer(level(0.1f, 9f))).play();
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+
+        all.setVolume(0.5f);
+        assertEquals(0.3f, loudestAfterUpdate(), TOLERANCE);
+        effects.setMuted(true);
+        assertEquals(0.1f, loudestAfterUpdate(), TOLERANCE);
+        effects.setMuted(false);
+        assertEquals(0.3f, loudestAfterUpdate(), TOLERANCE);
+
+        all.fadeVolume(1f, 0.2f);
+        assertTrue(all.getVolume() < 0.9f);
+        Thread.sleep(210);
+        assertEquals(0.5f, loudestAfterUpdate(), TOLERANCE);
+        effects.setVolume(1f);
+        effects.setParent(null);
+    }
+
+    @Test
+    public void groupsHoldTheirSounds() throws Exception {
+        AudioGroup game = AudioGroup.get("Test game");
+        AudioNode playing = node(stream(steps(), true));
+        AudioNode paused = node(buffer(steps()));
+        AudioNode late = node(buffer(steps()));
+        for (AudioNode node : new AudioNode[]{playing, paused, late}) {
+            node.setGroup(game);
+        }
+        playing.play();
+        paused.play();
+        paused.pause();
+        alc.render(0.1f);
+
+        game.setPaused(true);
+        renderer.update(0.01f);
+        late.play();
+        late.playInstance();
+        paused.play();
+        paused.pause();
+        alc.render(0.05f);
+        assertEquals(0f, loudest(alc.render(1f)), 0.001f);
+        renderer.update(1f);
+        assertEquals(AudioSource.Status.Playing, playing.getStatus());
+        assertEquals(AudioSource.Status.Playing, late.getStatus());
+        assertEquals(0.1f, playing.getPlaybackTime(), 0.03f);
+        assertEquals(0f, late.getPlaybackTime(), 0.03f);
+
+        game.setPaused(false);
+        assertEquals(0.3f, loudestAfterUpdate(), TOLERANCE);
+        assertEquals(AudioSource.Status.Paused, paused.getStatus());
+    }
+
+    @Test
+    public void blockedSoundsAreQuieterAndMuffled() {
+        AudioNode node = node(buffer(tone(100f, 0.5f, 9f)));
+        node.setPositional(true);
+        node.setLooping(true);
+        node.play();
+        float low = loudestAfterUpdate();
+        node.setOcclusion(1f);
+        assertEquals(0.3f, loudestAfterUpdate() / low, 0.05f);
+
+        AudioNode high = node(buffer(tone(12000f, 0.5f, 9f)));
+        high.setPositional(true);
+        node.stop();
+        high.play();
+        float before = loudestAfterUpdate();
+        high.setOcclusion(1f);
+        assertTrue(loudestAfterUpdate() < 0.1f * before);
+
+        // The filter of the sound still counts.
+        node.setDryFilter(new LowPassFilter(0.5f, 1f));
+        high.stop();
+        node.play();
+        assertEquals(0.15f, loudestAfterUpdate() / low, 0.03f);
+        node.setOcclusion(0f);
+        assertEquals(0.5f, loudestAfterUpdate() / low, 0.05f);
+    }
+
+    @Test
+    public void groupsCanBeMuffled() {
+        AudioGroup underWater = AudioGroup.get("Test under water");
+        AudioNode high = node(buffer(tone(12000f, 0.5f, 9f)));
+        high.setGroup(underWater);
+        high.play();
+        float before = loudestAfterUpdate();
+        underWater.setHighFreqVolume(0.05f);
+
+        assertTrue(loudestAfterUpdate() < 0.2f * before);
+    }
+
+    @Test
+    public void soundsWhoseStatusWasChangedElsewhereEnd() {
+        AudioNode node = node(buffer(level(0.5f, 9f)));
+        node.play();
+        node.setStatus(AudioSource.Status.Stopped);
+
+        assertEquals(0f, loudestAfterUpdate(), TOLERANCE);
+        assertEquals(-1, node.getChannel());
+    }
+
+    @Test
     public void filtersCanChangeWhileSoundsPlay() {
         LowPassFilter filter = new LowPassFilter(1f, 1f);
         for (int i = 0; i < 2; i++) {
@@ -731,6 +843,21 @@ public class AudioRendererTest {
             samples.put(level(i / 10f, 1f));
         }
         return samples.array();
+    }
+
+    private static byte[] tone(float frequency, float level, float seconds) {
+        ByteBuffer samples = ByteBuffer.allocate(Math.round(seconds * RATE) * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; samples.hasRemaining(); i++) {
+            samples.putShort((short) (level * Short.MAX_VALUE * Math.sin(2 * Math.PI * frequency * i / RATE)));
+        }
+        return samples.array();
+    }
+
+    /** The volume once OpenAL has faded to what was changed. */
+    private float loudestAfterUpdate() {
+        renderer.update(0.01f);
+        alc.render(0.05f);
+        return loudest(alc.render(0.1f));
     }
 
     private float loudest(float[] samples) {
