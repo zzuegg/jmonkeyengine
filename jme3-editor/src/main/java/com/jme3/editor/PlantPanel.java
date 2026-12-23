@@ -33,6 +33,7 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
+import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.terrain.vegetation.Vegetation;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.DoubleSupplier;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -65,6 +67,7 @@ final class PlantPanel {
     private final SceneDocument document;
     private final AssetLibrary library;
     private final AssetManager assetManager;
+    private final RenderManager renderManager;
     /** Loads a model as a link to its file, or tells the user why not and returns null. */
     private final Function<String, Spatial> loader;
     /** Tells the user something. */
@@ -73,11 +76,12 @@ final class PlantPanel {
     /** What the rows are for. */
     private List<Object> shown;
 
-    PlantPanel(SceneDocument document, AssetLibrary library, Function<String, Spatial> loader,
+    PlantPanel(SceneDocument document, AssetLibrary library, RenderManager renderManager, Function<String, Spatial> loader,
             Consumer<String> messages) {
         this.document = document;
         this.library = library;
         this.assetManager = library.getAssetManager();
+        this.renderManager = renderManager;
         this.loader = loader;
         this.messages = messages;
         panel.setHistory(document.getHistory()).setAssets(library);
@@ -99,7 +103,8 @@ final class PlantPanel {
         int layers = ground != null && TerrainLayers.isReady(ground, document.getTerrains())
                 ? TerrainLayers.count(ground.getMaterial()) : 0;
         List<Object> state = Arrays.asList(ground, plants, types, chosen, layers,
-                chosen == null ? 0 : Plants.getLayer(chosen, plants.getTerrain()), isTurned(ground));
+                chosen == null ? 0 : Plants.getLayer(chosen, plants.getTerrain()),
+                isTurned(ground), chosen == null ? null : chosen.getImpostor());
         if (state.equals(shown)) {
             return;
         }
@@ -254,28 +259,71 @@ final class PlantPanel {
                 .setRange(0, 100);
         panel.number("Bends in wind", type::getBend,
                 changing(plants, v -> type.setWindResponse((float) v, type.getSway(), type.getFlutter()))).setRange(0, 2);
+        // Searching for grass that is farther away would take all the time.
+        distance(plants, type, "Seen from", () -> Plants.getDistance(type), Plants.isGrass(type) ? 1000 : 5000,
+                (distances, factor) -> {
+                    for (int i = 0; i < distances.length; i++) {
+                        distances[i] *= factor;
+                    }
+                });
+        boolean pictures = type.getImpostor() != null;
+        if (pictures && type.getNumModels() > 0) {
+            distance(plants, type, "Models up to", () -> Plants.getModelDistance(type), 5000, (distances, factor) -> {
+                // The pictures have to begin somewhere.
+                double most = distances[distances.length - 1] * 0.9 / distances[distances.length - 2];
+                for (int i = 0; i < distances.length - 1; i++) {
+                    distances[i] *= Math.min(factor, most);
+                }
+            });
+        }
+        if (type.getNumModels() > 0 && !Plants.isGrass(type)) {
+            Button far = new Button(pictures ? "No flat pictures" : "Flat pictures far away");
+            far.onClick(e -> {
+                if (pictures) {
+                    Plants.removePictures(plants, type, document);
+                } else {
+                    addPictures(plants, type);
+                }
+            });
+            panel.row("", far);
+        }
+        Button remove = new Button("Remove these plants");
+        remove.onClick(e -> Plants.remove(plants, type, document));
+        panel.row("", remove);
+        note("The density is how many there are on one square unit. With 0 as the size of groups, they stand everywhere. Games have to give the plants a camera, see the README.");
+    }
+
+    private void addPictures(Vegetation plants, VegetationType type) {
+        try {
+            Plants.addPictures(plants, type, Plants.bake(type, assetManager, renderManager), document);
+        } catch (RuntimeException ex) {
+            LOGGER.log(Level.WARNING, "Cannot take pictures of " + type.getName(), ex);
+            messages.accept("The pictures of " + type.getName() + " can't be made.");
+        }
+    }
+
+    /** Changes distances by a factor. */
+    private interface Stretch {
+        void apply(float[] distances, double factor);
+    }
+
+    /** Adds a row for a distance that others depend on. */
+    private void distance(Vegetation plants, VegetationType type, String name, DoubleSupplier getter, double most,
+            Stretch stretch) {
         // Undoing must bring back exactly what was there, and not something that is only near it.
         Map<Double, float[]> known = new HashMap<>();
-        panel.number("Seen from", () -> {
-            double distance = Plants.getDistance(type);
-            known.putIfAbsent(distance, Plants.getDistances(type));
+        panel.number(name, () -> {
+            double distance = getter.getAsDouble();
+            known.put(distance, Plants.getDistances(type));
             return distance;
         }, changing(plants, v -> {
             float[] next = known.get(v);
             if (next == null) {
                 next = Plants.getDistances(type);
-                double factor = v / Plants.getDistance(type);
-                for (int i = 0; i < next.length; i++) {
-                    next[i] *= factor;
-                }
+                stretch.apply(next, v / getter.getAsDouble());
             }
             Plants.setDistances(type, next);
-            // Searching for grass that is farther away would take all the time.
-        })).setRange(5, Plants.isGrass(type) ? 1000 : 5000);
-        Button remove = new Button("Remove these plants");
-        remove.onClick(e -> Plants.remove(plants, type, document));
-        panel.row("", remove);
-        note("The density is how many there are on one square unit. With 0 as the size of groups, they stand everywhere. Games have to give the plants a camera, see the README.");
+        })).setRange(5, most);
     }
 
     private static DoubleConsumer changing(Vegetation plants, DoubleConsumer setter) {

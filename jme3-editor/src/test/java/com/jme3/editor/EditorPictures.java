@@ -721,6 +721,15 @@ public final class EditorPictures {
         step(() -> expect(plants().getTypes().size() == 2, "There are " + plants().getTypes().size() + " kinds of plants"));
         step(() -> plants().loadNow());
         picture("p4-trees");
+        step(() -> clickText("Flat pictures far away", 0));
+        step(() -> { });
+        step(() -> expect(plants().getTypes().get(1).getImpostor() != null, "There are no pictures"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, height(0, 0) + 40, 130));
+            editor.getWindow().getView().lookAt(new Vector3f(0, height(0, 0), 0));
+        });
+        step(() -> plants().loadNow());
+        picture("p4b-flat-pictures");
         step(() -> write("Scenes/Plants.j3o"));
         step(() -> editor.getWindow().open("Scenes/Plants.j3o"));
         step(this::lookAtMiddle);

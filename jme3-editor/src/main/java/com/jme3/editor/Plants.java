@@ -35,6 +35,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -42,6 +43,8 @@ import com.jme3.scene.Spatial;
 import com.jme3.terrain.Terrain;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.vegetation.GrassTuft;
+import com.jme3.terrain.vegetation.Impostor;
+import com.jme3.terrain.vegetation.ImpostorBaker;
 import com.jme3.terrain.vegetation.TerrainLayerMask;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationGround;
@@ -55,6 +58,9 @@ final class Plants {
 
     /** They grow on all layers of the terrain. */
     static final int EVERYWHERE = -1;
+    /** Farther away, flat pictures look the same as models. */
+    private static final float FULL_MODELS = 60;
+
     /** Something that only a game can make tells where they grow. */
     static final int OTHER = -2;
 
@@ -160,6 +166,53 @@ final class Plants {
         if (type.getImpostor() != null) {
             type.setImpostor(type.getImpostor(), distances[models.size()]);
         }
+    }
+
+    /** Returns how far away the last model can be seen. Flat pictures can follow after it. */
+    static float getModelDistance(VegetationType type) {
+        return type.getNumModels() == 0 ? 0 : type.getDistance(type.getNumModels() - 1);
+    }
+
+    /** Takes pictures of a plant from all sides. */
+    static Impostor bake(VegetationType type, AssetManager assetManager, RenderManager renderManager) {
+        ImpostorBaker baker = new ImpostorBaker(assetManager);
+        // They are saved with the scene, and twice the size would be four times as much.
+        baker.setFrameSize(64);
+        return baker.bake(renderManager, type.getModel(type.getNumModels() - 1));
+    }
+
+    /** Shows flat pictures far away, in one step that can be undone. The models are only used near the camera then. */
+    static void addPictures(Vegetation plants, VegetationType type, Impostor pictures, SceneDocument document) {
+        float[] before = getDistances(type);
+        float far = getModelDistance(type);
+        float near = Math.min(far, FULL_MODELS);
+        float[] after = before.clone();
+        for (int i = 0; i < type.getNumModels(); i++) {
+            after[i] = before[i] * (near / far);
+        }
+        after[type.getNumModels()] = Math.max(far, near * 10);
+        document.getHistory().run("flat pictures far away", () -> {
+            type.setImpostor(pictures, 0);
+            setDistances(type, after);
+            plants.refresh();
+        }, () -> {
+            type.setImpostor(null, 0);
+            setDistances(type, before);
+            plants.refresh();
+        });
+    }
+
+    /** Shows only the models again, in one step that can be undone. */
+    static void removePictures(Vegetation plants, VegetationType type, SceneDocument document) {
+        Impostor pictures = type.getImpostor();
+        float distance = type.getImpostorDistance();
+        document.getHistory().run("no flat pictures", () -> {
+            type.setImpostor(null, 0);
+            plants.refresh();
+        }, () -> {
+            type.setImpostor(pictures, distance);
+            plants.refresh();
+        });
     }
 
     /** Returns the layer of the terrain on which plants grow, or {@link #EVERYWHERE} or {@link #OTHER}. */

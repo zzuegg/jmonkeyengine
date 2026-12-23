@@ -45,8 +45,10 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.JmeSystem;
 import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.terrain.vegetation.Impostor;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationType;
+import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -54,6 +56,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -275,5 +278,31 @@ class PlantsTest {
         assertNull(document.updatePlants(camera, 0.02f, false));
         plants.setTypes(List.of(grass));
         grow();
+    }
+
+    @Test
+    void flatPicturesCanBeUndone() throws Exception {
+        Geometry box = new Geometry("Box", new Box(1, 1, 1));
+        box.setMaterial(new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md"));
+        VegetationType tree = Plants.create(box, "Tree");
+        Plants.add(ground, tree, document, assetManager);
+        document.update();
+        Vegetation plants = document.getPlants().get(0);
+        // Without a graphics card, there is nothing to take a real one with.
+        Constructor<Impostor> constructor = Impostor.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        Impostor pictures = constructor.newInstance();
+        float[] before = Plants.getDistances(tree);
+        Plants.addPictures(plants, tree, pictures, document);
+        assertSame(pictures, tree.getImpostor());
+        assertEquals(60, Plants.getModelDistance(tree));
+        assertEquals(600, Plants.getDistance(tree));
+        Plants.removePictures(plants, tree, document);
+        assertNull(tree.getImpostor());
+        document.getHistory().undo();
+        assertEquals(600, Plants.getDistance(tree));
+        document.getHistory().undo();
+        assertNull(tree.getImpostor());
+        assertArrayEquals(before, Plants.getDistances(tree));
     }
 }
