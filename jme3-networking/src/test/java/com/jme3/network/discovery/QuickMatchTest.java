@@ -243,21 +243,63 @@ public class QuickMatchTest extends DiscoveryTest {
         assertEquals(Role.HOST, second.match.getRole());
     }
 
-    /** The list still shows somebody whose computer was switched off. */
+    /** The list still shows some whose computers were switched off. */
     @Test
-    public void testHostDoesNotAnswer() throws Exception {
+    public void testHostsDoNotAnswer() throws Exception {
         Nostr nostr = new Nostr(Collections.singletonList(URI.create(relay.getAddress())), 100);
         open.add(nostr::close);
         waitFor(nostr::isConnected);
-        Map<String, Object> content = new GameInfo("Gone", 5, 8).toMap();
-        new QuickMatch.Mark(4, Collections.emptyList()).write(content);
         String topic = internet().getTopic();
-        nostr.publish(NostrEvent.create(new NostrKey(), nostr.time(), GameDirectory.LISTING,
-                Arrays.asList(Arrays.asList("d", topic), Arrays.asList("t", topic)), Json.write(content)));
-        waitFor(() -> relay.received.size() == 1);
+        for (int i = 0; i < 5; i++) {
+            Map<String, Object> content = new GameInfo("Gone", 5, 8).toMap();
+            new QuickMatch.Mark(4, Collections.emptyList()).write(content);
+            nostr.publish(NostrEvent.create(new NostrKey(), nostr.time(), GameDirectory.LISTING,
+                    Arrays.asList(Arrays.asList("d", topic), Arrays.asList("t", topic)), Json.write(content)));
+        }
+        waitFor(() -> relay.received.size() == 5);
+        Player first = player(internet());
+        play(14, () -> first.match.getRole() == Role.HOST);
+        assertEquals(Role.HOST, first.match.getRole());
         player(internet());
-        player(internet());
-        assertMatched(30);
+        assertMatched(50);
+    }
+
+    /** The host is still there, and the guest comes back. */
+    @Test
+    public void testConnectionIsLost() throws Exception {
+        Player first = player(internet());
+        play(10, () -> first.match.getRole() == Role.HOST && first.match.getHostedGame().isListed());
+        Player second = player(internet());
+        assertMatched(10);
+        // a listener that doesn't close the client
+        second.match.getClient().addErrorListener((source, error) -> { });
+        UdpNetwork.abandon(second.match.getClient());
+        play(5, () -> second.match.getRole() == Role.SEARCHING);
+        assertEquals(Role.SEARCHING, second.match.getRole());
+        assertMatched(40);
+    }
+
+    /** The list of a menu and a quick match use the same search. */
+    @Test
+    public void testSearchIsShared() throws Exception {
+        HostedGame other = directory(internet()).host(server(), new GameInfo("Other", 1, 8), Visibility.PUBLIC);
+        waitFor(other::isListed);
+        Player player = player(internet());
+        player.directory.startSearch();
+        waitForGame(player.directory);
+        player.update();
+        player.match.settle();
+        assertEquals(1, player.directory.getGames().size());
+        player.directory.stopSearch();
+        assertTrue(player.directory.getGames().isEmpty());
+
+        Player next = player(internet());
+        next.directory.startSearch();
+        next.update();
+        next.directory.stopSearch();
+        waitForGame(next.directory);
+        next.match.close();
+        assertTrue(next.directory.getGames().isEmpty());
     }
 
     @Test
@@ -298,12 +340,18 @@ public class QuickMatchTest extends DiscoveryTest {
         list.startSearch();
         waitFor(() -> list.getGames().size() == 1 && list.getGames().get(0).mark != null);
         first.match.settle();
+        // somebody who still has the old list
+        GameListing old = list.getGames().get(0);
+        GameDirectory outdated = directory(internet());
+        assertEquals(JoinException.Reason.BUSY, assertThrows(JoinException.class,
+                () -> outdated.join(old, () -> true, 5000).getClient()).getReason());
         waitFor(() -> list.getGames().get(0).mark == null);
         Player late = player(internet());
         play(7, () -> false);
         assertEquals(0, first.guests());
         assertEquals(Role.HOST, late.match.getRole());
 
+        first.match.getHostedGame().close();
         first.match.reopen();
         assertMatched(20);
 

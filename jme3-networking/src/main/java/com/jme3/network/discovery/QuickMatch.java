@@ -32,7 +32,6 @@
 package com.jme3.network.discovery;
 
 import com.jme3.network.Client;
-import com.jme3.network.ClientStateListener;
 import com.jme3.network.Server;
 import com.jme3.network.transport.UdpNetwork;
 import java.util.ArrayList;
@@ -41,6 +40,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -121,6 +121,34 @@ public final class QuickMatch implements AutoCloseable {
         }
     }
 
+    /**
+     * Keeps others out as soon as this player goes to somebody else, or two
+     * players could join each other.
+     */
+    private static final class Decision implements BooleanSupplier {
+
+        /** The own server, or null. */
+        private final Server server;
+        private boolean withdrawn;
+
+        Decision(Server server) {
+            this.server = server;
+        }
+
+        /** Called by the thread that joins, when the other host has answered. */
+        @Override
+        public synchronized boolean getAsBoolean() {
+            return !withdrawn && (server == null || UdpNetwork.pause(server));
+        }
+
+        synchronized void withdraw() {
+            withdrawn = true;
+            if (server != null) {
+                UdpNetwork.resume(server);
+            }
+        }
+    }
+
     private static final Logger logger = Logger.getLogger(QuickMatch.class.getName());
 
     private static final long MILLISECOND = 1_000_000;
@@ -142,7 +170,6 @@ public final class QuickMatch implements AutoCloseable {
     private final GameDirectory directory;
     private final Supplier<Server> opener;
     private final GameInfo info;
-    private final boolean searchStarted;
 
     private Role role = Role.SEARCHING;
     private boolean settled;
@@ -150,16 +177,17 @@ public final class QuickMatch implements AutoCloseable {
     private Server server;
     private HostedGame hosted;
     private Client client;
-    private volatile boolean hostGone;
     private RuntimeException failure;
 
     private long hostTime;
     private long welcomeEnd;
     private long lookTime;
     private JoinAttempt attempt;
+    private Decision decision;
     private String target;
     /** The hosts not to join, and until when. */
     private final Map<String, Long> skipped = new HashMap<>();
+    private final Map<String, Integer> failures = new HashMap<>();
     private final List<String> unreached = new ArrayList<>();
     private int markedGuests;
 
@@ -170,7 +198,6 @@ public final class QuickMatch implements AutoCloseable {
         this.directory = directory;
         this.opener = opener;
         this.info = info;
-        searchStarted = !directory.isSearching();
         restart();
     }
 
@@ -194,11 +221,12 @@ public final class QuickMatch implements AutoCloseable {
         if (closed || settled || role == Role.FAILED) {
             return role;
         }
-        directory.startSearch();
+        directory.startSearch(this);
         if (role == Role.GUEST) {
-            if (hostGone) {
+            if (!UdpNetwork.isConnected(client)) {
                 logger.log(Level.FINE, "The host has left, looking for another one");
-                skipped.put(target, Long.MAX_VALUE);
+                // It may only be the connection that was lost
+                skipped.put(target, System.nanoTime() + LONG_PAUSE * MILLISECOND);
                 client = null;
                 restart();
             }
@@ -211,6 +239,9 @@ public final class QuickMatch implements AutoCloseable {
         if (attempt != null) {
             if (attempt.isDone()) {
                 finishAttempt();
+            } else if (hosted != null && !server.getConnections().isEmpty()) {
+                // Somebody was faster
+                cancelAttempt();
             }
             return role;
         }
@@ -225,16 +256,19 @@ public final class QuickMatch implements AutoCloseable {
                 mark(guests);
             }
         }
-        if (!lookForHost(now) && role == Role.SEARCHING && now - hostTime >= 0) {
+        if (role == Role.SEARCHING && now - hostTime >= 0) {
+            // Even if there are others, as they may all be gone
             host();
+        } else {
+            lookForHost(now);
         }
         return role;
     }
 
     /** Joins the best host, if there is one. */
-    private boolean lookForHost(long now) {
+    private void lookForHost(long now) {
         if (hosted != null && (!server.getConnections().isEmpty() || hosted.isExpectingPlayers())) {
-            return false;
+            return;
         }
         GameListing best = null;
         for (GameListing game : directory.getGames()) {
@@ -242,14 +276,13 @@ public final class QuickMatch implements AutoCloseable {
                 best = game;
             }
         }
-        // From now on nobody can join, or two players could join each other
-        if (best == null || hosted != null && !UdpNetwork.pause(server)) {
-            return false;
+        if (best == null) {
+            return;
         }
         logger.log(Level.FINE, "Joining {0}", best);
         target = best.getId();
-        attempt = directory.join(best, ANSWER_TIME);
-        return true;
+        decision = new Decision(hosted == null ? null : server);
+        attempt = directory.join(best, decision, ANSWER_TIME);
     }
 
     private boolean isSuitable(GameListing game, long now) {
@@ -267,7 +300,11 @@ public final class QuickMatch implements AutoCloseable {
     }
 
     /** Everybody has the same order, so that players come together. */
-    private static int compare(GameListing a, GameListing b) {
+    private int compare(GameListing a, GameListing b) {
+        if (!failures.isEmpty() && a.time != b.time) {
+            // Some are gone, but hardly those that came last
+            return Long.compare(b.time, a.time);
+        }
         int result = Integer.compare(b.mark.guests, a.mark.guests);
         return result != 0 ? result : a.getId().compareTo(b.getId());
     }
@@ -276,22 +313,7 @@ public final class QuickMatch implements AutoCloseable {
         JoinAttempt done = attempt;
         attempt = null;
         try {
-            Client result = done.getClient();
-            hostGone = false;
-            result.addClientStateListener(new ClientStateListener() {
-                @Override
-                public void clientConnected(Client source) {
-                    // expected
-                }
-
-                @Override
-                public void clientDisconnected(Client source, DisconnectInfo reason) {
-                    if (source == client) {
-                        hostGone = true;
-                    }
-                }
-            });
-            client = result;
+            client = done.getClient();
             if (hosted != null) {
                 hosted.close();
                 hosted = null;
@@ -301,9 +323,7 @@ public final class QuickMatch implements AutoCloseable {
         } catch (JoinException e) {
             logger.log(Level.FINE, "Could not join", e);
             skip(e.getReason());
-            if (hosted != null) {
-                UdpNetwork.resume(server);
-            }
+            decision.withdraw();
         } catch (InterruptedException e) {
             // Somebody wants this thread to end. The result is still there for the next call.
             attempt = done;
@@ -322,10 +342,10 @@ public final class QuickMatch implements AutoCloseable {
                 }
                 break;
             case REFUSED:
-                skipped.put(target, Long.MAX_VALUE);
-                break;
             case NO_ANSWER:
-                skipped.put(target, now + LONG_PAUSE * MILLISECOND);
+                // Longer each time, as most of them are gone
+                int failures = this.failures.merge(target, 1, Integer::sum);
+                skipped.put(target, now + ((long) LONG_PAUSE << Math.min(10, 2 * failures - 2)) * MILLISECOND);
                 break;
             default:
                 skipped.put(target, now + pause(BUSY_PAUSE, BUSY_PAUSE_SPREAD));
@@ -360,17 +380,17 @@ public final class QuickMatch implements AutoCloseable {
         role = Role.FAILED;
     }
 
+    private void cancelAttempt() {
+        attempt.cancel();
+        attempt = null;
+        decision.withdraw();
+    }
+
     private void endSearch() {
         if (attempt != null) {
-            attempt.cancel();
-            attempt = null;
-            if (hosted != null) {
-                UdpNetwork.resume(server);
-            }
+            cancelAttempt();
         }
-        if (searchStarted) {
-            directory.stopSearch();
-        }
+        directory.stopSearch(this);
     }
 
     /**
@@ -424,8 +444,9 @@ public final class QuickMatch implements AutoCloseable {
 
     /**
      * Ends the search, for example because the game begins. The role doesn't
-     * change anymore. A hosted game stays in the list, but no quick match joins
-     * it. Close it to keep out everybody.
+     * change anymore. A hosted game stays in the list, but no quick match looks
+     * for it. A player who was told the address before may still arrive. Close
+     * the hosted game to keep out everybody.
      */
     public void settle() {
         if (settled || closed) {
@@ -440,15 +461,20 @@ public final class QuickMatch implements AutoCloseable {
 
     /**
      * Lets others find this player again after {@link #settle()}, for example
-     * between two rounds. Only for a host.
+     * between two rounds. Only for a host whose server is still running. If the
+     * hosted game was closed, there is a new one.
      */
     public void reopen() {
         if (role != Role.HOST || closed) {
             throw new IllegalStateException("Only possible while hosting");
         }
         if (settled) {
+            int guests = server.getConnections().size();
+            if (hosted.isClosed()) {
+                hosted = directory.host(server, hosted.getInfo(), Visibility.PUBLIC, new Mark(guests, unreached));
+            }
             settled = false;
-            mark(server.getConnections().size());
+            mark(guests);
         }
     }
 

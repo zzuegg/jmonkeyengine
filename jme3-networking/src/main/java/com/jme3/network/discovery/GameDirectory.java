@@ -43,6 +43,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -61,6 +62,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -144,6 +146,8 @@ public final class GameDirectory implements AutoCloseable {
     private Nostr nostr;
     private LocalNetwork localSearch;
     private ScheduledFuture<?> searchTask;
+    /** Who needs the search. It ends with the last one. */
+    private final Set<Object> searchers = new HashSet<>();
     private String searchId;
     private volatile String searchNonce;
     private final AtomicInteger subscriptionCount = new AtomicInteger();
@@ -289,8 +293,13 @@ public final class GameDirectory implements AutoCloseable {
     /**
      * Starts to look for public games and those in the local network.
      */
-    public synchronized void startSearch() {
+    public void startSearch() {
+        startSearch(this);
+    }
+
+    synchronized void startSearch(Object searcher) {
         requireOpen();
+        searchers.add(searcher);
         if (searchTask != null) {
             return;
         }
@@ -318,8 +327,19 @@ public final class GameDirectory implements AutoCloseable {
                 && Math.abs(event.time - now) <= HostedGame.LIFETIME_SECONDS;
     }
 
-    /** Ends the search. The games found so far are forgotten. */
-    public synchronized void stopSearch() {
+    /** Ends the search. The games found so far are forgotten. A {@link QuickMatch} goes on. */
+    public void stopSearch() {
+        stopSearch(this);
+    }
+
+    synchronized void stopSearch(Object searcher) {
+        searchers.remove(searcher);
+        if (searchers.isEmpty()) {
+            endSearch();
+        }
+    }
+
+    private void endSearch() {
         if (searchTask == null) {
             return;
         }
@@ -343,7 +363,7 @@ public final class GameDirectory implements AutoCloseable {
         // An empty one means that the game was closed
         GameListing listing = map.isEmpty() ? null
                 : new GameListing(event.publicKey, GameInfo.parse(map), Collections.emptyList(), null,
-                        QuickMatch.Mark.parse(map));
+                        QuickMatch.Mark.parse(map), event.time);
         synchronized (found) {
             Found entry = found.get(event.publicKey);
             if (entry == null) {
@@ -416,7 +436,7 @@ public final class GameDirectory implements AutoCloseable {
                 entry.localSeen.put(address, System.nanoTime());
             }
             entry.local = new GameListing(listing.getId(), listing.getInfo(),
-                    new ArrayList<>(entry.localSeen.keySet()), listing.serverKey, listing.mark);
+                    new ArrayList<>(entry.localSeen.keySet()), listing.serverKey, listing.mark, listing.time);
         }
     }
 
@@ -454,7 +474,8 @@ public final class GameDirectory implements AutoCloseable {
         Map<String, Object> info = Json.object(content.get("info"));
         return new GameListing(event.publicKey, GameInfo.parse(info),
                 Collections.singletonList(new InetSocketAddress(source.getAddress(), (int) port)),
-                Base64.getDecoder().decode(Json.string(content.get("key"))), QuickMatch.Mark.parse(info));
+                Base64.getDecoder().decode(Json.string(content.get("key"))), QuickMatch.Mark.parse(info),
+                event.time);
     }
 
     private void removeOld(long now) {
@@ -526,15 +547,20 @@ public final class GameDirectory implements AutoCloseable {
      * @return the attempt, which ends with a connected client or a reason
      */
     public JoinAttempt join(GameListing game) {
-        return join(game, ANSWER_TIME);
+        return join(game, null, ANSWER_TIME);
     }
 
-    JoinAttempt join(GameListing game, long answerTime) {
+    /**
+     * @param quick for a quick match, which is refused if the game isn't open for
+     * one anymore. Asked before the connection is made, and returns false if it
+     * must not be. Otherwise null.
+     */
+    JoinAttempt join(GameListing game, BooleanSupplier quick, long answerTime) {
         synchronized (this) {
             requireOpen();
         }
-        return new JoinAttempt(() -> game.isLocal() ? joinLocally(game)
-                : joinOverInternet(game.getId(), null, answerTime));
+        return new JoinAttempt(() -> game.isLocal() ? joinLocally(game, quick)
+                : joinOverInternet(game.getId(), null, quick, answerTime));
     }
 
     /**
@@ -554,10 +580,6 @@ public final class GameDirectory implements AutoCloseable {
         return new QuickMatch(this, opener, info);
     }
 
-    synchronized boolean isSearching() {
-        return searchTask != null;
-    }
-
     /**
      * Joins a private game, in the local network or on the internet.
      *
@@ -575,7 +597,8 @@ public final class GameDirectory implements AutoCloseable {
                 throw new JoinException(JoinException.Reason.NOT_FOUND, "This can't be a code: " + code, null);
             }
             GameListing game = find(parsed);
-            return game.isLocal() ? joinLocally(game) : joinOverInternet(game.getId(), parsed, ANSWER_TIME);
+            return game.isLocal() ? joinLocally(game, null) : joinOverInternet(game.getId(), parsed, null,
+                    ANSWER_TIME);
         });
     }
 
@@ -605,7 +628,7 @@ public final class GameDirectory implements AutoCloseable {
                             } else if (event.time > newest[0]) {
                                 newest[0] = event.time;
                                 results.add(new GameListing(event.publicKey, GameInfo.parse(map),
-                                        Collections.emptyList(), null, null));
+                                        Collections.emptyList(), null, null, event.time));
                             }
                         });
             }
@@ -663,7 +686,7 @@ public final class GameDirectory implements AutoCloseable {
                 addresses.addAll(next.addresses);
             }
         }
-        return new GameListing(first.getId(), first.getInfo(), new ArrayList<>(addresses), first.serverKey, null);
+        return new GameListing(first.getId(), first.getInfo(), new ArrayList<>(addresses), first.serverKey, null, first.time);
     }
 
     private static JoinException refused(String reason) {
@@ -674,7 +697,14 @@ public final class GameDirectory implements AutoCloseable {
         return new JoinException(JoinException.Reason.OFFLINE, "No relay can be reached", null);
     }
 
-    private Client joinLocally(GameListing game) throws JoinException {
+    private static void checkStillWanted(BooleanSupplier quick) throws JoinException {
+        if (quick != null && !quick.getAsBoolean()) {
+            throw new JoinException(JoinException.Reason.BUSY, "Somebody else has come first", null);
+        }
+    }
+
+    private Client joinLocally(GameListing game, BooleanSupplier quick) throws JoinException {
+        checkStillWanted(quick);
         UdpClientSocket socket = null;
         boolean connected = false;
         try {
@@ -709,7 +739,7 @@ public final class GameDirectory implements AutoCloseable {
         }
     }
 
-    private Client joinOverInternet(String host, GameCode code, long answerTime)
+    private Client joinOverInternet(String host, GameCode code, BooleanSupplier quick, long answerTime)
             throws JoinException, InterruptedException {
         Nostr internet = getNostr();
         NostrKey key = new NostrKey();
@@ -738,7 +768,7 @@ public final class GameDirectory implements AutoCloseable {
             runSlowly(address::resolve);
             waitForAddress(address);
             Map<String, Object> answer = askHost(internet, answers, address, key, host, conversation, session, code,
-                    subscription, answerTime);
+                    subscription, quick != null, answerTime);
             if (answer.get("refused") != null) {
                 throw new JoinException("full".equals(answer.get("refused")) ? JoinException.Reason.FULL
                         : "busy".equals(answer.get("refused")) ? JoinException.Reason.BUSY
@@ -750,6 +780,7 @@ public final class GameDirectory implements AutoCloseable {
             if (addresses.isEmpty()) {
                 throw new JoinException(JoinException.Reason.UNREACHABLE, "The host doesn't know its address", null);
             }
+            checkStillWanted(quick);
             Client client = connect(socket, addresses,
                     Base64.getDecoder().decode(Json.string(answer.get("key"))), hint);
             connected = true;
@@ -784,7 +815,7 @@ public final class GameDirectory implements AutoCloseable {
 
     private Map<String, Object> askHost(Nostr internet, BlockingQueue<Map<String, Object>> answers,
             PublicAddress address, NostrKey key, String host, byte[] conversation, String session, GameCode code,
-            String subscription, long answerTime) throws JoinException, InterruptedException {
+            String subscription, boolean quick, long answerTime) throws JoinException, InterruptedException {
         long end = System.nanoTime() + answerTime * 1_000_000;
         while (System.nanoTime() - end < 0) {
             if (internet.isUnreachable()) {
@@ -799,6 +830,9 @@ public final class GameDirectory implements AutoCloseable {
             Map<String, Object> offer = new LinkedHashMap<>();
             offer.put("session", session);
             offer.put("addresses", HostedGame.format(address.get()));
+            if (quick) {
+                offer.put("quick", true);
+            }
             if (code != null) {
                 offer.put("proof", code.proof(host, key.publicKeyHex));
             }
@@ -830,7 +864,8 @@ public final class GameDirectory implements AutoCloseable {
             if (closed) {
                 return;
             }
-            stopSearch();
+            searchers.clear();
+            endSearch();
             closed = true;
             internet = nostr;
         }

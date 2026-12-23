@@ -339,6 +339,10 @@ public final class HostedGame implements AutoCloseable {
         }
     }
 
+    boolean isClosed() {
+        return closed;
+    }
+
     void setMark(QuickMatch.Mark mark) {
         this.mark = mark;
         if (publicAddress != null) {
@@ -471,7 +475,7 @@ public final class HostedGame implements AutoCloseable {
         }
         if (info.isFull()) {
             answer.put("refused", "full");
-        } else if (UdpNetwork.isPaused(server)) {
+        } else if (UdpNetwork.isPaused(server) || mark == null && Boolean.TRUE.equals(offer.get("quick"))) {
             answer.put("refused", "busy");
         } else {
             List<Object> texts = Json.list(offer.get("addresses"));

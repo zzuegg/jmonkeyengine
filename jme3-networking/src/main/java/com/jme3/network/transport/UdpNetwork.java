@@ -190,6 +190,20 @@ public final class UdpNetwork {
     }
 
     /**
+     * Returns whether there is a connection to the server, also if the client
+     * wasn't started yet.
+     *
+     * @param client a client of this class
+     * @return false if one side has closed the connection, or it was lost
+     */
+    public static boolean isConnected(Client client) {
+        if (!(client instanceof UdpClient)) {
+            throw new IllegalArgumentException("Not a client of UdpNetwork: " + client);
+        }
+        return ((UdpClient) client).transport.isConnected();
+    }
+
+    /**
      * Closes the connection of a client, even if the client was never started.
      *
      * @param client a client of this class

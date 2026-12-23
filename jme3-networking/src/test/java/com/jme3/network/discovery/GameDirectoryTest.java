@@ -136,7 +136,7 @@ public class GameDirectoryTest extends DiscoveryTest {
         assertEquals(JoinException.Reason.NOT_FOUND, failure(player.join(wrong)));
 
         // someone who knows the host from its events, but not the code
-        GameListing guessed = new GameListing(hosted.getId(), hosted.getInfo(), Collections.emptyList(), null, null);
+        GameListing guessed = new GameListing(hosted.getId(), hosted.getInfo(), Collections.emptyList(), null, null, 0);
         assertEquals(JoinException.Reason.NO_ANSWER, failure(player.join(guessed)));
     }
 
