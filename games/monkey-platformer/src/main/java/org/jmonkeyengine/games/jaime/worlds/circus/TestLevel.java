@@ -27,7 +27,7 @@ final class TestLevel {
 
     Node build() {
         marker("spawn", 0, .1f, 6);
-        marker("killzone", 0, -30, 0);
+        marker("killzone", 0, -90, 0);
         // a short fall is a short flight
         floor(0, 2, 6);
         hat("a", "b", 0, -7, -8, "0");
@@ -46,6 +46,22 @@ final class TestLevel {
         hat("g", "h", 0, -5, -105, "0");
         hat("h", "g", 5, .5f, -98, "0,45");
         floor(0, -113, 6);
+        // the ring of the last fight, his podium behind it, and the shaft far below
+        floor(0, -122, 4);
+        box(0, -.5f, -140, 14, .5f, 14, GREY);
+        box(0, 2.5f, -157, 1.5f, 2.5f, 1.5f, GREY);
+        marker("baron", 0, 0, -140).setUserData("radius", 13f);
+        marker("podium", 0, 5, -157);
+        marker("shaft", 0, -60, -140).setUserData("radius", 7f);
+        for (int i = 0; i < 16; i++) {
+            float a = FastMath.TWO_PI * i / 16;
+            box(FastMath.sin(a) * 7.5f, -60, -140 + FastMath.cos(a) * 7.5f, 1.6f, 16, .4f, GREY)
+                    .setLocalRotation(new Quaternion().fromAngleAxis(a, Vector3f.UNIT_Y));
+        }
+        Node last = marker("lantern", 0, 1.3f, -136);
+        last.setUserData("id", "baron");
+        last.setUserData("name", "The Last Trick");
+        last.setUserData("group", Baron.GROUP);
         Node lantern = marker("lantern", 0, 1.3f, -115);
         lantern.setUserData("id", "hats");
         lantern.setUserData("name", "Hats Off");

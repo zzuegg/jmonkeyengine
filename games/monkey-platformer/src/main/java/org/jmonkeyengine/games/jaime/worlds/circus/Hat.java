@@ -9,6 +9,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Cylinder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,13 +50,15 @@ public final class Hat extends Entity {
 
     private final String id;
     private final String to;
-    private final float yaw;
+    private float yaw;
     private final float[] pitches;
     /** Seconds between turns, or 0 if it only turns when it is hit. */
     private final float every;
     /** After so many falls through it, it turns once and shoots him out at the speed he has collected, or 0. */
     private final int after;
     private int falls;
+    private boolean open = true;
+    private boolean there = true;
     private final Vector3f middle;
     private final Quaternion rotation = new Quaternion();
     private final Quaternion from = new Quaternion();
@@ -70,27 +73,69 @@ public final class Hat extends Entity {
 
     /** The marker is the middle of the hat, which turns around it. */
     Hat(Session session, Level.Marker m) {
-        id = m.text("id", "");
-        to = m.text("to", "");
-        yaw = m.yaw();
-        String[] angles = m.text("pitch", "0").split(",");
-        pitches = new float[angles.length];
-        for (int i = 0; i < angles.length; i++) {
-            pitches[i] = Float.parseFloat(angles[i].trim()) * FastMath.DEG_TO_RAD;
-        }
-        every = m.number("every", 0);
-        after = (int) m.number("after", 0);
-        wait = every + m.number("start", 0);
-        middle = m.position().clone();
+        this(session, m.text("id", ""), m.text("to", ""), m.position(), m.yaw(), angles(m.text("pitch", "0")), m.number("every", 0),
+                (int) m.number("after", 0), (int) m.number("color", 0));
+        wait += m.number("start", 0);
+    }
+
+    /** A hat that somebody else moves around with {@link #put}. */
+    Hat(Session session, String id, String to, Vector3f middle, float yaw, int color) {
+        this(session, id, to, middle, yaw, new float[] {0}, 0, 0, color);
+    }
+
+    private Hat(Session session, String id, String to, Vector3f middle, float yaw, float[] pitches, float every, int after, int color) {
+        this.id = id;
+        this.to = to;
+        this.yaw = yaw;
+        this.pitches = pitches;
+        this.every = every;
+        this.after = after;
+        this.middle = middle.clone();
+        wait = every;
         body = new CollisionMesh(walls());
         aim();
         from.set(rotation);
         shown.set(rotation);
         body.moveTo(middle, rotation, 0);
         session.getLevel().getWorld().add(body);
-        node.attachChild(model(session.getAssets(), COLORS[(int) m.number("color", 0) % COLORS.length]));
+        node.attachChild(model(session.getAssets(), COLORS[color % COLORS.length]));
         node.setLocalTranslation(middle);
         node.setLocalRotation(rotation);
+    }
+
+    private static float[] angles(String degrees) {
+        String[] parts = degrees.split(",");
+        float[] angles = new float[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            angles[i] = Float.parseFloat(parts[i].trim()) * FastMath.DEG_TO_RAD;
+        }
+        return angles;
+    }
+
+    /** Moves it at once. @param pitch in degrees, 0 opens upwards and 180 downwards */
+    void put(Vector3f where, float yaw, float pitch) {
+        middle.set(where);
+        this.yaw = yaw;
+        pitches[pose] = pitch * FastMath.DEG_TO_RAD;
+        aim();
+        from.set(rotation);
+        turning = TURN_TIME;
+    }
+
+    /** Whether it leads anywhere now. */
+    void setOpen(boolean open) {
+        this.open = open;
+    }
+
+    /** Whether it is there at all. */
+    void setThere(boolean there) {
+        this.there = there;
+        body.setEnabled(there);
+        node.setCullHint(there ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+    }
+
+    boolean isThere() {
+        return there;
     }
 
     /** The tube, its bottom and the brim, which can be walked on when the hat stands. */
@@ -189,7 +234,7 @@ public final class Hat extends Entity {
         float t = Math.min(1, turning / TURN_TIME);
         shown.set(from).nlerp(rotation, t * t * (3 - 2 * t));
         body.moveTo(middle, shown, dt);
-        if (session.isPlaying() && t == 1) {
+        if (session.isPlaying() && t == 1 && open && there) {
             draw(player, chest, dt);
             swallow(session, player, chest);
         }
@@ -282,6 +327,7 @@ public final class Hat extends Entity {
     @Override
     public void show(Session session, float alpha, float tpf) {
         float shake = every > 0 && wait < WARNING ? .05f * FastMath.sin(wait * 50) : 0;
+        node.setLocalTranslation(middle);
         node.setLocalRotation(shown.mult(new Quaternion().fromAngleAxis(shake, Vector3f.UNIT_Z)));
         // it swallows and spits with its whole body
         float bulge = .18f * (float) Math.exp(-7 * pop) * FastMath.cos(pop * 22);
