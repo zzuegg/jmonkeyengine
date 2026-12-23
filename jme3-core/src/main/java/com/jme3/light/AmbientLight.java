@@ -79,6 +79,14 @@ public class AmbientLight extends Light {
     }
 
     @Override
+    float computeSortDistance(Spatial owner) {
+        if (getClass() != AmbientLight.class) {
+            return super.computeSortDistance(owner);
+        }
+        return -2;
+    }
+
+    @Override
     public Type getType() {
         return Type.Ambient;
     }

@@ -32,6 +32,7 @@
 package com.jme3.util;
 
 import java.util.Map.Entry;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -69,5 +70,18 @@ public class ListMapTest {
             assert value.equals(entry.getValue());
             assert expectedValue.equals(value);
         }
+    }
+
+    /**
+     * The clone of an empty map has no capacity, but entries can still be added.
+     */
+    @Test
+    public void testPutIntoCloneOfEmptyMap() {
+        ListMap<String, Integer> map = new ListMap<String, Integer>().clone();
+        for (int i = 0; i < 10; i++) {
+            map.put("key" + i, i);
+        }
+        Assertions.assertEquals(10, map.size());
+        Assertions.assertEquals(9, map.getValue(9));
     }
 }
