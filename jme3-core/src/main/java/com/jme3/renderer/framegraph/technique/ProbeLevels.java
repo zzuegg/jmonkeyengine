@@ -277,7 +277,7 @@ final class ProbeLevels {
             stepped = false;
             relevantState = scene.state;
             relevantTime = time;
-            findRelevant(scene.items);
+            findRelevant(scene.objects);
         }
     }
 
@@ -423,7 +423,8 @@ final class ProbeLevels {
                 }
                 tile = others.tiles[nextOther++];
             }
-            batch.add(tile, getCoordinate(tile, 0), getCoordinate(tile, 1), getCoordinate(tile, 2));
+            batch.add(tile, getCoordinate(tile, 0), getCoordinate(tile, 1), getCoordinate(tile, 2),
+                    spacing[tile / tilesPerLevel]);
         }
     }
 

@@ -2,6 +2,8 @@ package monkeykart.app;
 
 import com.jme3.app.state.ScreenshotAppState;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 import com.jme3.system.Timer;
@@ -29,6 +31,9 @@ import monkeykart.view.Driver;
  * track, cup, options, controls, pause, results, standings, podium) for the menus. The level goes from 0 to 1.
  */
 public final class Capture {
+
+    /** How many pictures bounced light gets at most until it is complete. */
+    private static final int LONGEST_WAIT = 60;
 
     private Capture() {
     }
@@ -63,6 +68,8 @@ public final class Capture {
         ScreenshotAppState camera = new ScreenshotAppState(out.getPath() + File.separator, "frame");
         MonkeyKart game = new MonkeyKart(inRace ? demo : null, records) {
             private int frame = -4;
+            private int waited;
+            private int usualDrawCalls;
 
             @Override
             public void simpleInitApp() {
@@ -131,6 +138,9 @@ public final class Capture {
             }
 
             private void count() {
+                if (frame == -1 && isLightIncomplete()) {
+                    return;
+                }
                 frame++;
                 if (frame > 0 && (frame - 1) % every == 0 && (frame - 1) / every < frames) {
                     camera.takeScreenshot();
@@ -138,6 +148,26 @@ public final class Capture {
                 if (frame > (frames - 1) * every + 1) {
                     stop();
                 }
+            }
+
+            /** Bounced light looks at the surroundings bit by bit. The race waits until it knows them. */
+            private boolean isLightIncomplete() {
+                ProbeGlobalIllumination light = viewPort.getPipeline() instanceof FrameGraph graph
+                        ? graph.getTechnique(ProbeGlobalIllumination.class) : null;
+                if (light == null) {
+                    return false;
+                }
+                if (waited++ == 0) {
+                    light.setProbesPerFrame(192);
+                    return true;
+                }
+                boolean incomplete = light.getWaitingProbes(viewPort) > 0 && waited < LONGEST_WAIT;
+                if (waited == 2) {
+                    usualDrawCalls = light.getDrawCallsPerFrame();
+                }
+                light.setDrawCallsPerFrame(incomplete ? 50_000 : usualDrawCalls);
+                speed = incomplete ? 1e-6f : 1f;
+                return incomplete;
             }
 
             private void place(RaceState state) {

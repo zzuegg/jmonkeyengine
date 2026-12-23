@@ -1,11 +1,11 @@
 Material Rock : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Nature/Rock_Color.png
-        SurfaceMap : Repeat Textures/Nature/Rock_Surface.png
+        ColorMap : Repeat Textures/Nature/Rock_Color.ktx2
+        SurfaceMap : Repeat Textures/Nature/Rock_Surface.ktx2
         Triplanar : true
         Tiling : 0.24
-        TopColor : Repeat Textures/Nature/Grass_Color.png
-        TopSurface : Repeat Textures/Nature/Grass_Surface.png
+        TopColor : Repeat Textures/Nature/Grass_Color.ktx2
+        TopSurface : Repeat Textures/Nature/Grass_Surface.ktx2
         TopTiling : 0.4
         TopAbove : 1.4
     }

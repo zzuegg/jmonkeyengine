@@ -5,6 +5,8 @@ definitions in MatDefs/Nature:
   <Name>_Color.png   RGB base color (sRGB), A height
   <Name>_Surface.png RG normal (OpenGL, tangent space), B roughness, A ambient occlusion
 
+The games use them as KTX2 files: run ../gradlew :shared:compressTextures afterwards.
+
 Usage: python textures.py <output directory> [name ...]
 Needs numpy, scipy and pillow. Output is deterministic.
 """

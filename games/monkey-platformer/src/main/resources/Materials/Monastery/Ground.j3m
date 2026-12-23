@@ -1,13 +1,13 @@
 Material Ground : MatDefs/Nature/Ground.j3md {
     MaterialParameters {
-        GrassColor : Repeat Textures/Nature/Grass_Color.png
-        GrassSurface : Repeat Textures/Nature/Grass_Surface.png
-        SandColor : Repeat Textures/Monastery/Gravel_Color.png
-        SandSurface : Repeat Textures/Monastery/Gravel_Surface.png
-        DirtColor : Repeat Textures/Monastery/Paving_Color.png
-        DirtSurface : Repeat Textures/Monastery/Paving_Surface.png
-        RockColor : Repeat Textures/Monastery/Karst_Color.png
-        RockSurface : Repeat Textures/Monastery/Karst_Surface.png
+        GrassColor : Repeat Textures/Nature/Grass_Color.ktx2
+        GrassSurface : Repeat Textures/Nature/Grass_Surface.ktx2
+        SandColor : Repeat Textures/Monastery/Gravel_Color.ktx2
+        SandSurface : Repeat Textures/Monastery/Gravel_Surface.ktx2
+        DirtColor : Repeat Textures/Monastery/Paving_Color.ktx2
+        DirtSurface : Repeat Textures/Monastery/Paving_Surface.ktx2
+        RockColor : Repeat Textures/Monastery/Karst_Color.ktx2
+        RockSurface : Repeat Textures/Monastery/Karst_Surface.ktx2
         Tiling : 0.4 0.30 0.27 0.11
         WetHeight : -100.0
         GlowBelow : 0.95 0.80 0.80 1.0

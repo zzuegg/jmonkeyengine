@@ -7,8 +7,10 @@
  * Adds the light from the surroundings: bounced light where the grid of
  * GlobalIllumination.glsllib knows it, and that of light probes elsewhere. Replaces
  * PBRLightingUtils_computeProbesContribution, which must be enabled.
+ *
+ * @return how much the grid knows here, 0 to 1
  */
-void BouncedLight_computeContribution(inout PBRSurface surface) {
+float BouncedLight_computeContribution(inout PBRSurface surface) {
     vec4 bounced = GlobalIllumination_sample(surface.position, surface.normal, surface.viewDir);
     float probeShare = 1.0;
     #if NB_PROBES >= 1 || defined(LOCAL_REFLECTIONS)
@@ -32,6 +34,7 @@ void BouncedLight_computeContribution(inout PBRSurface surface) {
     surface.diffuseColor = diffuseColor;
     surface.envLightContribution = surface.envLightContribution * probeShare
             + bounced.rgb * bounced.a * diffuseColor * surface.ao;
+    return bounced.a;
 }
 
 #endif

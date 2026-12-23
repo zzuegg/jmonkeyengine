@@ -3,7 +3,9 @@
 Glass: streaks of light on the mirrors. Their light is added, so black is clear.
 Boards: the planks of games/shared after years of sea air, gray and with a faint grain.
 """
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -22,8 +24,10 @@ light += 0.16 * np.exp(-edge / 0.02)
 grey = np.round(np.clip(light, 0, 1) * 255).astype(np.uint8)
 Image.fromarray(np.dstack([grey] * 3)).save(sys.argv[1] + "/Textures/Carnival/Glass.png")
 
-SHARED = Path(__file__).resolve().parents[3] / "shared/src/main/resources/Textures/Nature/Planks_Color.png"
-image = np.asarray(Image.open(SHARED)).astype(float)
+NATURE = Path(__file__).resolve().parents[3] / "shared/assets-src/nature/textures.py"
+with tempfile.TemporaryDirectory() as folder:       # the game only has the compressed planks
+    subprocess.run([sys.executable, NATURE, folder, "Planks"], check=True)
+    image = np.asarray(Image.open(Path(folder) / "Planks_Color.png")).astype(float)
 wood = image[..., :3]
 grey = wood @ [0.3, 0.55, 0.15]
 middle = np.median(grey)

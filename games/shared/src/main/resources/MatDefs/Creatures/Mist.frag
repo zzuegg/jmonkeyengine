@@ -70,11 +70,7 @@ void main() {
     surface.normal = normalize(surface.geometryNormal + vec3(0.0, 0.7, 0.0));
     PBRLightingUtils_calculatePreLightingValues(surface);
     vec3 lamps = SceneLight_add(surface);
-    vec3 sky = vec3(0.0);
-    PBRLightingUtils_computeProbesContribution(surface);
-    if (g_IsFirstLightPass) {
-        sky = surface.envLightContribution;
-    }
+    vec3 sky = SceneLight_getSky(surface);
     vec3 color = SceneLight_finish(surface.directLightContribution, sky, lamps).rgb;
     gl_FragColor = vec4(color, alpha);
     #ifdef USE_FOG

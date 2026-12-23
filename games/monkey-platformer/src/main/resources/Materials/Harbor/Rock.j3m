@@ -1,7 +1,7 @@
 Material Rock : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Nature/Rock_Color.png
-        SurfaceMap : Repeat Textures/Nature/Rock_Surface.png
+        ColorMap : Repeat Textures/Nature/Rock_Color.ktx2
+        SurfaceMap : Repeat Textures/Nature/Rock_Surface.ktx2
         Triplanar : true
         Tiling : 0.24
     }

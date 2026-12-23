@@ -47,9 +47,16 @@ import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.mesh.IndexBuffer;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
+import com.jme3.util.BufferUtils;
+import java.nio.FloatBuffer;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -71,12 +78,16 @@ final class RasterProbeSource implements ProbeSource {
     /** Where the views of a probe begin, as a part of the largest distance. */
     private static final float NEAR = 1e-4f;
 
+    /** How large triangles may be if a mesh has several levels of detail. */
+    private static final float PIXELS_PER_TRIANGLE = 4f;
+
     private final Camera[] cameras = new Camera[6];
     private final RenderState state = new RenderState();
     private final LightList noLights = new LightList(new Geometry("Probe source"));
     private final TileMesh mesh = new TileMesh();
     private final Map<Material, Material> standIns = new WeakHashMap<>();
     private final ProbeMeshes meshes = new ProbeMeshes();
+    private final Map<Mesh, float[]> edgeLengths = new WeakHashMap<>();
     private AssetManager assetManager;
     private Material resolveMaterial;
     private ProbeScene scene;
@@ -196,7 +207,8 @@ final class RasterProbeSource implements ProbeSource {
                 }
                 float left = (float) (i / ROWS * 6 * FACE_SIZE) / width;
                 float bottom = (float) (i % ROWS * FACE_SIZE) / height;
-                draws += captureProbe(context, batch.getPosition(i), batch.getMaxDistance(), left, bottom, width, height);
+                draws += captureProbe(context, batch.getPosition(i), batch.getDetail(i), batch.getMaxDistance(), left, bottom,
+                        width, height);
             }
         } finally {
             rm.setForcedRenderState(forcedState);
@@ -206,8 +218,8 @@ final class RasterProbeSource implements ProbeSource {
         }
     }
 
-    private int captureProbe(PassContext context, Vector3f position, float maxDistance, float left, float bottom,
-            int width, int height) {
+    private int captureProbe(PassContext context, Vector3f position, float detail, float maxDistance, float left,
+            float bottom, int width, int height) {
         RenderManager rm = context.getRenderManager();
         int draws = 0;
         float faceWidth = (float) FACE_SIZE / width;
@@ -228,7 +240,7 @@ final class RasterProbeSource implements ProbeSource {
                     active = true;
                 }
                 meshes.prepare(item, context);
-                draw(rm, item.geometry);
+                draw(rm, item.geometry, findLevel(item, position, detail));
                 draws++;
             }
         }
@@ -246,6 +258,10 @@ final class RasterProbeSource implements ProbeSource {
         if (item.radius < distance * SMALLEST || distance - item.radius > maxDistance) {
             return false;
         }
+        // A field of grass is large, but no blade of it can be seen from far away.
+        if (item.partRadius < (distance - item.radius) * SMALLEST) {
+            return false;
+        }
         Vector3f extent = item.extent;
         float side = (face & 1) == 0 ? 1f : -1f;
         int axis = face / 2;
@@ -261,7 +277,7 @@ final class RasterProbeSource implements ProbeSource {
                 && b - forward <= extentB + forwardExtent;
     }
 
-    private void draw(RenderManager rm, Geometry geometry) {
+    private void draw(RenderManager rm, Geometry geometry, int level) {
         Material material = geometry.getMaterial();
         noLights.clear();
         if (material.getMaterialDef().getTechniqueDefs(GBufferObjects.TECHNIQUE) != null) {
@@ -271,7 +287,89 @@ final class RasterProbeSource implements ProbeSource {
             rm.setForcedTechnique(null);
             rm.setForcedMaterial(getStandIn(material));
         }
-        rm.renderGeometry(geometry, noLights);
+        int detail = geometry.getLodLevel();
+        if (level != detail && level >= 0) {
+            geometry.setLodLevel(level);
+            rm.renderGeometry(geometry, noLights);
+            geometry.setLodLevel(detail);
+        } else {
+            rm.renderGeometry(geometry, noLights);
+        }
+    }
+
+    /**
+     * Finds the coarsest level of detail that still has enough triangles for the pixels that an
+     * object covers. They must not be larger than some size either, because a surface that moves
+     * too far can bury a probe.
+     *
+     * @param detail the largest average length of the edges in world units
+     * @return the level, or -1 if the mesh has no levels
+     */
+    int findLevel(ProbeScene.Item item, Vector3f position, float detail) {
+        Mesh mesh = item.geometry.getMesh();
+        int level = mesh.getNumLodLevels() - 1;
+        if (level <= 0) {
+            return level;
+        }
+        boolean isInstanced = item.geometry instanceof InstancedGeometry;
+        if (!isInstanced && isInside(item, position, detail)) {
+            return 0;
+        }
+        float pixels = countPixels(item, position);
+        float[] edges = edgeLengths.computeIfAbsent(mesh, RasterProbeSource::measureEdges);
+        float scale = isInstanced ? item.partRadius / ProbeScene.getRadius(mesh.getBound())
+                : getLargest(item.geometry.getWorldScale());
+        // Not a number or infinite if there are no bounds, which ends at the finest level.
+        while (level > 0 && !(mesh.getTriangleCount(level) >= pixels / PIXELS_PER_TRIANGLE
+                && edges[level] * scale <= detail)) {
+            level--;
+        }
+        return level;
+    }
+
+    /** Whether a place is in the bounds of an object, or close to them. */
+    private static boolean isInside(ProbeScene.Item item, Vector3f position, float margin) {
+        return Math.abs(position.x - item.center.x) <= item.extent.x + margin
+                && Math.abs(position.y - item.center.y) <= item.extent.y + margin
+                && Math.abs(position.z - item.center.z) <= item.extent.z + margin;
+    }
+
+    private static float getLargest(Vector3f scale) {
+        return Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
+    }
+
+    /**
+     * Returns about how many pixels an object covers at most, or one of its instances.
+     */
+    static float countPixels(ProbeScene.Item item, Vector3f position) {
+        float distance = item.center.distance(position) - item.radius + item.partRadius;
+        // A view is as wide as twice the distance.
+        float width = distance > item.partRadius ? item.partRadius / distance * FACE_SIZE : FACE_SIZE;
+        return width * width;
+    }
+
+    /** Returns the average length of the edges in each level of detail. */
+    private static float[] measureEdges(Mesh mesh) {
+        float[] lengths = new float[mesh.getNumLodLevels()];
+        FloatBuffer positions = mesh.getFloatBuffer(VertexBuffer.Type.Position);
+        if (positions == null || mesh.getMode() != Mesh.Mode.Triangles) {
+            Arrays.fill(lengths, Float.POSITIVE_INFINITY);
+            return lengths;
+        }
+        Vector3f a = new Vector3f();
+        Vector3f b = new Vector3f();
+        for (int level = 0; level < lengths.length; level++) {
+            IndexBuffer indices = IndexBuffer.wrapIndexBuffer(mesh.getLodLevel(level).getData());
+            double sum = 0;
+            int count = indices.size() / 3 * 3;
+            for (int i = 0; i < count; i++) {
+                BufferUtils.populateFromBuffer(a, positions, indices.get(i));
+                BufferUtils.populateFromBuffer(b, positions, indices.get(i % 3 == 2 ? i - 2 : i + 1));
+                sum += a.distance(b);
+            }
+            lengths[level] = count == 0 ? Float.POSITIVE_INFINITY : (float) (sum / count);
+        }
+        return lengths;
     }
 
     /**
@@ -327,6 +425,7 @@ final class RasterProbeSource implements ProbeSource {
     @Override
     public void cleanup() {
         standIns.clear();
+        edgeLengths.clear();
         resolveMaterial = null;
         scene = null;
     }

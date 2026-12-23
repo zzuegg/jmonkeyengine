@@ -1,11 +1,11 @@
 Material Rock : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Frost/Slate_Color.png
-        SurfaceMap : Repeat Textures/Frost/Slate_Surface.png
+        ColorMap : Repeat Textures/Frost/Slate_Color.ktx2
+        SurfaceMap : Repeat Textures/Frost/Slate_Surface.ktx2
         Triplanar : true
         Tiling : 0.2
-        TopColor : Repeat Textures/Frost/Snow_Color.png
-        TopSurface : Repeat Textures/Frost/Snow_Surface.png
+        TopColor : Repeat Textures/Frost/Snow_Color.ktx2
+        TopSurface : Repeat Textures/Frost/Snow_Surface.ktx2
         TopTiling : 0.2
         TintVariation : 0.18
     }

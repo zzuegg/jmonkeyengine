@@ -1,3 +1,4 @@
+#import "ShaderLib/SceneSurfaceOutput.glsllib"
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 #define ENABLE_PBRLightingUtils_getWorldPosition 1
@@ -90,26 +91,33 @@ void main(){
     surface.ao = vec3(l.ao * shade.r);
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 lamps = SceneLight_add(surface);
-    vec3 sky = vec3(0.0);
-    surface.directLightContribution *= m_SunVisibility * mix(1.0, l.ao, 0.45);
-    PBRLightingUtils_computeProbesContribution(surface);
-
-    if(g_IsFirstLightPass){
-        sky = surface.envLightContribution;
-        #ifdef GLOW_BELOW
-            // Walls and undersides see the lava, the ground next to it only its shine in the air
-            float seen = clamp(0.62 - 0.55 * surface.normal.y, 0.0, 1.0);
-            lamps += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
-        #endif
+    #ifdef SCENE_SURFACE
         #ifdef EMISSIVE_COLOR
-            vec3 glow = m_Emissive.rgb * m_Emissive.a;
-            #ifdef EMISSIVE_RIM
-                float facing = clamp(dot(surface.normal, normalize(g_CameraPosition - p)), 0.0, 1.0);
-                glow *= mix(1.0, facing * facing, m_EmissiveRim);
-            #endif
-            lamps += glow;
+            SceneSurface_write(surface, m_Emissive.rgb * m_Emissive.a);
+        #else
+            SceneSurface_write(surface, vec3(0.0));
         #endif
-    }
-    gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #else
+        vec3 lamps = SceneLight_add(surface);
+        surface.directLightContribution *= m_SunVisibility * mix(1.0, l.ao, 0.45);
+        vec3 sky = SceneLight_getSky(surface);
+
+        if(g_IsFirstLightPass){
+            #ifdef GLOW_BELOW
+                // Walls and undersides see the lava, the ground next to it only its shine in the air
+                float seen = clamp(0.62 - 0.55 * surface.normal.y, 0.0, 1.0);
+                lamps += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * (1.0 - sceneBounced)
+                        * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
+            #endif
+            #ifdef EMISSIVE_COLOR
+                vec3 glow = m_Emissive.rgb * m_Emissive.a;
+                #ifdef EMISSIVE_RIM
+                    float facing = clamp(dot(surface.normal, normalize(g_CameraPosition - p)), 0.0, 1.0);
+                    glow *= mix(1.0, facing * facing, m_EmissiveRim);
+                #endif
+                lamps += glow;
+            #endif
+        }
+        gl_FragColor = SceneLight_finish(surface.directLightContribution, sky, lamps);
+    #endif
 }

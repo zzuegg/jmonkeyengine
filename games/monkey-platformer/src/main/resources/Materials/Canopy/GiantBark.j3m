@@ -1,9 +1,9 @@
 Material GiantBark : MatDefs/Nature/Solid.j3md {
     MaterialParameters {
-        ColorMap : Repeat Textures/Nature/Bark_Color.png
-        SurfaceMap : Repeat Textures/Nature/Bark_Surface.png
-        TopColor : Repeat Textures/Canopy/Moss_Color.png
-        TopSurface : Repeat Textures/Canopy/Moss_Surface.png
+        ColorMap : Repeat Textures/Nature/Bark_Color.ktx2
+        SurfaceMap : Repeat Textures/Nature/Bark_Surface.ktx2
+        TopColor : Repeat Textures/Canopy/Moss_Color.ktx2
+        TopSurface : Repeat Textures/Canopy/Moss_Surface.ktx2
         TopTiling : 0.5
     }
 }
