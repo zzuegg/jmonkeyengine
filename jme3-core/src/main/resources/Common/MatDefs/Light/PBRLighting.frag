@@ -20,13 +20,15 @@ uniform vec4 g_LightData[NB_LIGHTS];
 uniform int g_LightCount;
 uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
+uniform mat4 g_ViewMatrix;
+uniform mat4 g_ViewProjectionMatrix;
+#import "Common/ShaderLib/ViewDirection.glsllib"
 
 #ifdef CLUSTERED_LIGHTS
     #import "Common/ShaderLib/ClusteredLights.glsllib"
     #ifdef LAMP_SHADOWS
         #import "Common/ShaderLib/LampShadows.glsllib"
     #endif
-    uniform mat4 g_ViewMatrix;
 #endif
 
 #ifdef USE_FOG
@@ -35,7 +37,7 @@ uniform vec3 g_CameraPosition;
 
 void main(){
     vec3 wpos = PBRLightingUtils_getWorldPosition();
-    vec3 worldViewDir = normalize(g_CameraPosition - wpos);
+    vec3 worldViewDir = ViewDirection_get(wpos, g_CameraPosition, g_ViewMatrix, g_ViewProjectionMatrix);
     
     // Create a blank PBRSurface.
     PBRSurface surface = PBRLightingUtils_createPBRSurface(worldViewDir);

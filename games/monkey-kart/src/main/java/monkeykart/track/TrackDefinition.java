@@ -13,6 +13,8 @@ public final class TrackDefinition {
     /** What is special about it, in one sentence. */
     public String idea = "";
     public int laps = 3;
+    /** Beats per minute of the music that the tiles move with, or 0. It gets faster on the last lap. */
+    public float tempo;
     /** Height at which a kart that left the road is picked up. */
     public float rescueHeight = -5f;
     public Theme theme = new Theme();
@@ -26,8 +28,12 @@ public final class TrackDefinition {
     public List<Range> openEdges = new ArrayList<>();
     /** Stretches without ground, to be jumped over. */
     public List<Range> gaps = new ArrayList<>();
+    /** Pieces of road that change with the beat. */
+    public List<Tiles> tiles = new ArrayList<>();
     public List<Creatures> creatures = new ArrayList<>();
     public List<Scenery> scenery = new ArrayList<>();
+    public List<Row> rows = new ArrayList<>();
+    public List<Landmark> landmarks = new ArrayList<>();
 
     /** A control point of the closed curve along the middle of the road. */
     public static final class Point {
@@ -107,9 +113,29 @@ public final class TrackDefinition {
         public float arc;
     }
 
+    /** A row of equal tiles one after the other, see {@link Tile}. Floors and ledges have a pit below them. */
+    public static final class Tiles {
+        /** floor, ledge, boost or drum. */
+        public String kind;
+        public int sideRoad;
+        public float at;
+        public int count = 1;
+        /** Metres from the start of one tile to the start of the next. */
+        public float spacing;
+        /** Moves the first tile, in metres. */
+        public float offset;
+        public float side;
+        public float width = 5f;
+        public float length = 8f;
+        /** One letter for each beat, x for on. It repeats without an end. */
+        public String pattern = "x";
+        /** How many beats later than the tile before it each tile follows the pattern. */
+        public int shift;
+    }
+
     /** Animals or plants that get in the way. */
     public static final class Creatures {
-        /** crab, snapvine or toucan. */
+        /** crab, snapvine, toucan or totem. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -118,7 +144,7 @@ public final class TrackDefinition {
         public float spacing = 14f;
         /** Where snapvines grow, from -1 at the left edge to 1 at the right edge. More is beside the road. */
         public float side = 1.2f;
-        /** How far crabs walk, as a share of the road. For a toucan, how many metres it follows karts. */
+        /** How far crabs and totems move to each side, as a share of the road. For a toucan, how many metres it follows karts. */
         public float range = 0.9f;
         /** The lap of the leader from which on they are there. */
         public int fromLap = 1;
@@ -143,6 +169,30 @@ public final class TrackDefinition {
         public float visibleDistance = 1000f;
     }
 
+    /** Equal models at equal distances along the main road. */
+    public static final class Row {
+        public String model;
+        public float from;
+        public float to;
+        /** Metres between two of them. */
+        public float spacing = 10f;
+        /** Metres from the barrier outwards. */
+        public float beside = 1.5f;
+        /** 1 for the right side of the road, -1 for the left side, 0 for both. */
+        public int side;
+        public float scale = 1f;
+    }
+
+    /** One large model. */
+    public static final class Landmark {
+        public String model;
+        public float x;
+        public float y;
+        public float z;
+        public float angle;
+        public float scale = 1f;
+    }
+
     public static final class Theme {
         /** Blends asphalt, sand, grass and rock by the vertex colour. */
         public String groundMaterial = "Materials/JungleGround.j3m";
@@ -160,6 +210,8 @@ public final class TrackDefinition {
         /** How far the water falls with every lap of the leader. */
         public float tide;
         public float hillHeight = 26f;
+        /** The height of the mountains around the land, or 0 for an island in the sea. */
+        public float rimHeight;
         public long terrainSeed = 1;
     }
 }

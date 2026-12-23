@@ -130,7 +130,7 @@ public struct PhongSurface {
  *     reflection is
  */
 public float4 getReflection(float3 worldPosition, float3 worldNormal) {
-    float3 toCamera = normalize(g_CameraPosition - worldPosition);
+    float3 toCamera = getDirectionToCamera(worldPosition);
     float strength = m_FresnelParams.x + m_FresnelParams.y
             * pow(1 + dot(toCamera, worldNormal), m_FresnelParams.z);
     return float4(reflect(toCamera, worldNormal), strength);
@@ -181,7 +181,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
 #endif
 #ifdef HEIGHT_MAP
     if (frame.isValid) {
-        float3 view = frame.toTangent(normalize(-input.position));
+        float3 view = frame.toTangent(getViewDirectionToCamera(input.position));
 #ifdef STEEP_PARALLAX
         texCoord = steepParallaxOffset(HEIGHT_MAP, HEIGHT_CHANNEL, view, texCoord,
                 m_ParallaxHeight);
@@ -260,7 +260,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
  * @return the diffuse part in x, and the specular part in y
  */
 public float2 getLightAmount(float3 position, float3 normal, float3 lightDirection) {
-    return getBlinnPhong(normal, normalize(-position), lightDirection, m_Shininess);
+    return getBlinnPhong(normal, getViewDirectionToCamera(position), lightDirection, m_Shininess);
 }
 
 /**
