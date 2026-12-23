@@ -59,6 +59,7 @@ import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
+import java.util.Arrays;
 
 /**
  * Shadows with exact shapes, that are sharp where objects touch and get softer with the
@@ -68,6 +69,10 @@ import java.io.IOException;
  * Works with up to {@link #MAX_LIGHTS} directional, point and spot lights, and with
  * all materials. Objects cast shadows according to their shadow mode. Receiving can't be
  * turned off for single objects.
+ * <p>
+ * If a technique in an earlier slot fills a G-buffer, the shadows become the
+ * {@link FrameKeys#SHADOW_MASK}, and the lighting leaves out exactly the light that is
+ * blocked. Otherwise they darken the finished picture, like the shadow map renderers do.
  */
 public class RayTracedShadows extends RayTracedTechnique {
 
@@ -83,10 +88,13 @@ public class RayTracedShadows extends RayTracedTechnique {
     private float lampRadius = 0.05f;
     private float intensity = 0.7f;
 
+    private boolean usesGBuffer;
+    private FrameHistory surface;
     private Material trace;
     private Material temporal;
     private Material filter;
     private Material apply;
+    private Material merge;
     private final Vector4f[] positions = createVectors();
     private final Vector4f[] cones = createVectors();
     private final Vector4f[] shapes = createVectors();
@@ -136,6 +144,7 @@ public class RayTracedShadows extends RayTracedTechnique {
             }
         }
         this.lights = lights.clone();
+        invalidate();
     }
 
     public float getSunAngle() {
@@ -176,7 +185,8 @@ public class RayTracedShadows extends RayTracedTechnique {
     }
 
     /**
-     * Sets how dark the shadows are.
+     * Sets how dark the shadows are where they darken the finished picture. It has no effect
+     * with a G-buffer, because there the light itself is left out.
      *
      * @param intensity between 0 for invisible and 1 for black (default 0.7, as in the shadow
      *     map renderers)
@@ -197,23 +207,39 @@ public class RayTracedShadows extends RayTracedTechnique {
         temporal.setFloat("MaxLength", MAX_FRAMES - 1);
         filter = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowFilter.j3md");
         apply = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowApply.j3md");
+        merge = new Material(assetManager, "Common/MatDefs/RayTracing/ShadowMerge.j3md");
     }
 
     @Override
     protected void declare(Requirements requirements) {
         requirements.needs(FrameKeys.VELOCITY);
-        requirements.after(RenderSlots.LIGHTING, this::buildAfterLighting);
+        requirements.after(RenderSlots.LIGHTING, builder -> {
+            if (!usesGBuffer) {
+                darken(builder, addPasses(builder, null));
+            }
+        });
     }
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        // The depth only exists after lighting.
+        FrameTexture normals = builder.find(FrameKeys.NORMALS);
+        // Without a G-buffer, the depth only exists after lighting.
+        usesGBuffer = normals != null && builder.find(FrameKeys.SCENE_DEPTH) != null;
+        if (usesGBuffer) {
+            publishMask(builder, addPasses(builder, normals));
+        }
     }
 
-    private void buildAfterLighting(FrameGraphBuilder builder) {
+    /**
+     * Adds the passes that find out how much of each light arrives.
+     *
+     * @param normals the normals of the G-buffer, or null
+     * @return the result, one light per channel
+     */
+    private FrameTexture addPasses(FrameGraphBuilder builder, FrameTexture normals) {
         RayTracingWorld world = getWorld(builder);
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
-        FrameHistory surface = builder.createHistory("Shadow surface", TextureDesc.screen(Format.RGBA16F));
+        surface = builder.createHistory("Shadow surface", TextureDesc.screen(Format.RGBA16F));
         FrameHistory average = builder.createHistory("Shadow average", TextureDesc.screen(Format.RGBA16F));
         FrameHistory length = builder.createHistory("Shadow length", TextureDesc.screen(Format.R16F));
         CameraHistory camera = new CameraHistory();
@@ -224,10 +250,13 @@ public class RayTracedShadows extends RayTracedTechnique {
         });
 
         FrameTexture noisy = builder.createTexture("Shadow rays", TextureDesc.screen(Format.RGBA8));
-        builder.addPass("Shadow rays").write(noisy).write(surface.current()).fullscreen(trace)
+        FramePass pass = builder.addPass("Shadow rays").write(noisy).write(surface.current()).fullscreen(trace)
                 .texture("Depth", depth);
+        if (normals != null) {
+            pass.texture("Normals", normals);
+        }
 
-        FramePass pass = builder.addPass("Shadow average").write(average.current()).write(length.current())
+        pass = builder.addPass("Shadow average").write(average.current()).write(length.current())
                 .fullscreen(temporal)
                 .texture("Visibility", noisy)
                 .texture("Surface", surface.current())
@@ -250,23 +279,50 @@ public class RayTracedShadows extends RayTracedTechnique {
                     .param("Step", 1 << i);
             result = smoother;
         }
+        return result;
+    }
 
+    /** Publishes the shadows, together with those that another technique has already published. */
+    private void publishMask(FrameGraphBuilder builder, FrameTexture mask) {
+        FrameTexture otherMask = builder.find(FrameKeys.SHADOW_MASK);
+        if (otherMask == null) {
+            builder.publish(FrameKeys.SHADOW_MASK, mask);
+            builder.publish(FrameKeys.SHADOW_LIGHTS, lights.clone());
+            return;
+        }
+        Light[] otherLights = builder.get(FrameKeys.SHADOW_LIGHTS);
+        int count = otherLights.length + lights.length;
+        if (count > MAX_LIGHTS) {
+            throw new IllegalStateException("The shadow mask can hold " + MAX_LIGHTS + " lights, but there are "
+                    + count + " with those of the other shadow techniques");
+        }
+        FrameTexture merged = builder.createTexture("Merged shadow mask", TextureDesc.screen(Format.RGBA8));
+        builder.addPass("Merge shadow masks").write(merged).fullscreen(merge)
+                .texture("First", otherMask)
+                .texture("Second", mask)
+                .param("FirstCount", otherLights.length);
+        Light[] all = Arrays.copyOf(otherLights, count);
+        System.arraycopy(lights, 0, all, otherLights.length, lights.length);
+        builder.publish(FrameKeys.SHADOW_MASK, merged);
+        builder.publish(FrameKeys.SHADOW_LIGHTS, all);
+    }
+
+    /** Darkens the finished picture. */
+    private void darken(FrameGraphBuilder builder, FrameTexture visibility) {
         FrameTexture shaded = builder.createTexture("Shadowed", TextureDesc.screen(builder.getColorFormat()));
         builder.addPass("Shadows").write(shaded).fullscreen(apply)
                 .texture("Color", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Visibility", result)
+                .texture("Visibility", visibility)
                 .texture("Surface", surface.current())
-                .texture("Depth", depth);
+                .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
         builder.publish(FrameKeys.SCENE_COLOR, shaded);
     }
 
     private void updateMaterials(PassContext context, RayTracingWorld world, CameraHistory view,
             boolean historyValid) {
-        int count = 0;
-        for (Light light : lights) {
-            if (light.isEnabled()) {
-                describe(light, count++);
-            }
+        int count = lights.length;
+        for (int i = 0; i < count; i++) {
+            describe(lights[i], i);
         }
         trace.setParam("Scene", VarType.AccelerationStructure, world.getScene());
         trace.setMatrix4("InverseViewProjection", view.inverseViewProjection);
@@ -296,6 +352,12 @@ public class RayTracedShadows extends RayTracedTechnique {
 
     private void describe(Light light, int i) {
         cones[i].set(0f, 0f, 0f, -2f);
+        if (!light.isEnabled()) {
+            // A lamp without a range. The other lights keep their channels.
+            positions[i].set(0f, 0f, 0f, 1f);
+            shapes[i].set(0f, 0f, 0f, 0f);
+            return;
+        }
         if (light instanceof DirectionalLight) {
             Vector3f direction = ((DirectionalLight) light).getDirection();
             float scale = -1f / direction.length();

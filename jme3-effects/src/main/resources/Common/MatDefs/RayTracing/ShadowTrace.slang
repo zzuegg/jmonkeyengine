@@ -7,6 +7,9 @@ import Common.ShaderLib.RayTracing;
 
 uniform RaytracingAccelerationStructure m_Scene;
 Sampler2D m_Depth;
+#ifdef HAS_NORMALS
+Sampler2D m_Normals;
+#endif
 Sampler2D m_BlueNoise;
 uniform float4x4 m_InverseViewProjection;
 uniform float3 m_CameraLocation;
@@ -96,6 +99,14 @@ Output traceFragment(FullscreenVaryings input) {
     if (dot(normal, toCamera) < 0.0) {
         normal = -normal;
     }
+#ifdef HAS_NORMALS
+    // The depth gives the normals of the flat triangles, which suit rays best, but it can't
+    // tell where a surface is only one pixel wide.
+    float3 shadingNormal = unpackNormal(m_Normals.Load(int3(pixel, 0)).rg);
+    if (dot(normal, shadingNormal) < 0.5) {
+        normal = shadingNormal;
+    }
+#endif
     float distance = length(toCamera);
     for (int i = 0; i < m_LightCount; i++) {
         output.visibility[i] = traceLight(i, pixel, position, normal, 0.001 * distance + 0.0005);
