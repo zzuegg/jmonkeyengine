@@ -55,6 +55,7 @@ import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
@@ -72,11 +73,21 @@ import java.util.WeakHashMap;
  * <p>
  * Covers the movement of the camera, of opaque objects and instances, and of skinned
  * meshes and crowds.
- * Meshes that change on the CPU get the movement of the object as a whole. Not covered are
- * vertices that a shader moves, such as morph targets or wind. These pixels, and transparent
- * objects, get the movement of the camera.
+ * Meshes that change on the CPU get the movement of the object as a whole. Vertices that a
+ * shader moves, such as leaves in the wind, are covered if the material definition has a
+ * technique named {@value #TECHNIQUE}; {@code Common/ShaderLib/MotionVectors.glsllib} tells
+ * how to write one. Without it, these pixels get the movement of the camera, like transparent
+ * objects and morph targets.
  */
 public final class MotionVectors {
+
+    /**
+     * The name of the technique with which a material draws its own motion vectors. Objects
+     * whose material definition has it are drawn in every frame.
+     */
+    public static final String TECHNIQUE = "MotionVectors";
+    /** The length of the array in MotionVectors.glsllib, which describes it. */
+    private static final int DATA_LENGTH = 14;
 
     /** The slot order decides which objects are in the depth buffer. */
     private static final FrameKey<Boolean> HAS_ALL_OBJECTS = FrameKey.of("VelocityHasAllObjects", Boolean.class);
@@ -107,6 +118,7 @@ public final class MotionVectors {
         final Matrix4f projection = new Matrix4f();
         final Matrix4f rotation = new Matrix4f();
         final Vector3f location = new Vector3f();
+        float time;
         long frame = -2;
     }
 
@@ -117,6 +129,10 @@ public final class MotionVectors {
     private Material objectMotion;
     private DataTexture previousMatrices;
     private int matrixCount;
+    private final Vector4f[] data = new Vector4f[DATA_LENGTH];
+    private final MatParamOverride dataOverride = new MatParamOverride(VarType.Vector4Array, "MotionData", data);
+    private final MatParamOverride depthOverride = new MatParamOverride(VarType.Texture2D, "MotionDepth", null);
+    private final MatParamOverride matricesOverride = new MatParamOverride(VarType.Texture2D, "PreviousMatrices", null);
 
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f rotation = new Matrix4f();
@@ -124,6 +140,13 @@ public final class MotionVectors {
     private final Matrix4f previousProjection = new Matrix4f();
     private final Matrix4f previousRotation = new Matrix4f();
     private final Vector3f previousLocation = new Vector3f();
+    private float previousTime;
+
+    public MotionVectors() {
+        for (int i = 0; i < data.length; i++) {
+            data[i] = new Vector4f();
+        }
+    }
 
     public static boolean isSupported(Renderer renderer) {
         return (renderer.getCaps().contains(Caps.GLSL330) || renderer.getCaps().contains(Caps.OpenGLES30))
@@ -194,6 +217,9 @@ public final class MotionVectors {
         view.projection.set(projection);
         view.rotation.set(rotation);
         view.location.set(location);
+        float time = context.getRenderManager().getShaderTime();
+        previousTime = known ? view.time : time;
+        view.time = time;
         view.frame = frame;
 
         // All of this is relative to the camera, to stay precise far from the origin.
@@ -227,7 +253,8 @@ public final class MotionVectors {
             boolean known = state.frame == frame - 1;
             state.frame = frame;
             Matrix4f[] bones = findBones(geometry);
-            boolean deforms = bones != null && updateBones(view, bones, frame);
+            boolean own = hasOwnTechnique(geometry);
+            boolean deforms = bones != null && updateBones(view, bones, frame) || own;
             if (geometry instanceof InstancedGeometry) {
                 // Members of a crowd carry their poses with them.
                 boolean posed = deforms || hasPalette(geometry);
@@ -315,6 +342,10 @@ public final class MotionVectors {
         return null;
     }
 
+    private static boolean hasOwnTechnique(Geometry geometry) {
+        return geometry.getMaterial().getMaterialDef().getTechniqueDefs(TECHNIQUE) != null;
+    }
+
     private static boolean hasPalette(Geometry geometry) {
         return findOverride(geometry, "JointPalette") != null || findOverride(geometry, "JointPaletteMap") != null;
     }
@@ -391,6 +422,12 @@ public final class MotionVectors {
         LightFilter lightFilter = renderManager.getLightFilter();
         renderManager.setForcedMaterial(objectMotion);
         renderManager.setForcedTechnique(null);
+        depthOverride.setValue(context.getTexture(depth));
+        matricesOverride.setValue(previousMatrices.texture);
+        renderManager.addForcedMatParam(dataOverride);
+        renderManager.addForcedMatParam(depthOverride);
+        renderManager.addForcedMatParam(matricesOverride);
+        setCameras(viewProjection, previousViewProjection);
         renderManager.setForcedRenderState(null);
         renderManager.setLightFilter(null);
         try {
@@ -399,6 +436,10 @@ public final class MotionVectors {
                 boolean instanced = geometry instanceof InstancedGeometry;
                 if (instanced) {
                     objectMotion.setInt("FirstPreviousInstance", view.objects.get(geometry).first);
+                }
+                if (hasOwnTechnique(geometry)) {
+                    drawWithOwnMaterial(renderManager, view, geometry, movingFrom.get(i));
+                    continue;
                 }
                 Matrix4f world = instanced || geometry.isIgnoreTransform() ? Matrix4f.IDENTITY : geometry.getWorldMatrix();
                 Matrix4f previousWorld = instanced || geometry.isIgnoreTransform() ? Matrix4f.IDENTITY : movingFrom.get(i);
@@ -420,6 +461,10 @@ public final class MotionVectors {
                 renderManager.renderGeometry(geometry);
             }
         } finally {
+            renderManager.removeForcedMatParam(dataOverride);
+            renderManager.removeForcedMatParam(depthOverride);
+            renderManager.removeForcedMatParam(matricesOverride);
+            depthOverride.setValue(null);
             renderManager.setForcedMaterial(forcedMaterial);
             renderManager.setForcedTechnique(forcedTechnique);
             renderManager.setForcedRenderState(forcedState);
@@ -428,6 +473,39 @@ public final class MotionVectors {
             moving.clear();
             movingFrom.clear();
         }
+    }
+
+    /** Fills the part of the array that is the same for all objects. */
+    private void setCameras(Matrix4f viewProjection, Matrix4f previousViewProjection) {
+        for (int row = 0; row < 4; row++) {
+            setRow(data[row], viewProjection, row);
+            setRow(data[4 + row], previousViewProjection, row);
+        }
+        data[11].set(location.x, location.y, location.z, previousTime);
+        data[12].set(previousLocation.x, previousLocation.y, previousLocation.z, 0f);
+    }
+
+    private static void setRow(Vector4f store, Matrix4f matrix, int row) {
+        store.set(matrix.get(row, 0), matrix.get(row, 1), matrix.get(row, 2), matrix.get(row, 3));
+    }
+
+    private void drawWithOwnMaterial(RenderManager renderManager, ViewState view, Geometry geometry,
+            Matrix4f previousWorld) {
+        Matrix4f world = geometry.isIgnoreTransform() ? Matrix4f.IDENTITY : previousWorld;
+        Matrix4f relative = setRelative(world, previousLocation, new Matrix4f());
+        for (int row = 0; row < 3; row++) {
+            setRow(data[8 + row], relative, row);
+        }
+        Matrix4f[] bones = findBones(geometry);
+        BoneState pose = bones == null ? null : view.bones.get(bones);
+        data[13].set(geometry instanceof InstancedGeometry ? view.objects.get(geometry).first : 0f,
+                pose == null ? 0f : pose.first, 0f, 0f);
+        Material forced = renderManager.getForcedMaterial();
+        renderManager.setForcedMaterial(null);
+        renderManager.setForcedTechnique(TECHNIQUE);
+        renderManager.renderGeometry(geometry);
+        renderManager.setForcedTechnique(null);
+        renderManager.setForcedMaterial(forced);
     }
 
     private static Matrix4f setRelative(Matrix4f world, Vector3f origin, Matrix4f store) {

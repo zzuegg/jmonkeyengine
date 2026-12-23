@@ -19,6 +19,10 @@
  *   2 RGBA8        metallic, roughness, square root of the reflectance,
  *                  shading model (lower 4 bits) and excluded decal layers (upper 4 bits)
  *   3 RGB111110F   emission and baked light
+ *
+ * Surfaces of the Phong model, of the Lighting material, have the diffuse color as base color,
+ * the strength of ambient light as occlusion, and the specular color as emission. The roughness
+ * stands for the shininess. See GBuffer_setPhong.
  */
 
 struct GBufferSurface {
@@ -35,6 +39,7 @@ struct GBufferSurface {
 
 const float GBUFFER_MODEL_NONE = 0.0;
 const float GBUFFER_MODEL_STANDARD = 1.0;
+const float GBUFFER_MODEL_PHONG = 2.0;
 
 GBufferSurface GBuffer_newSurface(vec3 normal) {
     GBufferSurface surface;
@@ -86,6 +91,11 @@ vec3 GBuffer_packEmission(vec3 emission, vec2 pixel) {
     return color * (1.0 + noise * vec3(0.0110, 0.0110, 0.0221));
 }
 
+/** Returns the shading model of a packed material. */
+float GBuffer_getShadingModel(vec4 material) {
+    return mod(floor(material.w * 255.0 + 0.5), 16.0);
+}
+
 GBufferSurface GBuffer_unpack(vec4 color, vec2 packedNormal, vec4 material, vec3 emission) {
     GBufferSurface surface;
     surface.baseColor = color.rgb * color.rgb;
@@ -123,6 +133,27 @@ void GBuffer_setDiffuseAndSpecular(inout GBufferSurface surface, vec3 diffuse, v
     surface.metallic = metallic;
     surface.reflectance = reflectance;
     surface.baseColor = diffuse + specular - reflectance * (1.0 - metallic);
+}
+
+/**
+ * Sets the color for the light model of the Lighting material.
+ *
+ * @param ambient how much ambient light the diffuse color reflects, 0 to 1
+ */
+void GBuffer_setPhong(inout GBufferSurface surface, vec3 diffuse, float ambient, vec3 specular, float shininess) {
+    surface.shadingModel = GBUFFER_MODEL_PHONG;
+    surface.baseColor = diffuse;
+    surface.occlusion = clamp(ambient, 0.0, 1.0);
+    // Without a shininess, there are no highlights.
+    surface.emission = shininess > 1.0 ? specular : vec3(0.0);
+    // The width of the highlight is the same as with physical light models.
+    surface.roughness = sqrt(sqrt(2.0 / (max(shininess, 0.0) + 2.0)));
+}
+
+/** Returns the shininess of a surface with the Phong model. */
+float GBuffer_getShininess(GBufferSurface surface) {
+    float alpha = surface.roughness * surface.roughness;
+    return 2.0 / max(alpha * alpha, 1e-6) - 2.0;
 }
 
 #ifdef GBUFFER_OUTPUTS

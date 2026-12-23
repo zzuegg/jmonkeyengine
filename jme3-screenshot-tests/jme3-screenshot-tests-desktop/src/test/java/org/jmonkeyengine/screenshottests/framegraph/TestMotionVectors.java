@@ -66,9 +66,11 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Quad;
+import com.jme3.system.NanoTimer;
 import com.jme3.texture.Image.Format;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -309,6 +311,105 @@ class TestMotionVectors {
                 moveJoint(character, 0.4f, 0f);
                 character.setLocalTranslation(time * 0.1f, time * -0.05f, 0f);
                 return new Vector3f(time * 0.1f + 0.2f, time * -0.05f, 0f);
+            };
+        });
+    }
+
+    /** Time only moves when it is told to. */
+    private static final class Clock extends NanoTimer {
+        private float seconds;
+
+        @Override
+        public float getTimeInSeconds() {
+            return seconds;
+        }
+    }
+
+    /**
+     * The vertex shader moves the object by the time, in addition to what moves it on the CPU.
+     *
+     * @param create adds the object, and returns what moves it by one unit to the right and
+     *     half a unit down per call argument
+     */
+    private void checkOwnTechnique(String name, BiFunction<SimpleApplication, Material, Consumer<Float>> create)
+            throws Exception {
+        check(name, 0f, app -> {
+            Clock clock = new Clock();
+            app.setTimer(clock);
+            Material material = new Material(app.getAssetManager(), "MotionTest/Slide.j3md");
+            material.setVector3("Speed", new Vector3f(0.05f, 0.08f, 0f));
+            Consumer<Float> mover = create.apply(app, material);
+            return time -> {
+                // The time of a frame is read after the scene was updated.
+                clock.seconds = time;
+                mover.accept(time * 0.1f);
+                return new Vector3f(time * 0.15f, time * 0.03f, 0f);
+            };
+        });
+    }
+
+    @Test
+    void ownTechnique() throws Exception {
+        checkOwnTechnique("own technique", (app, material) -> {
+            Geometry geometry = quad(app);
+            geometry.setMaterial(material);
+            app.getRootNode().attachChild(geometry);
+            return x -> geometry.setLocalTranslation(x - 0.5f, x * -0.5f - 0.5f, 0f);
+        });
+    }
+
+    @Test
+    void ownTechniqueWithInstances() throws Exception {
+        checkOwnTechnique("own technique, instances", (app, material) -> {
+            material.setBoolean("UseInstancing", true);
+            InstancedNode node = new InstancedNode("Instances");
+            Geometry still = quad(app);
+            still.setMaterial(material);
+            still.setLocalTranslation(100f, 0f, 0f);
+            still.setCullHint(Spatial.CullHint.Never);
+            Geometry moving = still.clone(false);
+            node.attachChild(still);
+            node.attachChild(moving);
+            node.instance();
+            app.getRootNode().attachChild(node);
+            return x -> moving.setLocalTranslation(x - 0.5f, x * -0.5f - 0.5f, 0f);
+        });
+    }
+
+    @Test
+    void ownTechniqueInCrowds() throws Exception {
+        for (CrowdNode.PaletteAccess access : new CrowdNode.PaletteAccess[]{
+            CrowdNode.PaletteAccess.Auto, CrowdNode.PaletteAccess.Texture}) {
+            checkOwnTechnique("own technique, crowd " + access, (app, material) -> {
+                CrowdNode crowd = new CrowdNode("Crowd");
+                crowd.setPaletteAccess(access);
+                Node character = skinned(app);
+                character.setMaterial(material);
+                app.getRootNode().attachChild(crowd);
+                assertTrue(crowd.addCharacter(character));
+                return x -> {
+                    moveJoint(character, x * 2f, x);
+                    character.setLocalTranslation(0f, -x, 0f);
+                };
+            });
+        }
+    }
+
+    @Test
+    void ownTechniqueWithBones() throws Exception {
+        checkOwnTechnique("own technique, bones", (app, material) -> {
+            Node other = skinned(app);
+            other.setLocalTranslation(0f, 100f, 0f);
+            other.setCullHint(Spatial.CullHint.Never);
+            app.getRootNode().attachChild(other);
+            Node character = skinned(app);
+            character.setMaterial(material);
+            app.getRootNode().attachChild(character);
+            return x -> {
+                moveJoint(other, x * -3f, 0f);
+                // Half of the weight belongs to the joint that moves.
+                moveJoint(character, x * 2f, x);
+                character.setLocalTranslation(0f, -x, 0f);
             };
         });
     }
