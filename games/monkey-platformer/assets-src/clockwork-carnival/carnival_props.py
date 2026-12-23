@@ -110,7 +110,7 @@ def striped_wall(a, b, height, z=0.0, stripe=0.55, depth=0.4, valance=True):
     parts = []
     for s in (1, -1):
         p, q = line + side * s * depth / 2 + up, line + side * s * depth / 2 + [0, 0, z]
-        parts.append(cloth((p[::s], q[::s]), lambda i, s=s: (i if s > 0 else n - 1 - i) % 2))
+        parts.append(cloth((p[::-s], q[::-s]), lambda i, s=s: (i if s < 0 else n - 1 - i) % 2))
     trims = [bar(a - d * 0.06 + [0, 0, z + h], b + d * 0.06 + [0, 0, z + h], depth + 0.14, 0.22, 0.03) for h in (0.11, height)]
     trims += [bar(p + [0, 0, z], p + [0, 0, z + height], depth + 0.18, None, 0.04) for p in (a, b)]
     return [(STRIPES, join(parts)), (NIGHT, join(trims))]

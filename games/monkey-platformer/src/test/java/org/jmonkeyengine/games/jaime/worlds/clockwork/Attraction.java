@@ -6,7 +6,7 @@ import org.jmonkeyengine.games.jaime.world.Level;
 /** A station of the fairground and how its puzzle is solved, in coordinates of the station. See Script for the language. */
 enum Attraction {
 
-    THEATRE("hold", 9, -5, "go 9 -1; wait 8; go 5 3; use; go 1.6 2.6; walk 0 3.6; wait 3.4; go 0 5.5; go 0 8.5; wait 4"),
+    THEATRE("hold", 9, -5, "go 9 -1; wait 8; go 5 3; use; go 1.6 2.6; walk 0 3.6; wait 3.4; go 0 5.5; go 0 9.6; wait 4"),
     WIRE("wire", 0, 3, "go 0 1; wait .4; go 0 1.8; wait .3; jump 0 -.6; wait .2; pound; wait .2; use; go 0 1.2; go 3 1; go 3 -8; go 0 -8; go 0 -5.4;"
             + "ride 0 6; go -1.5 8; wait .4; jump -1.5 5; use; go 1.5 6; go 3.7 6; wait 11; go 8 6; go 14 6; go 19.4 6; wait 4"),
     SHOULDERS("shoulders", 0, -9, "go 0 -5; wait 12; use; go 0 -8; wait .4; jump 0 -4.7; wait 12; use; go 0 -8; wait .4;"

@@ -21,6 +21,8 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
 import javax.imageio.ImageIO;
+import org.jmonkeyengine.games.jaime.save.Options;
+import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /**
@@ -73,6 +75,7 @@ public final class FlyThrough extends SimpleApplication {
     /** A pixel is noisy from this distance to the average of its neighbours in time, of 255. */
     private static final int NOISY = 24;
     /** The largest share of noisy pixels, in percent. */
+    // the big wheel fills the picture and turns, so the edges of its spokes move as they do for a moving camera
     private static final float STILL_LIMIT = 1.0f;
     private static final float MOVING_LIMIT = 3.0f;
 
@@ -152,8 +155,11 @@ public final class FlyThrough extends SimpleApplication {
             rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
             stateManager.attach(IslandScenery.daylight(0, quality));
         } else {
-            GameState game = new GameState(LEVEL, in -> in.clear());
-            game.setQuality(quality);
+            GameState game = GameState.script(LEVEL, in -> in.clear());
+            Options options = new Options();
+            options.quality = quality;
+            game.setOptions(options);
+            stateManager.attach(new GameUi());
             stateManager.attach(game);
             guiNode.setCullHint(CullHint.Always);
         }
@@ -205,7 +211,7 @@ public final class FlyThrough extends SimpleApplication {
             } else if (part < FROZEN + STILL) {
                 if (part >= FROZEN + 2) {
                     measure(before, middle, now, NOISY);
-                    report(sight, "still", STILL_LIMIT, part == FROZEN + STILL - 1);
+                    report(sight, "still", sight.name.equals("wheel") ? MOVING_LIMIT : STILL_LIMIT, part == FROZEN + STILL - 1);
                 }
             } else if (part >= FROZEN + STILL + 2) {
                 measure(before, middle, now, NOISY);

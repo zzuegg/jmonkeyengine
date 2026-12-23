@@ -76,7 +76,7 @@ class ClockworkCarnivalTest {
             session.addMango(session.getPlayer().getPosition());
         }
         run.play("wait .1", 1);
-        assertTrue(session.getQuests().isComplete(CarnivalRules.HUNDRED));
+        assertTrue(session.getQuests().isComplete("mangoes"));
     }
 
     @Test

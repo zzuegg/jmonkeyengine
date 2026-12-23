@@ -230,7 +230,7 @@ def watch(v):
                     (45.5, 0.38), (45.1, 0.0), (45.1, -0.2)], 160)]
     studs = [ball(0.28, (np.cos(b) * 48.9, np.sin(b) * 48.9, -2.8), 1) for b in np.arange(72) * 2 * np.pi / 72]
     hull = turned([(48.0, -9.5), (48.28, -4.6), (48.36, -4.5), (48.36, -4.35), (48.2, -4.3)], 160)
-    v.sectors("case", [(NIGHT, hull)] + [(BRASS, p) for p in case] + [(RED, join(studs))])
+    v.sectors("case", [(NIGHT, hull)] + [(BRASS, p) for p in case] + [(RED, join(studs))], 16)
     # the crown at noon and the bow through it, like every pocket watch has
     crown = [turned([(2.6, 0), (2.6, 1.0), (3.6, 1.4), (3.6, 5.2), (2.8, 5.8), (0, 6.0)], 48)]
     ribs = [bar((np.cos(b) * 3.62, np.sin(b) * 3.62, 1.5), (np.cos(b) * 3.62, np.sin(b) * 3.62, 5.1), 0.22) for b in np.arange(24) * 2 * np.pi / 24]
@@ -284,20 +284,21 @@ def room(size, height, door, front=RED):
 def theatre(v):
     """1. Hold a door for yourself."""
     s = Station(v, "theatre", clock(7.3, 26), np.arctan2(*clock(7.3, 1)[[0, 2]]))
-    s.put(room(5, 4.6, 1.8), (0, 0, 8))
-    s.put(kit.tent_roof(4.3, 3.2, 4.7, 12), (0, 0, 8))
+    s.put(room(7, 4.6, 1.8), (0, 0, 9))
+    s.put(kit.tent_roof(5.7, 3.8, 4.7, 14), (0, 0, 9))
     # the front: a gable with a mask of bulbs
-    arch = [ball(0.10, (np.cos(t) * 1.35, 2.86, 2.4 + np.sin(t) * 1.35), 1) for t in np.linspace(0, np.pi, 15)]
-    s.put([(BULB, join(arch))], (0, 0, 8))
+    arch = [ball(0.10, (np.cos(t) * 1.35, 3.86, 2.4 + np.sin(t) * 1.35), 2) for t in np.linspace(0, np.pi, 15)]
+    s.put([(BULB, join(arch))], (0, 0, 9))
     door = [(RED, block((1.8, 2.6, 0.24), (0, 0, 0))), (BRASS, block((0.12, 2.3, 0.32), (0, 0.15, 0))), (BRASS, block((1.5, 0.10, 0.30), (0, 1.3, 0)))]
     s.marker("door", (0, 0, 5.5), parts=door, signal="hold", rise=2.45, seconds=0.35)
     s.marker("plate", (9, 0.12, -1), parts=plate(RED), signal="hold", radius=1.0)
     trail(s, (9, -1), (0.6, 4.6), RED)
-    s.lantern("hold", "Hold the Door", (0, 1.0, 8.5))
+    s.lantern("hold", "Hold the Door", (0, 1.0, 9.6))
     s.mangoes((7.4, 0, 0), (2.2, 0, 3.6), 4)
-    s.light((0, 3.4, 3.8), 9, 9.0, 4.5, 1.6)
-    s.prop("Carnival/Booth", (-6.2, 0, 7.6), 0.25 + np.pi)
-    s.prop("Carnival/Balloons", (3.6, 0, 4.7))
+    s.light((0, 3.4, 3.8), 7, 8.0, 4.0, 1.5)
+    s.light((0, 3.7, 9), 7, 7.0, 4.2, 2.0)
+    s.prop("Carnival/Booth", (-7.4, 0, 7.6), 0.25 + np.pi)
+    s.prop("Carnival/Balloons", (4.6, 0, 4.7))
     s.finish()
 
 
@@ -428,7 +429,7 @@ def mirrors(v):
         a = (k - (count - 1) / 2) * step
         d, t = np.array([np.sin(a), 0, np.cos(a)]), np.array([np.cos(a), 0, -np.sin(a)])
         far = (r + 6.2) * np.cos(step / 2)
-        groups.append((NIGHT, wall(d * far - t * (far * np.tan(step / 2)), d * far + t * (far * np.tan(step / 2)), 4.2, 0.12)))
+        groups.append((ENAMEL, wall(d * far - t * (far * np.tan(step / 2)), d * far + t * (far * np.tan(step / 2)), 4.2, 0.12)))
         groups.append((RED, wall(d * r - t * half, d * r + t * half, 0.9, 0.24, 3.3)))
         groups.append((BULB, join([ball(0.07, z_up(d * (r - 0.16) + t * x + [0, 3.75, 0]), 1) for x in np.linspace(-half * 0.8, half * 0.8, 7)])))
         pane = Part(z_up([d * r + t * x + [0, y, 0] for y in (0.05, 3.3) for x in (-half, half)]), [(0, 1, 3), (0, 3, 2)], [(0, 0), (1, 0), (0, 1), (1, 1)])
@@ -444,7 +445,9 @@ def mirrors(v):
             s.put([(RED, block((0.24, 4.4, 0.24), (k * x, 0, -5.2 if x < 9 else -2.4)))])
     s.marker("door", (0, 0.03, -1.0), parts=cage(1.0, 2.3), signal="mirrors", rise=-2.45, seconds=1.0)
     s.lantern("mirrors", "The Late Reflection", (0, 1.2, -1.0))
-    s.light((0, 3.6, 1.4), 11, 7, 5, 3.4)
+    s.light((0, 3.6, 1.4), 9, 8, 5.6, 3.8)
+    for a in (-0.27 * np.pi, 0.27 * np.pi):
+        s.light((np.sin(a) * 8.2, 3.2, np.cos(a) * 8.2), 5.8, 8, 6.4, 5.0)
     s.finish()
 
 
@@ -485,13 +488,13 @@ def wheel(v):
     frame, bulbs = [], []
     for z in (-1.15, 1.15):
         for q in (r, r * 0.55):
-            frame.append((RED if q == r else ENAMEL, tube(np.column_stack([np.cos(ring) * q, 0 * ring + z, np.sin(ring) * q]), 0.10 if q == r else 0.06, 8, cap=False)))
+            frame.append((RED if q == r else ENAMEL, tube(np.column_stack([np.cos(ring) * q, 0 * ring + z, np.sin(ring) * q]), 0.11 if q == r else 0.09, 8, cap=False)))
         for k in range(12):
             d = np.array([np.cos(k * np.pi / 6), 0, np.sin(k * np.pi / 6)])
-            frame.append((ENAMEL, tube([[0, z, 0], d * r + [0, z, 0]], 0.05, 6)))
-        for k in range(36):
-            b = k * np.pi / 18
-            bulbs.append(ball(0.09, (np.cos(b) * (r + 0.02), z * 1.12, np.sin(b) * (r + 0.02)), 1))
+            frame.append((ENAMEL, tube([[0, z, 0], d * r + [0, z, 0]], 0.085, 6)))
+        for k in range(24):
+            b = (k + 0.5) * np.pi / 12
+            bulbs.append(ball(0.13, (np.cos(b) * (r + 0.02), z * 1.12, np.sin(b) * (r + 0.02)), 1))
     frame += [(BRASS, tube([(0, -1.5, 0), (0, 1.5, 0)], 0.5, 20)), (BULB, join(bulbs))]
     s.marker("spinner", (0, axle, 0), parts=frame, period=12.0)
     for z in (-1.7, 1.7):
@@ -644,8 +647,8 @@ def fairground(v):
     v.marker("chime", clock(6.5, 40) + [0, 4.6, 0], note=2)
     v.marker("chime", clock(9.75, 41.0) + [0, 8.2, 0], note=4)
     v.marker("scrap", clock(9.75, 41.0) + [0, 0.02, 0], 0.0)
-    v.marker("lantern", clock(6.4, 23) + [0, 1.0, 0], id="mangoes", name="A Hundred Mangoes", group="mangoes")
-    v.marker("lantern", clock(5.6, 23) + [0, 1.0, 0], id="chimes", name="Music in the Air", group="chimes")
+    v.marker("lantern", clock(6, 66.5) + [1.1, 1.0, 0], id="mangoes", name="A Hundred Mangoes", group="mangoes")
+    v.marker("lantern", clock(6, 24) + [0, 1.0, 0], id="chimes", name="Music in the Air", group="chimes")
     # steps lead out of the sea
     for h in (1.4, 4.2, 7.9, 10.2):
         steps = []

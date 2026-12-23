@@ -21,8 +21,6 @@ import org.jmonkeyengine.games.shared.world.DaylightState;
 public final class CarnivalRules extends WorldRules {
 
     static final int MOST_DOUBLES = 3;
-    /** The group of the lantern for a hundred mangoes. */
-    static final String HUNDRED = "mangoes";
     private static final ColorRGBA[] CLOTH = {
         new ColorRGBA(.70f, .03f, .04f, 1), new ColorRGBA(.02f, .16f, .62f, 1), new ColorRGBA(.02f, .40f, .14f, 1)};
 
@@ -110,7 +108,6 @@ public final class CarnivalRules extends WorldRules {
     @Override
     public void start(Session session) {
         pose = new Pose(session.getView().getNode());
-        session.getQuests().add(HUNDRED, false);
     }
 
     @Override
@@ -144,9 +141,6 @@ public final class CarnivalRules extends WorldRules {
             a.run(session, this, dt);
         }
         hall.run(session, this, dt);
-        if (session.getMangoes() >= 100 && !session.getQuests().isComplete(HUNDRED)) {
-            session.getQuests().advance(HUNDRED, 0);
-        }
     }
 
     private void record(Session session) {
@@ -162,7 +156,7 @@ public final class CarnivalRules extends WorldRules {
     }
 
     private void wind(Session session) {
-        session.getSounds().play(Sounds.Id.SKID, session.getPlayer().getPosition());
+        session.getSounds().play(Sounds.Id.WIND, session.getPlayer().getPosition());
         session.getEffects().sparks(session.getPlayer().getPosition().add(0, .7f, 0), 12, 2, new ColorRGBA(1, .8f, .3f, 1));
         if (doubles.size() == MOST_DOUBLES) {
             doubles.remove(0).dismiss(session);
