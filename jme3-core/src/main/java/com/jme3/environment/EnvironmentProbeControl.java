@@ -49,6 +49,8 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.Control;
+import com.jme3.texture.Image;
+import com.jme3.util.NativeObject;
 
 /**
  * A control that automatically handles environment bake and rebake including
@@ -92,6 +94,10 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
         return s.getUserData("tags.env") != null || s.getUserData("tags.env.env" + uuid) != null;
     };
     private transient IBLGLEnvBakerLight baker;
+    /** Where the last bake took place, because the bake moves the light probe to the origin. */
+    private transient Vector3f bakePosition;
+    /** The image of the last bake, once the renderer has it. */
+    private transient Image uploadedMap;
 
     protected EnvironmentProbeControl() {
         super();
@@ -266,15 +272,25 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
     @Override
     public void render(RenderManager rm, ViewPort vp) {
         if (!isEnabled()) return;
-        if (bakeNeeded) {
+        boolean lost = !bakeNeeded && isMapLost();
+        if (bakeNeeded || lost) {
+            // The bake renders the scene with this control again.
             bakeNeeded = false;
+            uploadedMap = null;
             // The view that is being drawn may hide geometries, but the baker needs all of its own.
             Predicate<Geometry> renderFilter = rm.getRenderFilter();
             rm.setRenderFilter(null);
             // The children are culled with this right after the bake, which changes it.
             Camera.FrustumIntersect intersection = spatial.getLastFrustumIntersection();
             try {
-                rebakeNow(rm);
+                if (lost) {
+                    Vector3f position = getPosition().clone();
+                    setPosition(bakePosition);
+                    rebakeNow(rm);
+                    setPosition(position);
+                } else {
+                    rebakeNow(rm);
+                }
             } finally {
                 rm.setRenderFilter(renderFilter);
                 spatial.setLastFrustumIntersection(intersection);
@@ -282,6 +298,22 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
                 rm.setCamera(vp.getCamera(), false);
             }
         }
+    }
+
+    /**
+     * Tests whether the baked map is gone, because it was only in the memory of the graphics
+     * card and the display was restarted, for example after switching apps on Android.
+     */
+    private boolean isMapLost() {
+        if (bakePosition == null || getPrefilteredEnvMap() == null) {
+            return false;
+        }
+        Image image = getPrefilteredEnvMap().getImage();
+        if (image.getId() != NativeObject.INVALID_ID) {
+            uploadedMap = image;
+            return false;
+        }
+        return image == uploadedMap && !isRequiredSavableResults();
     }
 
     /**
@@ -350,6 +382,7 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
 
     void rebakeNow(RenderManager renderManager) {
         IBLGLEnvBakerLight baker = getBaker(renderManager);
+        bakePosition = getPosition().clone();
         baker.setSphericalHarmonicsMode(sphericalHarmonicsMode);
                     
         baker.setTexturePulling(isRequiredSavableResults());
