@@ -217,7 +217,7 @@ float AreaLights_integrate(AreaLight light, mat3 toSpace, int corners) {
 }
 
 /**
- * Returns the light that a surface reflects.
+ * Computes the light that a surface reflects.
  *
  * @param light in the same space as the position and the directions
  * @param normal with a length of 1
@@ -226,13 +226,16 @@ float AreaLights_integrate(AreaLight light, mat3 toSpace, int corners) {
  * @param specular the color of reflections from the front
  * @param grazing the color of reflections at low angles, usually 1
  * @param roughness perceptual
- * @param lit the part of the light that is not in shadow, for diffuse light and for reflections
+ * @param diffuseLight receives the light that the diffuse color reflects
+ * @param specularLight receives the reflection of the light
  */
-vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
-        float grazing, float roughness, vec2 lit) {
+void AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
+        float grazing, float roughness, out vec3 diffuseLight, out vec3 specularLight) {
+    diffuseLight = vec3(0.0);
+    specularLight = vec3(0.0);
     float fade = AreaLights_flatten(light, position);
     if (fade <= 0.0) {
-        return vec3(0.0);
+        return;
     }
     float cosine = dot(normal, view);
     vec3 tangent = view - normal * cosine;
@@ -249,13 +252,28 @@ vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, ve
     mat3 toLobe = mat3(lobe.x, 0.0, lobe.z, 0.0, 1.0, 0.0, lobe.y, 0.0, lobe.w) * toSurface;
 
     vec3 reflected = specular * share.x + grazing * share.y;
-    return light.color * fade * (diffuse * (1.0 - reflected) * (lit.x * AreaLights_integrate(light, toSurface, 8))
-            + reflected * (lit.y * AreaLights_integrate(light, toLobe, 16)));
+    diffuseLight = light.color * fade * diffuse * (1.0 - reflected) * AreaLights_integrate(light, toSurface, 8);
+    specularLight = light.color * fade * reflected * AreaLights_integrate(light, toLobe, 16);
 }
 
+/** Returns all light that a surface reflects. */
 vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
         float grazing, float roughness) {
-    return AreaLights_shade(light, position, normal, view, diffuse, specular, grazing, roughness, vec2(1.0));
+    vec3 diffuseLight;
+    vec3 specularLight;
+    AreaLights_shade(light, position, normal, view, diffuse, specular, grazing, roughness, diffuseLight,
+            specularLight);
+    return diffuseLight + specularLight;
+}
+
+/** The same with the part of the light that is not in shadow, for diffuse light and for reflections. */
+vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
+        float grazing, float roughness, vec2 lit) {
+    vec3 diffuseLight;
+    vec3 specularLight;
+    AreaLights_shade(light, position, normal, view, diffuse, specular, grazing, roughness, diffuseLight,
+            specularLight);
+    return diffuseLight * lit.x + specularLight * lit.y;
 }
 
 vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,

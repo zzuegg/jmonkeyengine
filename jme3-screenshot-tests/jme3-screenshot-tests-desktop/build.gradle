@@ -28,6 +28,7 @@ dependencies {
     implementation project(':jme3-lwjgl3')
     implementation project(':jme3-plugins')
     implementation project(':jme3-meshopt')
+    implementation project(':jme3-navigation')
     implementation project(':jme3-ui')
     implementation project(':jme3-screenshot-tests:jme3-screenshot-tests-shared')
 
@@ -84,8 +85,10 @@ def configureScreenshotTest = { Test task, String renderer ->
     // Tests for noise and flicker keep many frames, and many tests share one process.
     task.maxHeapSize = '2g'
 
-    // One process for all tests grows to 6 GB, mostly native memory of the drivers.
+    // One process for all tests grows to 6 GB. Most of it is memory that the drivers have freed
+    // and that the C library on Linux keeps, so return it every few seconds.
     task.forkEvery = 25
+    task.jvmArgs '-XX:+IgnoreUnrecognizedVMOptions', '-XX:+UnlockDiagnosticVMOptions', '-XX:TrimNativeHeapInterval=5000'
 
     // A generate run and a compare run have identical inputs as far as Gradle can tell, so
     // without this the second of the two would be skipped as up to date and never execute.

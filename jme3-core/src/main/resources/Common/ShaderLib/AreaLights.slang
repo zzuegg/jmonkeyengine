@@ -49,8 +49,17 @@ public struct AreaLight {
  * @return false if it is a light of another kind
  */
 public bool readAreaLight(LightRange lights, int index, out AreaLight light) {
+    return readAreaLight(lights.getClusterIndex(index), light);
+}
+
+/**
+ * Reads a light with a size.
+ *
+ * @param place a result of LightRange.getClusterIndex()
+ * @return false if it is a light of another kind
+ */
+public bool readAreaLight(int place, out AreaLight light) {
     light = {};
-    int place = lights.getClusterIndex(index);
     if (place < 0) {
         return false;
     }

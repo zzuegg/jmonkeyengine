@@ -41,6 +41,7 @@ import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.instancing.InstancedNode;
@@ -154,6 +155,11 @@ final class SceneComparison {
                 expected.keySet().retainAll(POSE_FIELDS);
                 found.keySet().retainAll(POSE_FIELDS);
             }
+            if (pair.first instanceof Mesh) {
+                // The first click on a mesh makes it.
+                expected.remove("collisionTree");
+                found.remove("collisionTree");
+            }
             if (!expected.keySet().equals(found.keySet())) {
                 return pair.path;
             }
@@ -239,7 +245,7 @@ final class SceneComparison {
         return names;
     }
 
-    private static Map<String, Object> record(Savable object) throws IOException {
+    static Map<String, Object> record(Savable object) throws IOException {
         Recorder recorder = new Recorder();
         object.write(recorder);
         return recorder.fields;

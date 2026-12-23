@@ -49,14 +49,21 @@ int ClusteredLights_readIndex(int i) {
 }
 
 /**
- * Finds the lights for a point in the space of the camera.
+ * Returns the number of the cluster of a point in the space of the camera.
  */
-ClusterRange ClusteredLights_find(vec3 viewPosition) {
+int ClusteredLights_getCluster(vec3 viewPosition) {
     vec4 position = m_ClusterMatrix * vec4(viewPosition, 1.0);
     float depth = m_ClusterInfo.w > 0.5 ? position.z : log2(max(position.z, 1e-6));
     vec3 cell = vec3(position.xy / max(position.w, 1e-6), depth * m_ClusterInfo.x + m_ClusterInfo.y);
     ivec3 cluster = ivec3(clamp(cell, vec3(0.0), vec3(CLUSTER_COUNT) - 0.5));
-    int index = cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
+    return cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
+}
+
+/**
+ * Finds the lights for a point in the space of the camera.
+ */
+ClusterRange ClusteredLights_find(vec3 viewPosition) {
+    int index = ClusteredLights_getCluster(viewPosition);
     ClusterRange range;
     range.first = ClusteredLights_readIndex(index * 2);
     range.count = ClusteredLights_readIndex(index * 2 + 1) + int(m_ClusterInfo.z);

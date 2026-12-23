@@ -70,9 +70,11 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -106,6 +108,19 @@ final class VisibilityScene {
     private static final int SKINNED = 8;
     private static final int POSE_LIST = 16;
     private static final int BAKED = 32;
+    private static final int PLANTS = 64;
+    /** The parameter that tells apart the plants of the vegetation of jme3-terrain. */
+    private static final String PLANT_CAMERA = "VegetationCamera";
+    private static final Set<String> PLANT_OVERRIDES = new HashSet<>(Arrays.asList(PLANT_CAMERA, "VegetationWind",
+            "VegetationGust", "VegetationPreviousWind", "VegetationPreviousGust", "VegetationLod",
+            "VegetationThinning"));
+    /** The numbers of each plant. */
+    private static final int FLOATS_PER_PLANT = 16;
+    /** The data that a group of plants has in common, in rows of the poses. */
+    private static final int PLANT_ROWS = 7;
+    private static final int VISIBLE_SIZE = 12;
+    private static final int MASK_VERTEX_COLOR = 1;
+    private static final int MASK_SHARPEN = 2;
     /** The numbers of a crowd's InstanceSkin buffer for each instance. */
     private static final int CROWD_SKIN_SIZE = 4;
     private static final int FLOATS_PER_BONE = 12;
@@ -146,6 +161,45 @@ final class VisibilityScene {
         /** Where they are in the buffer, in rows. */
         int start;
         int previousStart;
+    }
+
+    /** Where the plants of a group stand. */
+    private static final class PlantArea {
+        final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY);
+        final Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY);
+        float largestScale;
+        final int version;
+
+        PlantArea(VertexBuffer buffer) {
+            version = buffer.getUpdateCount();
+            FloatBuffer data = (FloatBuffer) buffer.getData();
+            Vector3f origin = new Vector3f();
+            for (int i = 0; i + FLOATS_PER_PLANT <= data.limit(); i += FLOATS_PER_PLANT) {
+                origin.set(data.get(i + 12), data.get(i + 13), data.get(i + 14));
+                min.minLocal(origin);
+                max.maxLocal(origin);
+                for (int axis = 0; axis < 12; axis += 4) {
+                    float x = data.get(i + axis);
+                    float y = data.get(i + axis + 1);
+                    float z = data.get(i + axis + 2);
+                    largestScale = Math.max(largestScale, FastMath.sqrt(x * x + y * y + z * z));
+                }
+            }
+        }
+
+        float getMinDistance(float x, float y, float z) {
+            float dx = Math.max(0f, Math.max(min.x - x, x - max.x));
+            float dy = Math.max(0f, Math.max(min.y - y, y - max.y));
+            float dz = Math.max(0f, Math.max(min.z - z, z - max.z));
+            return FastMath.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        float getMaxDistance(float x, float y, float z) {
+            float dx = Math.max(x - min.x, max.x - x);
+            float dy = Math.max(y - min.y, max.y - y);
+            float dz = Math.max(z - min.z, max.z - z);
+            return FastMath.sqrt(dx * dx + dy * dy + dz * dz);
+        }
     }
 
     /** Where the poses of one instance are. */
@@ -221,6 +275,9 @@ final class VisibilityScene {
     /** Where the joints of each crowd are in the buffer of the poses, in rows. */
     private final Map<BufferObject, Integer> palettes = new IdentityHashMap<>();
     private final InstancePose instancePose = new InstancePose();
+    private final Map<VertexBuffer, PlantArea> plantAreas = new WeakHashMap<>();
+    /** Where the data of each group of plants is in the buffer of the poses, in rows. */
+    private final Map<Geometry, Integer> plantRows = new IdentityHashMap<>();
     private long frame;
     private int batchCount;
     /** The most triangles without holes, whose indices come first. */
@@ -282,10 +339,12 @@ final class VisibilityScene {
     }
 
     /** Returns whether an object can be drawn here, apart from its material definition. */
-    static boolean isSupported(Geometry geometry) {
+    boolean isSupported(Geometry geometry) {
         Mesh mesh = geometry.getMesh();
         if (mesh.getMode() != Mesh.Mode.Triangles
-                || geometry instanceof InstancedGeometry && !hasInstances((InstancedGeometry) geometry)
+                || geometry instanceof InstancedGeometry && !isPlants(geometry)
+                        && !hasInstances((InstancedGeometry) geometry)
+                || isGrass(geometry) && mesh.getBuffer(Type.TexCoord2) == null
                 || mesh.isAnimated() && (!hasPose(geometry) || !GeometryPool.hasSkin(mesh))
                 || mesh.hasMorphTargets()) {
             return false;
@@ -321,6 +380,9 @@ final class VisibilityScene {
 
     /** Returns whether an override changes something that is understood here. */
     static boolean isKnownOverride(Geometry geometry, String name) {
+        if (isPlants(geometry)) {
+            return PLANT_OVERRIDES.contains(name);
+        }
         if (geometry instanceof InstancedGeometry) {
             return name.equals(INSTANCING) || name.equals(JOINT_PALETTE) || name.equals(BAKED_JOINTS);
         }
@@ -334,6 +396,49 @@ final class VisibilityScene {
             return false;
         }
         return group.getGlobalUserInstanceData() == null || getCrowdSkin(group) != null;
+    }
+
+    /** Tests whether an object is a group of plants, whose places only the shader knows. */
+    private static boolean isPlants(Geometry geometry) {
+        if (!(geometry instanceof InstancedGeometry)) {
+            return false;
+        }
+        InstancedGeometry group = (InstancedGeometry) geometry;
+        VertexBuffer places = group.getTransformUserInstanceData();
+        return places != null && places.getFormat() == VertexBuffer.Format.Float
+                && places.getNumComponents() == FLOATS_PER_PLANT && places.getData() != null
+                && group.getGlobalUserInstanceData() == null && !geometry.getMesh().isAnimated()
+                && getOverride(geometry, PLANT_CAMERA) != null && getOverride(geometry, "VegetationLod") != null
+                && getOverride(geometry, "VegetationThinning") != null;
+    }
+
+    private static boolean isGrass(Geometry geometry) {
+        return Boolean.TRUE.equals(getValue(geometry.getMaterial(), "Blades")) && isPlants(geometry);
+    }
+
+    private PlantArea getPlantArea(Geometry geometry) {
+        VertexBuffer places = ((InstancedGeometry) geometry).getTransformUserInstanceData();
+        PlantArea area = plantAreas.get(places);
+        if (area == null || area.version != places.getUpdateCount()) {
+            area = new PlantArea(places);
+            plantAreas.put(places, area);
+        }
+        return area;
+    }
+
+    /** Returns whether some of the plants can be at a distance where their level of detail fades. */
+    private boolean isFading(Geometry geometry) {
+        Vector4f lod = (Vector4f) getOverride(geometry, "VegetationLod");
+        Vector4f center = (Vector4f) getOverride(geometry, PLANT_CAMERA);
+        PlantArea area = getPlantArea(geometry);
+        // The shader rounds differently.
+        return area.getMinDistance(center.x, center.y, center.z) * 0.999f - 0.001f < lod.x + 1f / lod.y
+                || lod.w > 0f && area.getMaxDistance(center.x, center.y, center.z) * 1.001f + 0.001f > lod.z;
+    }
+
+    /** Returns whether some pixels of an object can be left out. */
+    boolean hasHoles(Geometry geometry) {
+        return isMasked(geometry.getMaterial()) || isPlants(geometry) && isFading(geometry);
     }
 
     private static boolean hasPose(Geometry geometry) {
@@ -441,10 +546,12 @@ final class VisibilityScene {
         int instanceCount = 0;
         int mostBatches = 0;
         for (Geometry geometry : geometries) {
-            GeometryPool.Entry entry = pool.get(geometry.getMesh());
+            boolean isPlants = isPlants(geometry);
+            GeometryPool.Entry entry = pool.get(geometry.getMesh(), isGrass(geometry));
             Material material = geometry.getMaterial();
             Object baked = getOverride(geometry, BAKED_JOINTS);
             if (entry == null || baked != null && pool.get((BufferObject) baked) == null
+                    || isPlants && pool.get(((InstancedGeometry) geometry).getTransformUserInstanceData()) == null
                     || materials.size() == MAX_MATERIALS && !materialIds.containsKey(material)) {
                 unsupported.add(geometry);
                 continue;
@@ -456,29 +563,36 @@ final class VisibilityScene {
             long addedMeshlets = 0;
             long addedTriangles = 0;
             for (int i = 0; i < count; i++) {
-                float error = findDetailError(entry, getInstance(geometry, i).getWorldMatrix());
+                float error = isPlants ? findPlantDetailError(entry, geometry)
+                        : findDetailError(entry, getInstance(geometry, i).getWorldMatrix());
                 detailErrors[instanceCount + i] = error;
                 int detail = entry.findDetail(error);
                 addedMeshlets += entry.getMeshletCount(detail);
                 addedTriangles += entry.getTriangleCount(detail);
             }
-            if (triangleCount + addedTriangles > MAX_TRIANGLES
-                    || meshletCount + addedMeshlets > (meshShaders ? MAX_MESH_SHADER_MESHLETS : MAX_MESHLETS)) {
+            long plantCount = isPlants ? getPlantCount(geometry) : 1;
+            addedMeshlets *= plantCount;
+            addedTriangles *= plantCount;
+            // Each plant can be in one of two parts of the buffers.
+            boolean canFade = isPlants && !isMasked(material) && isFading(geometry);
+            long parts = canFade ? 2 : 1;
+            if (triangleCount + addedTriangles * parts > MAX_TRIANGLES
+                    || meshletCount + addedMeshlets * parts > (meshShaders ? MAX_MESH_SHADER_MESHLETS : MAX_MESHLETS)) {
                 unsupported.add(geometry);
                 continue;
             }
             instanceCount += count;
-            mostBatches += count * entry.batchErrors.length;
+            mostBatches += isPlants ? entry.meshletCount * getPlantBatches(geometry)
+                    : count * entry.batchErrors.length;
             if (materialIds.putIfAbsent(material, materials.size() + 1) == null) {
                 materials.add(material);
             }
             drawn.add(geometry);
             entries.add(entry);
-            meshletCount += addedMeshlets;
-            triangleCount += addedTriangles;
-            if (isMasked(material)) {
-                hasMasks = true;
-            } else {
+            meshletCount += addedMeshlets * parts;
+            triangleCount += addedTriangles * parts;
+            hasMasks |= canFade || isMasked(material);
+            if (!isMasked(material)) {
                 solidTriangles += addedTriangles;
                 solidMeshlets += addedMeshlets;
             }
@@ -494,8 +608,13 @@ final class VisibilityScene {
             GeometryPool.Entry entry = entries.get(i);
             int count = getInstanceCount(geometry);
             for (int j = 0; j < count; j++) {
-                writeInstance(instanceData, geometry, j, entry);
-                writeBatches(batchData, instance, entry, detailErrors[instance]);
+                if (isPlants(geometry)) {
+                    writePlants(instanceData, geometry, entry);
+                    writePlantBatches(batchData, instance, entry, detailErrors[instance], getPlantCount(geometry));
+                } else {
+                    writeInstance(instanceData, geometry, j, entry);
+                    writeBatches(batchData, instance, entry, detailErrors[instance]);
+                }
                 instance++;
             }
         }
@@ -504,14 +623,27 @@ final class VisibilityScene {
         if (hasMasks || !maskTextureUses.isEmpty()) {
             updateMasks();
         }
-        reserve(visibleMeshlets, meshletCount * 8);
-        reserve(hiddenMeshlets, meshletCount * 8);
+        reserve(visibleMeshlets, meshletCount * VISIBLE_SIZE);
+        reserve(hiddenMeshlets, meshletCount * VISIBLE_SIZE);
         if (!meshShaders) {
             reserve(triangleIndices, triangleCount * 12);
         }
     }
 
+    private static int getPlantCount(Geometry geometry) {
+        return ((InstancedGeometry) geometry).getNumVisibleInstances();
+    }
+
+    /** Returns how many work groups test one meshlet of all plants of a group. */
+    private static int getPlantBatches(Geometry geometry) {
+        return (getPlantCount(geometry) + BATCH_MESHLETS - 1) / BATCH_MESHLETS;
+    }
+
+    /** Returns how many entries an object has in the list of instances. Plants share one. */
     private static int getInstanceCount(Geometry geometry) {
+        if (isPlants(geometry)) {
+            return 1;
+        }
         return geometry instanceof InstancedGeometry ? ((InstancedGeometry) geometry).getNumVisibleInstances() : 1;
     }
 
@@ -539,6 +671,36 @@ final class VisibilityScene {
         return error > 0f && error < Float.POSITIVE_INFINITY ? error : 0f;
     }
 
+    /** Like findDetailError(), for all plants of a group. */
+    private float findPlantDetailError(GeometryPool.Entry entry, Geometry geometry) {
+        PlantArea area = getPlantArea(geometry);
+        float error = maxPixelError * 0.999f / area.largestScale;
+        if (pixelsPerUnit < 0f) {
+            error /= -pixelsPerUnit;
+        } else {
+            float distance = area.getMinDistance(eye.x, eye.y, eye.z);
+            float reach = (entry.center.length() + entry.radius) * area.largestScale;
+            error *= (distance * 0.999f - reach * 1.001f) / pixelsPerUnit;
+        }
+        return error > 0f && error < Float.POSITIVE_INFINITY ? error : 0f;
+    }
+
+    private void writePlantBatches(ByteBuffer out, int instance, GeometryPool.Entry entry, float detailError,
+            int plantCount) {
+        for (int meshlet = 0; meshlet < entry.meshletCount; meshlet++) {
+            if (entry.batchErrors[meshlet / BATCH_MESHLETS] <= detailError) {
+                continue; // all of it is too fine
+            }
+            for (int plant = 0; plant < plantCount; plant += BATCH_MESHLETS) {
+                out.putInt(instance)
+                        .putInt(entry.meshlets + meshlet * (MeshletData.MESHLET_STRIDE / 4))
+                        .putInt(Math.min(BATCH_MESHLETS, plantCount - plant))
+                        .putInt(plant);
+                batchCount++;
+            }
+        }
+    }
+
     private void writeBatches(ByteBuffer out, int instance, GeometryPool.Entry entry, float detailError) {
         for (int i = 0; i < entry.batchErrors.length; i++) {
             if (entry.batchErrors[i] <= detailError) {
@@ -563,12 +725,18 @@ final class VisibilityScene {
                 texture = getColorMap(material);
                 opacity = getOpacity(material);
             }
+            int flags = Boolean.TRUE.equals(getValue(material, "UseVertexColor")) ? MASK_VERTEX_COLOR : 0;
+            if (material.getMaterialDef().getMaterialParam(PLANT_CAMERA) != null) {
+                // Only the texture decides where plants have holes.
+                opacity = 1f;
+                flags = MASK_SHARPEN;
+            }
             if (texture != null) {
                 maskTextureUses.put(texture, frame);
             }
             data.putInt(texture == null ? NO_TEXTURE : maskTextures.add(texture))
                     .putFloat(getThreshold(material)).putFloat(opacity)
-                    .putInt(Boolean.TRUE.equals(getValue(material, "UseVertexColor")) ? 1 : 0);
+                    .putInt(flags);
         }
         masks.setUpdateNeeded();
         maskTextureUses.entrySet().removeIf(use -> {
@@ -584,8 +752,14 @@ final class VisibilityScene {
         List<Matrix4f[]> used = new ArrayList<>();
         List<BufferObject> usedPalettes = new ArrayList<>();
         palettes.clear();
+        plantRows.clear();
         int rows = 0;
         for (Geometry geometry : geometries) {
+            if (isPlants(geometry)) {
+                plantRows.put(geometry, rows);
+                rows += PLANT_ROWS;
+                continue;
+            }
             if (geometry instanceof InstancedGeometry) {
                 BufferObject palette = (BufferObject) getOverride(geometry, JOINT_PALETTE);
                 if (palette != null && palettes.putIfAbsent(palette, rows) == null) {
@@ -632,8 +806,41 @@ final class VisibilityScene {
             data.position(palettes.get(palette) * 16);
             data.put(source);
         }
+        for (Map.Entry<Geometry, Integer> plants : plantRows.entrySet()) {
+            data.position(plants.getValue() * 16);
+            writePlantGroup(data, plants.getKey());
+        }
         data.rewind();
         poseData.setUpdateNeeded();
+    }
+
+    /** Writes the PlantGroup of Visibility.slang. */
+    private void writePlantGroup(ByteBuffer out, Geometry geometry) {
+        Material material = geometry.getMaterial();
+        Vector4f camera = (Vector4f) getOverride(geometry, PLANT_CAMERA);
+        Vector4f lod = (Vector4f) getOverride(geometry, "VegetationLod");
+        Vector2f thinning = (Vector2f) getOverride(geometry, "VegetationThinning");
+        Vector4f wind = (Vector4f) getOverride(geometry, "VegetationWind");
+        Vector4f gust = (Vector4f) getOverride(geometry, "VegetationGust");
+        Vector3f response = (Vector3f) getValue(material, "WindResponse");
+        Float plantHeight = (Float) getValue(material, "PlantHeight");
+        if (wind == null || gust == null || response == null) {
+            wind = Vector4f.ZERO;
+            gust = Vector4f.ZERO;
+            response = Vector3f.ZERO;
+        }
+        out.putFloat(camera.x).putFloat(camera.y).putFloat(camera.z).putFloat(plantHeight == null ? 1f : plantHeight);
+        putVector(out, lod);
+        out.putFloat(thinning.x).putFloat(thinning.y)
+                .putFloat(pixelsPerUnit < 0f ? 0f : 1f / pixelsPerUnit).putFloat(0f);
+        putVector(out, wind);
+        out.putFloat(gust.x).putFloat(gust.y).putFloat(gust.z).putFloat(response.x);
+        out.putFloat(eye.x).putFloat(eye.y).putFloat(eye.z).putFloat(response.y);
+        out.putFloat(response.z).putFloat(0f).putFloat(0f).putFloat(0f);
+    }
+
+    private static void putVector(ByteBuffer out, Vector4f v) {
+        out.putFloat(v.x).putFloat(v.y).putFloat(v.z).putFloat(v.w);
     }
 
     /** Finds the pose of an instance, or sets no flags if it has none. */
@@ -659,6 +866,19 @@ final class VisibilityScene {
         } else {
             instancePose.set(kind == 0 ? SKINNED : SKINNED | POSE_LIST, current, previous, palette);
         }
+    }
+
+    private void writePlants(ByteBuffer out, Geometry geometry, GeometryPool.Entry entry) {
+        writeRows(out, Matrix4f.IDENTITY);
+        writeRows(out, Matrix4f.IDENTITY);
+        Material material = geometry.getMaterial();
+        int flags = PLANTS | (isMasked(material) ? MASKED : 0);
+        if (getCullMode(material.getAdditionalRenderState()) == FaceCullMode.Back) {
+            flags |= CULL_BACK_FACES;
+        }
+        VertexBuffer places = ((InstancedGeometry) geometry).getTransformUserInstanceData();
+        out.putInt(entry.positions).putInt(entry.attributes).putInt(materialIds.get(material)).putInt(flags)
+                .putInt(0).putInt(plantRows.get(geometry)).putInt(entry.blades).putInt(pool.get(places).start);
     }
 
     private void writeInstance(ByteBuffer out, Geometry geometry, int index, GeometryPool.Entry entry) {

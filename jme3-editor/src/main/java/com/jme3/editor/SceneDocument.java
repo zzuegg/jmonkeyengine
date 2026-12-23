@@ -35,9 +35,11 @@ import com.jme3.anim.AnimComposer;
 import com.jme3.anim.MorphControl;
 import com.jme3.anim.SkinningControl;
 import com.jme3.animation.SkeletonControl;
+import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -62,12 +64,20 @@ import java.util.function.Consumer;
  */
 final class SceneDocument {
 
+    /** The user data of the scene that holds its frame graph. Games find it under this name. */
+    static final String LIGHTING = "FrameGraph";
+
     private final Node stage = new Node("Stage");
     private final Node handleNode = new Node("Light handles");
     private final History history = new History();
     private final Selection<Spatial> selection = new Selection<>();
     /** The handles of the lights that are in the scene now. */
     private final Map<Light, LightHandle> handles = new IdentityHashMap<>();
+    private boolean unsaved;
+    /** What is shown in the place of the scene, or null. */
+    private Spatial shown;
+    private final List<Light> shownLights = new ArrayList<>();
+    private final List<Light> studioLights = new ArrayList<>();
     /** All handles since the scene was opened, because undoing can bring back a light, and then moves its handle. */
     private final Map<Light, LightHandle> allHandles = new IdentityHashMap<>();
     private final List<Light> lights = new ArrayList<>();
@@ -102,7 +112,9 @@ final class SceneDocument {
         accepted.addAll(missing);
         allHandles.clear();
         undrawn.clear();
+        shown = null;
         fileTime = time;
+        unsaved = false;
         stage.attachChild(scene);
         history.clear();
         history.markSaved();
@@ -116,7 +128,18 @@ final class SceneDocument {
         name = assetName;
         losses = List.of();
         fileTime = time;
+        unsaved = false;
         history.markSaved();
+    }
+
+    /** Remembers that the scene is not what its file holds, whatever is undone. */
+    void setUnsaved() {
+        unsaved = true;
+    }
+
+    /** Tells whether there is something to save. */
+    boolean isModified() {
+        return unsaved || history.isModified();
     }
 
     /** Returns the outermost node of the scene, which is the one in the file. */
@@ -176,7 +199,7 @@ final class SceneDocument {
 
     /** Returns all lights, also those inside of linked models. */
     List<Light> getLights() {
-        return lights;
+        return shown == null ? lights : shownLights;
     }
 
     /**
@@ -187,6 +210,7 @@ final class SceneDocument {
         long now = shapeOf(root, 17);
         if (now != shape) {
             shape = now;
+            poseSkins(root);
             findHandles();
             // What was undone or deleted can't stay selected.
             List<Spatial> left = new ArrayList<>(selection.getItems());
@@ -196,7 +220,113 @@ final class SceneDocument {
             }
             listeners.forEach(Runnable::run);
         }
+        if (shown != null) {
+            findShownLights();
+        }
         syncLights();
+    }
+
+    /**
+     * Shows something else in the place of the scene, which stays as it is.
+     *
+     * @param other what to show, or null to show the scene again
+     */
+    void setShown(Spatial other) {
+        // Controls of a game can also have put something beside the scene, or on what is above it.
+        stage.detachAllChildren();
+        for (Light light : lightsOf(stage)) {
+            if (!studioLights.contains(light)) {
+                stage.removeLight(light);
+            }
+        }
+        while (stage.getNumControls() > 0) {
+            stage.removeControl(stage.getControl(0));
+        }
+        shown = other;
+        shownLights.clear();
+        if (other == null) {
+            stage.attachChild(root);
+            List<Spatial> left = new ArrayList<>(selection.getItems());
+            left.removeIf(item -> !contains(item));
+            if (left.size() != selection.getItems().size()) {
+                selection.set(left);
+            }
+        } else {
+            poseSkins(other);
+            stage.attachChild(other);
+            findShownLights();
+        }
+    }
+
+    private void findShownLights() {
+        shownLights.clear();
+        stage.depthFirstTraversal(part -> shownLights.addAll(lightsOf(part)));
+        shownLights.removeAll(studioLights);
+    }
+
+    private static List<Light> lightsOf(Spatial item) {
+        List<Light> result = new ArrayList<>();
+        item.getLocalLightList().forEach(result::add);
+        return result;
+    }
+
+    /** Returns the light that casts the shadows of the sun, or null. */
+    DirectionalLight getSun() {
+        for (Light light : getLights()) {
+            if (light instanceof DirectionalLight && light.isEnabled()) {
+                return (DirectionalLight) light;
+            }
+        }
+        return null;
+    }
+
+    /** Tells whether a light is in the scene, or was in it since it was opened. */
+    boolean knows(Light light) {
+        return allHandles.containsKey(light) || getLights().contains(light);
+    }
+
+    /** Returns the frame graph of what is shown, or null if it has none. */
+    FrameGraph getShownLighting() {
+        return lightingOf(shown == null ? root : shown);
+    }
+
+    /** Returns the frame graph that is saved with a scene, or null if it has none. */
+    static FrameGraph lightingOf(Spatial scene) {
+        Object value = scene.getUserData(LIGHTING);
+        return value instanceof FrameGraph ? (FrameGraph) value : null;
+    }
+
+    /** Saves a frame graph with the scene, or none if it is null. */
+    void setLighting(FrameGraph graph) {
+        root.setUserData(LIGHTING, graph);
+    }
+
+    /** Lights the scene with something that is not a part of it, or switches that off. */
+    void setStudioLights(List<Light> next) {
+        studioLights.forEach(stage::removeLight);
+        studioLights.clear();
+        studioLights.addAll(next);
+        studioLights.forEach(stage::addLight);
+    }
+
+    /** Animated models that were just read are drawn at the wrong place until their joints were updated once. */
+    private static void poseSkins(Spatial scene) {
+        scene.depthFirstTraversal(part -> {
+            for (int i = 0; i < part.getNumControls(); i++) {
+                Control control = part.getControl(i);
+                if (control instanceof SkinningControl || control instanceof SkeletonControl) {
+                    // What hangs on a joint is moved by this, but opening a scene must not change it.
+                    Map<Spatial, Transform> before = new IdentityHashMap<>();
+                    part.depthFirstTraversal(item -> before.put(item, item.getLocalTransform().clone()));
+                    control.update(0);
+                    before.forEach((item, transform) -> {
+                        if (!item.getLocalTransform().equals(transform)) {
+                            item.setLocalTransform(transform);
+                        }
+                    });
+                }
+            }
+        });
     }
 
     /** Makes everything ready to be drawn. Nothing may change the scene after this in the same frame. */
@@ -204,6 +334,9 @@ final class SceneDocument {
         stage.updateGeometricState();
         handleNode.updateGeometricState();
         undrawn.clear();
+        if (shown != null) {
+            return;
+        }
         root.depthFirstTraversal(s -> {
             for (int i = 0; i < s.getNumControls(); i++) {
                 Control control = s.getControl(i);
@@ -321,6 +454,17 @@ final class SceneDocument {
             found = isSealed(at) ? at : found;
         }
         return found;
+    }
+
+    /** Returns the nodes with nothing in them. Games use such nodes to mark places. */
+    List<Spatial> getEmptyNodes() {
+        List<Spatial> result = new ArrayList<>();
+        root.depthFirstTraversal(s -> {
+            if (s != root && s instanceof Node && ((Node) s).getQuantity() == 0 && outermostSealed(s) == null) {
+                result.add(s);
+            }
+        });
+        return result;
     }
 
     /** Returns what a click on a part of the scene selects. */

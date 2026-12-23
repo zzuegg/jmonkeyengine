@@ -62,6 +62,15 @@ final class Delays {
         changed = true;
     }
 
+    /** Changes all values but the newest ones, because one of the two clocks has stood still. */
+    void shift(double difference, int except) {
+        int count = Math.min(added, values.length);
+        for (int i = except + 1; i <= count; i++) {
+            values[(added - i) % values.length] += difference;
+        }
+        changed = true;
+    }
+
     boolean isEmpty() {
         return added == 0;
     }

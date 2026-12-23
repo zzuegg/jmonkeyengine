@@ -32,6 +32,7 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.ModelKey;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
@@ -47,19 +48,24 @@ import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.ui.editor.Asset;
 import com.jme3.ui.editor.AssetLibrary;
 import com.jme3.ui.editor.PropertyPanel;
+import com.jme3.ui.UiElement;
 import com.jme3.ui.widget.Button;
+import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
+import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -69,11 +75,12 @@ import java.util.logging.Logger;
 final class ObjectProperties {
 
     /** More than this would take seconds to list. */
-    private static final int MOST = 200;
 
     private static final Logger LOGGER = Logger.getLogger(ObjectProperties.class.getName());
 
     private final SceneDocument document;
+    private final SceneCommands commands;
+    private Consumer<List<LightProbe>> baker;
     private final AssetManager assetManager;
     private final PropertyPanel panel = new PropertyPanel();
     private final Label empty = new Label("Select something in the view or in the hierarchy.");
@@ -81,11 +88,17 @@ final class ObjectProperties {
     private final Map<Material, Set<String>> opened = new WeakHashMap<>();
     private long shown;
 
-    ObjectProperties(SceneDocument document, AssetLibrary library) {
+    ObjectProperties(SceneDocument document, AssetLibrary library, SceneCommands commands) {
         this.document = document;
+        this.commands = commands;
         assetManager = library.getAssetManager();
         panel.setHistory(document.getHistory()).setAssets(library);
         empty.addClass("dim").css("padding: 14px; white-space: normal");
+    }
+
+    /** Sets what bakes light probes. */
+    void setBaker(Consumer<List<LightProbe>> baker) {
+        this.baker = baker;
     }
 
     PropertyPanel getPanel() {
@@ -103,9 +116,6 @@ final class ObjectProperties {
         panel.clear();
         if (items.isEmpty()) {
             panel.add(empty);
-        } else if (items.size() > MOST) {
-            panel.section(String.format("%,d objects", items.size()));
-            hint("Select up to " + MOST + " to change their properties.");
         } else {
             panel.each(items, this::describe);
         }
@@ -149,7 +159,14 @@ final class ObjectProperties {
         boolean unnamed = s.getName() == null;
         panel.text("Name", () -> s.getName() == null ? "" : s.getName(),
                 v -> s.setName(unnamed && v.isEmpty() ? null : v));
-        if (single && SceneDocument.isSealed(s)) {
+        if (single && s instanceof AssetLinkNode) {
+            for (ModelKey key : ((AssetLinkNode) s).getAssetLoaderKeys()) {
+                panel.row("Linked file", new Label(key.getName()));
+            }
+            Button own = new Button("Make own copy");
+            own.onClick(e -> commands.unlink());
+            panel.row("", own);
+        } else if (single && SceneDocument.isSealed(s)) {
             hint("The parts inside can't be changed here.");
         }
         panel.section("Transform");
@@ -163,7 +180,7 @@ final class ObjectProperties {
         if (s instanceof Geometry) {
             geometry((Geometry) s, single);
         }
-        userData(s);
+        userData(s, single);
         if (single && s.getNumControls() > 0) {
             panel.section("Controls");
             for (int i = 0; i < s.getNumControls(); i++) {
@@ -237,7 +254,7 @@ final class ObjectProperties {
         }
     }
 
-    private void userData(Spatial s) {
+    private void userData(Spatial s, boolean single) {
         List<String> keys = new ArrayList<>();
         for (String key : s.getUserDataKeys()) {
             Object value = s.getUserData(key);
@@ -245,7 +262,7 @@ final class ObjectProperties {
                 keys.add(key);
             }
         }
-        if (keys.isEmpty()) {
+        if (keys.isEmpty() && !single) {
             return;
         }
         keys.sort(null);
@@ -253,28 +270,74 @@ final class ObjectProperties {
         for (String key : keys) {
             Object value = s.getUserData(key);
             if (value instanceof String) {
-                panel.text(key, () -> s.getUserData(key), v -> s.setUserData(key, v));
+                panel.text(key, () -> valueOf(s, key, (String) value), v -> s.setUserData(key, v));
             } else if (value instanceof Boolean) {
-                panel.flag(key, () -> s.getUserData(key), v -> s.setUserData(key, v));
+                panel.flag(key, () -> valueOf(s, key, (Boolean) value), v -> s.setUserData(key, v));
             } else if (value instanceof Integer) {
-                panel.number(key, () -> s.<Integer>getUserData(key), v -> s.setUserData(key, (int) v)).setDecimals(0);
+                panel.number(key, () -> valueOf(s, key, (Integer) value), v -> s.setUserData(key, (int) v)).setDecimals(0);
             } else if (value instanceof Long) {
                 // A field can't hold all digits of very large ones.
                 long first = (Long) value;
-                panel.number(key, () -> s.<Long>getUserData(key),
+                panel.number(key, () -> valueOf(s, key, (Long) value),
                         v -> s.setUserData(key, v == (double) first ? first : (long) v)).setDecimals(0);
             } else if (value instanceof Short) {
-                panel.number(key, () -> s.<Short>getUserData(key), v -> s.setUserData(key, (short) v))
+                panel.number(key, () -> valueOf(s, key, (Short) value), v -> s.setUserData(key, (short) v))
                         .setRange(Short.MIN_VALUE, Short.MAX_VALUE).setDecimals(0);
             } else if (value instanceof Byte) {
-                panel.number(key, () -> s.<Byte>getUserData(key), v -> s.setUserData(key, (byte) v))
+                panel.number(key, () -> valueOf(s, key, (Byte) value), v -> s.setUserData(key, (byte) v))
                         .setRange(Byte.MIN_VALUE, Byte.MAX_VALUE).setDecimals(0);
             } else if (value instanceof Float) {
-                panel.number(key, () -> s.<Float>getUserData(key), v -> s.setUserData(key, (float) v));
+                panel.number(key, () -> valueOf(s, key, (Float) value), v -> s.setUserData(key, (float) v));
             } else if (value instanceof Double) {
-                panel.number(key, () -> s.<Double>getUserData(key), v -> s.setUserData(key, v));
+                panel.number(key, () -> valueOf(s, key, (Double) value), v -> s.setUserData(key, v));
             }
         }
+        if (single) {
+            userDataEditor(s, keys);
+        }
+    }
+
+    /** Returns a value, or the one before it was taken away until the panel is made again. */
+    @SuppressWarnings("unchecked")
+    private static <T> T valueOf(Spatial s, String key, T before) {
+        Object value = s.getUserData(key);
+        return before.getClass().isInstance(value) ? (T) value : before;
+    }
+
+    /** Lets the user add values, with which games find out what something is for, and take them away. */
+    private void userDataEditor(Spatial s, List<String> keys) {
+        TextField name = new TextField("");
+        name.setPlaceholder("Name");
+        panel.row("New value", name);
+        UiElement kinds = new UiElement().css("flex-direction: row; gap: 4px");
+        kinds.add(adder(s, name, "Text", ""), adder(s, name, "Number", 0.0), adder(s, name, "Switch", true));
+        panel.row("", kinds);
+        if (!keys.isEmpty()) {
+            String title = "Choose...";
+            List<String> names = new ArrayList<>(keys);
+            names.add(0, title);
+            Dropdown<String> remove = new Dropdown<>(names, title, key -> key);
+            remove.onChange(key -> {
+                Object value = s.getUserData(key);
+                if (value != null) {
+                    document.getHistory().run("remove " + key, () -> s.setUserData(key, null),
+                            () -> s.setUserData(key, value));
+                }
+            });
+            panel.row("Remove value", remove);
+        }
+    }
+
+    private Button adder(Spatial s, TextField name, String title, Object value) {
+        Button button = new Button(title);
+        button.onClick(e -> {
+            String key = name.getValue().trim();
+            if (!key.isEmpty() && s.getUserData(key) == null) {
+                document.getHistory().run("add " + key, () -> s.setUserData(key, value),
+                        () -> s.setUserData(key, null));
+            }
+        });
+        return button;
     }
 
     // --------------------------------------------------------------- lights
@@ -315,7 +378,11 @@ final class ObjectProperties {
             panel.number("Range", area::getRange, v -> area.setRange(positive(v))).setStep(0.05);
             panel.flag("Two-sided", area::isTwoSided, area::setTwoSided);
         } else if (light instanceof LightProbe) {
-            ProbeArea area = ((LightProbe) light).getArea();
+            LightProbe probe = (LightProbe) light;
+            ProbeArea area = probe.getArea();
+            Button bake = new Button("Look at the scene again");
+            bake.onClick(e -> baker.accept(List.of(probe)));
+            panel.row("", bake);
             if (area instanceof SphereProbeArea) {
                 panel.number("Radius", area::getRadius, v -> area.setRadius(positive(v))).setStep(0.05);
             } else if (area instanceof OrientedBoxProbeArea) {

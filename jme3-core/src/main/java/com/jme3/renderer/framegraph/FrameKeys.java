@@ -182,10 +182,22 @@ public final class FrameKeys {
     public static final FrameKey<FogGrid> FOG_GRID = FrameKey.of("FogGrid", FogGrid.class);
 
     /**
+     * How much of the light of all point, spot and area lights together reaches the surfaces, from
+     * 0 to 1, except for {@link #SHADOW_LIGHTS}. The colors are for diffuse light, because lights
+     * with different colors leave colored shadows. Alpha is for reflections of the lights.
+     */
+    public static final FrameKey<FrameTexture> LAMP_VISIBILITY = FrameKey.texture("LampVisibility");
+    /**
      * The shadow maps of point and spot lights.
      */
     public static final FrameKey<LampShadowMaps> LAMP_SHADOWS =
             FrameKey.of("LampShadows", LampShadowMaps.class);
+    /**
+     * The light probes of the scene, for lighting that chooses them for each pixel. See
+     * {@link ReflectionProbes}.
+     */
+    public static final FrameKey<ReflectionProbes> LOCAL_REFLECTIONS =
+            FrameKey.of("LocalReflections", ReflectionProbes.class);
 
     private FrameKeys() {
     }

@@ -79,8 +79,9 @@ System.out.println(graph.describe(viewPort));                         // after t
 | Slot | Techniques |
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
-| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point, spot and area lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
+| `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
@@ -123,6 +124,25 @@ Where the map of a lamp is much too coarse, the parts of it that the screen show
 of a large lamp stays sharp close to the camera. That costs some time per pixel, and `setTiled(false)` turns it off.
 Small lamps and lamps that move all the time only have the coarser maps.
 
+### Shadows of the sun across a landscape
+
+<!-- given: FrameGraph graph, DirectionalLight sun -->
+```java
+CascadedSunShadows shadows = new CascadedSunShadows(sun);
+shadows.setDistance(1000f);
+shadows.setTiled(true);
+graph.setTechnique(RenderSlots.SHADOWS, shadows);
+```
+
+The further shadows reach, the blurrier they get close to the camera. `setTiled(true)` renders finer parts of the maps
+where the screen shows something. It is meant for a sun that stands still or moves in steps that are more than a second
+apart. While the sun moves all the time, you get the same shadows as without it. It needs `DeferredLighting` and 64 MB
+more memory for each view port.
+
+The parts are kept as long as nothing in them changes. Materials that move vertices in their shader, such as leaves in
+the wind, need a technique named `MotionVectors`, or their shadows stand still. After you change the alpha map of a
+material, call `shadows.refreshStaticObjects()`.
+
 ### Lights with a size
 
 An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it
@@ -137,8 +157,12 @@ window.setColor(ColorRGBA.White.mult(4f)); // the brightness of the area
 rootNode.addLight(window);
 ```
 
-The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. Area
-lights have no shadows. `jme3test.light.TestAreaLights` shows all shapes.
+The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. `jme3test.light.TestAreaLights`
+shows all shapes.
+
+`LampShadows` also give them soft shadows, which follow the shape of the light: sharp where an object touches the ground,
+and softer further away from it. One light takes about five times as long as the shadow of a point light, so choose the
+important ones with `setLightFilter` if there are many. [Ray tracing](#ray-tracing) can do more of them.
 
 ### Reflections
 
@@ -150,6 +174,30 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
 what is in the picture. Light probes fill in the rest, so they should look like the surroundings.
+
+### Rooms that reflect themselves
+
+A light probe is a picture of the surroundings. Normally an object uses the closest probes for all of its surface, so a
+floor through several rooms reflects the wrong things. With `LocalReflections` each pixel uses the probe of its room, and
+the reflections are where they belong:
+
+<!-- given: FrameGraph graph, Node rootNode -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, new LocalReflections());
+
+// The space between the walls: center, and half of the size
+BoundingBox room = new BoundingBox(new Vector3f(0f, 1.5f, 0f), 3f, 1.5f, 4f);
+rootNode.addLight(LocalReflections.createRoomProbe(renderManager, assetManager, room, rootNode));
+```
+
+Do this for each room when the scene is complete, and add one more probe with a large area for everything outside. End
+the areas at the inner sides of the walls. Reflections fade over 0.3 units outside of an area, so doors look right.
+Change that with `setBlendDistance`. If an area lies in another one, the inner one counts. 32 probes can be in use at
+once, those near the camera first (`setMaxProbes`).
+
+Only objects that `DeferredLighting` lights itself use this. All others, and transparent ones, use the closest probes as
+before. `jme3test.light.TestLocalReflections` shows three rooms.
 
 ### Bounced light
 
@@ -198,7 +246,7 @@ rootNode.attachChild(mist);
 ```
 
 With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
-lamps, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
+lamps and area lights, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
 camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
 
 ### Depth of field and motion blur
@@ -251,6 +299,18 @@ graph.setTechnique(RenderSlots.FINISHING, look);
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
 graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
 `-Djme.vulkan.rayTracing=false`.
+
+<!-- given: FrameGraph graph, DirectionalLight sun, ProbeGlobalIllumination illumination -->
+```java
+graph.setTechnique(RenderSlots.SHADOWS, new RayTracedShadows(sun), new CascadedSunShadows(sun));
+graph.addTechnique(RenderSlots.SHADOWS, new RayTracedLampShadows(), new LampShadows());
+illumination.setSource(new RayTracedProbeSource()); // draws the surroundings of probes without ray tracing
+```
+
+`RayTracedLampShadows` gives soft shadows to all point, spot and area lights on objects that `DeferredLighting` lights
+itself. The number of rays does not depend on the number of lamps, and all of them can move. A mesh around a lamp, such as
+a light bulb, needs the shadow mode `Off`, or it blocks the light. With it, no lamps shine through ears and leaves from
+behind, as they do with `LampShadows`.
 
 ### More frames per second with upscaling
 
@@ -372,7 +432,7 @@ part in fewer techniques:
   the last one.
 * Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and
   `ScreenSpaceReflections` in such worlds.
-* Area lights have no shadows, and only light objects with the materials `PBRLighting` and `Lighting`.
+* Area lights only light objects with the materials `PBRLighting` and `Lighting`.
 * Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
   `TemporalAntiAliasing`.
 * Transparent objects show no reflections of these techniques, and get a little softer with temporal

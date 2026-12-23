@@ -34,13 +34,13 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
-import com.jme3.light.Light;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.MipBloom;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -48,6 +48,7 @@ import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
+import java.util.List;
 
 /**
  * How the view shows the scene: its lighting, the grid, and light for scenes
@@ -55,27 +56,125 @@ import com.jme3.renderer.framegraph.technique.LampShadows;
  */
 final class SceneLook {
 
+    /** The name of the light that shadows get in a scene without a sun, because they can't be without a light. */
+    private static final String NO_SUN = "No sun";
+
     private final SceneDocument document;
     private final ViewPort viewPort;
-    private final FrameGraph graph;
+    private final RenderManager renderManager;
+    private final AssetManager assetManager;
     private final GridTechnique grid = new GridTechnique();
     private final DirectionalLight studioSun = new DirectionalLight(new Vector3f(0.7f, -1, -0.3f).normalizeLocal(),
             ColorRGBA.White.mult(2.2f));
     private final AmbientLight studioAmbient = new AmbientLight(new ColorRGBA(0.45f, 0.48f, 0.55f, 1));
+    /** For scenes without a frame graph of their own. */
+    private final FrameGraph usual;
+    /** Shows the plain colors of the materials. */
+    private final FrameGraph plain;
+    private FrameGraph graph;
+    /** The shadows whose light is replaced while the scene is shown, the light they had, and the one they have now. */
+    private CascadedSunShadows shadows;
+    private DirectionalLight savedSun;
+    private DirectionalLight shownSun;
     private boolean modern = true;
     private boolean studio = true;
     private boolean studioShown;
-    private DirectionalLight sun;
 
-    SceneLook(SceneDocument document, ViewPort viewPort, AssetManager assetManager) {
+    SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager) {
         this.document = document;
         this.viewPort = viewPort;
+        this.renderManager = renderManager;
+        this.assetManager = assetManager;
         studioSun.setName("Studio sun");
-        graph = new FrameGraph(assetManager);
         viewPort.setBackgroundColor(new ColorRGBA(0.02f, 0.022f, 0.027f, 1));
-        graph.setTechnique(RenderSlots.FINISHING, grid);
-        setModern(true);
-        viewPort.setPipeline(graph);
+        usual = create();
+        plain = new FrameGraph(assetManager);
+        plain.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping(ToneMapping.Curve.CLAMP));
+        plain.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+        show(usual);
+    }
+
+    /** Makes the frame graph that scenes start with. */
+    FrameGraph create() {
+        FrameGraph result = new FrameGraph(assetManager);
+        result.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+        result.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new GroundTruthAmbientOcclusion());
+        result.setTechnique(RenderSlots.SHADOWS, createSunShadows());
+        result.addTechnique(RenderSlots.SHADOWS, new LampShadows());
+        result.setTechnique(RenderSlots.BLOOM, new MipBloom());
+        result.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
+        result.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+        return result;
+    }
+
+    /** Makes shadows of the sun of the scene, or of any sun that it gets later. */
+    CascadedSunShadows createSunShadows() {
+        DirectionalLight sun = document.getSun();
+        if (sun == null) {
+            sun = new DirectionalLight();
+            sun.setName(NO_SUN);
+        }
+        return new CascadedSunShadows(sun);
+    }
+
+    private void show(FrameGraph next) {
+        if (graph != null) {
+            graph.removeTechnique(grid);
+        }
+        if (shadows != null && shadows.getLight() == shownSun) {
+            shadows.setLight(savedSun);
+        }
+        shadows = null;
+        if (graph != null && graph != next) {
+            // It would keep its textures as large as the view.
+            graph.cleanup(renderManager);
+        }
+        graph = next;
+        viewPort.setPipeline(next);
+        graph.addTechnique(RenderSlots.FINISHING, grid);
+    }
+
+    /**
+     * Takes everything out of the frame graph of the scene that belongs to the
+     * editor, before it is saved. The next frame has it again.
+     */
+    void release() {
+        if (graph != null) {
+            graph.removeTechnique(grid);
+        }
+        if (shadows != null && shadows.getLight() == shownSun) {
+            // If its sun has been deleted, or it never had one, it belongs to the one that is there.
+            boolean lost = NO_SUN.equals(savedSun.getName()) || document.knows(savedSun);
+            DirectionalLight sun = document.getSun();
+            shadows.setLight(isInScene(savedSun) || !lost || sun == null ? savedSun : sun);
+            shownSun = shadows.getLight();
+        }
+    }
+
+    private boolean isInScene(DirectionalLight light) {
+        return document.getLights().contains(light);
+    }
+
+    /** Lets the shadows follow the sun that is there, without changing which light the scene has chosen. */
+    private void updateSun() {
+        CascadedSunShadows now = graph.getTechnique(CascadedSunShadows.class);
+        if (now != shadows || now != null && now.getLight() != shownSun) {
+            shadows = now;
+            savedSun = now == null ? null : now.getLight();
+            shownSun = savedSun;
+        }
+        if (shadows == null) {
+            return;
+        }
+        DirectionalLight next = savedSun;
+        if (!isInScene(savedSun)) {
+            DirectionalLight sun = studioShown ? studioSun : document.getSun();
+            next = sun == null ? savedSun : sun;
+        }
+        if (next != shownSun) {
+            shownSun = next;
+            shadows.setLight(next);
+        }
     }
 
     boolean isModern() {
@@ -85,23 +184,6 @@ final class SceneLook {
     /** Chooses between all effects of a modern game, and the plain colors of the materials. */
     void setModern(boolean modern) {
         this.modern = modern;
-        sun = null;
-        if (modern) {
-            graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
-            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, new GroundTruthAmbientOcclusion());
-            graph.setTechnique(RenderSlots.BLOOM, new MipBloom());
-            graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
-        } else {
-            graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
-            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, null);
-            graph.setTechnique(RenderSlots.BLOOM, null);
-            graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping(ToneMapping.Curve.CLAMP));
-        }
-        graph.setTechnique(RenderSlots.SHADOWS, null);
-        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
-        if (modern) {
-            updateShadows(true);
-        }
     }
 
     void setGridShown(boolean shown) {
@@ -123,32 +205,13 @@ final class SceneLook {
         boolean wanted = studio && document.getLights().isEmpty();
         if (wanted != studioShown) {
             studioShown = wanted;
-            for (Light light : new Light[]{studioSun, studioAmbient}) {
-                if (wanted) {
-                    document.getStage().addLight(light);
-                } else {
-                    document.getStage().removeLight(light);
-                }
-            }
+            document.setStudioLights(wanted ? List.of(studioSun, studioAmbient) : List.of());
         }
-        if (modern) {
-            updateShadows(false);
+        FrameGraph own = document.getShownLighting();
+        FrameGraph next = !modern ? plain : own != null ? own : usual;
+        if (next != graph || graph.getTechnique(GridTechnique.class) == null) {
+            show(next);
         }
-    }
-
-    private void updateShadows(boolean always) {
-        DirectionalLight now = studioShown ? studioSun : null;
-        for (Light light : document.getLights()) {
-            if (now == null && light instanceof DirectionalLight && light.isEnabled()) {
-                now = (DirectionalLight) light;
-            }
-        }
-        if (now != sun || always) {
-            sun = now;
-            graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
-            if (sun != null) {
-                graph.addTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
-            }
-        }
+        updateSun();
     }
 }

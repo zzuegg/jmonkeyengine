@@ -31,6 +31,8 @@ struct Varyings {
     /** The opacity of the vertex and the material is in z. */
     float3 texCoordAndOpacity : TEXCOORD0;
     nointerpolation uint mask : TEXCOORD1;
+    /** See PlantState. */
+    nointerpolation float2 fade : TEXCOORD2;
 #endif
 };
 
@@ -39,7 +41,7 @@ struct Varyings {
  */
 Varyings loadVertex(Instance instance, Meshlet meshlet, uint index) {
     uint vertex = meshlet.vertex(index);
-    float3 position = transformPoint(instance.world, loadPosition(instance, vertex));
+    float3 position = loadWorldPosition(instance, vertex);
     Varyings output;
     output.position = mul(g_ViewProjectionMatrix, float4(position, 1));
 #ifdef HOLES
@@ -47,10 +49,11 @@ Varyings loadVertex(Instance instance, Meshlet meshlet, uint index) {
     uint attributes = instance.attributes + vertex * 5;
     output.texCoordAndOpacity = float3(asfloat(m_VisibilityGeometry[attributes + 2]),
             asfloat(m_VisibilityGeometry[attributes + 3]), mask.opacity);
-    if (mask.usesVertexColor != 0) {
+    if ((mask.flags & MASK_VERTEX_COLOR) != 0) {
         output.texCoordAndOpacity.z *= (m_VisibilityGeometry[attributes + 4] >> 24) / 255.0;
     }
     output.mask = instance.material - 1;
+    output.fade = (instance.flags & PLANTS) != 0 ? PlantState(instance).fade : float2(1, 0);
 #endif
     return output;
 }
@@ -93,7 +96,7 @@ void meshMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex, OutputVerti
     }
     uint visible = start + index;
     VisibleMeshlet entry = m_VisibleMeshlets[visible];
-    Instance instance = m_Instances[entry.instance];
+    Instance instance = loadInstance(m_Instances, entry);
     Meshlet meshlet = Meshlet(entry.meshlet);
     uint vertexCount = meshlet.vertexCount();
     uint triangleCount = meshlet.triangleCount();
@@ -128,7 +131,8 @@ void meshMain(uint3 group : SV_GroupID, uint thread : SV_GroupIndex, OutputVerti
 [shader("vertex")]
 Varyings vertexMain(uint index : SV_VulkanVertexID) {
     VisibleMeshlet visible = m_VisibleMeshlets[index >> VERTEX_BITS];
-    return loadVertex(m_Instances[visible.instance], Meshlet(visible.meshlet), index & ((1u << VERTEX_BITS) - 1));
+    return loadVertex(loadInstance(m_Instances, visible), Meshlet(visible.meshlet),
+            index & ((1u << VERTEX_BITS) - 1));
 }
 
 #endif
@@ -139,9 +143,19 @@ uint fragmentMain(Varyings input, uint triangle : SV_PrimitiveID) : SV_Target {
     Mask mask = m_Masks[input.mask];
     float opacity = input.texCoordAndOpacity.z;
     if (mask.texture != NO_TEXTURE) {
-        opacity *= sampleTexture(mask.texture, input.texCoordAndOpacity.xy).a;
+        float2 texCoord = input.texCoordAndOpacity.xy;
+        opacity *= sampleTexture(mask.texture, texCoord).a;
+        if ((mask.flags & MASK_SHARPEN) != 0) {
+            float2 size = getTextureSize(mask.texture);
+            float2 dx = ddx(texCoord) * size;
+            float2 dy = ddy(texCoord) * size;
+            opacity *= 1 + 0.25 * max(0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+        }
     }
-    if (opacity < mask.threshold) {
+    // Two levels of detail of a plant share the pixels while one fades into the other. The noise
+    // is that of VegetationCoverage.glsllib.
+    float noise = frac(52.9829189 * frac(dot(floor(input.position.xy), float2(0.06711056, 0.00583715))));
+    if (opacity < mask.threshold || noise >= input.fade.x || noise < input.fade.y) {
         discard;
     }
 #endif

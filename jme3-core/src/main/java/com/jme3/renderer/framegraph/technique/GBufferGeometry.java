@@ -88,6 +88,8 @@ public class GBufferGeometry extends RenderTechnique {
     }
 
     static void addPass(FrameGraphBuilder builder, GBufferObjects objects) {
+        // A technique in a later slot can change it.
+        objects.setProbesPerPixel(false);
         FrameTexture color = builder.createTexture("GBufferColor", desc(Format.RGBA8));
         FrameTexture normals = builder.createTexture("Normals", desc(Format.RG16F));
         FrameTexture material = builder.createTexture("GBufferMaterial", desc(Format.RGBA8));
@@ -103,6 +105,7 @@ public class GBufferGeometry extends RenderTechnique {
                 .execute(context -> {
                     // Finding the lights of each object takes long, and nothing uses them here.
                     RenderManager renderManager = context.getRenderManager();
+                    objects.refresh(context.getViewPort(), renderManager);
                     LightFilter lightFilter = renderManager.getLightFilter();
                     renderManager.setLightFilter(null);
                     try {

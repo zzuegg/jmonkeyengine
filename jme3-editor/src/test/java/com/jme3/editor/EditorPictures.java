@@ -33,14 +33,27 @@ package com.jme3.editor;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.input.KeyInput;
+import com.jme3.light.LightProbe;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.ColorGrading;
+import com.jme3.post.technique.ScreenSpaceReflections;
+import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.control.AbstractControl;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.FrameBuffer;
@@ -50,6 +63,7 @@ import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.widget.Label;
 import com.jme3.util.BufferUtils;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -61,6 +75,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Uses the editor like a person, with a mouse and a keyboard, and saves
@@ -78,14 +95,15 @@ public final class EditorPictures {
         "Textures/Terrain/BrickWall/BrickWall.j3m"};
 
     private final Path pictures;
-    private Path assets;
+    private List<Path> assets;
     private final Deque<Runnable> steps = new ArrayDeque<>();
     private final CountDownLatch closed = new CountDownLatch(1);
     private SceneEditor editor;
+    private String scene;
     private int wait = 30;
     private Throwable failure;
 
-    private EditorPictures(Path pictures, Path assets) {
+    private EditorPictures(Path pictures, List<Path> assets) {
         this.pictures = pictures;
         this.assets = assets;
     }
@@ -94,11 +112,19 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first or motion
+     *     screens, saves, first, work, play, light or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
         Files.createDirectories(pictures);
+        if (args.length > 5) {
+            EditorPictures tour = new EditorPictures(pictures,
+                    Stream.of(args[4].split(Pattern.quote(File.pathSeparator))).map(Path::of)
+                            .collect(Collectors.toList()));
+            tour.scene = args[5];
+            tour.run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), args[3]);
+            return;
+        }
         Path assets = Files.createTempDirectory("editor-assets");
         for (String name : ASSETS) {
             try (InputStream in = EditorPictures.class.getResourceAsStream("/" + name)) {
@@ -111,7 +137,7 @@ public final class EditorPictures {
             }
         }
         Files.createDirectories(assets.resolve("Scenes"));
-        new EditorPictures(pictures, assets).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
+        new EditorPictures(pictures, List.of(assets)).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
                 args.length > 3 ? args[3] : "screens");
     }
 
@@ -124,13 +150,25 @@ public final class EditorPictures {
                 assets = null;
                 planFirstStart();
                 break;
+            case "tour":
+                planTour();
+                break;
+            case "work":
+                planWork();
+                break;
+            case "play":
+                planPlay();
+                break;
+            case "light":
+                planLight();
+                break;
             case "motion":
                 planMotion();
                 break;
             default:
                 planScreens();
         }
-        editor = new SceneEditor(assets, null, List.of()) {
+        editor = new SceneEditor(assets == null ? List.of() : assets, null, List.of()) {
             @Override
             public void simpleUpdate(float tpf) {
                 next();
@@ -251,8 +289,8 @@ public final class EditorPictures {
         step(() -> editor.getWindow().paint((Geometry) part("Floor"), "Textures/Terrain/BrickWall/BrickWall.j3m"));
         step(() -> editor.getWindow().insert("Models/Oto/Oto.j3o", new Vector3f(0, 0, 0)));
         picture("s1-own-scene");
-        step(() -> editor.getWindow().write("Scenes/Own.j3o", () -> { }));
-        step(() -> expect(!editor.getWindow().getDocument().getHistory().isModified(), "The scene is still modified"));
+        step(() -> write("Scenes/Own.j3o"));
+        step(() -> expect(!editor.getWindow().getDocument().isModified(), "The scene is still modified"));
         step(() -> editor.getWindow().open("Scenes/Own.j3o"));
         picture("s2-own-scene-again");
         step(() -> expectSavedUnchanged("Scenes/Own.j3o"));
@@ -280,9 +318,271 @@ public final class EditorPictures {
         picture("f3-save");
         step(() -> {
             expect(part("Box") != null, "Choosing a folder has thrown the scene away");
-            expect(editor.getWindow().getDocument().getHistory().isModified(), "The scene counts as saved");
+            expect(editor.getWindow().getDocument().isModified(), "The scene counts as saved");
             expect(part("Box").<Long>getUserData("long") == 9007199254740993L, "A number has changed");
         });
+    }
+
+    /** Links, the clipboard, own values, markers and backups. */
+    private void planWork() {
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, 2, 0)));
+        step(() -> key(KeyInput.KEY_END, 0));
+        picture("w1-linked-model");
+        step(() -> expect(selected() instanceof AssetLinkNode, "The model is not a link"));
+        step(() -> clickText("Make own copy", 0));
+        step(() -> expect(!(selected() instanceof AssetLinkNode), "The model is still a link"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        menu("Add", "Empty node");
+        step(() -> selected().setLocalTranslation(2.5f, 1, 1));
+        step(() -> clickText("Text", 0));
+        step(() -> expect(selected().getUserDataKeys().isEmpty(), "A value without a name was added"));
+        step(() -> click((UiElement) find("New value", 0).getParent().getChildren().get(1)));
+        step(() -> input().text("kind"));
+        step(() -> clickText("Text", 0));
+        step(() -> expect("".equals(selected().getUserData("kind")), "The value was not added"));
+        picture("w2-marker-with-value");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(selected().getUserData("kind") == null, "The value is still there"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
+        step(() -> key(KeyInput.KEY_C, KeyEvent.CTRL));
+        step(() -> write("Scenes/Work.j3o"));
+        step(() -> editor.getWindow().newScene());
+        step(() -> key(KeyInput.KEY_V, KeyEvent.CTRL));
+        step(() -> expect(selected().getLocalTranslation().x == 2.5f, "Nothing was pasted into the other scene"));
+        step(() -> editor.getWindow().open("Scenes/Work.j3o"));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Floor")));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> expect(editor.getWindow().getDocument().isModified(), "Nothing was deleted"));
+        step(() -> editor.getWindow().autosaveNow());
+        step(() -> expect(Files.exists(assets.get(0).resolve("Scenes/.Work.j3o.autosave")), "There is no backup"));
+        step(() -> editor.getWindow().open("Scenes/Work.j3o"));
+        picture("w3-backup");
+        // A backup that waits for a decision is kept when there is another one.
+        step(() -> clickText("Later", 0));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Car")));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> editor.getWindow().autosaveNow());
+        step(() -> expect(Files.exists(assets.get(0).resolve("Scenes/Work backup 1.j3o")), "A backup is lost"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> { });
+        step(() -> expect(!Files.exists(assets.get(0).resolve("Scenes/.Work.j3o.autosave")),
+                "There is a backup of what was undone"));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Floor")));
+        step(() -> key(KeyInput.KEY_DELETE, 0));
+        step(() -> editor.getWindow().autosaveNow());
+        step(() -> editor.getWindow().open("Scenes/Work.j3o"));
+        step(() -> clickText("Open backup", 0));
+        step(() -> expect(part("Floor") == null && part("Car") instanceof AssetLinkNode, "This is not the backup"));
+        step(() -> expect(editor.getWindow().getDocument().isModified(), "The backup counts as saved"));
+        step(() -> write("Scenes/Work.j3o"));
+        step(() -> expect(!Files.exists(assets.get(0).resolve("Scenes/.Work.j3o.autosave")), "The backup is left"));
+        menu("Add");
+        picture("w4-add-menu");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        menu("Edit");
+        picture("w5-edit-menu");
+    }
+
+    /** Plays clips and the scene, and looks for changes of the scene. */
+    private void planPlay() {
+        step(() -> editor.getWindow().open("Models/Oto/Oto.j3o"));
+        step(() -> editor.getWindow().getDocument().getSelection()
+                .set(editor.getWindow().getDocument().getRoot()));
+        step(() -> clickText("Animation", 0));
+        picture("a1-clips");
+        step(() -> clickText("Play", 0));
+        picture("a2-playing");
+        step(() -> clickText("Pause", 0));
+        picture("a3-paused");
+        step(() -> clickText("Stop", 0));
+        picture("a4-stopped");
+        step(() -> expectSavedUnchanged("Models/Oto/Oto.j3o"));
+        step(() -> editor.getWindow().newScene());
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Oto/Oto.j3o", new Vector3f(0, 0, 0)));
+        step(() -> part("Floor").addControl(new RotateControl()));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        picture("a5-play-mode");
+        // A click must not reach the copy.
+        step(() -> editor.getWindow().getDocument().getSelection().clear());
+        step(() -> click(editor.getWindow().getView()));
+        step(() -> expect(editor.getWindow().getDocument().getSelection().isEmpty(), "A part of the copy is selected"));
+        step(() -> editor.getWindow().getDocument().getSelection().set(part("Oto")));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> expect(part("Floor").getLocalRotation().isIdentity(), "Playing has changed the scene"));
+        picture("a6-back");
+        step(() -> clickText("Play", 0));
+        picture("a7-linked-model");
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(find("F5", 0) == null && part("Oto") == null, "Undo did not end playing"));
+        step(() -> part("Floor").addControl(new FailingControl()));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        picture("a8-failed");
+        step(() -> clickText("OK", 0));
+        step(() -> part("Floor").removeControl(FailingControl.class));
+        step(() -> part("Floor").addControl(new FailingRenderControl()));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> clickText("OK", 0));
+        step(() -> click(editor.getWindow().getView()));
+        step(() -> expect(selected() == part("Floor"), "The floor can't be selected after playing"));
+    }
+
+    /** Light probes, and techniques that are saved with the scene. */
+    private void planLight() {
+        // The light of a red floor must come from below.
+        menu("Add", "Shape", "Floor");
+        step(() -> {
+            Material red = new Material(editor.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            red.setColor("Color", ColorRGBA.Red);
+            ((Geometry) part("Floor")).setMaterial(red);
+        });
+        menu("Add", "Shape", "Sphere");
+        step(() -> selected().setLocalTranslation(1.5f, 2, 1));
+        menu("Add", "Light", "Light probe");
+        picture("l0-light-from-below");
+        step(() -> editor.getWindow().newScene());
+        menu("Add", "Shape", "Floor");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, 0, 0)));
+        picture("l1-without-probe");
+        menu("Add", "Light", "Light probe");
+        step(() -> expect(((LightHandle) selected()).getLight() instanceof LightProbe, "There is no probe"));
+        picture("l2-with-probe");
+        step(() -> clickText("Look at the scene again", 0));
+        step(() -> clickText("Lighting", 0));
+        picture("l3-no-settings");
+        step(() -> clickText("Save settings with the scene", 0));
+        picture("l4-settings");
+        for (String effect : new String[]{"Color grading", "Automatic exposure", "Fog and beams", "Reflections"}) {
+            step(() -> clickSwitch(effect));
+        }
+        picture("l5-more-effects");
+        step(() -> {
+            FrameGraph graph = SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot());
+            graph.getTechnique(ColorGrading.class).setSaturation(0.2f);
+            graph.getTechnique(VolumetricLight.class).setDensity(0.03f);
+        });
+        picture("l6-foggy");
+        step(() -> clickSwitch("Reflections"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        // A technique is chosen with the keys, and comes back with its fallback.
+        step(() -> clickSwitch("Technique"));
+        step(() -> key(KeyInput.KEY_UP, 0));
+        step(() -> key(KeyInput.KEY_RETURN, 0));
+        step(() -> expect(SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot())
+                .getTechnique(DeferredLighting.class) == null, "The technique has not changed"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot())
+                .getTechnique(DeferredLighting.class) != null, "Undo did not bring the technique back"));
+        step(() -> write("Scenes/Light.j3o"));
+        picture("l7-saved");
+        step(() -> editor.getWindow().newScene());
+        step(() -> editor.getWindow().open("Scenes/Light.j3o"));
+        picture("l8-opened");
+        step(() -> {
+            FrameGraph graph = SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot());
+            expect(graph.getTechnique(ColorGrading.class).getSaturation() == 0.2f, "The saturation is lost");
+            expect(graph.getTechnique(ScreenSpaceReflections.class) != null, "Undo did not bring reflections back");
+            expect(graph.getTechnique(CascadedSunShadows.class).getLight()
+                    == editor.getWindow().getDocument().getSun(), "The shadows belong to another sun");
+        });
+        step(() -> expectSavedUnchanged("Scenes/Light.j3o"));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        picture("l9-playing");
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> clickText("Remove these settings", 0));
+        picture("l10-removed");
+    }
+
+    private void clickSwitch(String name) {
+        click((UiElement) find(name, 0).getParent().getChildren().get(1));
+    }
+
+    /** Turns something, as a game could do. */
+    public static final class RotateControl extends AbstractControl {
+        @Override
+        protected void controlUpdate(float tpf) {
+            spatial.rotate(0, tpf, 0);
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            // It only turns.
+        }
+    }
+
+    /** A control that needs the game that it is made for. */
+    public static final class FailingControl extends AbstractControl {
+        @Override
+        protected void controlUpdate(float tpf) {
+            throw new IllegalStateException("There is no game");
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            // It never gets here.
+        }
+    }
+
+    /** A control that fails while it is drawn, once it was updated. */
+    public static final class FailingRenderControl extends AbstractControl {
+        private boolean updated;
+
+        @Override
+        protected void controlUpdate(float tpf) {
+            updated = true;
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            if (updated) {
+                throw new IllegalStateException("There is no game to draw");
+            }
+        }
+    }
+
+    /** Opens a scene of a game, and saves it under another name. */
+    private void planTour() {
+        step(() -> timed("Opening", () -> editor.getWindow().open(scene)));
+        picture("t1-scene");
+        step(() -> {
+            Node root = (Node) editor.getWindow().getDocument().getRoot();
+            timed("Selecting", () -> editor.getWindow().getDocument().getSelection().set(root.getChild(0)));
+        });
+        picture("t2-selected");
+        step(() -> {
+            List<Spatial> empty = editor.getWindow().getDocument().getEmptyNodes();
+            System.out.println(empty.size() + " empty nodes");
+            if (!empty.isEmpty()) {
+                editor.getWindow().getDocument().getSelection()
+                        .set(empty.subList(empty.size() / 2, Math.min(empty.size(), empty.size() / 2 + 20)));
+            }
+        });
+        step(() -> key(KeyInput.KEY_F, 0));
+        picture("t2b-empty-node");
+        step(() -> timed("Saving", () -> write("Scenes/Tour.j3o")));
+        picture("t3-saved");
+        step(() -> timed("Opening the copy", () -> editor.getWindow().open("Scenes/Tour.j3o")));
+        picture("t4-copy");
+        timeFrames("with");
+        menu("View", "Empty nodes");
+        timeFrames("without");
+    }
+
+    private void timeFrames(String how) {
+        long[] start = new long[1];
+        step(() -> start[0] = System.nanoTime());
+        step(() -> wait = 30);
+        step(() -> System.out.printf("30 frames %s markers take %.0f ms%n", how, (System.nanoTime() - start[0]) / 1e6));
+    }
+
+    private static void timed(String what, Runnable command) {
+        long start = System.nanoTime();
+        command.run();
+        System.out.printf("%s takes %.0f ms%n", what, (System.nanoTime() - start) / 1e6);
     }
 
     /** Moves slowly past a scene, to see noise and flicker. */
@@ -324,7 +624,7 @@ public final class EditorPictures {
 
     private void expectSavedUnchanged(String model) {
         try {
-            editor.getWindow().write("Scenes/Copy.j3o", () -> { });
+            write("Scenes/Copy.j3o");
             SceneFiles files = new SceneFiles(editor.getAssetManager());
             Spatial original = files.open(model).scene;
             Spatial copy = files.open("Scenes/Copy.j3o").scene;
@@ -346,6 +646,10 @@ public final class EditorPictures {
         } catch (IOException | SceneFiles.SceneFileException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private void write(String name) {
+        editor.getWindow().write(name, assets.get(0).resolve(name), () -> { });
     }
 
     private Spatial part(String name) {

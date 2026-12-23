@@ -195,13 +195,7 @@ float SunShadows_getLightThroughClouds(vec3 fromCamera, vec3 normal) {
 }
 #endif
 
-// Without the clouds
-float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) {
-    float distance = length(fromCamera);
-    int count = int(m_SunShadowData[3].x);
-    if (count == 0 || distance >= m_SunShadowData[3].y) {
-        return 1.0;
-    }
+SunShadows_Receiver SunShadows_getReceiver(vec3 fromCamera, vec3 normal, float error) {
     vec3 lightNormal = vec3(dot(m_SunShadowData[0].xyz, normal), dot(m_SunShadowData[1].xyz, normal),
             dot(m_SunShadowData[2].xyz, normal));
     SunShadows_Receiver receiver;
@@ -210,11 +204,28 @@ float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) 
     receiver.depth = receiver.position.z * m_SunShadowData[1].w + m_SunShadowData[2].w;
     receiver.slope = lightNormal.xy / (lightNormal.z < 0.0 ? max(-lightNormal.z, 1e-3) : min(-lightNormal.z, -1e-3));
     receiver.slope *= min(1.0, 40.0 / max(length(receiver.slope), 1e-6));
-    receiver.bias = distance * 2e-4 + error
+    receiver.bias = length(fromCamera) * 2e-4 + error
             + m_SunShadowData[9].w * (1.0 + min(length(receiver.slope), 8.0));
+    return receiver;
+}
+
+/** Returns the size of a pixel on a surface in world units. */
+float SunShadows_getPixelSize(vec3 fromCamera, vec3 normal) {
+    float distance = length(fromCamera);
     // Surfaces seen from the side have more detail in a pixel.
     float facing = abs(dot(normal, fromCamera)) / max(distance, 1e-6);
-    float pixelSize = (distance * m_SunShadowData[8].y + m_SunShadowData[8].z) * inversesqrt(max(facing, 0.06));
+    return (distance * m_SunShadowData[8].y + m_SunShadowData[8].z) * inversesqrt(max(facing, 0.06));
+}
+
+// Without the clouds
+float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) {
+    float distance = length(fromCamera);
+    int count = int(m_SunShadowData[3].x);
+    if (count == 0 || distance >= m_SunShadowData[3].y) {
+        return 1.0;
+    }
+    SunShadows_Receiver receiver = SunShadows_getReceiver(fromCamera, normal, error);
+    float pixelSize = SunShadows_getPixelSize(fromCamera, normal);
 
     for (int cascade = 0; cascade < count; cascade++) {
         float edge = SunShadows_getEdge(cascade, receiver.position);

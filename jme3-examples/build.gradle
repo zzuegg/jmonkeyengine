@@ -411,7 +411,7 @@ tasks.named('nativeCompile') {
 
 dependencies {
     // jme3-jolt replaces jme3-jbullet, because it has a few classes more.
-    ['core', 'desktop', 'effects', 'jogg', 'jolt', 'ktx', 'lwjgl3', 'meshopt', 'networking', 'plugins',
+    ['core', 'desktop', 'effects', 'jogg', 'jolt', 'ktx', 'lwjgl3', 'meshopt', 'navigation', 'networking', 'plugins',
      'slang', 'terrain', 'ui'].each {
         guides project(":jme3-$it")
     }
@@ -424,6 +424,7 @@ dependencies {
     // implementation project(':jme3-lwjgl')
     implementation project(':jme3-lwjgl3')
     implementation project(':jme3-saferallocator')
+    implementation project(':jme3-navigation')
     implementation project(':jme3-networking')
     implementation project(':jme3-niftygui')
     implementation project(':jme3-plugins')

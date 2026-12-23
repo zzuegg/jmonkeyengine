@@ -50,6 +50,8 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
+import com.jme3.renderer.framegraph.technique.LampShadows;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -62,13 +64,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lights with a size: a screen, a round panel, a ball and a neon tube, with objects from
- * smooth to rough. The keys are shown on the screen.
+ * Lights with a size and their soft shadows: a screen, a round panel, a ball and a neon tube,
+ * with objects from smooth to rough. The keys are shown on the screen.
  */
 public class TestAreaLights extends SimpleApplication implements ActionListener {
 
     private final List<Node> lamps = new ArrayList<>();
+    private final LampShadows shadows = new LampShadows();
     private FrameGraph graph;
+    private boolean shadowed = true;
     private BitmapText text;
     private boolean moving = true;
     private float time;
@@ -81,6 +85,8 @@ public class TestAreaLights extends SimpleApplication implements ActionListener 
     public void simpleInitApp() {
         graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardPlusLighting());
+        graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        rootNode.setShadowMode(ShadowMode.CastAndReceive);
         graph.setTechnique(RenderSlots.BLOOM, new MipBloom());
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
         viewPort.setPipeline(graph);
@@ -110,7 +116,8 @@ public class TestAreaLights extends SimpleApplication implements ActionListener 
         guiNode.attachChild(text);
         inputManager.addMapping("lighting", new KeyTrigger(KeyInput.KEY_SPACE));
         inputManager.addMapping("move", new KeyTrigger(KeyInput.KEY_1));
-        inputManager.addListener(this, "lighting", "move");
+        inputManager.addMapping("shadows", new KeyTrigger(KeyInput.KEY_2));
+        inputManager.addListener(this, "lighting", "move", "shadows");
     }
 
     /** Adds a light, and a mesh that is as bright as the light. */
@@ -150,7 +157,8 @@ public class TestAreaLights extends SimpleApplication implements ActionListener 
             lamps.get(3).setLocalRotation(new Quaternion().fromAngles(0f, time * 0.3f, FastMath.sin(time) * 0.2f));
         }
         text.setText("space: " + graph.getTechnique(RenderSlots.LIGHTING)
-                + "\n1: lamps " + (moving ? "move" : "stand still"));
+                + "\n1: lamps " + (moving ? "move" : "stand still")
+                + "\n2: shadows " + (shadowed ? "on" : "off"));
     }
 
     @Override
@@ -160,6 +168,9 @@ public class TestAreaLights extends SimpleApplication implements ActionListener 
         }
         if (name.equals("move")) {
             moving = !moving;
+        } else if (name.equals("shadows")) {
+            shadowed = !shadowed;
+            shadows.setLightFilter(shadowed ? null : light -> false);
         } else if (graph.getTechnique(RenderSlots.LIGHTING) instanceof DeferredLighting) {
             graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting());
         } else {

@@ -16,12 +16,12 @@ tasks.withType(JavaCompile).configureEach {
 dependencies {
     implementation project(':jme3-core')
     implementation project(':jme3-effects')
+    implementation project(':jme3-plugins')
     implementation project(':jme3-terrain')
     implementation project(':jme3-ui')
     runtimeOnly project(':jme3-desktop')
     runtimeOnly project(':jme3-jogg')
     runtimeOnly project(':jme3-lwjgl3')
-    runtimeOnly project(':jme3-plugins')
     runtimeOnly project(':jme3-plugins-json')
     runtimeOnly project(':jme3-plugins-json-gson')
     // Materials with refraction need the Slang compiler.
