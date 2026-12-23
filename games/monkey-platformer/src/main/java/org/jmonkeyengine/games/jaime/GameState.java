@@ -166,7 +166,7 @@ public final class GameState extends BaseAppState {
     @Override
     public void update(float tpf) {
         var cam = app.getCamera();
-        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f, 1200);
+        cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f * camera.getScale(), 1200);
         if (paused) {
             return;
         }

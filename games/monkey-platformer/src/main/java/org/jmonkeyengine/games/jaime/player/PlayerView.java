@@ -64,6 +64,7 @@ public final class PlayerView {
     private float rotorSpeed;
     private float rotorAngle;
     private float size = 1;
+    private float wobble;
     private boolean flap;
     private boolean riding;
     private String playing = "";
@@ -191,7 +192,8 @@ public final class PlayerView {
             // small steps appear at once in the simulation; the eye should see them rise
             float jump = shown.y - (node.getLocalTranslation().y - smoothY);
             float slope = body.horizontalSpeed() * tpf * 1.2f;
-            if (Math.abs(jump) > slope + .02f && Math.abs(jump) < .4f) {
+            float tiny = body.isTiny() ? body.getSize() : 1;
+            if (Math.abs(jump) > slope + .02f * tiny && Math.abs(jump) < .4f * tiny) {
                 smoothY -= jump;
             }
         }
@@ -203,7 +205,7 @@ public final class PlayerView {
         yaw = wanted;
         node.setLocalRotation(new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y));
 
-        float speed = body.horizontalSpeed();
+        float speed = body.toOwnSpeed(body.horizontalSpeed());
         float rollTarget = 0;
         float pitchTarget = 0;
         if (body.getMove() == Move.GROUND && tpf > 0) {
@@ -288,7 +290,9 @@ public final class PlayerView {
     private void showProps(PlayerBody body, float tpf) {
         Move move = body.getMove();
         size += (body.getSize() - size) * (1 - (float) Math.exp(-14 * tpf));
-        lean.setLocalScale(size);
+        wobble = Math.max(0, wobble - 2.5f * tpf);
+        float puff = 1 + .22f * wobble * FastMath.sin(wobble * 16);
+        lean.setLocalScale(size / FastMath.sqrt(puff), size * puff, size / FastMath.sqrt(puff));
         cap.show(size < .95f);
         rotorSpeed += ((move == Move.COPTER ? 34 : 3) - rotorSpeed) * Math.min(1, 9 * tpf);
         rotorAngle = (rotorAngle + rotorSpeed * tpf) % FastMath.TWO_PI;
@@ -323,6 +327,11 @@ public final class PlayerView {
             rope.setLocalScale(1, 1, to.length());
             rope.setLocalRotation(new Quaternion().lookAt(to, Vector3f.UNIT_X));
         }
+    }
+
+    /** He tried to change his size, and could not. */
+    public void wobble() {
+        wobble = 1;
     }
 
     /** Beats the wings once. */
@@ -370,7 +379,7 @@ public final class PlayerView {
         switch (move) {
             case GROUND -> ground(body, speed, tpf);
             case CLIMB -> {
-                float v = body.getVelocity().y;
+                float v = body.toOwnSpeed(body.getVelocity().y);
                 if (Math.abs(v) < .1f) {
                     play("ClimbIdle", .15f);
                 } else {

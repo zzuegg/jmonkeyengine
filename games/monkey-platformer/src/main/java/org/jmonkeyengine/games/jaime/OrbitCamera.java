@@ -23,6 +23,7 @@ public final class OrbitCamera {
     private float shownDistance = 5f;
     private float far;                            // extra distance while flying
     private float small = 1;                      // comes closer when he is small
+    private float tiny = 1;                       // the same, but only for sizes at which the world grows around him
     private float handled = 9;                    // seconds since the player last turned it
     private final Vector3f focus = new Vector3f();
     private boolean placed;
@@ -74,7 +75,8 @@ public final class OrbitCamera {
         handled += tpf;
         boolean flying = body.getMove() == Move.WINGS;
         far += ((flying ? 1.3f + body.getVelocity().length() * .06f : 0) - far) * (1 - (float) Math.exp(-2 * tpf));
-        small += ((body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
+        small += ((body.isTiny() ? body.getSize() * 1.15f : body.getSize() < 1 ? .52f : 1) - small) * (1 - (float) Math.exp(-4 * tpf));
+        tiny += ((body.isTiny() ? body.getSize() * 1.15f : 1) - tiny) * (1 - (float) Math.exp(-4 * tpf));
         float distance = (this.distance + far) * small;
         if (!placed) {
             focus.set(target);
@@ -87,11 +89,12 @@ public final class OrbitCamera {
         focus.z += (target.z - focus.z) * k;
         float dy = target.y - focus.y;
         boolean settled = flying || body.isGrounded() || body.getMove() == Move.CLIMB || body.getMove() == Move.SWIM;
-        float slack = settled ? 0 : 1.1f;
-        float excess = dy > slack ? dy - slack : dy < -.4f ? dy + .4f : settled ? dy : 0;
-        focus.y += excess * (1 - (float) Math.exp((dy < -.4f || !settled ? -9 : -5) * tpf));
+        float slack = settled ? 0 : 1.1f * tiny;
+        float drop = -.4f * tiny;
+        float excess = dy > slack ? dy - slack : dy < drop ? dy - drop : settled ? dy : 0;
+        focus.y += excess * (1 - (float) Math.exp((dy < drop || !settled ? -9 : -5) * tpf));
 
-        float speed = body.horizontalSpeed();
+        float speed = body.toOwnSpeed(body.horizontalSpeed());
         if (follows && flying && handled > .8f) {
             float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
             yaw += diff * (1 - (float) Math.exp(-3 * tpf));
@@ -114,7 +117,7 @@ public final class OrbitCamera {
         float middle = Math.min(reach(world, 0, 0, cp, distance), Math.min(
                 reach(world, 0, 1, cp, distance), reach(world, 0, -1, cp, distance)));
         float free = Math.max(Math.min(left, right), Math.min(Math.max(left, right), middle));
-        free = Math.max(free, .9f);
+        free = Math.max(free, .9f * tiny);
         shownDistance = free < shownDistance ? free : shownDistance + (free - shownDistance) * (1 - (float) Math.exp(-4 * tpf));
         at.set(back).multLocal(shownDistance).addLocal(from);
         cam.setLocation(at);
@@ -123,9 +126,14 @@ public final class OrbitCamera {
 
     /** How far back the camera can go from a point beside the focus. */
     private float reach(CollisionWorld world, int side, int up, float cp, float distance) {
-        float across = side * CLEARANCE / Math.max(cp, .2f);
-        at.set(from).addLocal(back.z * across, up * CLEARANCE, -back.x * across);
-        return world.ray(at, back, distance + CLEARANCE, hit) ? hit.distance - CLEARANCE : distance;
+        float across = side * CLEARANCE * tiny / Math.max(cp, .2f);
+        at.set(from).addLocal(back.z * across, up * CLEARANCE * tiny, -back.x * across);
+        return world.ray(at, back, distance + CLEARANCE * tiny, hit) ? hit.distance - CLEARANCE * tiny : distance;
+    }
+
+    /** 1, or less while everything has to be seen from close by because he is tiny. */
+    public float getScale() {
+        return tiny;
     }
 
     public float getYaw() {

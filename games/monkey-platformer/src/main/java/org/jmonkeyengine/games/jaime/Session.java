@@ -464,7 +464,10 @@ public final class Session implements PlayerListener {
     @Override
     public void onPlayer(Event event, float strength) {
         Vector3f at = player.getPosition();
-        Vector3f foot = at.add(0, .1f, 0);
+        float scale = player.isTiny() ? player.getSize() : 1;
+        Vector3f foot = at.add(0, .1f * scale, 0);
+        // when he is tiny, everything is seen from close by
+        effects.setScale(event == Event.SHRINK || event == Event.GROW ? 1 : Math.min(1, scale * 1.6f));
         switch (event) {
             case JUMP -> sounds.play(Sounds.Id.JUMP, at);
             case BIG_JUMP -> {
@@ -473,7 +476,7 @@ public final class Session implements PlayerListener {
             }
             case WALL_JUMP -> {
                 sounds.play(Sounds.Id.JUMP, at, 1, .1f);
-                effects.dust(at.add(0, .5f, 0), 6, 1, DUST);
+                effects.dust(at.add(0, .5f * scale, 0), 6, 1, DUST);
             }
             case LAND -> {
                 sounds.play(Sounds.Id.LAND, at, .4f + .6f * strength, .08f);
@@ -504,22 +507,27 @@ public final class Session implements PlayerListener {
             case GRAB_VINE -> sounds.play(Sounds.Id.VINE, at);
             case HURT -> {
                 sounds.play(Sounds.Id.HURT, at);
-                effects.sparks(at.add(0, .7f, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
+                effects.sparks(at.add(0, .7f * scale, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
             }
             case WINGS_OPEN -> {
                 sounds.play(Sounds.Id.CHECKPOINT, at, .6f, .05f);
-                effects.sparks(at.add(0, .7f, 0), 16, 3, FIREFLIES);
+                effects.sparks(at.add(0, .7f * scale, 0), 16, 3, FIREFLIES);
             }
             case FLAP -> {
                 view.flap();
                 sounds.play(Sounds.Id.SPIN, at, .8f, .1f);
-                effects.sparks(at.add(0, .6f, 0), 6, 1.5f, FIREFLIES);
+                effects.sparks(at.add(0, .6f * scale, 0), 6, 1.5f, FIREFLIES);
             }
-            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
+            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f * scale, 0), 12, 3, FIREFLIES);
             case HOOK -> sounds.play(Sounds.Id.VINE, at, 1, .1f);
             case SHRINK, GROW -> {
                 sounds.pitch(Sounds.Id.JUMP, at, event == Event.SHRINK ? 1.7f : .75f);
-                effects.sparks(at.add(0, .5f, 0), 14, 3, FIREFLIES);
+                effects.sparks(at.add(0, .5f * scale, 0), 14, 3, FIREFLIES);
+            }
+            case CANT_SHRINK, CANT_GROW -> {
+                sounds.pitch(Sounds.Id.BONK, at, event == Event.CANT_GROW ? .8f : 1.4f);
+                effects.ring(at.add(0, .3f * player.getSize(), 0), 1.1f, new ColorRGBA(1, .35f, .25f, .9f));
+                view.wobble();
             }
             case INFLATE -> sounds.pitch(Sounds.Id.JUMP, at, .55f);
             case JET -> {
