@@ -60,6 +60,9 @@ final class Sparring {
             } else {
                 go(session, in, near.getPosition().x, near.getPosition().z);
                 in.interact = near.isInReach(body) && every(10);
+                if (p.y > near.getPosition().y + .3f && near.getPosition().subtract(p).setY(0).length() < .6f) {
+                    go(session, in, 0, 0);                     // he stands on it
+                }
             }
             hopOverShells(session, in, p);
         } else if (act == BigPinch.Act.STUCK) {

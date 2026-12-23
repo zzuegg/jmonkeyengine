@@ -47,12 +47,12 @@ final class PinchView {
             case WAIT -> puppet.play("Idle", .3f);
             case STAND -> {
                 if (pinch.getSwing() >= 0) {
-                    puppet.play("Slam", .1f);
-                } else {
-                    walk(speed, "Guard");
+                    puppet.play("TallSlam", .1f);
+                } else if (at > .5f || puppet.isFinished()) {
+                    puppet.play("Tall", .2f);
                 }
             }
-            case STEP, BOWL, SPIN_UP, CROUCH, HOP -> walk(speed, "Guard");
+            case STEP, BOWL, SPIN_UP -> walk(speed, "Guard");
             case AIM -> {
                 if (at > BigPinch.AIM_TIME + BigPinch.SLAM_TIME - SLAM_HITS) {
                     puppet.play("Slam", .15f);
@@ -61,6 +61,8 @@ final class PinchView {
                 }
             }
             case SLAM -> puppet.play("Slam", .1f);
+            case CROUCH -> puppet.play("Tall", .1f);
+            case HOP -> puppet.play("Hop", .05f);
             case STUCK -> {
                 if (puppet.isFinished() || at > .7f) {
                     puppet.play("Stuck", .1f);
@@ -88,8 +90,6 @@ final class PinchView {
         model.setLocalRotation(new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y));
         float down = act == BigPinch.Act.CROUCH ? .8f + .03f * FastMath.sin(at * 40) : 1;
         model.setLocalScale(1, down, 1);
-        boolean high = act == BigPinch.Act.STAND || act == BigPinch.Act.CROUCH || act == BigPinch.Act.HOP;
-        model.setLocalTranslation(0, high ? BigPinch.BELLY * down : 0, 0);
     }
 
     private void walk(float speed, String otherwise) {

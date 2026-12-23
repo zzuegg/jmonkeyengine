@@ -44,7 +44,7 @@ public final class BigPinch extends Entity {
     static final float BELLY = .78f;
     static final float AIM_TIME = 1;
     static final float SLAM_TIME = .3f;
-    static final float SLAM_REACH = 2.7f;
+    static final float SLAM_REACH = 2.8f;
     /** The claw hits the ground to the right of where he looks. */
     private static final float SLAM_ANGLE = .40f;
     private static final float SLAM_WIDE = 1.7f;

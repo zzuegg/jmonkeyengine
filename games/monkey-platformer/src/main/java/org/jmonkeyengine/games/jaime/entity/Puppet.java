@@ -19,7 +19,8 @@ import org.jmonkeyengine.games.shared.monkey.Fur;
 public final class Puppet {
 
     private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing",
-            "Dizzy", "Push", "Tumble", "Flee");
+            "Dizzy", "Push", "Tumble", "Flee", "Drift", "Spread",
+            "Guard", "Stuck", "Spin", "Tall");
 
     private final Spatial model;
     private final Cast.Member member;
