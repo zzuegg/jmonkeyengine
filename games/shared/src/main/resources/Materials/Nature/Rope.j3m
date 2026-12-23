@@ -1,0 +1,6 @@
+Material Rope : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.38 0.23 0.09 1.0
+        Roughness : 0.95
+    }
+}

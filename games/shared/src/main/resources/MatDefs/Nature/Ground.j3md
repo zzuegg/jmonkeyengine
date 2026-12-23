@@ -1,0 +1,69 @@
+MaterialDef Ground {
+
+    // Terrain of any shape. Vertex color weights: r grass, g sand, b dirt, a baked ambient occlusion.
+    // Rock appears on steep slopes and wherever the other weights are low.
+    MaterialParameters {
+        Texture2D GrassColor
+        Texture2D GrassSurface -LINEAR
+        Texture2D SandColor
+        Texture2D SandSurface -LINEAR
+        Texture2D DirtColor
+        Texture2D DirtSurface -LINEAR
+        Texture2D RockColor
+        Texture2D RockSurface -LINEAR
+        // Texture repeats per metre for grass, sand, dirt, rock
+        Vector4 Tiling : 0.4 0.28 0.4 0.17
+        // Sand below this height is wet
+        Float WetHeight : 0.45
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Ground.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Nature/Ground.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            NormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+    }
+}

@@ -1,0 +1,250 @@
+package org.jmonkeyengine.games.shared.world;
+
+import com.jme3.app.Application;
+import com.jme3.app.SimpleApplication;
+import com.jme3.app.state.BaseAppState;
+import com.jme3.asset.AssetManager;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.environment.EnvironmentProbeControl;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.post.FilterPostProcessor;
+import com.jme3.post.filters.FXAAFilter;
+import com.jme3.post.filters.KHRToneMapFilter;
+import com.jme3.post.filters.SoftBloomFilter;
+import com.jme3.post.ssao.SSAOFilter;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.queue.RenderQueue;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.shape.Box;
+import com.jme3.texture.Image;
+import com.jme3.water.WaterFilter;
+import java.util.function.BiFunction;
+
+/**
+ * The look of a warm late morning by the sea: sun, sky, ambient light from the sky, shadows, sea and post effects.
+ *
+ * <p>Attach it to any application and everything under the root node is lit. All parts can be adjusted or switched off
+ * for slower machines through {@link Quality} and the getters.
+ */
+public class DaylightState extends BaseAppState {
+
+    /** How much work goes into the picture. */
+    public enum Quality {
+        /** Two shadow maps of 1024, no ambient occlusion. */
+        LOW,
+        /** Three shadow maps of 2048. */
+        MEDIUM,
+        /** Four shadow maps of 2048, finer sea reflections. */
+        HIGH
+    }
+
+    private static final int LIGHTS_PER_PASS = 6;
+    private static final float AMBIENT_BOOST = 1.25f;
+    private static final float SHADOW_REACH = 25f;
+
+    private final Quality quality;
+    private final Vector3f sunDirection = new Vector3f(-0.52f, -0.74f, -0.43f).normalizeLocal();
+    private final ColorRGBA sunColor = new ColorRGBA(4.7f, 4.15f, 3.35f, 1f);
+    private float seaHeight;
+    private boolean seaEnabled = true;
+
+    private DirectionalLight sun;
+    private Geometry sky;
+    private EnvironmentProbeControl probe;
+    private FilterPostProcessor post;
+    private SunShadowFilter shadows;
+    private SSAOFilter occlusion;
+    private WaterFilter sea;
+    private KHRToneMapFilter toneMap;
+    private int framesUntilSun = 2;
+    private int previousBatchSize = 1;
+    private BiFunction<Camera, Geometry, Boolean> previousCulling;
+
+    /** Creates the state with high quality. */
+    public DaylightState() {
+        this(Quality.HIGH);
+    }
+
+    /**
+     * Creates the state.
+     *
+     * @param quality how much work goes into the picture
+     */
+    public DaylightState(Quality quality) {
+        this.quality = quality;
+    }
+
+    /**
+     * Sets the height of the sea. Has to be called before the state is attached.
+     *
+     * @param height the world height of the calm sea
+     */
+    public void setSeaHeight(float height) {
+        this.seaHeight = height;
+    }
+
+    /**
+     * Turns the sea off for levels without one. Has to be called before the state is attached.
+     *
+     * @param enabled false to draw no sea
+     */
+    public void setSeaEnabled(boolean enabled) {
+        this.seaEnabled = enabled;
+    }
+
+    /**
+     * Returns the direction that sunlight travels.
+     *
+     * @return the live vector, to be set before the state is attached
+     */
+    public Vector3f getSunDirection() {
+        return sunDirection;
+    }
+
+    /**
+     * Returns the post processor, to add more filters.
+     *
+     * @return the processor, or null before initialization
+     */
+    public FilterPostProcessor getPostProcessor() {
+        return post;
+    }
+
+    /**
+     * Returns the sun shadows.
+     *
+     * @return the filter, or null before initialization
+     */
+    public SunShadowFilter getShadows() {
+        return shadows;
+    }
+
+    /**
+     * Returns the sea.
+     *
+     * @return the filter, or null without a sea
+     */
+    public WaterFilter getSea() {
+        return sea;
+    }
+
+    @Override
+    protected void initialize(Application app) {
+        AssetManager assets = app.getAssetManager();
+        sun = new DirectionalLight(sunDirection, sunColor);
+
+        Material skyMaterial = assets.loadMaterial("Materials/Nature/Sky.j3m");
+        skyMaterial.setVector3("SunDirection", sunDirection);
+        skyMaterial.setFloat("SunDisc", 0f);
+        skyMaterial.setFloat("Brightness", AMBIENT_BOOST);
+        sky = new Geometry("sky", new Box(1, 1, 1));
+        sky.setMaterial(skyMaterial);
+        sky.setQueueBucket(RenderQueue.Bucket.Sky);
+        sky.setCullHint(com.jme3.scene.Spatial.CullHint.Never);
+        sky.setShadowMode(ShadowMode.Off);
+        sky.setModelBound(new BoundingBox(Vector3f.ZERO, 1, 1, 1));
+
+        probe = new EnvironmentProbeControl(assets, 128);
+        probe.tag(sky);
+
+        int shadowSize = quality == Quality.LOW ? 1024 : 2048;
+        shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);
+        shadows.setLight(sun);
+        shadows.getRenderer().setLambda(0.72f);
+        shadows.getRenderer().setShadowZExtend(140f);
+        shadows.getRenderer().setShadowZFadeLength(25f);
+        shadows.getRenderer().setEdgesThickness(3);
+
+        post = new FilterPostProcessor(assets);
+        post.setFrameBufferFormat(Image.Format.RGBA16F); // alpha carries the share of ambient light
+        post.addFilter(shadows);
+        if (quality != Quality.LOW) {
+            occlusion = new SSAOFilter(1.1f, 2.0f, 0.35f, 0.12f);
+            post.addFilter(occlusion);
+        }
+        if (seaEnabled) {
+            sea = createSea();
+            post.addFilter(sea);
+        }
+        SoftBloomFilter bloom = new SoftBloomFilter();
+        bloom.setGlowFactor(0.035f);
+        post.addFilter(bloom);
+        toneMap = new KHRToneMapFilter();
+        toneMap.setExposure(new Vector3f(0f, 0f, 0f));
+        post.addFilter(toneMap);
+        post.addFilter(new FXAAFilter());
+    }
+
+    private WaterFilter createSea() {
+        WaterFilter filter = new WaterFilter(((SimpleApplication) getApplication()).getRootNode(), sunDirection);
+        filter.setWaterHeight(seaHeight);
+        filter.setLightColor(new ColorRGBA(1f, 0.95f, 0.85f, 1f));
+        filter.setWaterColor(new ColorRGBA(0.01f, 0.23f, 0.27f, 1f));
+        filter.setDeepWaterColor(new ColorRGBA(0.003f, 0.045f, 0.12f, 1f));
+        filter.setColorExtinction(new Vector3f(5f, 11f, 16f));
+        filter.setWaterTransparency(0.22f);
+        filter.setMaxAmplitude(0.35f);
+        filter.setWaveScale(0.012f);
+        filter.setSpeed(0.55f);
+        filter.setFoamExistence(new Vector3f(0.25f, 0.9f, 0.6f));
+        filter.setFoamIntensity(0.32f);
+        filter.setShoreHardness(0.8f);
+        filter.setRefractionStrength(0.05f);
+        filter.setRefractionConstant(0.12f);
+        filter.setSunScale(1.6f);
+        filter.setShininess(0.25f);
+        filter.setCausticsIntensity(0.35f);
+        filter.setWindDirection(new Vector2f(0.7f, 0.4f));
+        filter.setUseHQShoreline(quality != Quality.LOW);
+        filter.setReflectionMapSize(quality == Quality.HIGH ? 1024 : 512);
+        return filter;
+    }
+
+    @Override
+    protected void cleanup(Application app) {
+        post = null;
+    }
+
+    @Override
+    protected void onEnable() {
+        Node root = ((SimpleApplication) getApplication()).getRootNode();
+        RenderManager renderManager = getApplication().getRenderManager();
+        previousBatchSize = renderManager.getSinglePassLightBatchSize();
+        renderManager.setSinglePassLightBatchSize(LIGHTS_PER_PASS);
+        previousCulling = InstancedGeometry.getInstanceCullingFunction();
+        InstancedGeometry.setInstanceCullingFunction(new ShadowAwareCulling(sunDirection, SHADOW_REACH));
+        root.addLight(sun);
+        root.attachChild(sky);
+        root.addControl(probe);
+        getApplication().getViewPort().addProcessor(post);
+    }
+
+    @Override
+    protected void onDisable() {
+        Node root = ((SimpleApplication) getApplication()).getRootNode();
+        getApplication().getRenderManager().setSinglePassLightBatchSize(previousBatchSize);
+        InstancedGeometry.setInstanceCullingFunction(previousCulling);
+        getApplication().getViewPort().removeProcessor(post);
+        root.removeControl(probe);
+        root.removeLight(probe);
+        sky.removeFromParent();
+        root.removeLight(sun);
+    }
+
+    @Override
+    public void update(float tpf) {
+        // The probe is baked in the first frame without the sun disc, because the sun is a light already.
+        if (framesUntilSun > 0 && --framesUntilSun == 0) {
+            sky.getMaterial().setFloat("SunDisc", 30f);
+            sky.getMaterial().setFloat("Brightness", 1f);
+        }
+    }
+}

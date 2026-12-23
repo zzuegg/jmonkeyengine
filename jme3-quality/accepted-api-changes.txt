@@ -1,0 +1,2 @@
+# API changes that were made on purpose, one class, method or field per line, with the reason.
+# Format: package.Class, package.Class#method(argument.Type) or package.Class#field

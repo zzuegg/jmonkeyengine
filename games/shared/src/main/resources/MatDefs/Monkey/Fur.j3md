@@ -1,5 +1,5 @@
 // Fur as shells: the skin is drawn once per layer, pushed out along its normals, and each layer keeps only the
-// hairs that are at least that long. See monkeys.Fur, which prepares a model for it.
+// hairs that are at least that long. See org.jmonkeyengine.games.shared.monkey.Fur, which prepares a model for it.
 MaterialDef Fur {
 
     MaterialParameters {

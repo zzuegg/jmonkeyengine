@@ -1,0 +1,272 @@
+package org.jmonkeyengine.games.jaime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Move;
+import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.jaime.world.Playground;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Plays the playground without graphics and checks that the moves reach what the level design relies on. */
+class PlayerBodyTest {
+
+    private static final float DT = 1 / 60f;
+    private Level level;
+    private PlayerBody body;
+    private final InputFrame in = new InputFrame();
+    private final Set<Move> seen = EnumSet.noneOf(Move.class);
+    private float highest;
+
+    @BeforeEach
+    void setUp() {
+        level = new Level(Playground.build(null));
+        body = new PlayerBody(level.getWorld(), level.getVines(), (e, s) -> { });
+        body.setSeaLevel(level.getSeaLevel());
+        at(0, 0, 0, 0);
+    }
+
+    private void at(float x, float y, float z, float yaw) {
+        body.place(new Vector3f(x, y, z), yaw);
+        run(20);
+        seen.clear();
+        highest = body.getPosition().y;
+    }
+
+    private void step() {
+        level.step(DT);
+        body.step(in, 0, DT);
+        in.jump = in.attack = in.crouch = in.interact = false;
+        seen.add(body.getMove());
+        highest = Math.max(highest, body.getPosition().y);
+        Vector3f p = body.getPosition();
+        assertTrue(Float.isFinite(p.x + p.y + p.z));
+    }
+
+    private void run(int steps) {
+        for (int i = 0; i < steps; i++) {
+            step();
+        }
+    }
+
+    private boolean runUntil(int limit, BooleanSupplier done) {
+        for (int i = 0; i < limit && !done.getAsBoolean(); i++) {
+            step();
+        }
+        return done.getAsBoolean();
+    }
+
+    private String state() {
+        return body.getMove() + " at " + body.getPosition() + " moving " + body.getVelocity() + " after " + seen;
+    }
+
+    private void press() {
+        in.jump = true;
+        in.jumpHeld = true;
+    }
+
+    private void stick(float x, float z) {
+        in.moveX = -x;                     // the camera looks along +Z, so its right is -X
+        in.moveY = z;
+    }
+
+    @Test
+    void standsStill() {
+        run(60);
+        assertTrue(body.isGrounded());
+        assertEquals(0, body.getPosition().y, 1e-3f);
+        assertEquals(0, body.horizontalSpeed(), 1e-3f);
+    }
+
+    @Test
+    void runsAtFullSpeedAndStops() {
+        at(-25, 0, 0, 0);
+        stick(1, 0);
+        run(60);
+        assertEquals(PlayerBody.RUN_SPEED, body.horizontalSpeed(), .05f);
+        assertTrue(body.getPosition().x > -19);
+        stick(0, 0);
+        run(30);
+        assertEquals(0, body.horizontalSpeed(), .01f);
+    }
+
+    @Test
+    void jumpHeights() {
+        press();
+        runUntil(120, () -> body.isGrounded() && seen.contains(Move.JUMP));
+        assertEquals(2.2f, highest, .12f);
+        at(0, 0, 0, 0);
+        in.jump = true;                    // a tap
+        in.jumpHeld = false;
+        runUntil(120, () -> body.isGrounded() && seen.contains(Move.JUMP));
+        assertTrue(highest < 1.2f, "tap jumped " + highest);
+        at(0, 0, 0, 0);
+        in.crouchHeld = true;
+        run(5);
+        press();
+        runUntil(120, () -> body.isGrounded() && seen.contains(Move.BACKFLIP));
+        assertEquals(4.2f, highest, .15f);
+    }
+
+    @Test
+    void tripleJumpNeedsThreeJumps() {
+        at(-25, 0, -30, 0);
+        stick(1, 0);
+        run(30);
+        for (Move m : new Move[] {Move.JUMP, Move.DOUBLE_JUMP, Move.TRIPLE_JUMP}) {
+            highest = 0;
+            press();
+            run(3);
+            assertEquals(m, body.getMove());
+            assertTrue(runUntil(120, body::isGrounded), this::state);
+        }
+        assertEquals(4.5f, highest, .15f);
+    }
+
+    @Test
+    void longJumpCoversNineMetres() {
+        at(-25, 0, -30, 0);
+        stick(1, 0);
+        run(40);
+        in.crouch = in.crouchHeld = true;
+        step();
+        press();
+        step();
+        assertEquals(Move.LONG_JUMP, body.getMove());
+        float from = body.getPosition().x;
+        assertTrue(runUntil(120, body::isGrounded), this::state);
+        assertEquals(9.3f, body.getPosition().x - from, .8f);
+    }
+
+    @Test
+    void walksUpStairsAndRamps() {
+        at(-10, 0, 5, 0);
+        stick(0, 1);
+        runUntil(120, () -> body.getPosition().z > 12);
+        assertEquals(1.1f, body.getPosition().y, .05f);
+        assertFalse(seen.contains(Move.FALL));
+        at(0, 0, 9, 0);
+        stick(0, 1);
+        assertTrue(runUntil(120, () -> body.getPosition().z > 18), this::state);
+        assertTrue(body.getPosition().y > 1.8f, "ramp height " + body.getPosition().y);
+        assertFalse(seen.contains(Move.FALL));
+    }
+
+    @Test
+    void cannotWalkUpASixtyDegreeSlope() {
+        at(6, 0, 12, 0);
+        stick(0, 1);
+        run(120);
+        assertTrue(body.getPosition().y < .5f, "height " + body.getPosition().y);
+    }
+
+    @Test
+    void neverPassesThroughWalls() {
+        for (int angle = 0; angle < 360; angle += 15) {
+            float x = FastMath.sin(angle * FastMath.DEG_TO_RAD);
+            float z = FastMath.cos(angle * FastMath.DEG_TO_RAD);
+            at(10 - x * 6, 0, 8 - z * 6, 0);
+            stick(x, z);
+            for (int i = 0; i < 90; i++) {
+                if (i % 30 == 10) {
+                    in.attack = true;
+                }
+                step();
+                Vector3f p = body.getPosition();
+                boolean inside = Math.abs(p.x - 10) < 1.95f && Math.abs(p.z - 8) < 1.95f && p.y < 1.9f;
+                assertFalse(inside, "inside the block at " + p + ", angle " + angle);
+                assertTrue(p.y > -.05f, "fell through the ground at " + p);
+            }
+        }
+    }
+
+    @Test
+    void wallJumpsUpBetweenTwoWalls() {
+        at(-14.25f, 0, -10, -FastMath.HALF_PI);
+        stick(-1, 0);
+        press();
+        int side = -1;
+        for (int jumps = 0; jumps < 6 && body.getPosition().y < 8; jumps++) {
+            assertTrue(runUntil(90, () -> body.getMove() == Move.WALL_SLIDE || body.getPosition().y > 8), "no slide after jump " + jumps);
+            if (body.getPosition().y > 8) {
+                break;
+            }
+            press();
+            step();
+            assertEquals(Move.WALL_JUMP, body.getMove());
+            side = -side;
+            stick(side, 0);
+            run(8);
+        }
+        assertTrue(highest > 6.5f, "reached " + highest);
+    }
+
+    @Test
+    void climbsTheVineAndJumpsToTheLedge() {
+        at(-4, 0, -9.5f, FastMath.PI);
+        stick(0, -1);
+        run(5);
+        press();
+        assertTrue(runUntil(90, () -> body.getMove() == Move.CLIMB), this::state);
+        // on the vine, up on the stick climbs
+        stick(0, 1);
+        run(130);
+        assertTrue(body.getPosition().y > 6, "climbed to " + body.getPosition().y);
+        stick(0, -1);
+        press();
+        step();
+        assertTrue(runUntil(120, body::isGrounded), this::state);
+        assertEquals(7, body.getPosition().y, .05f);
+    }
+
+    @Test
+    void ridesTheMovingPlatform() {
+        Vector3f p = level.getPlatforms().get(0).getPosition();
+        at(p.x, p.y + 1, p.z, 0);
+        assertTrue(runUntil(60, body::isGrounded), this::state);
+        for (int i = 0; i < 600; i++) {
+            step();
+            assertTrue(body.isGrounded(), "fell off in step " + i);
+            assertEquals(p.y + .2f, body.getPosition().y, .06f);
+            assertEquals(p.z, body.getPosition().z, .3f);
+        }
+    }
+
+    @Test
+    void swimsAndJumpsOut() {
+        at(45, 1, 0, 0);
+        assertTrue(runUntil(200, () -> body.getMove() == Move.SWIM), this::state);
+        run(120);
+        assertEquals(-2.72f, body.getPosition().y, .1f);
+        stick(-1, 0);
+        run(30);
+        press();
+        step();
+        assertEquals(Move.JUMP, body.getMove());
+    }
+
+    @Test
+    void poundsAndTakesDamage() {
+        press();
+        run(12);
+        in.crouch = in.crouchHeld = true;
+        assertTrue(runUntil(90, () -> body.getMove() == Move.POUND_LAND), this::state);
+        in.crouchHeld = false;
+        run(60);
+        assertTrue(body.hurt(new Vector3f(1, 0, 0)));
+        assertFalse(body.hurt(new Vector3f(1, 0, 0)), "protected for a moment");
+        assertEquals(PlayerBody.MAX_HEALTH - 1, body.getHealth());
+        run(120);
+        assertEquals(Move.GROUND, body.getMove());
+        assertTrue(body.getPosition().x < -1);
+    }
+}

@@ -1,0 +1,345 @@
+package org.jmonkeyengine.games.jaime;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import org.jmonkeyengine.games.jaime.entity.Checkpoint;
+import org.jmonkeyengine.games.jaime.entity.Crab;
+import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.Lantern;
+import org.jmonkeyengine.games.jaime.entity.Mango;
+import org.jmonkeyengine.games.jaime.entity.VineView;
+import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Move;
+import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.player.PlayerListener;
+import org.jmonkeyengine.games.jaime.player.PlayerView;
+import org.jmonkeyengine.games.jaime.world.CollisionWorld;
+import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.jaime.world.Vine;
+
+/**
+ * One visit to a level: Jaime, everything that lives there, and what was collected. The simulation runs in
+ * fixed steps and all chance comes from one seed, so the same input always plays the same way.
+ */
+public final class Session implements PlayerListener {
+
+    public static final float STEP = 1 / 60f;
+    private static final ColorRGBA DUST = new ColorRGBA(.86f, .80f, .68f, .55f);
+    private static final ColorRGBA FOAM = new ColorRGBA(.85f, .95f, 1, .8f);
+
+    /** What the screen should tell the player. */
+    public interface Messages {
+        void lantern(String title);
+
+        void hint(String text);
+    }
+
+    private final AssetManager assets;
+    private final Level level;
+    private final Node scene;
+    private final Effects effects;
+    private final Sounds sounds;
+    private final Messages messages;
+    private final PlayerBody player;
+    private final PlayerView view;
+    private final List<Entity> entities = new ArrayList<>();
+    private final List<Entity> arriving = new ArrayList<>();
+    private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
+    private final Random random = new Random(20261223);
+    private final InputFrame input = new InputFrame();
+    private final Set<String> lanterns = new LinkedHashSet<>();
+
+    private final Vector3f previous = new Vector3f();
+    private float previousFacing;
+    private float accumulator;
+    private float time;
+    private int mangoes;
+    private int mangoChain;
+    private float mangoChainTime;
+    private Checkpoint checkpoint;
+    private Lantern found;
+    private float cameraYaw;
+    private float pause;
+    private boolean cameraReset = true;
+
+    public Session(AssetManager assets, Level level, Sounds sounds, Messages messages) {
+        this.assets = assets;
+        this.level = level;
+        this.sounds = sounds;
+        this.messages = messages;
+        scene = level.getScene();
+        effects = new Effects(assets);
+        scene.attachChild(effects.getNode());
+        scene.attachChild(sounds.getNode());
+        player = new PlayerBody(level.getWorld(), level.getVines(), this);
+        player.setSeaLevel(level.getSeaLevel());
+        player.place(level.getSpawn(), level.getSpawnYaw());
+        previous.set(player.getPosition());
+        view = new PlayerView(assets);
+        view.setOnStep(this::footstep);
+        scene.attachChild(view.getNode());
+        for (Vine vine : level.getVines()) {
+            add(new VineView(this, vine));
+        }
+        int number = 0;
+        for (Level.Marker m : level.getMarkers()) {
+            switch (m.kind()) {
+                case "mango" -> add(new Mango(this, m.position()));
+                case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"), m.position()));
+                case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
+                case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
+                default -> {
+                }
+            }
+        }
+    }
+
+    private void add(Entity e) {
+        arriving.add(e);
+        scene.attachChild(e.getNode());
+    }
+
+    /** Runs as many steps as the time needs, and then shows the moment in between. */
+    public void update(float tpf, java.util.function.Consumer<InputFrame> source, float cameraYaw) {
+        accumulator = Math.min(accumulator + tpf, .1f);
+        while (accumulator >= STEP) {
+            accumulator -= STEP;
+            source.accept(input);
+            step(cameraYaw);
+        }
+        float alpha = accumulator / STEP;
+        for (Level.MovingPlatform p : level.getPlatforms()) {
+            p.show(alpha);
+        }
+        view.update(player, previous, previousFacing, alpha, tpf);
+        for (Entity e : entities) {
+            e.show(this, alpha, tpf);
+        }
+        effects.update(tpf);
+    }
+
+    private void step(float yaw) {
+        cameraYaw = yaw;
+        time += STEP;
+        mangoChainTime -= STEP;
+        entities.addAll(arriving);
+        arriving.clear();
+        previous.set(player.getPosition());
+        previousFacing = player.getFacing();
+        level.step(STEP);
+        player.step(input, cameraYaw, STEP);
+        for (Entity e : entities) {
+            if (!e.isRemoved()) {
+                e.step(this, STEP);
+            }
+        }
+        entities.removeIf(Entity::isRemoved);
+        if (pause > 0) {
+            pause -= STEP;
+            if (pause <= 0) {
+                resume();
+            }
+        } else if (player.getPosition().y < level.getKillHeight()) {
+            wakeUp(false);
+        }
+    }
+
+    private void resume() {
+        if (found != null) {
+            found.remove();
+            scene.removeLight(found.getLight());
+            found = null;
+            player.release();
+        } else {
+            wakeUp(true);
+        }
+    }
+
+    private void wakeUp(boolean rested) {
+        if (rested) {
+            player.restore();
+        }
+        if (checkpoint != null) {
+            player.place(checkpoint.getWakePlace(), checkpoint.getYaw());
+        } else {
+            player.place(level.getSpawn(), level.getSpawnYaw());
+        }
+        previous.set(player.getPosition());
+        cameraReset = true;
+    }
+
+    public void addMango(Vector3f at) {
+        mangoes++;
+        player.heal(mangoes % 10 == 0 ? 1 : 0);
+        mangoChain = mangoChainTime > 0 ? mangoChain + 1 : 0;
+        mangoChainTime = .8f;
+        sounds.pitch(Sounds.Id.MANGO, at, (float) Math.pow(2, Math.min(mangoChain, 12) / 12.0));
+        effects.sparks(at, 6, 2, Mango.glow());
+    }
+
+    public void dropMangoes(Vector3f at, int count) {
+        for (int i = 0; i < count; i++) {
+            float a = FastMath.TWO_PI * (i + random.nextFloat() * .5f) / count;
+            add(Mango.loose(this, at, new Vector3f(FastMath.sin(a) * 2.6f, 7, FastMath.cos(a) * 2.6f)));
+        }
+    }
+
+    public void collectLantern(Lantern lantern) {
+        found = lantern;
+        lanterns.add(lantern.getId());
+        pause = 3.2f;
+        player.celebrate(cameraYaw + FastMath.PI);
+        sounds.play(Sounds.Id.LANTERN, player.getPosition(), 1, 0);
+        effects.sparks(player.getPosition().add(0, 1.6f, 0), 40, 5, new ColorRGBA(1, .7f, .3f, 1));
+        messages.lantern(lantern.getTitle());
+    }
+
+    private void footstep() {
+        Sounds.Id[] all = {Sounds.Id.STEP, Sounds.Id.STEP_2, Sounds.Id.STEP_3};
+        float effort = Math.min(1, player.horizontalSpeed() / PlayerBody.RUN_SPEED);
+        sounds.play(all[random.nextInt(3)], player.getPosition(), .4f + .6f * effort, .08f);
+        if (effort > .8f) {
+            effects.dust(player.getPosition().add(0, .06f, 0), 1, .35f, DUST);
+        }
+    }
+
+    @Override
+    public void onPlayer(Event event, float strength) {
+        Vector3f at = player.getPosition();
+        Vector3f foot = at.add(0, .1f, 0);
+        switch (event) {
+            case JUMP -> sounds.play(Sounds.Id.JUMP, at);
+            case BIG_JUMP -> {
+                sounds.play(Sounds.Id.BIG_JUMP, at);
+                effects.dust(foot, 6, 1, DUST);
+            }
+            case WALL_JUMP -> {
+                sounds.play(Sounds.Id.JUMP, at, 1, .1f);
+                effects.dust(at.add(0, .5f, 0), 6, 1, DUST);
+            }
+            case LAND -> {
+                sounds.play(Sounds.Id.LAND, at, .4f + .6f * strength, .08f);
+                effects.dust(foot, 3 + (int) (5 * strength), .7f, DUST);
+            }
+            case HARD_LAND -> {
+                sounds.play(Sounds.Id.LAND, at, 1.4f, .05f);
+                effects.dust(foot, 12, 1.3f, DUST);
+            }
+            case SPIN -> sounds.play(Sounds.Id.SPIN, at);
+            case DIVE -> sounds.play(Sounds.Id.SPIN, at, .8f, .1f);
+            case POUND -> sounds.play(Sounds.Id.POUND, at);
+            case POUND_HIT -> {
+                sounds.play(Sounds.Id.POUND_HIT, at);
+                effects.dust(foot, 18, 1.8f, DUST);
+                effects.ring(at, 2.6f, new ColorRGBA(1, .95f, .8f, .7f));
+            }
+            case SKID -> {
+                sounds.play(Sounds.Id.SKID, at);
+                effects.dust(foot, 6, .6f, DUST);
+            }
+            case SPLASH -> {
+                sounds.play(Sounds.Id.SPLASH, at, .5f + .5f * strength, .06f);
+                Vector3f surface = new Vector3f(at.x, level.getSeaLevel() + .05f, at.z);
+                effects.dust(surface, 8 + (int) (14 * strength), 2.6f, FOAM);
+                effects.ring(surface, 1.8f, FOAM);
+            }
+            case GRAB_VINE -> sounds.play(Sounds.Id.VINE, at);
+            case HURT -> {
+                sounds.play(Sounds.Id.HURT, at);
+                effects.sparks(at.add(0, .7f, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
+            }
+            case SLEEP -> {
+                sounds.play(Sounds.Id.SLEEP, at);
+                pause = 3;
+            }
+        }
+    }
+
+    /** True once after Jaime was moved to another place, so that the camera follows without a swing. */
+    public boolean takeCameraReset() {
+        boolean r = cameraReset;
+        cameraReset = false;
+        return r;
+    }
+
+    public boolean isJumpHeld() {
+        return input.jumpHeld;
+    }
+
+    public float random() {
+        return random.nextFloat();
+    }
+
+    public float getTime() {
+        return time;
+    }
+
+    /** Scratch space for collision queries. */
+    public CollisionWorld.Hit getHit() {
+        return hit;
+    }
+
+    public AssetManager getAssets() {
+        return assets;
+    }
+
+    public Level getLevel() {
+        return level;
+    }
+
+    public Node getScene() {
+        return scene;
+    }
+
+    public Effects getEffects() {
+        return effects;
+    }
+
+    public Sounds getSounds() {
+        return sounds;
+    }
+
+    public PlayerBody getPlayer() {
+        return player;
+    }
+
+    public PlayerView getView() {
+        return view;
+    }
+
+    public Checkpoint getCheckpoint() {
+        return checkpoint;
+    }
+
+    public void setCheckpoint(Checkpoint checkpoint) {
+        this.checkpoint = checkpoint;
+    }
+
+    public int getMangoes() {
+        return mangoes;
+    }
+
+    public int getLanternCount() {
+        return lanterns.size();
+    }
+
+    public Set<String> getLanterns() {
+        return lanterns;
+    }
+
+    public boolean isCelebrating() {
+        return player.getMove() == Move.CELEBRATE;
+    }
+
+    public List<Entity> getEntities() {
+        return entities;
+    }
+}
