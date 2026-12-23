@@ -1463,10 +1463,16 @@ public class GltfLoader implements AssetLoader {
             if (spatials.isEmpty()) {
                 continue;
             }
-            Spatial spatial = skinData.parent;
-
-            if (spatials.size() >= 1) {
-                spatial = findCommonAncestor(spatials);
+            // Nodes that are attached to a joint are not part of the scene yet. They will be below this skin.
+            List<Spatial> attached = new ArrayList<>();
+            for (Spatial candidate : spatials) {
+                if (candidate == rootNode || candidate.hasAncestor(rootNode)) {
+                    attached.add(candidate);
+                }
+            }
+            Spatial spatial = attached.isEmpty() ? null : findCommonAncestor(attached);
+            if (spatial == null) {
+                spatial = rootNode;
             }
             // if (spatial != skinData.parent) {
             // skinData.rootBoneTransformOffset = spatial.getWorldTransform().invert();

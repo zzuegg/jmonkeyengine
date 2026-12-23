@@ -31,6 +31,8 @@
  */
 package com.jme3.scene.plugins.gltf;
 
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.Light;
 import com.jme3.math.ColorRGBA;
@@ -84,6 +86,31 @@ public class GltfSceneTest {
     public void loadsEmptyScene() {
         Spatial scene = load("\"scene\":0,\"scenes\":[{\"name\":\"empty\"}]");
         Assertions.assertEquals(0, scene.getVertexCount());
+    }
+
+    /**
+     * An animation can move the joints of a skin together with a node below one of them.
+     */
+    @Test
+    public void animatesNodeBelowJoint() {
+        String channel = "{\"sampler\":0,\"target\":{\"path\":\"translation\",\"node\":";
+        Node scene = (Node) load("\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"skin\":0,\"mesh\":0},"
+                + "{\"name\":\"joint\",\"children\":[2]},{\"children\":[3]},"
+                + "{\"name\":\"attached\"}],"
+                + "\"skins\":[{\"joints\":[1]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+                + "\"animations\":[{\"name\":\"move\",\"channels\":[" + channel + "1}}," + channel + "3}}],"
+                + "\"samplers\":[{\"input\":1,\"output\":0}]}],"
+                + "\"accessors\":[{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+                + "{\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"}]");
+        AnimComposer[] composer = new AnimComposer[1];
+        scene.depthFirstTraversal(spatial -> {
+            if (spatial.getControl(AnimComposer.class) != null) {
+                composer[0] = spatial.getControl(AnimComposer.class);
+            }
+        });
+        Assertions.assertEquals(2, composer[0].getAnimClip("move").getTracks().length);
+        Assertions.assertNotNull(composer[0].getSpatial().getControl(SkinningControl.class));
+        Assertions.assertNotNull(scene.getChild("attached"));
     }
 
     private static String lightScene(String color) {
