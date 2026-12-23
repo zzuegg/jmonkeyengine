@@ -21,7 +21,7 @@ uniform int g_LightCount;
 uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
 
-// Further passes with more lights are added to these.
+// Further passes with more lights are multiplied with alpha and added to these.
 layout(location = 0) out vec4 outLight;
 // The light of a white surface with the bumps of the decals, and without them
 layout(location = 1) out vec4 outBumps;
@@ -65,13 +65,13 @@ void main() {
     wNormal = surface.normal;
     vec3 normal = normalize(surface.normal * (1.0 - decalNormal.a) + decalNormal.rgb);
 
-    outLight = vec4(0.0);
+    outLight = vec4(0.0, 0.0, 0.0, 1.0);
     if (decalColor.a > 0.0) {
         // Where the decals say nothing about it, the surface is assumed to be rather rough.
         float roughness = 0.8 * (1.0 - decalMaterial.a) + decalMaterial.r;
         outLight.rgb = light(decalColor.rgb / decalColor.a, normal, roughness, decalMaterial.g) * decalColor.a;
     }
-    outBumps = vec4(0.0);
+    outBumps = vec4(0.0, 0.0, 0.0, 1.0);
     if (decalNormal.a > 0.0 && decalColor.a < 1.0) {
         vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
         outBumps.r = dot(light(vec3(1.0), normal, 1.0, 0.0), luminance);

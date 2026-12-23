@@ -36,6 +36,7 @@ import com.jme3.bounding.BoundingBox;
 import com.jme3.light.LightList;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
@@ -159,6 +160,7 @@ final class DecalRenderer {
     }
 
     private final Material lightingMaterial;
+    private final RenderState maskState = new RenderState();
     private final LightList lights = new LightList(new Geometry("Decal lights"));
     private final List<Batch> batches = new ArrayList<>();
     private int batchCount;
@@ -181,6 +183,9 @@ final class DecalRenderer {
 
     DecalRenderer(AssetManager assetManager) {
         lightingMaterial = new Material(assetManager, "Common/MatDefs/Decal/DecalLighting.j3md");
+        maskState.setDepthWrite(false);
+        // The depth was drawn with another shader, which can round it in another way.
+        maskState.setPolyOffset(-1f, -1f);
     }
 
     static boolean isSupported(Renderer renderer) {
@@ -214,7 +219,7 @@ final class DecalRenderer {
         normals.setValue(surfaceNormals);
         flags.setValue(surfaceMaterial);
         mask.setValue(exclusionMask);
-        withoutSceneFilter(renderManager, () -> {
+        withoutSceneState(renderManager, () -> {
             for (int i = 0; i < batchCount; i++) {
                 Geometry geometry = batches.get(i).geometry;
                 geometry.updateGeometricState();
@@ -308,21 +313,23 @@ final class DecalRenderer {
 
     /**
      * Draws the excluded layers of the objects that have some, on top of the depth of the
-     * scene. Only needed without a G-buffer.
+     * scene. Only needed without a G-buffer. Objects that the scene leaves out are left out here
+     * too.
      */
     void drawMask(RenderManager renderManager, DecalQueue queue) {
         if (queue.getExcluded().isEmpty()) {
             return;
         }
-        String technique = renderManager.getForcedTechnique();
-        withoutSceneFilter(renderManager, () -> {
+        Predicate<Geometry> sceneFilter = renderManager.getRenderFilter();
+        withoutSceneState(renderManager, () -> {
+            renderManager.setRenderFilter(sceneFilter);
             renderManager.setForcedTechnique(DecalLayers.TECHNIQUE);
-            try {
-                for (Geometry geometry : queue.getExcluded()) {
-                    renderManager.renderGeometry(geometry);
-                }
-            } finally {
-                renderManager.setForcedTechnique(technique);
+            renderManager.setForcedRenderState(maskState);
+            for (Geometry geometry : queue.getExcluded()) {
+                RenderState state = geometry.getMaterial().getAdditionalRenderState();
+                maskState.setFaceCullMode(state.getFaceCullMode());
+                maskState.setWireframe(state.isWireframe());
+                renderManager.renderGeometry(geometry);
             }
         });
     }
@@ -349,14 +356,23 @@ final class DecalRenderer {
         return lights;
     }
 
-    /** The render filter is meant for the objects of the scene. */
-    static void withoutSceneFilter(RenderManager renderManager, Runnable action) {
+    /** Draws something without the filter and the forced states, which are meant for the scene. */
+    static void withoutSceneState(RenderManager renderManager, Runnable action) {
         Predicate<Geometry> filter = renderManager.getRenderFilter();
+        String technique = renderManager.getForcedTechnique();
+        Material material = renderManager.getForcedMaterial();
+        RenderState state = renderManager.getForcedRenderState();
         renderManager.setRenderFilter(null);
+        renderManager.setForcedTechnique(null);
+        renderManager.setForcedMaterial(null);
+        renderManager.setForcedRenderState(null);
         try {
             action.run();
         } finally {
             renderManager.setRenderFilter(filter);
+            renderManager.setForcedTechnique(technique);
+            renderManager.setForcedMaterial(material);
+            renderManager.setForcedRenderState(state);
         }
     }
 

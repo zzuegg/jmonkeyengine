@@ -63,8 +63,9 @@ import java.util.WeakHashMap;
  * shadows as everything else. Opaque objects that do not fit into the G-buffer, see
  * {@link com.jme3.renderer.framegraph.GBufferObjects}, then have no decals.
  *
- * <p>Without such a technique, decals are lit on their own and drawn over the lit scene, with
- * the limits that {@link DecalFilter} describes.</p>
+ * <p>Without such a technique, or if the technique in the lighting slot does not use the
+ * G-buffer, decals are lit on their own and drawn over the lit scene, with the limits that
+ * {@link DecalFilter} describes.</p>
  */
 public class DecalTechnique extends RenderTechnique {
 
@@ -79,7 +80,8 @@ public class DecalTechnique extends RenderTechnique {
         private DecalRenderer renderer;
         private Material surfaces;
         private Material blend;
-        private boolean drawn;
+        /** The G-buffer with decals, or null if there is none. */
+        private FrameTexture surfaceColor;
     }
 
     /** What decals are blended into. */
@@ -145,8 +147,8 @@ public class DecalTechnique extends RenderTechnique {
     protected void build(FrameGraphBuilder builder) {
         View view = getView(builder.getViewPort());
         FrameTexture gBufferColor = builder.find(FrameKeys.GBUFFER_COLOR);
-        view.drawn = gBufferColor != null;
-        if (!view.drawn) {
+        view.surfaceColor = null;
+        if (gBufferColor == null) {
             return;
         }
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
@@ -165,6 +167,8 @@ public class DecalTechnique extends RenderTechnique {
                 .texture("GBufferColor", gBufferColor)
                 .texture("Normals", normals)
                 .texture("GBufferMaterial", material);
+        // If nothing reads it, the graph skips the passes above, and buildForward() adds others.
+        view.surfaceColor = newColor;
         builder.publish(FrameKeys.GBUFFER_COLOR, newColor);
         builder.publish(FrameKeys.NORMALS, newNormals);
         builder.publish(FrameKeys.GBUFFER_MATERIAL, newMaterial);
@@ -173,7 +177,7 @@ public class DecalTechnique extends RenderTechnique {
     /** Runs after lighting, for scenes that were lit without a G-buffer. */
     private void buildForward(FrameGraphBuilder builder) {
         View view = getView(builder.getViewPort());
-        if (view.drawn) {
+        if (view.surfaceColor != null && builder.isRead(view.surfaceColor)) {
             return;
         }
         FrameTexture scene = builder.get(FrameKeys.SCENE_COLOR);

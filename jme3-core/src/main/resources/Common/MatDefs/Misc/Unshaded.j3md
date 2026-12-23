@@ -184,7 +184,7 @@ MaterialDef Unshaded {
     // Draws which layers of decals the object does not receive.
     Technique DecalMask {
 
-        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.vert
         FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.frag
 
         WorldParameters {
@@ -199,19 +199,16 @@ MaterialDef Unshaded {
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             COLOR_MAP : ColorMap
             DISCARD_ALPHA : AlphaDiscardThreshold
+            VERTEX_COLOR : VertexColor
+            HAS_COLOR : Color
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             NUM_MORPH_TARGETS : NumberOfMorphTargets
             NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers
-        }
-
-        ForcedRenderState {
-            FaceCull Off
-            DepthTest On
-            DepthWrite Off
-            PolyOffset -1 -1
         }
     }
 

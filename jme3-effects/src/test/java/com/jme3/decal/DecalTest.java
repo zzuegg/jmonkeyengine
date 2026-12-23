@@ -37,14 +37,19 @@ import com.jme3.asset.AssetLocator;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bounding.BoundingBox;
+import com.jme3.bounding.BoundingSphere;
+import com.jme3.collision.CollisionResults;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightList;
+import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.material.plugins.J3MLoader;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Ray;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
@@ -53,14 +58,22 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.SceneGraphVisitorAdapter;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.NullRenderer;
+import com.jme3.util.TangentBinormalGenerator;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -169,7 +182,7 @@ class DecalTest {
         assertEquals(0.3f, copy.getMaterial().<Float>getParamValue("Roughness").floatValue());
         // Otherwise they could not be drawn together.
         assertSame(copy.getMaterial(), ((Decal) loaded.getChild(1)).getMaterial());
-        assertEquals(copy.materialId, ((Decal) loaded.getChild(1)).materialId);
+        assertSame(copy.materialOrder, ((Decal) loaded.getChild(1)).materialOrder);
     }
 
     @Test
@@ -184,7 +197,97 @@ class DecalTest {
         assertSame(material, shared.getMaterial());
         assertNotSame(material, full.getMaterial());
         assertTrue(shared.sequence > decal.sequence);
-        assertTrue(full.materialId != decal.materialId);
+        assertNotSame(full.materialOrder, decal.materialOrder);
+    }
+
+    /** The names of the decals from the lowest to the highest, for a scene in place of the current one. */
+    private List<String> drawOrder(Node scene) {
+        root.detachAllChildren();
+        root.attachChild(scene);
+        return collect().getDecals().stream().map(Decal::getName).collect(Collectors.toList());
+    }
+
+    @Test
+    void copiesOverlapInTheSameOrder() {
+        Material second = new Material(assetManager, Decal.MATERIAL);
+        Node scene = new Node("Scene");
+        // Attached in another order than created, with both materials in both halves
+        int[] order = {4, 1, 5, 0, 3, 2};
+        Decal[] decals = new Decal[order.length];
+        for (int i = 0; i < decals.length; i++) {
+            decals[i] = new Decal("Decal " + i, i % 2 == 0 ? material : second, 1f, 1f, 1f);
+        }
+        for (int i : order) {
+            scene.attachChild(decals[i]);
+        }
+        List<String> expected = List.of("Decal 0", "Decal 2", "Decal 4", "Decal 1", "Decal 3", "Decal 5");
+        assertEquals(expected, drawOrder(scene));
+        assertEquals(expected, drawOrder((Node) scene.clone(true)));
+        assertEquals(expected, drawOrder((Node) scene.clone(false)));
+        Node loaded = BinaryExporter.saveAndLoad(assetManager, scene);
+        assertEquals(expected, drawOrder(loaded));
+        // The asset manager hands out clones of what it has loaded.
+        assertEquals(expected, drawOrder((Node) loaded.clone()));
+        Node again = BinaryExporter.saveAndLoad(assetManager, loaded);
+        assertEquals(expected, drawOrder(again));
+
+        // Something new is on top.
+        again.attachChildAt(new Decal("New", ((Decal) again.getChild("Decal 1")).getMaterial(), 1f, 1f, 1f), 0);
+        assertEquals("New", drawOrder(again).get(6));
+        again.attachChildAt(again.getChild("Decal 1").clone(false), 0);
+        again.getChild(0).setName("Copy");
+        assertEquals("Copy", drawOrder(again).get(7));
+    }
+
+    @Test
+    void toolsForScenesAcceptDecals() {
+        Decal decal = attach(decal(material), 0f, 0f, 0f);
+        Geometry box = geometry();
+        root.attachChild(box);
+        List<Spatial> visited = new ArrayList<>();
+        SceneGraphVisitorAdapter visitor = new SceneGraphVisitorAdapter() {
+            @Override
+            public void visit(Geometry geom) {
+                visited.add(geom);
+            }
+
+            @Override
+            public void visit(Node node) {
+                visited.add(node);
+            }
+        };
+        root.depthFirstTraversal(visitor);
+        root.breadthFirstTraversal(visitor);
+        assertEquals(2, visited.stream().filter(spatial -> spatial == decal).count());
+        assertEquals(6, visited.size());
+
+        TangentBinormalGenerator.generate(root);
+        assertNotNull(box.getMesh().getBuffer(VertexBuffer.Type.Tangent));
+        root.setModelBound(new BoundingSphere());
+        root.updateModelBound();
+        root.updateGeometricState();
+        assertClose(new Vector3f(0.5f, 0.5f, 0.5f), ((BoundingBox) decal.getWorldBound()).getExtent(null));
+        assertEquals(box.getTriangleCount(), root.getTriangleCount());
+        assertEquals(0, decal.collideWith(new Ray(new Vector3f(0f, 0f, 5f), new Vector3f(0f, 0f, -1f)),
+                new CollisionResults()));
+    }
+
+    @Test
+    void attachedObjectsBelongToTheDecal() {
+        Decal decal = attach(decal(material), 5f, 0f, 0f);
+        Geometry box = geometry();
+        box.setLocalTranslation(2f, 0f, 0f);
+        decal.attachChild(box);
+        root.updateGeometricState();
+        BoundingBox bound = (BoundingBox) decal.getWorldBound();
+        assertClose(new Vector3f(8f, 1f, 1f), bound.getMax(null));
+        assertClose(new Vector3f(4.5f, -1f, -1f), bound.getMin(null));
+        Material other = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        decal.setMaterial(other);
+        assertSame(other, box.getMaterial());
+        assertSame(material, decal.getMaterial());
+        Decal loaded = (Decal) BinaryExporter.saveAndLoad(assetManager, root).getChild(0);
+        assertEquals(1, loaded.getQuantity());
     }
 
     @Test
@@ -334,6 +437,77 @@ class DecalTest {
         LightList lights = new LightList(root);
         collect().getLights(lights);
         assertEquals(2, lights.size());
+    }
+
+    private static LightProbe probe(float x, float radius) {
+        LightProbe probe = new LightProbe();
+        probe.setPosition(new Vector3f(x, 0f, 0f));
+        probe.getArea().setRadius(radius);
+        probe.setReady(true);
+        return probe;
+    }
+
+    @Test
+    void usesTheLightProbesOfTheDecals() {
+        attach(decal(material), 0f, 0f, 0f);
+        attach(decal(material), 2f, 0f, 0f);
+        LightProbe far = probe(100f, 5f);
+        LightProbe both = probe(1f, 5f);
+        LightProbe one = probe(4f, 2f);
+        LightProbe other = probe(-1f, 1f);
+        LightProbe notReady = probe(0f, 5f);
+        notReady.setReady(false);
+        root.addLight(notReady);
+        root.addLight(far);
+        root.addLight(one);
+        root.addLight(other);
+        root.addLight(both);
+        LightList lights = new LightList(root);
+        collect().getLights(lights);
+        assertEquals(3, lights.size());
+        assertSame(both, lights.get(0));
+        assertSame(one, lights.get(1));
+        assertSame(other, lights.get(2));
+    }
+
+    @Test
+    void forcedStatesOfTheSceneAreRestored() {
+        Predicate<Geometry> filter = geometry -> false;
+        RenderState state = new RenderState();
+        renderManager.setRenderFilter(filter);
+        renderManager.setForcedMaterial(material);
+        renderManager.setForcedTechnique("Glow");
+        renderManager.setForcedRenderState(state);
+        assertThrows(IllegalStateException.class, () -> DecalRenderer.withoutSceneState(renderManager, () -> {
+            assertNull(renderManager.getRenderFilter());
+            assertNull(renderManager.getForcedMaterial());
+            assertNull(renderManager.getForcedTechnique());
+            assertNull(renderManager.getForcedRenderState());
+            throw new IllegalStateException();
+        }));
+        assertSame(filter, renderManager.getRenderFilter());
+        assertSame(material, renderManager.getForcedMaterial());
+        assertEquals("Glow", renderManager.getForcedTechnique());
+        assertSame(state, renderManager.getForcedRenderState());
+    }
+
+    @Test
+    void maskLeavesOutWhatTheSceneLeavesOut() {
+        attach(decal(material), 0f, 0f, 0f);
+        Geometry shown = geometry();
+        Geometry hidden = geometry();
+        root.attachChild(shown);
+        root.attachChild(hidden);
+        DecalLayers.receiveNone(root);
+        DecalQueue queue = collect();
+        assertEquals(2, queue.getExcluded().size());
+        List<Geometry> tested = new ArrayList<>();
+        renderManager.setRenderFilter(geometry -> {
+            tested.add(geometry);
+            return false;
+        });
+        new DecalRenderer(assetManager).drawMask(renderManager, queue);
+        assertEquals(2, tested.size());
     }
 
     @Test

@@ -110,10 +110,12 @@ void main() {
         color *= picture.rgb;
         alpha *= picture.a;
     #endif
+    // Colors above 1 can glow, but more than full coverage would turn the surface negative.
+    alpha = clamp(alpha, 0.0, 1.0);
     if (alpha <= 0.0) {
         discard;
     }
-    outColor = vec4(color, 1.0) * (alpha * m_ColorOpacity);
+    outColor = vec4(color, 1.0) * (alpha * clamp(m_ColorOpacity, 0.0, 1.0));
 
     outNormal = vec4(0.0);
     #if defined(NORMAL_MAP) || (defined(SURFACE_BUMPS) && defined(SURFACE_NORMALS))
