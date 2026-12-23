@@ -45,6 +45,10 @@ public class StbImageLoader implements AssetLoader {
      * @throws IOException if the image data cannot be decoded or the format is unsupported
      */
     public Image load(byte[] data, boolean flipY) throws IOException {
+        Png16Decoder png = Png16Decoder.open(data);
+        if (png != null) {
+            return loadPng16(png, flipY);
+        }
         ByteBuffer buffer = ByteBuffer.wrap(data);
         stbImage.setConvertIphonePngToRgb(true);
         stbImage.setUnpremultiplyOnLoad(true);
@@ -120,6 +124,17 @@ public class StbImageLoader implements AssetLoader {
                 default: throw new IOException("Unsupported number of channels: " + channels);
             }
         }
+    }
+
+    private static Image loadPng16(Png16Decoder png, boolean flipY) throws IOException {
+        Image.Format format = selectFormat(png.getNumChannels(), true, false);
+        short[] pixels = png.decode(flipY);
+        ByteBuffer buffer = BufferUtils.createByteBuffer(2 * pixels.length);
+        for (short pixel : pixels) {
+            buffer.putShort(FastMath.convertFloatToHalf((pixel & 0xFFFF) / 65535f));
+        }
+        buffer.flip();
+        return new Image(format, png.getWidth(), png.getHeight(), buffer, ColorSpace.Linear);
     }
 
     private ByteBuffer convertImageData(StbImageResult imgData, Image.Format jmeFormat) {

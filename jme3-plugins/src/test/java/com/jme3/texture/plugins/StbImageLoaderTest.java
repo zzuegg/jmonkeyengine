@@ -35,7 +35,22 @@ import com.jme3.texture.Image;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import com.jme3.math.FastMath;
+import java.awt.Transparency;
+import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.WritableRaster;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ShortBuffer;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 
 /**
  * Tests for {@link StbImageLoader}, covering formats whose channel count is
@@ -132,5 +147,96 @@ public class StbImageLoaderTest {
                 "Grayscale TGA should be decoded as Luminance8");
         Assertions.assertEquals(width, image.getWidth());
         Assertions.assertEquals(height, image.getHeight());
+    }
+
+    /**
+     * Writes a PNG with other values in each channel and compares what the loader returns.
+     */
+    private static void checkPng16(int numChannels, boolean interlaced, Image.Format format)
+            throws IOException {
+        int size = 250;
+        ColorModel model = new ComponentColorModel(
+                java.awt.color.ColorSpace.getInstance(numChannels < 3 ? java.awt.color.ColorSpace.CS_GRAY
+                        : java.awt.color.ColorSpace.CS_sRGB),
+                numChannels % 2 == 0, false, numChannels % 2 == 0 ? Transparency.TRANSLUCENT : Transparency.OPAQUE,
+                DataBuffer.TYPE_USHORT);
+        WritableRaster pixels = model.createCompatibleWritableRaster(size, size);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                for (int channel = 0; channel < numChannels; channel++) {
+                    pixels.setSample(x, y, channel, getSample(x, y, channel));
+                }
+            }
+        }
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("png").next();
+        ImageWriteParam param = writer.getDefaultWriteParam();
+        param.setProgressiveMode(interlaced ? ImageWriteParam.MODE_DEFAULT : ImageWriteParam.MODE_DISABLED);
+        try (ImageOutputStream out = ImageIO.createImageOutputStream(png)) {
+            writer.setOutput(out);
+            writer.write(null, new IIOImage(new BufferedImage(model, pixels, false, null), null, null), param);
+        }
+
+        StbImageLoader loader = new StbImageLoader();
+        for (boolean flipY : new boolean[]{false, true}) {
+            Image image = loader.load(png.toByteArray(), flipY);
+            Assertions.assertEquals(format, image.getFormat());
+            ShortBuffer actual = image.getData(0).asShortBuffer();
+            for (int row = 0; row < size; row++) {
+                int y = flipY ? size - 1 - row : row;
+                for (int x = 0; x < size; x++) {
+                    for (int channel = 0; channel < numChannels; channel++) {
+                        int expected = getSample(x, y, channel);
+                        int index = (row * size + x) * numChannels + channel;
+                        Assertions.assertEquals(expected / 65535f,
+                                FastMath.convertHalfToFloat(actual.get(index)), 1f / 2048f);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Has many neighboring values, and also sudden changes, so that the file has all filters. */
+    private static int getSample(int x, int y, int channel) {
+        return y < 200 ? (y * 250 + x) * (channel + 1) & 0xFFFF : (x * 7919 ^ y * 104729 ^ channel * 3571) & 0xFFFF;
+    }
+
+    /** A transparent color becomes an alpha channel, without rounding the others. */
+    private static void checkTransparentColor() throws IOException {
+        BufferedImage picture = new BufferedImage(4, 1, BufferedImage.TYPE_USHORT_GRAY);
+        for (int x = 0; x < 4; x++) {
+            picture.getRaster().setSample(x, 0, 0, 1000 + x);
+        }
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(picture, "png", png);
+        byte[] bytes = png.toByteArray();
+        ByteBuffer chunk = ByteBuffer.allocate(14);
+        chunk.putInt(2).put(new byte[]{'t', 'R', 'N', 'S'}).putShort((short) 1002);
+        ByteArrayOutputStream changed = new ByteArrayOutputStream();
+        // after the signature and the header
+        changed.write(bytes, 0, 33);
+        changed.write(chunk.array());
+        changed.write(bytes, 33, bytes.length - 33);
+        Image image = new StbImageLoader().load(changed.toByteArray(), true);
+        Assertions.assertEquals(Image.Format.Luminance16FAlpha16F, image.getFormat());
+        ShortBuffer actual = image.getData(0).asShortBuffer();
+        for (int x = 0; x < 4; x++) {
+            Assertions.assertEquals((1000 + x) / 65535f, FastMath.convertHalfToFloat(actual.get(2 * x)), 1e-5f);
+            Assertions.assertEquals(x == 2 ? 0f : 1f, FastMath.convertHalfToFloat(actual.get(2 * x + 1)));
+        }
+    }
+
+    @Test
+    public void testPng16Bit() throws IOException {
+        for (boolean interlaced : new boolean[]{false, true}) {
+            checkPng16(1, interlaced, Image.Format.Luminance16F);
+            checkPng16(2, interlaced, Image.Format.Luminance16FAlpha16F);
+            checkPng16(3, interlaced, Image.Format.RGB16F);
+            checkPng16(4, interlaced, Image.Format.RGBA16F);
+        }
+        checkTransparentColor();
+        // Other images stay as they are.
+        Image other = new StbImageLoader().load(makeTga(2, 2, 24), true);
+        Assertions.assertEquals(Image.Format.RGB8, other.getFormat());
     }
 }
