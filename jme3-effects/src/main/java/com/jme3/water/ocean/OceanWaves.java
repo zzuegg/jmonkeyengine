@@ -263,6 +263,20 @@ public class OceanWaves implements Savable {
     }
 
     /**
+     * Returns the variance of the slope of ripples that are too short for the
+     * cascades, so that the sea is as rough in total as Cox and Munk (1954)
+     * measured for the wind speed.
+     */
+    float getRippleVariance() {
+        double simulated = 0.0;
+        for (OceanCascade cascade : getCascades()) {
+            simulated += cascade.slopeVariance;
+        }
+        double measured = 0.003 + 0.00512 * spectrum.getWindSpeed();
+        return (float) Math.max(measured - simulated, 0.001);
+    }
+
+    /**
      * Returns the height of the surface above or below a point, including the
      * sea level.
      *

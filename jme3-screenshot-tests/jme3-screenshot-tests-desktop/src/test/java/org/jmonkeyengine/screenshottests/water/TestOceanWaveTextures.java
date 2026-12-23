@@ -78,7 +78,7 @@ public class TestOceanWaveTextures {
             waves.setTime(5.0);
             textures.update(app.getRenderManager());
             float fresh = averageFoam(app, textures);
-            Assertions.assertTrue(fresh > 0.005f && fresh < 0.2f, "fresh foam: " + fresh);
+            Assertions.assertTrue(fresh > 0.001f && fresh < 0.1f, "fresh foam: " + fresh);
 
             textures.setFoamAmount(0f);
             waves.setTime(5.0 + textures.getFoamLifetime());

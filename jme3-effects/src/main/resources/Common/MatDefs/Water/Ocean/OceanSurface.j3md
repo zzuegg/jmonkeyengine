@@ -1,0 +1,39 @@
+MaterialDef Ocean Surface Pass {
+
+    MaterialParameters {
+        TextureArray Displacement -LINEAR
+        TextureArray Derivatives -LINEAR
+        TextureArray Moments -LINEAR
+        Texture2D FoamMap -LINEAR
+        Int CascadeCount
+        Int Resolution
+        // 1 / length of each cascade
+        Vector4 CascadeScales
+        // Texture coordinates of the grid origin in each cascade
+        Vector4 CascadeOffsetsX
+        Vector4 CascadeOffsetsZ
+        // World position of the grid origin, at sea level
+        Vector3 GridOrigin
+        Vector3 EyePosition
+        // Quads along each side of a grid tile
+        Float TileQuads
+        // Distance at which a tile is replaced by a larger one, per tile size
+        Float DetailRange
+        Matrix4 SurfaceViewProjection
+        Float FoamScale
+        // Variance of the slope of ripples that are too short for the cascades
+        Float RippleVariance
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Water/Ocean/OceanSurface.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Water/Ocean/OceanSurface.frag
+
+        WorldParameters {
+        }
+
+        RenderState {
+            FaceCull Off
+        }
+    }
+}
