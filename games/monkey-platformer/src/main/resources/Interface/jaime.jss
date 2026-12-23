@@ -139,7 +139,7 @@ button {
 .map { gap: 12px; }
 .map .cards { gap: 14px; }
 .map .card { width: 270px; height: 122sp; padding: 9px 8px; gap: 2px; border-radius: 20px; }
-.map .card .name { font-size: 23px; text-align: center; }
+.map .card .name { font-size: 21px; text-align: center; }
 .map .card .row { font-size: 27px; }
 .map .card .row .lantern { size: 34px; }
 .map .card .motto { font-size: 16px; }

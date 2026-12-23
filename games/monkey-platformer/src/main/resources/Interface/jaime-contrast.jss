@@ -12,6 +12,7 @@ button {
     &.primary { background: #000000; border-color: var(--line); color: var(--text); }
     &:hover, &.primary:hover { background: var(--pointed); }
     &:focus-visible, &.primary:focus-visible { background: var(--accent); color: var(--on-accent); border-color: #000000; box-shadow: var(--focus); }
+    &:focus-visible:hover, &:focus-visible:pressed, &.primary:focus-visible:hover, &.primary:focus-visible:pressed { background: var(--accent); color: var(--on-accent); }
 }
 slider track { background: #6b6b6b; }
 slider range { background: var(--accent); }

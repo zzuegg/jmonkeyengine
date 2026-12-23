@@ -282,6 +282,10 @@ public final class MotionVectors {
     private boolean updateInstances(ViewState view, InstancedGeometry group, ObjectState groupState, long frame,
             boolean posed) {
         int count = group.getNumVisibleInstances();
+        if (count > 0 && group.getVisibleInstance(0) == group) {
+            // The instances are only matrices on the GPU, such as plants. They never change.
+            return posed;
+        }
         int start = matrixCount * 12;
         boolean draw = posed;
         if (draw) {

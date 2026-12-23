@@ -148,27 +148,28 @@ float Shadow_DoBilinear_2x2(in SHADOWMAP tex, in vec4 projCoord){
     }
 
     vec4 gather = vec4(0.0);
-    vec2 f = fract( projCoord.xy * SHADOWMAP_SIZE );
+    vec4 coord = vec4(projCoord.xyz / projCoord.www, 1.0);
+    // The 4 texels are those whose centers surround the position, so the weights
+    // must count from the center of a texel too.
+    vec2 texel = coord.xy * SHADOWMAP_SIZE - 0.5;
+    vec2 f = fract( texel );
     #if __VERSION__ >= 130
         #if defined GL_ARB_gpu_shader5 || defined GL_OES_gpu_shader5
-            vec4 coord = vec4(projCoord.xyz / projCoord.www,0.0);
-            // A gather reads the 4 texels whose centers surround the position,
-            // so the weights must count from the center of a texel too.
-            vec2 texel = coord.xy * SHADOWMAP_SIZE - 0.5;
-            f = fract( texel );
             coord.xy = (floor( texel ) + 1.0) * pixSize2;
             gather = SHADOWGATHER(tex, coord);
         #else
-            gather.x = SHADOWCOMPAREOFFSET(tex, projCoord, ivec2(0, 1));
-            gather.y = SHADOWCOMPAREOFFSET(tex, projCoord, ivec2(1, 1));
-            gather.z = SHADOWCOMPAREOFFSET(tex, projCoord, ivec2(1, 0));
-            gather.w = SHADOWCOMPAREOFFSET(tex, projCoord, ivec2(0, 0));
+            coord.xy = (floor( texel ) + 0.5) * pixSize2;
+            gather.x = SHADOWCOMPAREOFFSET(tex, coord, ivec2(0, 1));
+            gather.y = SHADOWCOMPAREOFFSET(tex, coord, ivec2(1, 1));
+            gather.z = SHADOWCOMPAREOFFSET(tex, coord, ivec2(1, 0));
+            gather.w = SHADOWCOMPAREOFFSET(tex, coord, ivec2(0, 0));
         #endif
     #else
-        gather.x = Shadow_DoShadowCompareOffset(tex, projCoord, vec2(0.0, 0.0));
-        gather.y = Shadow_DoShadowCompareOffset(tex, projCoord, vec2(1.0, 0.0));
-        gather.z = Shadow_DoShadowCompareOffset(tex, projCoord, vec2(0.0, 1.0));
-        gather.w = Shadow_DoShadowCompareOffset(tex, projCoord, vec2(1.0, 1.0));
+        coord.xy = (floor( texel ) + 0.5) * pixSize2;
+        gather.x = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(0.0, 1.0) * pixSize2, coord.zw));
+        gather.y = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(1.0, 1.0) * pixSize2, coord.zw));
+        gather.z = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(1.0, 0.0) * pixSize2, coord.zw));
+        gather.w = SHADOWCOMPARE(tex, vec4(coord.xy + vec2(0.0, 0.0) * pixSize2, coord.zw));
     #endif
 
    vec2 mx = mix( gather.wx, gather.zy, f.x );
