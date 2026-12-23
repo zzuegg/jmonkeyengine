@@ -57,7 +57,7 @@ void main(){
 
     AmbientSum  = g_AmbientLightColor; 
     DiffuseSum  = vec4(1.0);
-    SpecularSum = vec4(0.0);
+    SpecularSum = vec4(1.0);
 
 
 #ifdef TRI_PLANAR_MAPPING
