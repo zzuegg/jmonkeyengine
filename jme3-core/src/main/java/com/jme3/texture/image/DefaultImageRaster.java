@@ -65,12 +65,18 @@ public class DefaultImageRaster extends ImageRaster {
                                           + "Image only has " + availableMips + " mipmap levels.");
         }
 
+        int firstLevel = image.getFirstLevel();
+        if (mipMapLevel < firstLevel) {
+            throw new IllegalStateException("Mipmap level #" + mipMapLevel + " is not in memory. "
+                                          + "Use Image.loadAllLevels() before reading a streamed texture.");
+        }
+
         if (image.hasMipmaps()) {
             this.width  = Math.max(1, image.getWidth()  >> mipMapLevel);
             this.height = Math.max(1, image.getHeight() >> mipMapLevel);
 
             int mipOffset = 0;
-            for (int i = 0; i < mipMapLevel; i++) {
+            for (int i = firstLevel; i < mipMapLevel; i++) {
                 mipOffset += mipMapSizes[i];
             }
 

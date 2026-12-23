@@ -55,6 +55,8 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.TextureUnitException;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
 import com.jme3.shader.*;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.shader.slang.SlangKey;
@@ -123,6 +125,9 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         public int bufferUnit = 0;
     }
     private BindUnits bindUnits = new BindUnits();
+
+    private static final LightList NO_LIGHTS = new LightList(new Node());
+    private static final SafeArrayList<MatParamOverride> NO_OVERRIDES = new SafeArrayList<>(MatParamOverride.class);
 
     /**
      * Constructs a new Material instance based on a provided MaterialDef.
@@ -1147,6 +1152,73 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
         return bindUnits;
     }
 
+    /**
+     * Runs the compute shader of the current technique, with the parameters of
+     * this material. World parameters that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param groupsX the number of work groups along X
+     * @param groupsY the number of work groups along Y
+     * @param groupsZ the number of work groups along Z
+     * @see Renderer#dispatchCompute(Shader, int, int, int)
+     */
+    public void dispatchCompute(RenderManager renderManager, int groupsX, int groupsY, int groupsZ) {
+        Shader shader = prepareShader(renderManager);
+        renderManager.getRenderer().dispatchCompute(shader, groupsX, groupsY, groupsZ);
+    }
+
+    /**
+     * Runs the compute shader of the current technique, with the number of work
+     * groups taken from a buffer.
+     *
+     * @param renderManager the render manager (not null)
+     * @param arguments the buffer that holds the number of work groups (not null)
+     * @param offset where it starts in the buffer, in bytes
+     * @see Renderer#dispatchComputeIndirect(Shader, BufferObject, int)
+     */
+    public void dispatchComputeIndirect(RenderManager renderManager, BufferObject arguments, int offset) {
+        Shader shader = prepareShader(renderManager);
+        renderManager.getRenderer().dispatchComputeIndirect(shader, arguments, offset);
+    }
+
+    /**
+     * Draws with this material, with the number of vertices taken from a buffer.
+     * World parameters that depend on an object are undefined.
+     *
+     * @param renderManager the render manager (not null)
+     * @param mode how the vertices form primitives (not null)
+     * @param indices a buffer of 32-bit indices, or null
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes
+     * @see Renderer#drawIndirect(Mesh.Mode, BufferObject, BufferObject, int)
+     */
+    public void drawIndirect(RenderManager renderManager, Mesh.Mode mode, BufferObject indices,
+            BufferObject arguments, int offset) {
+        Shader shader = prepareShader(renderManager);
+        Renderer renderer = renderManager.getRenderer();
+        updateRenderState(null, renderManager, renderer, technique.getDef());
+        renderer.setShader(shader);
+        renderer.drawIndirect(mode, indices, arguments, offset);
+    }
+
+    /** Selects the shader and sets its parameters, for use without a geometry. */
+    private Shader prepareShader(RenderManager renderManager) {
+        if (defVersion != def.getVersion()) {
+            reselectTechnique(renderManager);
+        }
+        if (technique == null) {
+            selectTechnique(TechniqueDef.DEFAULT_TECHNIQUE_NAME, renderManager);
+        }
+        Renderer renderer = renderManager.getRenderer();
+        SafeArrayList<MatParamOverride> overrides = renderManager.getForcedMatParams();
+        Shader shader = technique.makeCurrent(renderManager, null, overrides, NO_LIGHTS, renderer.getCaps());
+        clearUniformsSetByCurrent(shader);
+        renderManager.updateUniformBindings(shader);
+        updateShaderMaterialParameters(renderer, shader, NO_OVERRIDES, overrides);
+        resetUniformsNotSetByCurrent(shader);
+        return shader;
+    }
+
     private void updateRenderState(Geometry geometry, RenderManager renderManager, Renderer renderer, TechniqueDef techniqueDef) {
         RenderState finalRenderState;
         if (renderManager.getForcedRenderState() != null) {
@@ -1159,7 +1231,7 @@ public class Material implements CloneableSmartAsset, ReloadableAsset, Cloneable
             finalRenderState = RenderState.DEFAULT.copyMergedTo(additionalState, finalRenderState);
         }
         // test if the face cull mode should be flipped before render
-        if (finalRenderState.isFaceCullFlippable() && isNormalsBackward(geometry.getWorldScale())) {
+        if (geometry != null && finalRenderState.isFaceCullFlippable() && isNormalsBackward(geometry.getWorldScale())) {
             if (finalRenderState != mergedRenderState) {
                 finalRenderState = mergedRenderState.copyFrom(finalRenderState);
             }

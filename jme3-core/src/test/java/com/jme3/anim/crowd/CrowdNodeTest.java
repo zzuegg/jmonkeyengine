@@ -467,6 +467,19 @@ public class CrowdNodeTest {
         assertNotNull(findInstances(crowd, 0));
     }
 
+    @Test
+    public void testMaxInstanceScale() {
+        CrowdNode crowd = createCrowd();
+        update(crowd);
+        InstancedGeometry instances = findInstances(crowd, 0);
+        assertEquals(1f, instances.getMaxInstanceScale(), 0.001f);
+        Spatial character = crowd.getChild("character");
+        character.setLocalScale(3f);
+        character.getControl(SkinningControl.class).getArmature().getJoint(1).setLocalScale(new Vector3f(1f, 2f, 1f));
+        update(crowd);
+        assertEquals(6f, instances.getMaxInstanceScale(), 0.001f);
+    }
+
     private static Geometry createSword(Material material) {
         Geometry sword = new Geometry("sword", new Box(1f, 1f, 1f));
         sword.setMaterial(material);

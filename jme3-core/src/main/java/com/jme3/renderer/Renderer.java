@@ -33,6 +33,8 @@ package com.jme3.renderer;
 
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.raytracing.RayTracingMesh;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.opengl.GLFence;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
@@ -45,6 +47,7 @@ import com.jme3.texture.Image;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
 import com.jme3.texture.TextureImage;
+import com.jme3.texture.TextureTable;
 import com.jme3.util.NativeObject;
 import java.nio.ByteBuffer;
 import java.util.EnumMap;
@@ -604,6 +607,85 @@ public interface Renderer {
      */
     public default void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
         throw new RendererException("Compute shaders are not supported by this renderer");
+    }
+
+    /**
+     * Builds everything in a scene that changed, so that rays can hit it. This
+     * also happens when a shader uses a scene that needs an update, so calling
+     * it is only useful to choose the time.
+     * <p>
+     * Requires {@link Caps#RayQuery}.
+     *
+     * @param scene the scene (not null)
+     */
+    public default void updateRayTracingScene(RayTracingScene scene) {
+        throw new RendererException("Ray tracing is not supported by this renderer");
+    }
+
+    /**
+     * Frees what the renderer created for a scene. The scene can be used again
+     * afterwards.
+     *
+     * @param scene the scene (not null)
+     */
+    public default void deleteRayTracingScene(RayTracingScene scene) {
+    }
+
+    /**
+     * Frees what the renderer created for tracing rays against a mesh.
+     *
+     * @param mesh the mesh (not null)
+     */
+    public default void deleteRayTracingMesh(RayTracingMesh mesh) {
+    }
+
+    /**
+     * Frees what the renderer created for a texture table, but not its textures. The
+     * table can be used again afterwards.
+     *
+     * @param table the table (not null)
+     */
+    public default void deleteTextureTable(TextureTable table) {
+    }
+
+    /**
+     * Runs the compute stage of a shader, with the number of work groups taken
+     * from a buffer, where an earlier shader can write it.
+     * <p>
+     * Requires {@link Caps#ComputeShader}.
+     *
+     * @param shader the shader, which must have a compute stage (not null)
+     * @param arguments the buffer that holds the number of work groups along X, Y
+     *     and Z as three integers (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     * @see #dispatchCompute(Shader, int, int, int)
+     */
+    public default void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
+        throw new RendererException("Compute shaders are not supported by this renderer");
+    }
+
+    /**
+     * Draws with the current shader and render state, with the number of
+     * vertices taken from a buffer, where an earlier shader can write it. There
+     * are no vertex attributes: the vertex shader reads what it needs from
+     * buffers and textures, using the index of the vertex.
+     * <p>
+     * The buffer holds the arguments as integers. Without indices: the number of
+     * vertices, the number of instances, 0, 0. With indices: the number of
+     * indices, the number of instances, the first index, a number to add to each
+     * index, 0.
+     * <p>
+     * Requires {@link Caps#ComputeShader}.
+     *
+     * @param mode how the vertices form primitives (not null, not Hybrid,
+     *     LineLoop or Patch)
+     * @param indices a buffer of 32-bit indices, or null to number the vertices
+     *     from 0
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     */
+    public default void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
+        throw new RendererException("Indirect drawing is not supported by this renderer");
     }
 
     /**

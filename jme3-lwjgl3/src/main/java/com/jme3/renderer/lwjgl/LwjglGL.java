@@ -95,6 +95,21 @@ public class LwjglGL extends LwjglRender implements GL, GL2, GL3, GL4 {
     }
 
     @Override
+    public void glDispatchComputeIndirect(final long offset) {
+        GL43.glDispatchComputeIndirect(offset);
+    }
+
+    @Override
+    public void glDrawArraysIndirect(final int mode, final long offset) {
+        GL40.glDrawArraysIndirect(mode, offset);
+    }
+
+    @Override
+    public void glDrawElementsIndirect(final int mode, final int type, final long offset) {
+        GL40.glDrawElementsIndirect(mode, type, offset);
+    }
+
+    @Override
     public void glMemoryBarrier(final int barriers) {
         GL42.glMemoryBarrier(barriers);
     }
