@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/HideTiling.glsllib"
 uniform vec3 m_region1;
 uniform vec3 m_region2;
 uniform vec3 m_region3;
@@ -33,8 +34,8 @@ vec4 GenerateTerrainColor() {
     float m_regionRange = 0.0;
     float m_regionWeight = 0.0;
 
- 	vec4 slopeCol1 = texture2D(m_slopeColorMap, p.yz * m_slopeTileFactor);
- 	vec4 slopeCol2 = texture2D(m_slopeColorMap, p.xy * m_slopeTileFactor);
+ 	vec4 slopeCol1 = HideTiling_Texture(m_slopeColorMap, p.yz * m_slopeTileFactor, blend.x);
+ 	vec4 slopeCol2 = HideTiling_Texture(m_slopeColorMap, p.xy * m_slopeTileFactor, blend.z);
 
     // Terrain m_region 1.
     m_regionMin = m_region1.x;
@@ -42,7 +43,7 @@ vec4 GenerateTerrainColor() {
     m_regionRange = m_regionMax - m_regionMin;
     m_regionWeight = (m_regionRange - abs(height - m_regionMax)) / m_regionRange;
     m_regionWeight = max(0.0, m_regionWeight);
-  	terrainColor += m_regionWeight * texture2D(m_region1ColorMap, p.xz * m_region1.z);
+  	terrainColor += m_regionWeight * HideTiling_Texture(m_region1ColorMap, p.xz * m_region1.z, m_regionWeight * blend.y);
 
     // Terrain m_region 2.
     m_regionMin = m_region2.x;
@@ -50,7 +51,7 @@ vec4 GenerateTerrainColor() {
     m_regionRange = m_regionMax - m_regionMin;
     m_regionWeight = (m_regionRange - abs(height - m_regionMax)) / m_regionRange;
     m_regionWeight = max(0.0, m_regionWeight);
-    terrainColor += m_regionWeight * (texture2D(m_region2ColorMap, p.xz * m_region2.z));
+    terrainColor += m_regionWeight * (HideTiling_Texture(m_region2ColorMap, p.xz * m_region2.z, m_regionWeight * blend.y));
 
     // Terrain m_region 3.
     m_regionMin = m_region3.x;
@@ -58,7 +59,7 @@ vec4 GenerateTerrainColor() {
     m_regionRange = m_regionMax - m_regionMin;
     m_regionWeight = (m_regionRange - abs(height - m_regionMax)) / m_regionRange;
     m_regionWeight = max(0.0, m_regionWeight);
-	terrainColor += m_regionWeight * texture2D(m_region3ColorMap, p.xz * m_region3.z);
+	terrainColor += m_regionWeight * HideTiling_Texture(m_region3ColorMap, p.xz * m_region3.z, m_regionWeight * blend.y);
 
     // Terrain m_region 4.
     m_regionMin = m_region4.x;
@@ -66,7 +67,7 @@ vec4 GenerateTerrainColor() {
     m_regionRange = m_regionMax - m_regionMin;
     m_regionWeight = (m_regionRange - abs(height - m_regionMax)) / m_regionRange;
     m_regionWeight = max(0.0, m_regionWeight);
-    terrainColor += m_regionWeight * texture2D(m_region4ColorMap, p.xz * m_region4.z);
+    terrainColor += m_regionWeight * HideTiling_Texture(m_region4ColorMap, p.xz * m_region4.z, m_regionWeight * blend.y);
 
     return (blend.y * terrainColor + blend.x * slopeCol1 + blend.z * slopeCol2);
 }
