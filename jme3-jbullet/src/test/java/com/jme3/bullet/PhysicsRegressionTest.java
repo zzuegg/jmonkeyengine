@@ -38,6 +38,7 @@ import com.jme3.bullet.joints.PhysicsJoint;
 import com.jme3.bullet.joints.Point2PointJoint;
 import com.jme3.bullet.joints.SixDofJoint;
 import com.jme3.bullet.joints.SliderJoint;
+import com.jme3.bullet.objects.PhysicsGhostObject;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
@@ -192,5 +193,22 @@ public class PhysicsRegressionTest {
 
         Assertions.assertEquals(0f, copy.getMass(), 0f);
         Assertions.assertEquals(new Vector3f(1f, 2f, 3f), copy.getPhysicsLocation());
+    }
+
+    /**
+     * A ghost object used to throw an exception when asked for one of the
+     * objects that it had just counted.
+     */
+    @Test
+    public void testGhostGetOverlapping() {
+        PhysicsSpace space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
+        PhysicsGhostObject ghost = new PhysicsGhostObject(new SphereCollisionShape(1f));
+        space.add(ghost);
+        PhysicsRigidBody body = box(0f);
+        space.add(body);
+        space.update(STEP, 1);
+
+        Assertions.assertEquals(1, ghost.getOverlappingCount());
+        Assertions.assertSame(body, ghost.getOverlapping(0));
     }
 }
