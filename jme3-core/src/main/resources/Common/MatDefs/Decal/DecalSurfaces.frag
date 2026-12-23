@@ -30,7 +30,8 @@ void main() {
         normal.rg = GBuffer_packNormal(normalize(blended));
     }
     vec4 decalMaterial = texelFetch(m_DecalMaterial, pixel, 0);
-    if (decalMaterial.a > 0.0) {
+    // The older light model has no metal, and its highlights get brighter when they get wider.
+    if (decalMaterial.a > 0.0 && GBuffer_getShadingModel(material) != GBUFFER_MODEL_PHONG) {
         bool isSubsurface = GBuffer_isSubsurface(material);
         if (isSubsurface && decalMaterial.y > 0.5) {
             // Metal hides the skin below it.

@@ -1,0 +1,6 @@
+Material PaintYellow : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.62 0.03 1.0
+        Roughness : 0.4
+    }
+}

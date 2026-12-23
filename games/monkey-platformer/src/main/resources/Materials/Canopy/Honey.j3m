@@ -1,0 +1,9 @@
+Material Honey : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Canopy/Honey_Color.png
+        SurfaceMap : Repeat Textures/Canopy/Honey_Surface.png
+        Triplanar : true
+        Tiling : 0.6
+        Emissive : 0.16 0.05 0.002 1.0
+    }
+}

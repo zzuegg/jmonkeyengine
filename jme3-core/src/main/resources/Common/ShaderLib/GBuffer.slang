@@ -5,6 +5,8 @@
 module GBuffer;
 
 public static const float GBUFFER_MODEL_STANDARD = 1;
+/** The light model of the Lighting material, see GBuffer.glsllib. */
+public static const float GBUFFER_MODEL_PHONG = 2;
 /** The first of 8 models, one for each profile of surfaces that light gets into. */
 public static const float GBUFFER_MODEL_SUBSURFACE = 8;
 

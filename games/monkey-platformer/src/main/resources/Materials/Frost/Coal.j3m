@@ -1,0 +1,6 @@
+Material Coal : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.018 0.016 0.020 1.0
+        Roughness : 0.35
+    }
+}

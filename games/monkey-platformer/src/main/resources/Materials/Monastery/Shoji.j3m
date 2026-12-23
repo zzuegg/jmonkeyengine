@@ -1,0 +1,7 @@
+Material Shoji : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : .80 .62 .38 1.0
+        Roughness : .9
+        Emissive : 1.0 .52 .20 .9
+    }
+}

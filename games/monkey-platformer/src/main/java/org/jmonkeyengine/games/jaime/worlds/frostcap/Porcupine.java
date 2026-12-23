@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.jaime.worlds.frostcap;
 
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
@@ -7,10 +8,11 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.shape.Box;
-import com.jme3.scene.shape.Cylinder;
-import com.jme3.scene.shape.Sphere;
+import java.util.ArrayList;
+import java.util.List;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -29,6 +31,9 @@ final class Porcupine extends Entity {
 
     static final float WARMTH = 2.7f;
 
+    /** In the order in which they step: each one a quarter after the other pair. */
+    private static final String[] PAWS = {"PawFL", "PawBR", "PawFR", "PawBL"};
+
     private static final float HEAT = .28f;
     private static final float SIGHT = 11;
     private static final float SPEED = 2.6f;
@@ -40,10 +45,19 @@ final class Porcupine extends Entity {
     private final float range;
     private final Walker walker;
     private final Node looks = new Node("Porcupine");
+    private final List<Material> quills = new ArrayList<>();
+    private final Spatial body;
+    private final Spatial head;
+    private final Vector3f headAt;
+    private final Spatial[] paws = new Spatial[PAWS.length];
+    private final Vector3f[] pawsAt = new Vector3f[PAWS.length];
     private final Geometry block;
     private final CollisionMesh solid;
     private float frozen;
     private float bite;
+    private float trot;                                         // where its paws are, in radians
+    private float hurry;                                        // 0 stands, 1 trots
+    private float glow = 1;
 
     Porcupine(Session session, FrostRules rules, Level.Marker m) {
         this.rules = rules;
@@ -51,18 +65,18 @@ final class Porcupine extends Entity {
         range = m.number("radius", 10);
         walker = new Walker(home, .4f);
         walker.facing = m.yaw();
-        looks.attachChild(at(Shapes.of(session, "Body", new Sphere(16, 20, .45f), new ColorRGBA(.30f, .14f, .10f, 1)), 0, .45f, 0));
-        looks.attachChild(at(Shapes.of(session, "Nose", new Sphere(12, 14, .22f), new ColorRGBA(.62f, .40f, .28f, 1)), 0, .36f, .46f));
-        for (int i = 0; i < 34; i++) {
-            float a = i * 2.4f;
-            float up = 1 - i / 34f * 1.1f;
-            Vector3f d = new Vector3f(FastMath.cos(a) * FastMath.sqrt(1 - up * up), up, FastMath.sin(a) * FastMath.sqrt(1 - up * up) - .35f);
-            d.normalizeLocal();
-            Geometry quill = Shapes.of(session, "Quill", new Cylinder(2, 6, .035f, .005f, .5f, true, false), new ColorRGBA(1, .42f, .08f, 1));
-            quill.getMaterial().setColor("Emissive", new ColorRGBA(2.2f, .55f, .08f, 1));
-            quill.setLocalTranslation(d.mult(.6f).add(0, .45f, 0));
-            quill.setLocalRotation(new Quaternion().lookAt(d, Vector3f.UNIT_X));
-            looks.attachChild(quill);
+        looks.attachChild(Shapes.model(session.getAssets(), "Porcupine"));
+        looks.depthFirstTraversal(p -> {
+            if (p instanceof Geometry g && "Frost/Quill".equals(g.getMaterial().getName())) {
+                quills.add(g.getMaterial());
+            }
+        });
+        body = looks.getChild("Body");
+        head = looks.getChild("Head");
+        headAt = head.getLocalTranslation().clone();
+        for (int i = 0; i < PAWS.length; i++) {
+            paws[i] = looks.getChild(PAWS[i]);
+            pawsAt[i] = paws[i].getLocalTranslation().clone();
         }
         node.attachChild(looks);
         block = Shapes.of(session, "Ice block", new Box(BLOCK, BLOCK, BLOCK), new ColorRGBA(.55f, .85f, 1, .55f));
@@ -74,11 +88,6 @@ final class Porcupine extends Entity {
         rules.addBuilt(solid);
         session.getLevel().getWorld().add(solid);
         node.setLocalTranslation(home);
-    }
-
-    private static Geometry at(Geometry g, float x, float y, float z) {
-        g.setLocalTranslation(x, y, z);
-        return g;
     }
 
     boolean isFrozen() {
@@ -168,7 +177,22 @@ final class Porcupine extends Entity {
         float shiver = isFrozen() && frozen < 2 ? .05f * FastMath.sin(session.getTime() * 60) : 0;
         node.setLocalRotation(new Quaternion().fromAngleAxis(walker.facing + shiver, Vector3f.UNIT_Y));
         block.setCullHint(isFrozen() ? CullHint.Inherit : CullHint.Always);
-        looks.setLocalTranslation(0, isFrozen() ? .1f : .05f * Math.abs(FastMath.sin(session.getTime() * 9)), 0);
+        looks.setLocalTranslation(0, isFrozen() ? .1f : 0, 0);
+        boolean walks = !isFrozen() && walker.previous.distanceSquared(walker.position) > 1e-5f;
+        hurry += ((walks ? 1 : 0) - hurry) * (1 - (float) Math.exp(-10 * tpf));
+        trot += isFrozen() ? 0 : tpf * 13;
+        float time = isFrozen() ? 0 : session.getTime();
+        for (int i = 0; i < paws.length; i++) {
+            float phase = trot + (i < 2 ? 0 : FastMath.PI);
+            paws[i].setLocalTranslation(pawsAt[i].x, pawsAt[i].y + .07f * hurry * Math.max(0, FastMath.sin(phase)), pawsAt[i].z + .10f * hurry * FastMath.cos(phase));
+        }
+        body.setLocalTranslation(0, .035f * hurry * Math.abs(FastMath.cos(trot)) + .008f * FastMath.sin(time * 2.4f), 0);
+        body.setLocalRotation(new Quaternion().fromAngles(0, 0, .05f * hurry * FastMath.sin(trot)));
+        head.setLocalTranslation(headAt.x, headAt.y + .045f * hurry * Math.abs(FastMath.cos(trot - .5f)), headAt.z);
+        head.setLocalRotation(new Quaternion().fromAngles(.06f * FastMath.sin(time * 1.9f), .28f * (1 - hurry) * FastMath.sin(time * 1.1f), 0));
+        glow += ((isFrozen() ? 0 : 1) - glow) * (1 - (float) Math.exp(-6 * tpf));
+        float ember = glow * (.88f + .12f * FastMath.sin(time * 3.1f));
+        quills.forEach(m -> m.setFloat("Glow", ember));
         if (!isFrozen() && FastMath.nextRandomFloat() < tpf * 8) {
             session.getEffects().sparks(getMiddle(), 1, 1.4f, new ColorRGBA(1, .5f, .1f, .8f));
         }
