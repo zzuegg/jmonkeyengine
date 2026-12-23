@@ -73,6 +73,23 @@ Interaction.of(door)
   text fields, for games whose keys must keep working.
 * `UiInput.setPointerRay` replaces the mouse with a ray, for example of a VR controller.
 
+## For everybody
+
+Four settings of the `UiContext` (`uiState.getContext()`) help people who see, hear or react differently. They can be changed
+at any time:
+
+| To help with this | Use |
+|---|---|
+| Small texts | `setTextScale(1.5f)`. Style sheets use the unit `sp` for sizes that have to grow with the texts |
+| Weak contrast | `setHighContrast(true)`, which puts `Interface/Styles/high-contrast.jss` on top of all style sheets |
+| Motion that makes people sick | `setReducedMotion(true)` shows changes at once |
+| Not seeing the screen | `setNarrator(new Narrator(new SystemSpeech()))` speaks what has the focus or is below the pointer |
+
+The narrator finds the names of most widgets by itself: from their text, the label before them or their tooltip. Give a
+name to everything else, also to objects of the game: `Interaction.of(chest).setSpokenName("Chest").setSpokenRole("container")`.
+Own widgets override `getSpokenValue`. `Narrator.say` tells what happens elsewhere, and `setTranslator` changes the
+English words such as "button". Implement `Speech` to use another voice, or a program that reads the screen.
+
 ## Games
 
 | To do this | Use |

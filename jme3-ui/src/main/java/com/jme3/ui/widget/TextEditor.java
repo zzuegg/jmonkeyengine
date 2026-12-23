@@ -121,6 +121,10 @@ final class TextEditor extends UiElement {
         pageLines = Math.max(1, lines);
     }
 
+    boolean isPassword() {
+        return password;
+    }
+
     void setPassword(boolean password) {
         this.password = password;
         textChanged();

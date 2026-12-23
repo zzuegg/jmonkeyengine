@@ -33,6 +33,7 @@ package com.jme3.ui.widget;
 
 import java.time.LocalTime;
 import java.time.chrono.IsoChronology;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.FormatStyle;
 import java.time.temporal.ChronoField;
@@ -183,6 +184,14 @@ public class TimeField extends PartField<LocalTime> {
             result = ofHour ? result : result.with(part.getField(), part.getTyped());
         }
         return result.withHour(hour);
+    }
+
+    @Override
+    String describe(LocalTime value, Locale language) {
+        return DateTimeFormatter.ofLocalizedTime(
+                        value.getSecond() == 0 ? FormatStyle.SHORT : FormatStyle.MEDIUM)
+                .withLocale(language)
+                .format(value);
     }
 
     @Override

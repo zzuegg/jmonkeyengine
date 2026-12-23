@@ -236,6 +236,16 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     private long seen;
 
     /** Draws everything beside the names. */
+    /** Returns the height of a track, which grows with the texts. */
+    private float row() {
+        return ROW * getTextScale();
+    }
+
+    /** Returns the height of the times above the tracks. */
+    private float ruler() {
+        return RULER * getTextScale();
+    }
+
     private final class Area extends UiElement {
         Area() {
             super("track-area");
@@ -309,7 +319,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         UiElement dot = new UiElement("track-color");
         dot.set(Styles.BACKGROUND, Paint.color(track.color));
         track.label = new UiElement("track").add(dot, new Label(track.name));
-        track.label.css("height: " + ROW + "px; flex-shrink: 0");
+        track.label.css("height: " + ROW + "sp; flex-shrink: 0");
         track.label.onClick(e -> {
             e.consume();
             boolean alone = !CurveEditor.isCommand(e) && !e.isHeld(KeyEvent.SHIFT);
@@ -662,15 +672,15 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     }
 
     private void setDown(float next) {
-        float most = Math.max(0, tracks.size() * ROW - (area.getHeight() - RULER));
+        float most = Math.max(0, tracks.size() * row() - (area.getHeight() - ruler()));
         down = Math.round(Math.max(0, Math.min(most, next)));
         names.setScroll(0, down);
         area.requestPaint();
     }
 
     private Object itemAt(Vector2f p) {
-        int row = (int) Math.floor((p.y - RULER + down) / ROW);
-        if (p.y < RULER || row >= tracks.size()) {
+        int row = (int) Math.floor((p.y - ruler() + down) / row());
+        if (p.y < ruler() || row >= tracks.size()) {
             return null;
         }
         Object best = null;
@@ -696,7 +706,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         if (p == null || e.getButton() != PointerEvent.PRIMARY) {
             return;
         }
-        if (p.y < RULER) {
+        if (p.y < ruler()) {
             enterTime(snap(times.toNumber(p.x), e));
             return;
         }
@@ -722,7 +732,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         Vector2f p = e.getPoint(area);
         if (e.getButton() == PointerEvent.PRIMARY && p != null) {
             e.consume();
-            if (p.y >= RULER && itemAt(p) == null && e.getModifiers() == 0) {
+            if (p.y >= ruler() && itemAt(p) == null && e.getModifiers() == 0) {
                 selected.clear();
                 area.requestPaint();
             } else if (pressed != null) {
@@ -755,7 +765,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             grab = Grab.VIEW;
             return;
         }
-        if (p.y < RULER) {
+        if (p.y < ruler()) {
             grab = Grab.TIME;
             return;
         }
@@ -837,8 +847,8 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             float right = times.toNumber(Math.max(from.x, to.x));
             selected.clear();
             for (int i = 0; i < tracks.size(); i++) {
-                float top = RULER + i * ROW - down;
-                if (top + ROW * 0.75f < Math.min(from.y, to.y) || top + ROW * 0.25f > Math.max(from.y, to.y)) {
+                float top = ruler() + i * row() - down;
+                if (top + row() * 0.75f < Math.min(from.y, to.y) || top + row() * 0.25f > Math.max(from.y, to.y)) {
                     continue;
                 }
                 for (Object item : itemsOf(tracks.get(i))) {
@@ -864,13 +874,13 @@ public class Timeline extends UiElement implements UiRoot.Updating {
     }
 
     private void scroll(PointerEvent e) {
-        boolean overflows = tracks.size() * ROW > area.getHeight() - RULER;
+        boolean overflows = tracks.size() * row() > area.getHeight() - ruler();
         e.consume();
         if (e.isHeld(KeyEvent.SHIFT) || e.getDeltaY() == 0) {
             fit = false;
             times.pan((e.getDeltaX() + e.getDeltaY()) * 60);
         } else if (overflows && !CurveEditor.isCommand(e)) {
-            setDown(down - e.getDeltaY() * ROW * 2);
+            setDown(down - e.getDeltaY() * row() * 2);
         } else {
             Vector2f p = e.getPoint(area);
             fit = false;
@@ -924,20 +934,20 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         ColorRGBA text = getStyle(Styles.COLOR);
         double step = times.step(64);
         for (int i = 0; i < tracks.size(); i++) {
-            float top = RULER + i * ROW - down;
-            if (top > h || top + ROW < RULER) {
+            float top = ruler() + i * row() - down;
+            if (top > h || top + row() < ruler()) {
                 continue;
             }
-            painter.rect(0, top, w, ROW, Paint.color(Scale.fade(grid,
+            painter.rect(0, top, w, row(), Paint.color(Scale.fade(grid,
                     chosen.contains(tracks.get(i)) ? 0.8f : i % 2 == 0 ? 0.25f : 0)));
         }
         double[] lines = times.lines(w, 64);
         for (double t : lines) {
-            painter.rect(Math.round(times.toView((float) t)), RULER, 1, h - RULER, Paint.color(grid));
+            painter.rect(Math.round(times.toView((float) t)), ruler(), 1, h - ruler(), Paint.color(grid));
         }
         for (int i = 0; i < tracks.size(); i++) {
-            float top = RULER + i * ROW - down;
-            if (top < h && top + ROW > RULER) {
+            float top = ruler() + i * row() - down;
+            if (top < h && top + row() > ruler()) {
                 paintTrack(painter, tracks.get(i), top, w);
             }
         }
@@ -945,14 +955,14 @@ public class Timeline extends UiElement implements UiRoot.Updating {
         Paint shade = Paint.color(new ColorRGBA(0, 0, 0, 0.35f));
         float start = times.toView(0);
         float stop = times.toView(duration);
-        painter.rect(0, RULER, Math.min(w, start), h - RULER, shade);
-        painter.rect(Math.max(0, stop), RULER, w - Math.max(0, stop), h - RULER, shade);
+        painter.rect(0, ruler(), Math.min(w, start), h - ruler(), shade);
+        painter.rect(Math.max(0, stop), ruler(), w - Math.max(0, stop), h - ruler(), shade);
 
-        painter.rect(0, 0, w, RULER, Paint.color(new ColorRGBA(0.1f, 0.11f, 0.135f, 1)));
-        painter.rect(0, RULER - 1, w, 1, Paint.color(grid));
+        painter.rect(0, 0, w, ruler(), Paint.color(new ColorRGBA(0.1f, 0.11f, 0.135f, 1)));
+        painter.rect(0, ruler() - 1, w, 1, Paint.color(grid));
         for (double t : lines) {
             float x = Math.round(times.toView((float) t));
-            painter.rect(x, RULER - 8, 1, 8, Paint.color(Scale.fade(text, 0.4f)));
+            painter.rect(x, ruler() - 8, 1, 8, Paint.color(Scale.fade(text, 0.4f)));
             Scale.text(this, painter, Scale.text(t, step), x + 4, 5, Scale.fade(text, 0.65f));
         }
         if (grab == Grab.BOX) {
@@ -980,12 +990,12 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             ColorRGBA body = new ColorRGBA(0.08f, 0.09f, 0.1f, 1).interpolateLocal(track.color, lit ? 0.75f : 0.45f);
             body.a = 1;
             float[] radii = {4, 4, 4, 4};
-            painter.box(left, top + 3, width, ROW - 6, radii, Paint.color(body),
+            painter.box(left, top + 3, width, row() - 6, radii, Paint.color(body),
                     new float[]{1, 1, 1, 1}, lit ? ColorRGBA.White : track.color);
             float inside = Math.max(0, left);
             if (right - inside > 24) {
                 TextLayout name = Scale.layout(this, clip.name, 12, right - inside - 14);
-                painter.text(name, Math.round(inside + 7), Math.round(top + (ROW - name.getHeight()) / 2),
+                painter.text(name, Math.round(inside + 7), Math.round(top + (row() - name.getHeight()) / 2),
                         getStyle(Styles.COLOR));
             }
         }
@@ -994,7 +1004,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             for (Curve.Key key : track.curve.getKeys()) {
                 float x = times.toView(key.time);
                 if (x > -HIT && x < w + HIT) {
-                    CurveEditor.diamond(painter, x, top + ROW / 2, 6,
+                    CurveEditor.diamond(painter, x, top + row() / 2, 6,
                             selected.contains(key) ? ColorRGBA.White : track.color);
                 }
             }
@@ -1024,7 +1034,7 @@ public class Timeline extends UiElement implements UiRoot.Updating {
             float x = Math.min(to, from + i * 4);
             float part = (track.curve.evaluate(times.toNumber(x)) - min) / (max - min);
             points[i * 2] = x;
-            points[i * 2 + 1] = top + ROW - 5 - Math.max(0, Math.min(1, part)) * (ROW - 10);
+            points[i * 2 + 1] = top + row() - 5 - Math.max(0, Math.min(1, part)) * (row() - 10);
         }
         painter.polyline(points, count, false, 1.5f, Scale.fade(track.color, 0.4f));
     }

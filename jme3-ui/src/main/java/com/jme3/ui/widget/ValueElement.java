@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.widget;
 
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiRoot;
 import java.util.ArrayList;
@@ -255,6 +256,17 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
      * Called after the value has changed, to show it.
      */
     protected abstract void onValueChanged();
+
+    @Override
+    protected String findSpokenName(Narrator narrator) {
+        // The texts inside are the value.
+        UiElement parent = getParentElement();
+        List<UiElement> all = parent == null ? List.of() : parent.getElements();
+        int index = all.indexOf(this);
+        return index > 0 && all.get(index - 1) instanceof Label && all.get(index - 1).isShown()
+                ? ((Label) all.get(index - 1)).getText()
+                : "";
+    }
 
     @Override
     protected void onAttached() {

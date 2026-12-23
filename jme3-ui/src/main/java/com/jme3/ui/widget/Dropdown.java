@@ -32,6 +32,7 @@
 package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.event.EventType;
@@ -166,6 +167,9 @@ public class Dropdown<T> extends ValueElement<T> {
         lit = option;
         if (option != null) {
             option.setState("lit", true);
+            if (isSearchable()) {
+                announce(Narrator.textIn(option));
+            }
         }
     }
 
@@ -269,6 +273,11 @@ public class Dropdown<T> extends ValueElement<T> {
             list.add(e);
         }
         return chosen;
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return getValue() == null ? "" : text.apply(getValue());
     }
 
     @Override

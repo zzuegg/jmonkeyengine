@@ -33,6 +33,7 @@ package com.jme3.ui.widget;
 import com.jme3.input.KeyInput;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
@@ -200,6 +201,7 @@ public class CodeEditor extends ValueElement<String> {
     private float cell;
     private Place caret = new Place(0, 0);
     private Place anchor = caret;
+    private int spokenLine;
     private float wantedX = Float.NaN;
     private float blink;
     private String composed = "";
@@ -486,6 +488,19 @@ public class CodeEditor extends ValueElement<String> {
     @FunctionalInterface
     private interface Change {
         Place run();
+    }
+
+    @Override
+    protected String getSpokenValue(Narrator narrator) {
+        return document.getLine(caret.line);
+    }
+
+    @Override
+    protected boolean isSpokenByLetter() {
+        // Another line is told as a whole.
+        boolean same = caret.line == spokenLine;
+        spokenLine = caret.line;
+        return same;
     }
 
     private Place first() {

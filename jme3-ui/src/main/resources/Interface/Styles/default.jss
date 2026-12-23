@@ -98,7 +98,7 @@ checkbox, switch, radio {
 }
 
 checkbox mark, radio mark {
-    size: 18px;
+    size: 18sp;
     align-items: center;
     justify-content: center;
     background: var(--surface-sunken);
@@ -115,7 +115,7 @@ checkbox:checked mark, checkbox:mixed mark { background: var(--accent); border-c
 checkbox:checked mark icon, checkbox:mixed mark icon { opacity: 1; scale: 1; }
 
 radio mark { border-radius: 50%; }
-radio mark dot { size: 8px; border-radius: 50%; background: var(--accent); opacity: 0; scale: 0.4;
+radio mark dot { size: 8sp; border-radius: 50%; background: var(--accent); opacity: 0; scale: 0.4;
     transition: opacity var(--quick), scale var(--quick) ease-out; }
 radio:checked mark { border-color: var(--accent); }
 radio:checked mark dot { opacity: 1; scale: 1; }
@@ -202,7 +202,7 @@ tag-field { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px;
 }
 tag { flex-direction: row; align-items: center; gap: 4px; padding: 1px 4px 1px 9px; border-radius: 10px; background: #353b49;
     font-size: 13px; white-space: nowrap; }
-tag-close { size: 16px; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; font-size: 11px;
+tag-close { size: 16sp; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; font-size: 11px;
     color: var(--text-dim);
     &:hover { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
 }
@@ -250,7 +250,7 @@ caret:off { opacity: 0; }
 number-field {
     flex-direction: row;
     align-items: center;
-    height: 30px;
+    height: 30sp;
     cursor: ew-resize;
     & .number { flex: 1; padding: 0 8px; text-align: center; white-space: nowrap; }
     & .prefix { padding: 0 0 0 8px; color: var(--text-dim); font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
@@ -264,7 +264,7 @@ number-field {
 date-field, time-field {
     flex-direction: row;
     align-items: center;
-    height: 30px;
+    height: 30sp;
     padding: 0 7px;
     white-space: nowrap;
     cursor: text;
@@ -277,8 +277,8 @@ date-field, time-field {
     &:focus, &:open { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
     /* As wide as the widest digits, so that nothing moves while they change. */
     & .part { padding: 2px 2px; border-radius: 4px; text-align: center; align-items: center; }
-    & .short { min-width: 23px; }
-    & .long { min-width: 41px; }
+    & .short { min-width: 23sp; }
+    & .long { min-width: 41sp; }
     & .part:empty { color: var(--text-dim); }
     & .part:current { background: var(--accent); color: var(--on-accent); }
     & .between { color: var(--text-dim); }
@@ -289,17 +289,17 @@ date-button { margin-left: auto; padding: 4px; border-radius: 4px; color: var(--
 date-field { gap: 0; }
 date-time-field { flex-direction: row; align-items: center; gap: 6px; & date-field { flex: 1; } }
 
-calendar-view { width: 252px; padding: 6px; gap: 4px; }
+calendar-view { width: 252sp; padding: 6px; gap: 4px; }
 calendar-head { flex-direction: row; align-items: center; }
 calendar-title { flex: 1; align-items: center; padding: 5px; border-radius: 6px; cursor: pointer;
     font: "Interface/Fonts/Inter/Inter-Medium.ttf";
     &:hover { background: rgba(255, 255, 255, 0.08); }
 }
-calendar-arrow { size: 28px; align-items: center; justify-content: center; border-radius: 6px; cursor: pointer;
+calendar-arrow { size: 28sp; align-items: center; justify-content: center; border-radius: 6px; cursor: pointer;
     color: var(--text-dim);
     &:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
 }
-calendar-grid { display: grid; height: 210px; gap: 2px; }
+calendar-grid { display: grid; height: 210sp; gap: 2px; }
 calendar-grid.days { grid-columns: 1fr 1fr 1fr 1fr 1fr 1fr 1fr; grid-rows: 1fr 1fr 1fr 1fr 1fr 1fr 1fr; }
 calendar-grid.cells { grid-columns: 1fr 1fr 1fr; grid-rows: 1fr 1fr 1fr 1fr; }
 calendar-weekday { align-items: center; justify-content: center; color: var(--text-dim); font-size: 12px; white-space: nowrap; }
@@ -351,7 +351,7 @@ menu-item, option {
     &:focus, &:open, &:lit { background: var(--accent); color: var(--on-accent); }
     &:disabled { color: #6b7284; cursor: default; }
 }
-menu-item mark { width: 18px; align-items: center; }
+menu-item mark { width: 18sp; align-items: center; }
 menu-item mark icon { opacity: 0; }
 menu-item:checked mark icon { opacity: 1; }
 menu-item .shortcut { color: var(--text-dim); margin-left: 24px; }
@@ -380,7 +380,7 @@ dropdown {
     &:open { border-color: var(--accent); }
 }
 .dropdown-list { margin-top: 4px; margin-bottom: 4px; }
-.dropdown-list scroll-pane { max-height: 260px; }
+.dropdown-list scroll-pane { max-height: 260sp; }
 .dropdown-list text-field { margin-bottom: 4px; }
 option { padding: 6px 10px; }
 option:checked { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
@@ -402,7 +402,7 @@ drag-label {
 
 tooltip {
     padding: 5px 9px;
-    max-width: 280px;
+    max-width: 280sp;
     background: #0d0f13;
     border: 1px #3f4553;
     border-radius: 6px;
@@ -501,7 +501,7 @@ split-pane.horizontal > divider { width: 4px; cursor: ew-resize; }
 split-pane.vertical > divider { height: 4px; cursor: ns-resize; }
 
 tab-pane { background: var(--surface); border-radius: var(--radius); overflow: hidden; min-height: 0; }
-tab-header { flex-direction: row; background: var(--surface-sunken); min-height: 30px;
+tab-header { flex-direction: row; background: var(--surface-sunken); min-height: 30sp;
     & > button { padding: 4px 8px; border-radius: 0; }
 }
 tab-bar { flex-direction: row; flex: 1; min-width: 0; overflow: hidden; & > tab { flex-shrink: 0; } }
@@ -551,11 +551,11 @@ shade { background: rgba(8, 9, 12, 0.6); }
 
 /* ------------------------------------------------------------------ colors */
 
-color-picker { width: 220px; padding: 8px; gap: 12px; }
+color-picker { width: 220sp; padding: 8px; gap: 12px; }
 color-field { height: 140px; border-radius: 6px; cursor: crosshair; }
 color-hue, color-alpha { height: 12px; margin: 0 2px; border-radius: 6px; cursor: pointer; }
 color-button {
-    height: 30px;
+    height: 30sp;
     min-width: 60px;
     padding: 4px;
     background: var(--surface-sunken);
@@ -602,7 +602,7 @@ tip-row { flex-direction: row; align-items: center; gap: 7px; }
 
 pie-chart { flex-direction: row; align-items: center; gap: 20px;
     & pie { size: 150px; align-items: center; justify-content: center; }
-    & pie-legend { gap: 6px; min-width: 120px; }
+    & pie-legend { gap: 6px; min-width: 120sp; }
 }
 
 heat-map { min-height: 60px; selection-color: #5aa2ff; grid-color: #1d2735; }
@@ -639,14 +639,14 @@ property {
     flex-direction: row;
     align-items: center;
     gap: 8px;
-    min-height: 26px;
+    min-height: 26sp;
     font-size: 13px;
     & .name { width: 34%; flex-shrink: 0; color: var(--text-dim); white-space: nowrap; text-overflow: ellipsis; }
     & .editor { flex: 1; min-width: 0; }
-    & number-field, & color-button, & date-field, & time-field { height: 26px; }
+    & number-field, & color-button, & date-field, & time-field { height: 26sp; }
     & text-field { padding: 4px 8px; }
     & dropdown { padding: 4px 6px 4px 8px; }
-    & checkbox.editor { flex: none; align-self: center; }
+    & checkbox.editor, & switch.editor { flex: none; align-self: center; }
 }
 vector-field { flex-direction: row; gap: 4px;
     & number-field { flex: 1; min-width: 0; }
@@ -658,7 +658,7 @@ dock-preview { z-index: 10; background: rgba(76, 141, 255, 0.25); border: 2px va
 
 node-graph { background: #14161a; grid-color: rgba(255, 255, 255, 0.09); }
 graph-node {
-    min-width: 130px;
+    min-width: 130sp;
     background: rgba(34, 38, 47, 0.97);
     border: 1px #3f4553;
     border-radius: 8px;
@@ -691,8 +691,8 @@ port:drop socket { scale: 1.35; }
 graph-frame { background: rgba(120, 140, 180, 0.13); border: 1px rgba(150, 170, 210, 0.35); border-radius: 8px;
     &:selected { border-color: var(--accent); }
 }
-frame-title { padding: 4px 10px; min-height: 27px; font-size: 13px; background: rgba(120, 140, 180, 0.2); border-radius: 8px 8px 0 0; cursor: move; pointer-events: all;
-    & text-field { padding: 0 4px; align-self: start; min-width: 140px; }
+frame-title { padding: 4px 10px; min-height: 27sp; font-size: 13px; background: rgba(120, 140, 180, 0.2); border-radius: 8px 8px 0 0; cursor: move; pointer-events: all;
+    & text-field { padding: 0 4px; align-self: start; min-width: 140sp; }
 }
 graph-overview { right: 10px; bottom: 10px; size: 130px 84px; background: rgba(12, 14, 18, 0.85); border: 1px var(--line); border-radius: 6px; cursor: pointer; }
 selection-box { background: rgba(76, 141, 255, 0.14); border: 1px var(--accent); }
@@ -715,7 +715,7 @@ asset-tools {
     align-items: center;
     gap: 6px;
     padding: 5px 8px;
-    & text-field { width: 180px; padding: 4px 8px; font-size: 13px; }
+    & text-field { width: 180sp; padding: 4px 8px; font-size: 13px; }
     & slider { width: 90px; }
     & button { padding: 4px 6px; }
 }
@@ -735,7 +735,7 @@ asset-field {
     flex-direction: row;
     align-items: center;
     gap: 6px;
-    height: 30px;
+    height: 30sp;
     padding: 2px 3px 2px 6px;
     background: var(--surface-sunken);
     border: 1px var(--line);
@@ -745,12 +745,12 @@ asset-field {
     &:hover { border-color: #4a5060; }
     &:focus-visible, &:open, &:drop { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
     &:empty { color: #6b7284; }
-    & asset-preview { size: 22px; border-radius: 3px; }
+    & asset-preview { size: 22sp; border-radius: 3px; }
     & asset-preview icon { font-size: 14px; }
     & button { padding: 3px; font-size: 11px; color: var(--text-dim); }
     & label { text-overflow: ellipsis; min-width: 0; }
 }
-property asset-field { height: 28px; }
+property asset-field { height: 28sp; }
 .asset-popup { padding: 0; margin: 4px 0; & asset-browser { size: 620px 380px; border-radius: 7px; } }
 asset-path button { flex-shrink: 0; }
 
@@ -770,9 +770,9 @@ timeline-tools {
     border-color: var(--line);
     & button { padding: 5px 7px; min-width: 0; }
     & button:checked { background: transparent; border-color: transparent; color: var(--accent-hover); }
-    & > label { min-width: 72px; padding: 0 8px; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
+    & > label { min-width: 72sp; padding: 0 8px; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
 }
-track-list { width: 170px; flex-shrink: 0; padding: 26px 0 0 0; background: var(--surface);
+track-list { width: 170sp; flex-shrink: 0; padding: 26sp 0 0 0; background: var(--surface);
     border-width: 0 1px 0 0; border-color: var(--line); }
 track { flex-direction: row; align-items: center; gap: 8px; padding: 0 10px; font-size: 13px; white-space: nowrap;
     cursor: pointer;
@@ -791,13 +791,13 @@ message-icon { font-size: 26px; flex-shrink: 0; color: var(--accent-hover);
     &.warning { color: var(--warning); }
     &.error { color: var(--bad); }
 }
-message-box { width: 420px;
+message-box { width: 420sp;
     & window-content { padding: 18px 18px 14px 18px; gap: 18px; }
 }
 message-row { flex-direction: row; gap: 14px; }
 message-content { flex: 1; min-width: 0; gap: 10px; padding: 5px 0 0 0; }
 dialog-buttons { flex-direction: row; justify-content: end; gap: 8px;
-    & button { min-width: 84px; }
+    & button { min-width: 84sp; }
 }
 file-dialog { size: 760px 480px; }
 file-tools, file-choice { flex-direction: row; gap: 6px; align-items: center;
@@ -805,7 +805,7 @@ file-tools, file-choice { flex-direction: row; gap: 6px; align-items: center;
 }
 file-body { flex: 1; min-height: 0; flex-direction: row; gap: 10px;
     & > table { flex: 1; min-width: 0; }
-    & > places { width: 140px; gap: 1px; }
+    & > places { width: 140sp; gap: 1px; }
     & > places button { justify-content: start; padding: 5px 8px; font: "Interface/Fonts/Inter/Inter-Regular.ttf"; }
 }
 file-name { flex-direction: row; gap: 8px; align-items: center; white-space: nowrap;
@@ -831,14 +831,14 @@ status-bar {
     align-items: center;
     gap: 14px;
     padding: 3px 10px;
-    min-height: 24px;
+    min-height: 24sp;
     font-size: 12px;
     color: var(--text-dim);
     white-space: nowrap;
     background: var(--surface);
     & progress { width: 120px; height: 6px; }
 }
-notifications { right: 16px; bottom: 16px; width: 330px; gap: 8px; z-index: 800; }
+notifications { right: 16px; bottom: 16px; width: 330sp; gap: 8px; z-index: 800; }
 notification {
     flex-direction: row;
     gap: 10px;
@@ -868,7 +868,7 @@ dock-window { z-index: 5; border-radius: 8px;
 
 radial-menu { size: 340px; align-items: center; justify-content: center; z-index: 850;
     grid-color: rgba(16, 18, 24, 0.82); selection-color: var(--accent);
-    & > .text { max-width: 120px; text-align: center; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
+    & > .text { max-width: 120sp; text-align: center; font: "Interface/Fonts/Inter/Inter-Medium.ttf"; }
 }
 radial-option { font-size: 24px; color: var(--text-dim);
     &:selected { color: var(--on-accent); }
@@ -891,7 +891,7 @@ item-slot {
 key-field {
     align-items: center;
     justify-content: center;
-    min-width: 150px;
+    min-width: 150sp;
     padding: 6px 10px;
     white-space: nowrap;
     background: var(--surface-sunken);
@@ -906,7 +906,7 @@ key-field {
 key-cap {
     align-items: center;
     align-self: center;
-    min-width: 24px;
+    min-width: 24sp;
     padding: 2px 6px;
     font-size: 12px;
     white-space: nowrap;
@@ -931,7 +931,7 @@ subtitle {
 minimap { size: 180px; border: 2px var(--line); border-radius: 50%; background: var(--surface-sunken); }
 screen-keyboard { gap: 6px; padding: 10px; align-self: center; background: var(--surface); border-radius: 10px;
     & key-row { flex-direction: row; gap: 6px; justify-content: center; }
-    & button { min-width: 44px; height: 42px; padding: 0 6px; font-size: 16px; }
-    & button.wide { min-width: 70px; }
+    & button { min-width: 44sp; height: 42sp; padding: 0 6px; font-size: 16px; }
+    & button.wide { min-width: 70sp; }
     & button.space { flex: 1; }
 }

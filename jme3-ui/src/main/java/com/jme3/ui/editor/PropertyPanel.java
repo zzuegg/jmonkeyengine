@@ -211,9 +211,12 @@ public class PropertyPanel extends UiElement {
         UiElement head = new UiElement("section-title").add(arrow, new Label(title));
         UiElement group = new UiElement("property-section").add(head, body);
         head.getInteraction().setFocusable(true);
+        head.setState("expanded", true);
         head.onClick(e -> {
             e.consume();
             body.setShown(!body.isShown());
+            head.setState("expanded", body.isShown());
+            head.setState("collapsed", !body.isShown());
             arrow.setSymbol(body.isShown() ? "chevron-down" : "chevron-right");
         });
         add(group);
@@ -233,6 +236,9 @@ public class PropertyPanel extends UiElement {
         pending = new ArrayList<>();
         if (pass > 0) {
             return this;
+        }
+        if (editor.getInteraction().getSpokenName().isEmpty()) {
+            editor.getInteraction().setSpokenName(name);
         }
         UiElement row = new UiElement("property").add(new Label(name).addClass("name"), editor.addClass("editor"));
         if (shared != null) {

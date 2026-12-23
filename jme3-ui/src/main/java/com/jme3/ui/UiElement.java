@@ -624,7 +624,8 @@ public class UiElement extends Node implements Styleable {
             boolean fresh = before == ComputedStyle.INITIAL;
             Display shown = before.get(Styles.DISPLAY);
             Position position = before.get(Styles.POSITION);
-            StyleProperty.Effect effect = next.startFrom(fresh ? null : before, !skip);
+            StyleProperty.Effect effect = next.startFrom(fresh ? null : before,
+                    !skip && !root.getContext().isReducedMotion());
             deep |= root.getContext().passesOnMore(next, before);
             style = next;
             if (next.isAnimating()) {
@@ -647,6 +648,63 @@ public class UiElement extends Node implements Styleable {
                 list.get(i).skipsTransitions |= deep && skip;
                 list.get(i).updateStyles(deep);
             }
+        }
+    }
+
+    /**
+     * Returns how much larger the user wants the texts, for sizes that style
+     * sheets don't know.
+     *
+     * @return the factor, see {@link UiContext#setTextScale(float)}
+     */
+    protected final float getTextScale() {
+        return root == null ? 1 : root.getContext().getTextScale();
+    }
+
+    // ------------------------------------------------------------- speaking
+
+    /**
+     * Finds the name that a {@link Narrator} tells. This is asked only if {@link
+     * Interaction#setSpokenName(String)} was not used.
+     *
+     * @param narrator translates words
+     * @return the texts in this element, or an empty string if it has no name
+     */
+    protected String findSpokenName(Narrator narrator) {
+        return Narrator.textIn(this);
+    }
+
+    /**
+     * Returns the value that a {@link Narrator} tells, and tells again when it
+     * has changed. This is asked in each frame while the element has the focus.
+     *
+     * @param narrator translates words
+     * @return the value, an empty string for none, or null if it is not known yet
+     */
+    protected String getSpokenValue(Narrator narrator) {
+        return "";
+    }
+
+    /**
+     * Tells whether a {@link Narrator} speaks single letters while the user types
+     * them, and not the whole value.
+     *
+     * @return true for text
+     */
+    protected boolean isSpokenByLetter() {
+        return false;
+    }
+
+    /**
+     * Speaks a text if there is a {@link Narrator}, for example a message that
+     * has appeared without having the focus.
+     *
+     * @param text the text
+     */
+    protected final void announce(String text) {
+        Narrator narrator = root == null ? null : root.getContext().getNarrator();
+        if (narrator != null) {
+            narrator.say(text);
         }
     }
 
