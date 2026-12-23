@@ -92,7 +92,7 @@ public final class Technique {
             return;
         }
 
-        paramDefines.set(defineId, type, value);
+        def.setParamDefine(paramDefines, defineId, type, value);
     }
     
     /**
@@ -108,7 +108,7 @@ public final class Technique {
             MatParam param = paramMap.getValue(i);
             int defineId = def.getShaderParamDefineId(param);
             if (defineId != TechniqueDef.NO_DEFINE) {
-                paramDefines.set(defineId, param.getVarType(), param.getValue());
+                def.setParamDefine(paramDefines, defineId, param.getVarType(), param.getValue());
             }
         }
     }
@@ -121,7 +121,7 @@ public final class Technique {
             int defineId = def.getShaderParamDefineId(override);
             if (defineId != TechniqueDef.NO_DEFINE) {
                 if (def.getDefineIdType(defineId) == override.type) {
-                    defineList.set(defineId, override.type, override.value);
+                    def.setParamDefine(defineList, defineId, override.type, override.value);
                 }
             }
         }

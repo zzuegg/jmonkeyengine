@@ -74,7 +74,7 @@ record Engine(String version, String renderer) {
                 if (module.getFileName().toString().equals("jme3-quality")) {
                     continue;
                 }
-                for (String output : List.of("build/classes/java/main", "build/resources/main")) {
+                for (String output : List.of("build/classes/java/main", "build/resources/main", "build/generated/slang")) {
                     if (Files.isDirectory(module.resolve(output))) {
                         entries.add(module.resolve(output).toString());
                     }
@@ -84,9 +84,11 @@ record Engine(String version, String renderer) {
         if (entries.isEmpty()) {
             throw new IOException(checkout + " is not a built checkout. Run ./gradlew classes in it first");
         }
-        // The tools themselves and the libraries, without the modules of this checkout.
+        // The tools themselves and the libraries, without the modules of this checkout. The jar with
+        // the Slang compiler is a library too, although this checkout has packed it.
         for (String entry : current.split(File.pathSeparator)) {
-            if (entry.contains("jme3-quality") || !entry.contains(File.separator + "build" + File.separator)) {
+            boolean isSlangCompiler = entry.contains("jme3-slang") && entry.contains("-natives-");
+            if (isSlangCompiler || entry.contains("jme3-quality") || !entry.contains(File.separator + "build" + File.separator)) {
                 entries.add(entry);
             }
         }
