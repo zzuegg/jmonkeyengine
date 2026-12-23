@@ -98,7 +98,7 @@ public class J3mdTechniqueDefWriter {
         RenderState rs = techniqueDef.getRenderState();
         if(rs != null){
             out.write("        RenderState {\n");
-            writeRenderState(rs, out);
+            writeRenderState(rs, false, out);
             out.write("        }\n\n");
         }
 
@@ -106,7 +106,7 @@ public class J3mdTechniqueDefWriter {
         rs = techniqueDef.getForcedRenderState();
         if(rs != null){
             out.write("        ForcedRenderState {\n");
-            writeRenderState(rs, out);
+            writeRenderState(rs, true, out);
             out.write("        }\n\n");
         }
 
@@ -301,7 +301,7 @@ public class J3mdTechniqueDefWriter {
         out.write("\n");
     }
 
-    private void writeRenderState(RenderState rs, Writer out) throws IOException {
+    private void writeRenderState(RenderState rs, boolean isForced, Writer out) throws IOException {
         RenderState defRs = RenderState.DEFAULT;
         if(rs.getBlendMode() != defRs.getBlendMode()) {
             writeRenderStateAttribute(out, "Blend", rs.getBlendMode().name());
@@ -309,7 +309,8 @@ public class J3mdTechniqueDefWriter {
         if(rs.isWireframe() != defRs.isWireframe()) {
             writeRenderStateAttribute(out, "Wireframe", rs.isWireframe()?"On":"Off");
         }
-        if(rs.getFaceCullMode() != defRs.getFaceCullMode()) {
+        // A forced state without FaceCull draws the sides that the material draws.
+        if(rs.getFaceCullMode() != defRs.getFaceCullMode() || (isForced && rs.isApplyCullMode())) {
             writeRenderStateAttribute(out, "FaceCull", rs.getFaceCullMode().name());
         }
         if(rs.isDepthWrite() != defRs.isDepthWrite()) {

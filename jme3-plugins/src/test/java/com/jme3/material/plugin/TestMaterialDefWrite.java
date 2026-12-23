@@ -124,6 +124,10 @@ public class TestMaterialDefWrite {
 
         //forced renderState
         assertEquals(def1.getForcedRenderState(), def2.getForcedRenderState());
+        if (def1.getForcedRenderState() != null) {
+            assertEquals(def1.getForcedRenderState().isApplyCullMode(),
+                    def2.getForcedRenderState().isApplyCullMode());
+        }
 
         assertEquals(def1.isUsingShaderNodes(), def2.isUsingShaderNodes());
 

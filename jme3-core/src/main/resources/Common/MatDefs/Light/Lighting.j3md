@@ -271,7 +271,7 @@ MaterialDef Phong Lighting {
 
     Technique PostShadow {
         VertexShader   GLSL310 GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.vert
-        FragmentShader GLSL310 GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PostShadow.frag
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PostShadowTwoSided.frag
 
         WorldParameters {
             WorldViewProjectionMatrix
@@ -296,6 +296,7 @@ MaterialDef Phong Lighting {
             BACKFACE_SHADOWS: BackfaceShadows
             NUM_MORPH_TARGETS: NumberOfMorphTargets
             NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            VERTEX_LIGHTING : VertexLighting
         }
 
         ForcedRenderState {
