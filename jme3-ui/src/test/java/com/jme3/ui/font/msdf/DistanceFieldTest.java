@@ -87,7 +87,8 @@ public class DistanceFieldTest {
         int[] glyphs = IntStream.range(0x20, 0x20c0).filter(latin).map(font.file::getGlyphIndex)
                 .filter(glyph -> glyph != 0).distinct().toArray();
         assertTrue(glyphs.length > (ALL_GLYPHS ? 700 : 150), "found only " + glyphs.length + " glyphs");
-        int[] spots = IntStream.of(glyphs).parallel().map(glyph -> widestSpot(font, glyph)).toArray();
+        // One thread: the coverage counters of JaCoCo make several threads much slower.
+        int[] spots = IntStream.of(glyphs).map(glyph -> widestSpot(font, glyph)).toArray();
         List<String> bad = new ArrayList<>();
         int imperfect = 0;
         for (int i = 0; i < glyphs.length; i++) {
@@ -104,7 +105,7 @@ public class DistanceFieldTest {
     @Test
     void keepsTheShapeOfCompactOutlines() throws Exception {
         ReferenceFont font = new ReferenceFont(ReferenceFont.INTER_CFF);
-        IntStream.range(1, font.file.getNumGlyphs()).parallel().forEach(glyph -> {
+        IntStream.range(1, font.file.getNumGlyphs()).forEach(glyph -> {
             int spot = widestSpot(font, glyph);
             assertTrue(spot <= DETAIL / 2, "glyph " + glyph + " is wrong: " + spot);
         });
@@ -117,10 +118,7 @@ public class DistanceFieldTest {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
-        Shape shape;
-        synchronized (font) {
-            shape = font.outline(glyph);
-        }
+        Shape shape = font.outline(glyph);
         if (field == null) {
             return shape.getBounds2D().isEmpty() ? 0 : Integer.MAX_VALUE;
         }
