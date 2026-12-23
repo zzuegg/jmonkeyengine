@@ -1,6 +1,7 @@
 package monkeykart.race;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -168,5 +169,130 @@ class TurntableTest {
         float side = kart.place.side;
         steps(0.3f);
         assertTrue(Math.abs(kart.place.side - side) > 0.3f);
+    }
+
+    @Test
+    void theRoadIsStraightAndLevelBelowTurntables() {
+        Vector3f point = new Vector3f();
+        for (Turntable turntable : race.turntables()) {
+            Vector3f direction = track.direction(turntable.distance, new Vector3f());
+            for (float along = -turntable.radius; along <= turntable.radius; along += 1f) {
+                track.point(track.wrap(turntable.distance + along), 0f, point).subtractLocal(turntable.position);
+                assertEquals(0f, point.x * direction.z - point.z * direction.x, 0.05f, "beside at " + along);
+                assertEquals(0f, point.y, 0.02f, "height at " + along);
+            }
+        }
+    }
+
+    @Test
+    void theMiddleAlsoStopsKartsInTheAir() {
+        kart.placeAt(track, carousel.distance - 12f, 0f);
+        kart.forward(kart.velocity).multLocal(27f).setY(9f);
+        kart.grounded = false;
+        for (int i = 0; i < 100; i++) {
+            race.step();
+            assertTrue(kart.position.distance(carousel.position) > carousel.hub + Kart.RADIUS - 0.05f);
+        }
+    }
+
+    @Test
+    void jumpingOnTurningGroundIsNoCollision() {
+        Kart front = race.addKart(KartStats.BALANCED, Ability.CHEST_DRUM);
+        kart.placeAt(track, carousel.distance - 2f, 13f);
+        front.placeAt(track, carousel.distance - 0.4f, 13f);
+        for (Kart each : race.karts()) {
+            each.forward(each.velocity).multLocal(20f);
+        }
+        race.step();
+        // The one behind leaves the ground, so its velocity is now measured in the world.
+        kart.velocity.addLocal(kart.carried);
+        kart.carried.zero();
+        kart.grounded = false;
+        kart.position.y += 0.4f;
+        race.clearEvents();
+        steps(0.1f);
+        assertTrue(race.events().stream().noneMatch(e -> e.type == RaceEvent.Type.KART_HIT
+                || e.type == RaceEvent.Type.CLOSE_CALL));
+    }
+
+    @Test
+    void aPeelThrownForwardTakesTheSpeedOfTheGroundAlong() {
+        kart.placeAt(track, carousel.distance, 13f);
+        carousel.speedAt(kart.position, kart.velocity);
+        steps(0.1f);
+        kart.item = ItemType.BANANA_PEEL;
+        kart.input.lookBack = true;
+        kart.input.useItem = true;
+        Vector3f before = kart.worldVelocity(new Vector3f());
+        race.step();
+        Vector3f thrown = race.projectiles().get(0).velocity.subtract(before);
+        assertEquals(14f, FastMath.sqrt(thrown.x * thrown.x + thrown.z * thrown.z), 0.5f);
+    }
+
+    @Test
+    void aRestingPeelStaysOnItsCircle() {
+        kart.placeAt(track, carousel.distance, 13f);
+        carousel.speedAt(kart.position, kart.velocity);
+        steps(0.1f);
+        kart.item = ItemType.BANANA_PEEL;
+        kart.input.useItem = true;
+        race.step();
+        kart.placeAt(track, 0f, 0f);
+        Projectile peel = race.projectiles().get(0);
+        steps(1f);
+        assertTrue(peel.resting);
+        float radius = peel.position.distance(carousel.position);
+        Vector3f before = peel.position.clone();
+        steps(3f);
+        assertTrue(before.distance(peel.position) > 5f);
+        steps(30f);
+        assertEquals(radius, peel.position.distance(carousel.position), 0.05f);
+    }
+
+    @Test
+    void coconutsBounceOffTheMiddle() {
+        kart.placeAt(track, carousel.distance - 16f, 0f);
+        kart.item = ItemType.COCONUT;
+        kart.input.useItem = true;
+        race.step();
+        Projectile coconut = race.projectiles().get(0);
+        for (int i = 0; i < 100 && !coconut.gone; i++) {
+            race.step();
+            assertTrue(coconut.position.distance(carousel.position) > carousel.hub);
+        }
+        assertTrue(coconut.bounces > 0);
+    }
+
+    @Test
+    void noRampIsBuiltOnTurningGround() {
+        kart.placeAt(track, carousel.distance - 17f, 0f);
+        assertFalse(race.canBuild(kart));
+        kart.placeAt(track, 60f, 0f);
+        assertTrue(race.canBuild(kart));
+    }
+
+    @Test
+    void computerDriversSeePeelsInFrontOfACarousel() {
+        int hits = 0;
+        for (int seed = 0; seed < 10; seed++) {
+            Race other = new Race(track, seed);
+            Kart driver = other.addKart(KartStats.BALANCED, Ability.CHEST_DRUM);
+            other.addComputer(driver, 0.8f);
+            while (!other.isRunning()) {
+                other.step();
+            }
+            driver.placeAt(track, carousel.distance - 65f, 6f);
+            Kart thrower = new Kart(1, KartStats.BALANCED, Ability.CHEST_DRUM);
+            thrower.placeAt(track, carousel.distance - 22f, 10f);
+            other.launch(thrower, ItemType.BANANA_PEEL);
+            for (int i = 0; i < 600 && track.ahead(carousel.distance, driver.place.distance) < 0f; i++) {
+                other.step();
+                hits += driver.spinTime > 1f ? 1 : 0;
+                if (driver.spinTime > 1f) {
+                    break;
+                }
+            }
+        }
+        assertTrue(hits <= 2, hits + " of 10 hit the peel");
     }
 }

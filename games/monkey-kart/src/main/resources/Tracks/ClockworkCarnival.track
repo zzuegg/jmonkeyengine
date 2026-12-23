@@ -7,7 +7,7 @@
   "groundMaterial": "Materials/CarnivalGround.j3m",
   "skyMaterial": "Materials/CarnivalSky.j3m",
   "waterMaterial": null,
-  "music": "Sounds/Music/DrumTemple.ogg",
+  "music": "Sounds/Music/ClockworkCarnival.ogg",
   "sunDirection": [
    0.55,
    -0.62,
@@ -75,16 +75,24 @@
   {
    "x": 0,
    "y": 2,
-   "z": 128,
+   "z": 126,
    "width": 40,
    "shoulder": 3,
    "bank": 0
   },
   {
+   "x": 0,
+   "y": 2,
+   "z": 150,
+   "width": 24,
+   "shoulder": 3.5,
+   "bank": 0
+  },
+  {
    "x": 4,
    "y": 2,
-   "z": 168,
-   "width": 17,
+   "z": 174,
+   "width": 16,
    "shoulder": 4,
    "bank": 2
   },
@@ -97,12 +105,20 @@
    "bank": 7
   },
   {
-   "x": 86,
-   "y": 3,
-   "z": 234,
-   "width": 17,
+   "x": 80,
+   "y": 2.9,
+   "z": 233,
+   "width": 16,
    "shoulder": 4,
    "bank": 3
+  },
+  {
+   "x": 110,
+   "y": 3,
+   "z": 236,
+   "width": 18,
+   "shoulder": 3.5,
+   "bank": 0
   },
   {
    "x": 130,
@@ -129,11 +145,19 @@
    "bank": 0
   },
   {
-   "x": 250,
+   "x": 240,
    "y": 3,
    "z": 236,
-   "width": 22,
+   "width": 24,
    "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 262,
+   "y": 3,
+   "z": 236,
+   "width": 19,
+   "shoulder": 3.5,
    "bank": 0
   },
   {
@@ -154,7 +178,7 @@
   },
   {
    "x": 338,
-   "y": 7,
+   "y": 7.5,
    "z": 140,
    "width": 17,
    "shoulder": 4,
@@ -182,6 +206,14 @@
    "z": 44,
    "width": 40,
    "shoulder": 3,
+   "bank": 0
+  },
+  {
+   "x": 338,
+   "y": 7.5,
+   "z": 20,
+   "width": 25,
+   "shoulder": 3.5,
    "bank": 0
   },
   {
@@ -297,41 +329,41 @@
  ],
  "turntables": [
   {
-   "at": 0.13374,
+   "at": 0.13361,
    "radius": 20,
    "hub": 6,
    "speed": 10
   },
   {
-   "at": 0.31736,
+   "at": 0.32,
    "radius": 13,
    "speed": 9,
    "teeth": 12,
    "phase": 0.0
   },
   {
-   "at": 0.33951,
+   "at": 0.34214,
    "radius": 13,
    "speed": -9,
    "teeth": 12,
    "phase": 0.2618
   },
   {
-   "at": 0.36166,
+   "at": 0.36427,
    "radius": 13,
    "speed": 9,
    "teeth": 12,
    "phase": 0.0
   },
   {
-   "at": 0.38381,
+   "at": 0.3864,
    "radius": 13,
    "speed": -9,
    "teeth": 12,
    "phase": 0.2618
   },
   {
-   "at": 0.57423,
+   "at": 0.57463,
    "radius": 20,
    "hub": 6,
    "speed": -10
@@ -452,8 +484,8 @@
  ],
  "gaps": [
   {
-   "from": 0.30581,
-   "to": 0.39536
+   "from": 0.30847,
+   "to": 0.39794
   }
  ],
  "openEdges": [],

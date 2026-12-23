@@ -39,6 +39,7 @@ public final class Race {
     private final List<RaceEvent> events = new ArrayList<>();
     private final Random random;
     private final Vector3f temp = new Vector3f();
+    private final Vector3f temp2 = new Vector3f();
 
     private float clock = -COUNTDOWN;
     private float leftover;
@@ -464,7 +465,9 @@ public final class Race {
         b.position.x += nx * overlap * (1f - shareA);
         b.position.z += nz * overlap * (1f - shareA);
 
-        float closing = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz;
+        // One of them may be on turning ground and the other above it.
+        a.worldVelocity(temp).subtractLocal(b.velocity).subtractLocal(b.carried);
+        float closing = temp.x * nx + temp.z * nz;
         if (closing <= 0f) {
             return;
         }
@@ -491,7 +494,7 @@ public final class Race {
 
     /** Overtaking with little room fills the lantern of the faster kart. */
     private void closeCall(Kart a, Kart b) {
-        float difference = a.speed() - b.speed();
+        float difference = a.worldVelocity(temp).dot(a.forward(temp2)) - b.worldVelocity(temp).dot(b.forward(temp2));
         Kart faster = difference > 0f ? a : b;
         if (Math.abs(difference) > 5f && faster.controllable()) {
             a.closeCallTime = 1.5f;
@@ -505,7 +508,8 @@ public final class Race {
     void passClosely(Kart kart, Vector3f danger, float reach) {
         float ex = kart.position.x - danger.x;
         float ez = kart.position.z - danger.z;
-        boolean leaves = ex * kart.velocity.x + ez * kart.velocity.z > 0f;
+        kart.worldVelocity(temp);
+        boolean leaves = ex * temp.x + ez * temp.z > 0f;
         if (leaves && ex * ex + ez * ez < reach * reach) {
             rewardCloseCall(kart);
         }
@@ -654,6 +658,12 @@ public final class Race {
         float distance = buildingPlace(kart);
         if (!kart.grounded || track.isOpenEdge(distance)) {
             return false;
+        }
+        for (Turntable turntable : turntables) {
+            // A ramp does not turn with the ground.
+            if (Math.abs(track.ahead(turntable.distance, distance)) < turntable.radius + 4f) {
+                return false;
+            }
         }
         // Whoever flies over a drum falls into the pit behind it.
         boolean drum = false;
@@ -830,7 +840,7 @@ public final class Race {
         }
     }
 
-    private void launch(Kart kart, ItemType item) {
+    void launch(Kart kart, ItemType item) {
         Kart target = null;
         if (item == ItemType.PARROT && kart.rank > 1) {
             Kart next = standings.get(kart.rank - 2);
@@ -847,7 +857,7 @@ public final class Race {
             if (back) {
                 p.velocity.set(0f, 0f, 0f);
             } else {
-                p.velocity.set(kart.velocity).addLocal(temp.x * 14f, 9f, temp.z * 14f);
+                p.velocity.set(kart.velocity).addLocal(kart.carried).addLocal(temp.x * 14f, 9f, temp.z * 14f);
             }
         } else {
             float speed = item == ItemType.COCONUT ? COCONUT_SPEED : PARROT_SPEED;
@@ -896,9 +906,8 @@ public final class Race {
             if (surface(p.place.distance, p.place.side, p.position.y) != Surface.NONE) {
                 Turntable turntable = turntableAt(p.place.distance, p.place.side);
                 if (turntable != null) {
-                    turntable.speedAt(p.position, p.velocity);
-                    advance(p);
-                    p.velocity.zero();
+                    turntable.carry(p.position, STEP);
+                    track.locate(p.position, p.place.distance, p.place);
                     keepInside(p, 0.4f);
                 }
                 return;
@@ -908,6 +917,7 @@ public final class Race {
         p.velocity.y -= 26f * STEP;
         advance(p);
         keepInside(p, 0.4f);
+        keepOutOfHubs(p, 0.6f);
         if (surface(p.place.distance, p.place.side, p.position.y) == Surface.NONE) {
             p.gone = p.position.y < track.definition().rescueHeight;
             return;
@@ -923,7 +933,7 @@ public final class Race {
     private void stepCoconut(Projectile p) {
         p.velocity.y -= 40f * STEP;
         advance(p);
-        if (keepInside(p, 0.6f)) {
+        if (keepInside(p, 0.6f) | keepOutOfHubs(p, 0.6f)) {
             p.bounces++;
             emit(RaceEvent.Type.BOUNCE, null, p.type, p.position, p.bounces);
         }
@@ -958,13 +968,15 @@ public final class Race {
             // Follows the road, cutting the bends a little.
             float ahead = p.place.distance + 8f;
             side = FastMath.clamp(track.curvature(ahead) * 90f, -1f, 1f) * track.halfWidth(ahead) * 0.5f;
-            track.point(ahead, side, temp);
+            float beside = sideOfHub(track.wrap(ahead), p.place.side);
+            track.point(ahead, beside != 0f ? beside : side, temp);
             temp.y += 1.1f;
             temp.subtractLocal(p.position);
         }
         temp.normalizeLocal().multLocal(PARROT_SPEED);
         p.velocity.interpolateLocal(temp, Math.min(1f, 9f * STEP));
         advance(p);
+        keepOutOfHubs(p, 0.5f);
         if (p.age > 12f) {
             p.gone = true;
         }
@@ -974,6 +986,28 @@ public final class Race {
         p.position.addLocal(p.velocity.x * STEP, p.velocity.y * STEP, p.velocity.z * STEP);
         track.locate(p.position, p.place.distance, p.place);
         track.changeRoad(p.position, p.place, openRoads);
+    }
+
+    /** Bounces a projectile off the middle of a carousel. @return whether it touched it */
+    private boolean keepOutOfHubs(Projectile p, float radius) {
+        for (Turntable turntable : turntables) {
+            if (turntable.keepOut(p.position, p.velocity, radius, 1f) >= 0f) {
+                track.locate(p.position, p.place.distance, p.place);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return the side on which a parrot passes a carousel, or 0 where there is none */
+    private float sideOfHub(float distance, float side) {
+        for (Turntable turntable : turntables) {
+            if (turntable.hub > 0f && track.roadAt(distance) == 0
+                    && Math.abs(track.ahead(turntable.distance, distance)) < turntable.radius) {
+                return (side < 0f ? -1f : 1f) * (turntable.hub + 2.5f);
+            }
+        }
+        return 0f;
     }
 
     /** Bounces a projectile off the barrier. @return whether it touched it */
@@ -1014,7 +1048,8 @@ public final class Race {
             if (ex * ex + ez * ez < 1.6f && Math.abs(ey) < reach) {
                 if (kart.uses(Ability.NOSE_BALLOON)) {
                     // Back to where it came from.
-                    p.velocity.multLocal(-1f, 1f, -1f).addLocal(kart.velocity.x * 1.4f, 0f, kart.velocity.z * 1.4f);
+                    p.velocity.multLocal(-1f, 1f, -1f).addLocal((kart.velocity.x + kart.carried.x) * 1.4f, 0f,
+                            (kart.velocity.z + kart.carried.z) * 1.4f);
                     p.velocity.y = Math.max(p.velocity.y, p.type == ItemType.BANANA_PEEL ? 8f : 0f);
                     p.resting = false;
                     p.owner = kart;

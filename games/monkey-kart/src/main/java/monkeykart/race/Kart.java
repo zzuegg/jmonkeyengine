@@ -206,9 +206,14 @@ public final class Kart {
         b.set(x, y, z);
     }
 
+    /** @return how fast the kart moves in the world, which on turning ground is not its velocity */
+    public Vector3f worldVelocity(Vector3f store) {
+        return store.set(velocity).addLocal(carried);
+    }
+
     /** Where a moment later it will be, for smooth drawing. */
     public Vector3f positionAhead(float seconds, Vector3f store) {
-        return store.set(velocity).addLocal(carried).multLocal(seconds).addLocal(position);
+        return worldVelocity(store).multLocal(seconds).addLocal(position);
     }
 
     void placeAt(Track track, float distance, float side) {
@@ -472,30 +477,17 @@ public final class Kart {
 
     /** What stands in the middle of a carousel pushes the kart away. */
     private void collideWithHub(Race race, Track track) {
-        if (ground == null || ground.hub <= 0f) {
-            return;
-        }
-        float ex = position.x - ground.position.x;
-        float ez = position.z - ground.position.z;
-        float gap = FastMath.sqrt(ex * ex + ez * ez);
-        float room = ground.hub + RADIUS;
-        if (gap >= room || gap < 0.01f) {
-            return;
-        }
-        ex /= gap;
-        ez /= gap;
-        position.x += ex * (room - gap);
-        position.z += ez * (room - gap);
-        float inward = -(velocity.x * ex + velocity.z * ez);
-        if (inward > 0f) {
-            velocity.x += ex * inward * 1.3f;
-            velocity.z += ez * inward * 1.3f;
+        for (Turntable turntable : race.turntables()) {
+            // The ground there never moves inwards, so the frame of the velocity does not matter.
+            float inward = turntable.keepOut(position, velocity, RADIUS, 0.3f);
+            if (inward < 0f) {
+                continue;
+            }
             if (inward > 3f) {
                 endDrift();
                 race.emit(RaceEvent.Type.WALL_HIT, this, null, position, inward);
             }
         }
-        track.locate(position, place.distance, place);
     }
 
     private void move(Race race, Track track, float dt) {

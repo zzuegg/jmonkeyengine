@@ -81,6 +81,42 @@ public final class Turntable {
         return Math.abs(turns - Math.round(turns)) < 0.24f;
     }
 
+    /** Carries something that lies on it along for a moment. */
+    void carry(Vector3f place, float dt) {
+        float sin = FastMath.sin(rate * dt);
+        float cos = FastMath.cos(rate * dt);
+        float x = place.x - position.x;
+        float z = place.z - position.z;
+        place.x = position.x + x * cos + z * sin;
+        place.z = position.z + z * cos - x * sin;
+    }
+
+    /**
+     * Keeps something out of what stands in the middle, also above the ground.
+     *
+     * @param bounce 0 to slide along it, 1 to come back as fast
+     * @return how fast it ran into the middle, or a negative number if it did not touch it
+     */
+    float keepOut(Vector3f place, Vector3f velocity, float size, float bounce) {
+        float x = place.x - position.x;
+        float z = place.z - position.z;
+        float gap = FastMath.sqrt(x * x + z * z);
+        float room = hub + size;
+        if (hub <= 0f || gap >= room || gap < 0.01f) {
+            return -1f;
+        }
+        x /= gap;
+        z /= gap;
+        place.x += x * (room - gap);
+        place.z += z * (room - gap);
+        float inward = -(velocity.x * x + velocity.z * z);
+        if (inward > 0f) {
+            velocity.x += x * inward * (1f + bounce);
+            velocity.z += z * inward * (1f + bounce);
+        }
+        return Math.max(0f, inward);
+    }
+
     /** @return the speed of the ground at a place, in the store */
     Vector3f speedAt(Vector3f place, Vector3f store) {
         return store.set(rate * (place.z - position.z), 0f, -rate * (place.x - position.x));

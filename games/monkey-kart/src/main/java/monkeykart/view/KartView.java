@@ -302,7 +302,7 @@ final class KartView {
             sparks.setStartColor(Effects.brightest(color));
             sparks.setEndColor(new ColorRGBA(color.r, color.g, color.b, 0f));
             sparks.getParticleInfluencer().setInitialVelocity(
-                    vars.vect4.set(kart.velocity).multLocal(0.72f).addLocal(0f, 3.4f, 0f));
+                    kart.worldVelocity(vars.vect4).multLocal(0.72f).addLocal(0f, 3.4f, 0f));
         }
 
         Vector3f pipes = rotation.mult(vars.vect5.set(0f, 0.68f, -1.08f), vars.vect5)
@@ -311,7 +311,7 @@ final class KartView {
         boolean burning = kart.boostTime > 0f || kart.chargeTime > 0f || kart.uses(Ability.STRIPE_RUSH);
         flames.setParticlesPerSec(burning ? 150f : 0f);
         flames.getParticleInfluencer().setInitialVelocity(
-                vars.vect4.set(kart.velocity).multLocal(0.80f).addLocal(0f, 0.8f, 0f));
+                kart.worldVelocity(vars.vect4).multLocal(0.80f).addLocal(0f, 0.8f, 0f));
         stars.setLocalTranslation(vars.vect6.set(node.getLocalTranslation()).addLocal(0f, 1.3f, 0f));
     }
 }

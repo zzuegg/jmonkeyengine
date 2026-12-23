@@ -85,11 +85,12 @@ public final class ComputerDriver {
         // The way to a place ahead cuts the bend, which narrow roads have no room for.
         float room = Math.max(0.5f, track.barrier(ahead) - 2.2f - look * look * Math.abs(bend) / 4f);
         side = FastMath.clamp(side, -room, room);
+        side = aimForTurntable(track, side, look);
         side = avoid(track, side, half);
+        side = staySafeOnTurntable(track, side, look);
         side = aimForRamp(track, side);
         side = aimForTiles(track, side);
         side = aimForGong(track, side);
-        side = aimForTurntable(track, side, look);
         if (track.roadAt(track.wrap(ahead)) == 0) {
             side = aimForFork(track, side);
         }
@@ -236,8 +237,13 @@ public final class ComputerDriver {
         for (Projectile p : race.projectiles()) {
             float gap = track.ahead(kart.place.distance, p.place.distance);
             if (p.resting && sameRoad(track, p.place.distance) && gap > 0f && gap < 10f + 16f * skill
-                    && Math.abs(p.place.side - result) < 1.9f) {
-                result = p.place.side + (p.place.side > 0f ? -2.6f : 2.6f);
+                    && isInTheWay(p.place.side, result)) {
+                // Past it on the side where the kart is, but always on the road.
+                float away = kart.place.side >= p.place.side ? 1f : -1f;
+                if (Math.abs(p.place.side + away * 2.6f) > half * 0.85f) {
+                    away = -away;
+                }
+                result = p.place.side + away * 2.6f;
             }
         }
         for (Creature creature : race.creatures()) {
@@ -267,6 +273,11 @@ public final class ComputerDriver {
             }
         }
         return FastMath.clamp(result, -half * 0.85f, half * 0.85f);
+    }
+
+    /** @return whether something is where the driver wants to be, or on the way there */
+    private boolean isInTheWay(float place, float wanted) {
+        return Math.abs(place - wanted) < 1.9f || (place - wanted) * (place - kart.place.side) < 0f;
     }
 
     private boolean sameRoad(Track track, float distance) {
@@ -308,6 +319,7 @@ public final class ComputerDriver {
         if (track.roadAt(kart.place.distance) != 0) {
             return side;
         }
+        boolean middle = false;
         for (Turntable turntable : race.turntables()) {
             float gap = track.ahead(kart.place.distance, turntable.distance);
             if (turntable.teeth > 0) {
@@ -317,9 +329,9 @@ public final class ComputerDriver {
                 if (Math.abs(along) <= 1f) {
                     return turntable.direction(race) * 0.3f * turntable.radius * (1f - along * along);
                 }
-                if (along < 0f && along > -2f) {
-                    // On the way to the first gear.
-                    return FastMath.clamp(side, -2f, 2f);
+                if (along > -2f && along < 1.8f) {
+                    // On the way to the first gear or from the last one.
+                    middle = true;
                 }
                 continue;
             }
@@ -332,6 +344,30 @@ public final class ComputerDriver {
                 with = kart.place.side >= 0f ? 1f : -1f;
             }
             return with * ((turntable.hub + turntable.radius) / 2f + 0.5f) + 2f * preference;
+        }
+        return middle ? FastMath.clamp(side, -2f, 2f) : side;
+    }
+
+    /** Keeps whoever avoids something away from the middle of carousels and the edges of gears. */
+    private float staySafeOnTurntable(Track track, float side, float look) {
+        if (track.roadAt(kart.place.distance) != 0) {
+            return side;
+        }
+        for (Turntable turntable : race.turntables()) {
+            float gap = track.ahead(kart.place.distance, turntable.distance);
+            if (turntable.teeth > 0) {
+                float reach = turntable.radius + 0.5f * Turntable.TOOTH;
+                float along = Math.min(1f, Math.abs(look - gap) / reach);
+                if (along < 1f) {
+                    float room = 0.6f * turntable.radius * (1f - along * along) + 0.5f;
+                    return FastMath.clamp(side, -room, room);
+                }
+            } else if (gap < turntable.radius + 15f && gap > -turntable.hub) {
+                float room = turntable.hub + 2f;
+                if (Math.abs(side) < room) {
+                    return kart.place.side < 0f ? -room : room;
+                }
+            }
         }
         return side;
     }

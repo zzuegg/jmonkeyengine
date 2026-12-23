@@ -8,6 +8,10 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.ClasspathLocator;
 import com.jme3.math.Vector3f;
+import java.util.HashSet;
+import java.util.List;
+import java.util.stream.Collectors;
+import monkeykart.MonkeyKart;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -135,5 +139,12 @@ class TrackTest {
     @Test
     void fingerprintFollowsTheShape() {
         assertEquals(load("LagoonLoop").fingerprint(), load("LagoonLoop").fingerprint());
+    }
+
+    @Test
+    void everyTrackHasItsOwnMusic() {
+        List<String> songs = MonkeyKart.tracks().stream().map(name -> load(name).definition().theme.music)
+                .collect(Collectors.toList());
+        assertEquals(songs.size(), new HashSet<>(songs).size());
     }
 }
