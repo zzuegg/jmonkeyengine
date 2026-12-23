@@ -113,7 +113,6 @@ public class RayTracedAmbientOcclusion extends RayTracedTechnique {
 
     @Override
     protected void declare(Requirements requirements) {
-        requirements.needs(FrameKeys.VELOCITY);
         requirements.after(RenderSlots.LIGHTING, builder -> {
             if (!usesGBuffer) {
                 darken(builder, addPasses(builder, null));
@@ -159,6 +158,12 @@ public class RayTracedAmbientOcclusion extends RayTracedTechnique {
                 .texture("Color", builder.get(FrameKeys.SCENE_COLOR))
                 .texture("Occlusion", occlusion);
         builder.publish(FrameKeys.SCENE_COLOR, shaded);
+    }
+
+    @Override
+    protected void cleanup(RenderManager renderManager) {
+        super.cleanup(renderManager);
+        denoiser.cleanup();
     }
 
     @Override

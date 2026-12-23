@@ -84,11 +84,19 @@ public LightData getLightData(int index) {
  * @param index 0 to getLightCount() - 1
  */
 public LightSample sampleLight(int index, float3 worldPosition) {
+    return sampleLight(getLightData(index), worldPosition);
+}
+
+/**
+ * Computes how a light arrives at a point, with physical falloff.
+ *
+ * @param light in the space of the point
+ */
+public LightSample sampleLight(LightData light, float3 worldPosition) {
     LightSample result = {};
-#ifdef NB_LIGHTS
-    float4 colorAndType = g_LightData[index * 3];
-    float4 position = g_LightData[index * 3 + 1];
-    float4 spot = g_LightData[index * 3 + 2];
+    float4 colorAndType = light.colorAndType;
+    float4 position = light.position;
+    float4 spot = light.spot;
 
     result.type = LightType(int(colorAndType.w + 0.5));
     result.color = colorAndType.rgb;
@@ -112,6 +120,5 @@ public LightSample sampleLight(int index, float3 worldPosition) {
         result.attenuation *= saturate((cosine - outerCosine)
                 / max(innerCosine - outerCosine, 0.0001));
     }
-#endif
     return result;
 }

@@ -35,7 +35,6 @@ import java.nio.LongBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
@@ -115,10 +114,6 @@ final class VulkanImage {
     final int usage;
     /** One of VK_IMAGE_VIEW_TYPE_*, for the view that covers the whole image. */
     final int viewType;
-    private static final AtomicInteger lastNumber = new AtomicInteger();
-
-    /** Different for each image, while handles are used again after an image was destroyed. */
-    final int number = lastNumber.incrementAndGet();
     final long handle;
     private final long allocation;
     private final Map<Long, Long> views = new HashMap<>();
