@@ -60,6 +60,9 @@ final class Sparring {
             } else {
                 go(session, in, near.getPosition().x, near.getPosition().z);
                 in.interact = near.isInReach(body) && every(10);
+                if (p.y > near.getPosition().y + .3f && near.getPosition().subtract(p).setY(0).length() < .6f) {
+                    go(session, in, 0, 0);                     // he stands on it
+                }
             }
             hopOverShells(session, in, p);
         } else if (act == BigPinch.Act.STUCK) {
@@ -77,7 +80,7 @@ final class Sparring {
     private void dodge(Session session, InputFrame in, Vector3f p, Vector3f claw, BigPinch.Act act) {
         Vector3f from = pinch.getPosition();
         Vector3f d = p.subtract(from).setY(0);
-        if (act == BigPinch.Act.SLAM || act == BigPinch.Act.AIM && d.length() < BigPinch.SLAM_REACH + .7f) {
+        if (act == BigPinch.Act.SLAM || act == BigPinch.Act.AIM && d.length() < BigPinch.SLAM_REACH + 1.2f) {
             Vector3f away = p.subtract(claw).setY(0);
             if (away.length() < .3f) {
                 away.set(d.z, 0, -d.x);

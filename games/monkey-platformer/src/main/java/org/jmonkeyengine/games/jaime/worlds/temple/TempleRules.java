@@ -48,7 +48,7 @@ public final class TempleRules extends WorldRules {
         daylight.setSun(direction, sun);
         daylight.setSkyColors(zenith, horizon, new ColorRGBA(.10f, .20f, .16f, 1));
         filter = new HangingWaterFilter(shapes, direction, sun, zenith, horizon, daylight.getQuality() != DaylightState.Quality.LOW);
-        daylight.addFilter(filter);
+        daylight.setAir(filter);
     }
 
     @Override

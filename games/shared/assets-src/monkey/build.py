@@ -102,13 +102,13 @@ class Export:
         self.materials.append(d)
         return self.index[name]
 
-    def emit(self, name, material, v, t, n, uv, w, color, ao, fur=None):
+    def emit(self, name, material, v, t, n, uv, w, color, ao, fur=None, alpha=None):
         g, size = self.g, self.m.size
         order = np.argsort(-w, 1)[:, :4]
         ww = np.take_along_axis(w, order, 1)
         ww /= ww.sum(1, keepdims=True)
         order = np.where(ww > 0, order, 0)
-        rgba = np.concatenate([linear(color) * ao[:, None], np.ones((len(v), 1))], 1)
+        rgba = np.concatenate([linear(color) * ao[:, None], np.ones((len(v), 1)) if alpha is None else alpha[:, None]], 1)
         a = dict(POSITION=g.add(f4(v * size), "VEC3", 34962, True), NORMAL=g.add(f4(n), "VEC3", 34962), TEXCOORD_0=g.add(f4(uv), "VEC2", 34962),
                  COLOR_0=g.add(f4(rgba), "VEC4", 34962), JOINTS_0=g.add(order.astype("u1"), "VEC4", 34962), WEIGHTS_0=g.add(f4(ww), "VEC4", 34962))
         if fur is not None:
@@ -166,6 +166,9 @@ class Export:
             for joint, move in moved.items():
                 samplers.append(dict(input=full, output=g.add(f4((m.J[joint] - m.J[PARENT[joint]] + move) * m.size), "VEC3"), interpolation="LINEAR"))
                 channels.append(dict(sampler=len(samplers) - 1, target=dict(node=INDEX[joint], path="translation")))
+            for joint, scale in m.swell(name, times).items():
+                samplers.append(dict(input=full, output=g.add(f4(np.repeat(scale[:, None], 3, 1)), "VEC3"), interpolation="LINEAR"))
+                channels.append(dict(sampler=len(samplers) - 1, target=dict(node=INDEX[joint], path="scale")))
             out.append(dict(name=name, samplers=samplers, channels=channels))
         return out
 

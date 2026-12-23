@@ -1,0 +1,7 @@
+Material Steel : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.55 0.58 0.62 1.0
+        Roughness : 0.35
+        Metallic : 1.0
+    }
+}

@@ -5,6 +5,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Statistics;
+import com.jme3.scene.Spatial.CullHint;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 import com.jme3.system.NanoTimer;
@@ -20,10 +21,12 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
 import javax.imageio.ImageIO;
+import org.jmonkeyengine.games.jaime.save.Options;
+import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /**
- * Flies to the sights of Mango Cove, saves pictures and measures noise. At every sight it takes three short films:
+ * Flies to the sights of the worlds, saves pictures and measures noise. At every sight it takes three short films:
  * <ul>
  * <li>frozen: neither time nor camera moves, so all frames have to be equal;</li>
  * <li>still: leaves and water move, the camera does not;</li>
@@ -31,14 +34,15 @@ import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
  * </ul>
  * Motion changes a pixel steadily, while flicker makes it jump there and back. So a pixel counts as noisy when it is
  * far from the average of its neighbours in time. The program ends with an error if any film is too noisy.
- * Arguments: width, height, output directory, quality, and the names of the sights, or all of them.
+ * Arguments: width, height, output directory, quality, and the names of the sights, or all of them. The system property
+ * "level" names the level, or else it is Mango Cove. Other levels are shown with everything that lives in them.
  */
 public final class FlyThrough extends SimpleApplication {
 
     private record Sight(String name, float[] from, float[] to) {
     }
 
-    private static final Sight[] SIGHTS = {
+    private static final Sight[] COVE = {
         new Sight("island", new float[] {-4, 60, 75}, new float[] {0, 0, 0}),
         new Sight("beach", new float[] {-4, 3, 50}, new float[] {-2, 2, 30}),
         new Sight("waterfall", new float[] {-20, 4, 5}, new float[] {-20, 5, -14}),
@@ -47,6 +51,20 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("village", new float[] {20, 10, 40}, new float[] {36, 7, 14}),
         new Sight("wreck", new float[] {-34, 4, 40}, new float[] {-39, 2, 26}),
         new Sight("summit", new float[] {8, 34, 12}, new float[] {8, 30, -4}),
+    };
+    private static final Sight[] CARNIVAL = {
+        new Sight("watch", new float[] {-38, 48, 92}, new float[] {0, 0, 4}),
+        new Sight("pier", new float[] {2.5f, 2.6f, 77}, new float[] {0, 5, 20}),
+        new Sight("plaza", new float[] {5, 3, 40}, new float[] {-1, 7, 0}),
+        new Sight("theatre", new float[] {-9, 4, 13}, new float[] {-20, 2.5f, 27}),
+        new Sight("wire", new float[] {-18, 5, -2}, new float[] {-34, 6, 4}),
+        new Sight("shoulders", new float[] {-10, 4, -18}, new float[] {-19, 4, -30}),
+        new Sight("carillon", new float[] {2, 5, -17}, new float[] {6, 2.5f, -34}),
+        new Sight("mirrors", new float[] {20, 2.4f, -11}, new float[] {27, 1.8f, -16}),
+        new Sight("wheel", new float[] {20, 4, 6}, new float[] {38, 8, 8}),
+        new Sight("tickets", new float[] {9, 4, 12}, new float[] {21, 2, 28}),
+        new Sight("tower", new float[] {10, 17, 14}, new float[] {0, 15, 0}),
+        new Sight("dial", new float[] {-1, 52, 14}, new float[] {0, 0, 0}),
     };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
@@ -57,6 +75,7 @@ public final class FlyThrough extends SimpleApplication {
     /** A pixel is noisy from this distance to the average of its neighbours in time, of 255. */
     private static final int NOISY = 24;
     /** The largest share of noisy pixels, in percent. */
+    // the big wheel fills the picture and turns, so the edges of its spokes move as they do for a moving camera
     private static final float STILL_LIMIT = 1.0f;
     private static final float MOVING_LIMIT = 3.0f;
 
@@ -86,6 +105,8 @@ public final class FlyThrough extends SimpleApplication {
         }
     }
 
+    private static final String LEVEL = System.getProperty("level", "MangoCove");
+
     private final File out;
     private final List<Sight> sights;
     private final Quality quality;
@@ -112,7 +133,7 @@ public final class FlyThrough extends SimpleApplication {
         File out = new File(args.length > 2 ? args[2] : "build/fly-through");
         out.mkdirs();
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
-        List<Sight> sights = Arrays.stream(SIGHTS).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
+        List<Sight> sights = Arrays.stream(LEVEL.equals("MangoCove") ? COVE : CARNIVAL).filter(s -> names.isEmpty() || names.contains(s.name)).toList();
         FlyThrough app = new FlyThrough(out, Quality.valueOf(args.length > 3 ? args[3] : "HIGH"), sights);
         AppSettings settings = new AppSettings(true);
         settings.setResolution(args.length > 1 ? Integer.parseInt(args[0]) : 640, args.length > 1 ? Integer.parseInt(args[1]) : 360);
@@ -130,8 +151,18 @@ public final class FlyThrough extends SimpleApplication {
         setDisplayFps(false);
         setDisplayStatView(false);
         flyCam.setEnabled(false);
-        rootNode.attachChild(IslandScenery.load(assetManager, "MangoCove", quality, cam));
-        stateManager.attach(IslandScenery.daylight(0, quality));
+        if (LEVEL.equals("MangoCove")) {
+            rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
+            stateManager.attach(IslandScenery.daylight(0, quality));
+        } else {
+            GameState game = GameState.script(LEVEL, in -> in.clear());
+            Options options = new Options();
+            options.quality = quality;
+            game.setOptions(options);
+            stateManager.attach(new GameUi());
+            stateManager.attach(game);
+            guiNode.setCullHint(CullHint.Always);
+        }
         cam.setFrustumPerspective(58, (float) cam.getWidth() / cam.getHeight(), .1f, 1200);
         int size = cam.getWidth() * cam.getHeight() * 4;
         pixels = BufferUtils.createByteBuffer(size);
@@ -144,6 +175,11 @@ public final class FlyThrough extends SimpleApplication {
         target.setDepthTarget(FrameBufferTarget.newTarget(Image.Format.Depth24));
         viewPort.setOutputFrameBuffer(target);
         place();
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        place();                                               // the game has its own idea of where the camera is
     }
 
     private void place() {
@@ -175,7 +211,7 @@ public final class FlyThrough extends SimpleApplication {
             } else if (part < FROZEN + STILL) {
                 if (part >= FROZEN + 2) {
                     measure(before, middle, now, NOISY);
-                    report(sight, "still", STILL_LIMIT, part == FROZEN + STILL - 1);
+                    report(sight, "still", sight.name.equals("wheel") ? MOVING_LIMIT : STILL_LIMIT, part == FROZEN + STILL - 1);
                 }
             } else if (part >= FROZEN + STILL + 2) {
                 measure(before, middle, now, NOISY);

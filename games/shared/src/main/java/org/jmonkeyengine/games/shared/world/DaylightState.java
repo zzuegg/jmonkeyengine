@@ -28,9 +28,7 @@ import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.texture.Image;
 import com.jme3.water.WaterFilter;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
@@ -112,11 +110,11 @@ public class DaylightState extends BaseAppState {
     private DirectionalLight sun;
     private Geometry sky;
     private EnvironmentProbeControl probe;
-    private final List<Filter> extraFilters = new ArrayList<>();
     private FilterPostProcessor post;
     private SunShadowFilter shadows;
     private SSAOFilter occlusion;
     private WaterFilter sea;
+    private Filter air;
     private KHRToneMapFilter toneMap;
     private int framesUntilSun = 2;
     private int previousBatchSize = 1;
@@ -225,19 +223,19 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
-     * Adds an effect of one world. It gets the picture with light and shadows, before haze, bloom and tone mapping, and
-     * has to be added before this state is attached.
+     * Adds a filter for the air, such as {@link FogBankFilter}. It covers land and sea, but not dust, mist and sparks.
+     * Has to be called before the state is attached.
      *
-     * @param filter for example another kind of water
+     * @param air the filter, or null for clear air
      */
-    public void addFilter(Filter filter) {
-        extraFilters.add(filter);
+    public void setAir(Filter air) {
+        this.air = air;
     }
 
     /**
-     * Returns how much work goes into the picture.
+     * Returns the quality.
      *
-     * @return the quality given to the constructor
+     * @return how much work goes into the picture
      */
     public Quality getQuality() {
         return quality;
@@ -314,7 +312,9 @@ public class DaylightState extends BaseAppState {
             sea = createSea();
             post.addFilter(sea);
         }
-        extraFilters.forEach(post::addFilter);
+        if (air != null) {
+            post.addFilter(air);
+        }
         // Dust, spray and mist come after the sea, which would paint over them.
         post.addFilter(new TranslucentBucketFilter());
         SoftBloomFilter bloom = new SoftBloomFilter();

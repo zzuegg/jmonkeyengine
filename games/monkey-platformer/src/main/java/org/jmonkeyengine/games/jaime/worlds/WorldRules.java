@@ -8,6 +8,8 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
+import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
+import org.jmonkeyengine.games.jaime.worlds.canopy.CanopyRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 import org.jmonkeyengine.games.jaime.worlds.pinch.PinchRules;
@@ -26,9 +28,12 @@ public class WorldRules {
     /** Finds the rules of a level by its name. */
     public static WorldRules of(String level) {
         return switch (level) {
+            case "CanopyCity", "CanopyTest" -> new CanopyRules();
             case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);
+            case "LanternHarbor" -> new HarborRules(false);
+            case "harbor-test" -> new HarborRules(true);
             case "BigPinch" -> new PinchRules(false);
             case "pinch-test" -> new PinchRules(true);
             case "SunkenTemple" -> new TempleRules(false);
@@ -60,6 +65,21 @@ public class WorldRules {
      */
     public void light(DaylightState daylight) {
         // nothing special
+    }
+
+    /** True if a level that is built in code wants the light, the sky and the filters of the real worlds. */
+    public boolean wantsDaylight() {
+        return false;
+    }
+
+    /** Where Jaime wakes up, or null for the last torch that he lit. */
+    public Vector3f getWakePlace() {
+        return null;
+    }
+
+    /** True while Jaime holds something of this world above his head. */
+    public boolean isCarrying() {
+        return false;
     }
 
     /**

@@ -7,6 +7,7 @@ import java.util.List;
 
 /** The worlds of the game, in the order in which they open. */
 public enum World {
+    LANTERN_HARBOR("LanternHarbor", "Lantern Harbor", "Every light brings a piece of home back", 0),
     MANGO_COVE("MangoCove", "Mango Cove", "Shells and sky", 0),
     CANOPY_CITY("CanopyCity", "Canopy City", "One city, two sizes", 4),
     SUNKEN_TEMPLE("SunkenTemple", "Sunken Temple", "Water hangs on the walls", 14),

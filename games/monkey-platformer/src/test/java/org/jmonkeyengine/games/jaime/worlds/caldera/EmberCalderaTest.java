@@ -83,6 +83,8 @@ class EmberCalderaTest {
                 .collect(Collectors.groupingBy(Level.Marker::kind, Collectors.counting()));
         assertEquals(LANTERNS.size(), kinds.get("lantern"));
         assertEquals(CHIMES.size(), kinds.get("chime"));
+        assertTrue(run.getSession().getLevel().getMarkers().stream().filter(m -> m.kind().equals("lantern"))
+                .noneMatch(m -> m.text("name", "").isEmpty()), "a lantern without a name");
         assertTrue(kinds.get("mango") >= 100, "only " + kinds.get("mango") + " mangoes");
     }
 

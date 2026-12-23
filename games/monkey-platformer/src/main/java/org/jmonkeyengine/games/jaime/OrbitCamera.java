@@ -55,7 +55,10 @@ public final class OrbitCamera {
         distance = FastMath.clamp(distance + by, 3, 11);
     }
 
-    /** @param follows false if it should only turn when the player turns it */
+    /**
+     * @param follows false if it should only turn when the player turns it
+     * It still turns towards a wall that he swims on, because the stick means up there.
+     */
     public void setFollows(boolean follows) {
         this.follows = follows;
     }
@@ -166,7 +169,7 @@ public final class OrbitCamera {
     }
 
     private void turnToSight(float tpf) {
-        boolean wanted = sightWanted && handled > .8f;
+        boolean wanted = sightWanted && follows && handled > .8f;
         sightWanted = false;
         if (wanted) {
             float x = sight.x - focus.x;

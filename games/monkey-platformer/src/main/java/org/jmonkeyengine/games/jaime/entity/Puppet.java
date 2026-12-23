@@ -19,7 +19,8 @@ import org.jmonkeyengine.games.shared.monkey.Fur;
 public final class Puppet {
 
     private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing",
-            "Dizzy", "Push", "Tumble", "Flee");
+            "Dizzy", "Push", "Tumble", "Flee", "Drift", "Spread",
+            "Guard", "Stuck", "Spin", "Tall");
 
     private final Spatial model;
     private final Cast.Member member;
@@ -76,6 +77,13 @@ public final class Puppet {
         }
     }
 
+    /** Starts a clip from its beginning, even if it is playing. */
+    public void replay(String clip, float fade) {
+        states.enter(clip, fade);
+        playing = clip;
+        finished = false;
+    }
+
     /** Plays the first of these clips that the model has. */
     public void playFirst(float fade, String... wanted) {
         for (String clip : wanted) {
@@ -89,6 +97,10 @@ public final class Puppet {
     /** Plays the current clip faster or slower. Running looks right at a speed in m/s divided by 6.3. */
     public void setSpeed(float speed) {
         ((ClipNode) states.getState(playing)).setSpeed(speed * member.getClipSpeed());
+    }
+
+    public boolean isPlaying(String clip) {
+        return playing.equals(clip);
     }
 
     /** True when a clip that does not repeat has come to its end. */
