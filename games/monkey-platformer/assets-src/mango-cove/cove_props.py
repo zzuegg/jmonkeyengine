@@ -226,6 +226,64 @@ def moving_platform(rng, size=2.8):
     return finish([(STONE, stone), (RUNE, glow)])
 
 
+def lathe(profile, sides=24, uv_scale=0.62):
+    """Turns a profile of radius and height around the upright axis. Goes from the bottom to the top on the outside."""
+    p = np.array(profile, float)
+    n = len(p)
+    a = np.linspace(0, 2 * np.pi, sides + 1)
+    pos = np.stack([np.outer(p[:, 0], np.cos(a)), np.outer(p[:, 0], np.sin(a)), np.repeat(p[:, 1:], sides + 1, 1)], -1)
+    along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    around = max(1, round(2 * np.pi * p[:, 0].max() * uv_scale))
+    uv = np.stack(np.broadcast_arrays(a / (2 * np.pi) * around, along[:, None] * uv_scale), -1)
+    pos, tri = pos.reshape(-1, 3), grid_faces(n, sides + 1)
+    area = np.linalg.norm(np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]), axis=1)
+    part = Part(pos, tri[area > 1e-9], uv.reshape(-1, 2))  # without the empty ones on the axis
+    part.normal = smooth_normals(part.pos, part.tri)
+    return part
+
+
+def bell():
+    """A ship's bell on a short rope. Its origin is where the rope is tied, so that it can swing."""
+    body = lathe([(0.0, -0.42), (0.10, -0.43), (0.17, -0.49), (0.21, -0.60), (0.24, -0.80), (0.29, -0.96), (0.36, -1.06),
+                   (0.37, -1.10), (0.33, -1.10), (0.27, -0.98), (0.20, -0.62), (0.0, -0.50)], 32)
+    brass = [body, lathe([(0.25, -0.84), (0.275, -0.85), (0.275, -0.88), (0.26, -0.89)], 32),
+             lathe([(0.0, -0.98), (0.07, -1.02), (0.09, -1.10), (0.07, -1.17), (0.0, -1.20)], 16)]
+    t = np.linspace(0, 2 * np.pi, 17)
+    brass.append(tube(np.column_stack([np.cos(t) * 0.07, 0 * t, -0.36 + np.sin(t) * 0.07]), 0.018, 8, cap=False))
+    return finish([(BRASS, brass), (ROPE, [rope([(0, 0, 0.12), (0, 0, -0.30)], 0.03),
+                                           rope([(0, 0, -0.55), (0, 0, -1.0)], 0.015)])])
+
+
+def bell_beam(rng, length=5.2):
+    """The beam for the bell, which ends in the rock on both sides."""
+    ropes = [tube(np.column_stack([0 * t + x, np.cos(t) * 0.16, np.sin(t) * 0.16]), 0.03, 6, cap=False)
+             for t in [np.linspace(0, 2 * np.pi, 13)] for x in (-0.06, 0.0, 0.06)]
+    return finish([(WOOD, [beam((-length / 2, 0, 0), (length / 2, 0, 0), 0.22, 0.22, rng, 0.04)]), (ROPE, ropes)])
+
+
+SHELL = 0.42  # the height of one shell in a tower
+
+
+def tower_post(rng):
+    """A round plinth for a tower of shells, and a post beside it that shows how many there are."""
+    top = lathe([(0.97, 0.12), (0.5, 0.12), (0.0, 0.12)], 40)
+    top.uv = top.pos[:, :2] * 0.6
+    stone = [rough_stone(lathe([(1.05, -0.5), (1.05, 0.06), (1.03, 0.10), (0.97, 0.12)], 40), rng, 0.008), top]
+    post = np.array([0.0, 1.25, 0.12])
+    stone.append(rough_stone(box((0.62, 0.62, 0.8), post + [0, 0, -0.28], 0.06, 3), rng, 0.015))
+    profile = [(0.17, 0.0)]
+    for k in range(1, 6):
+        profile += [(0.16, k * SHELL - 0.09), (0.11, k * SHELL - 0.06), (0.11, k * SHELL + 0.02), (0.16, k * SHELL + 0.05)]
+    profile += [(0.17, 5 * SHELL + 0.18), (0.24, 5 * SHELL + 0.24), (0.20, 5 * SHELL + 0.34), (0.0, 5 * SHELL + 0.75)]
+    stone.append(rough_stone(lathe(profile, 20), rng, 0.008).moved(post))
+    return moss(finish([(STONE, stone)], 0.0), 0.6)
+
+
+def tower_band():
+    """The light that shines in one groove of the post. Its origin is on the axis of the post."""
+    return finish([(RUNE, [lathe([(0.10, -0.045), (0.145, -0.035), (0.145, 0.035), (0.10, 0.045)], 24)])])
+
+
 def lantern():
     """A brass storm lantern, 0.8 m tall, origin at its middle."""
     def turned(profile, sides=24):
@@ -382,7 +440,9 @@ def write_models(resources):
         "Crystals": (True, crystals(rng(3))), "Barrel": (True, barrel(rng(4))), "Crate": (True, crate(rng(5))),
         "Signpost": (True, signpost(rng(6))), "Arch": (True, arch(rng(7))), "Column": (True, moss(finish([(STONE, [column(3.6, rng(8))])], 0.0))),
         "ColumnBroken": (True, moss(finish([(STONE, [column(3.2, rng(9), broken=True)])], 0.0))),
-        "Temple": (True, temple(rng(10))), "Wreck": (True, wreck(rng(11)))}
+        "Temple": (True, temple(rng(10))), "Wreck": (True, wreck(rng(11))),
+        "Bell": (False, bell()), "BellBeam": (True, bell_beam(rng(12))), "TowerPost": (True, tower_post(rng(13))),
+        "TowerBand": (False, tower_band())}
     for name, (solid, parts) in models.items():
         write_model(out / name, [(name, solid, parts)], far=False)
 
