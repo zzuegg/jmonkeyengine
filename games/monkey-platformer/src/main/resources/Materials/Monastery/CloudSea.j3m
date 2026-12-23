@@ -1,0 +1,9 @@
+Material CloudSea : MatDefs/Monastery/CloudSea.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+        Light : 1.42 1.18 1.02 1.0
+        Shade : 0.42 0.40 0.62 1.0
+        Horizon : 1.00 0.70 0.56 1.0
+        SunDirection : -0.62 -0.46 -0.50
+    }
+}

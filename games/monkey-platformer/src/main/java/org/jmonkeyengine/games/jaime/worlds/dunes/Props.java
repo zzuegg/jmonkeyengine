@@ -4,6 +4,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
@@ -88,6 +89,58 @@ final class Props {
         mesh.setBuffer(VertexBuffer.Type.Index, 3, index);
         mesh.updateBound();
         return glowing("Pillar of light", mesh);
+    }
+
+    /** A bright ring on the ground with a faint column of light above it, in many shells so that its edge is soft. */
+    Spatial halo(float radius, float height, ColorRGBA color) {
+        int shells = 9;
+        float[] outs = new float[3 + shells * 2];
+        float[] ups = new float[outs.length];
+        float[] alphas = new float[outs.length];
+        int[][] bands = new int[2 + shells][];
+        System.arraycopy(new float[]{radius * .72f, radius * .92f, radius * 1.5f}, 0, outs, 0, 3);
+        System.arraycopy(new float[]{.05f, .06f, .04f}, 0, ups, 0, 3);
+        alphas[1] = 1;
+        bands[0] = new int[]{0, 1};
+        bands[1] = new int[]{1, 2};
+        for (int i = 0; i < shells; i++) {
+            float inner = (float) i / (shells - 1);            // 0 for the widest and lowest, 1 for the slimmest and highest
+            int k = 3 + 2 * i;
+            outs[k] = radius * (.95f - .6f * inner);
+            outs[k + 1] = outs[k] * 1.12f;
+            ups[k] = .06f;
+            ups[k + 1] = height * (.45f + .55f * inner);
+            alphas[k] = .055f;
+            bands[2 + i] = new int[]{k, k + 1};
+        }
+        int sides = 32;
+        float[] position = new float[(sides + 1) * outs.length * 3];
+        float[] colors = new float[(sides + 1) * outs.length * 4];
+        short[] index = new short[sides * bands.length * 6];
+        int next = 0;
+        for (int i = 0; i <= sides; i++) {
+            float a = FastMath.TWO_PI * i / sides;
+            for (int k = 0; k < outs.length; k++) {
+                int v = i * outs.length + k;
+                System.arraycopy(new float[]{FastMath.sin(a) * outs[k], ups[k], FastMath.cos(a) * outs[k]}, 0, position, v * 3, 3);
+                System.arraycopy(new float[]{color.r, color.g, color.b, alphas[k]}, 0, colors, v * 4, 4);
+            }
+            for (int[] band : bands) {
+                if (i < sides) {
+                    int v = i * outs.length + band[0];
+                    int w = i * outs.length + band[1];
+                    for (int corner : new int[]{v, v + outs.length, w + outs.length, v, w + outs.length, w}) {
+                        index[next++] = (short) corner;
+                    }
+                }
+            }
+        }
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(VertexBuffer.Type.Position, 3, position);
+        mesh.setBuffer(VertexBuffer.Type.Color, 4, colors);
+        mesh.setBuffer(VertexBuffer.Type.Index, 3, index);
+        mesh.updateBound();
+        return glowing("Halo", mesh);
     }
 
     private Geometry glowing(String name, Mesh mesh) {

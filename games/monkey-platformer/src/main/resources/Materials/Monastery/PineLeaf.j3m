@@ -1,0 +1,9 @@
+Material PineLeaf : MatDefs/Nature/Foliage.j3md {
+    MaterialParameters {
+        BaseColor : .022 .075 .030 1.0
+        TipColor : .060 .165 .055 1.0
+        Transmission : .7 1.0 .5 1.0
+        Veins : 0.1
+        Wind : 0.14 1.0 0.08
+    }
+}

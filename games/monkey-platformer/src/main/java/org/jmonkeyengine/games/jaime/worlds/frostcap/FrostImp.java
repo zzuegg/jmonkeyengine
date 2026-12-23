@@ -15,7 +15,7 @@ import org.jmonkeyengine.games.jaime.world.Level;
  * A frost imp. It rolls a snowball of its own at Jaime. A bigger ball swallows that one, and the imp with it: then it
  * sticks out of the ball and goes round until the ball has melted or is broken. The tail whip works, too.
  *
- * <p>Marker "imp": "radius", how far it strays, "ball", how big its balls get, "group" for a quest that counts swallowed
+ * <p>Marker "imp": "radius", how far it strays, "sight", how far it sees, "ball", how big its balls get, "group" for a quest that counts swallowed
  * imps, and "again" if a new one comes after a while.
  */
 final class FrostImp extends Entity {
@@ -30,6 +30,7 @@ final class FrostImp extends Entity {
     private final Vector3f home;
     private final float range;
     private final float most;
+    private final float sight;
     private final String group;
     private final boolean again;
     private final Puppet puppet;
@@ -47,6 +48,7 @@ final class FrostImp extends Entity {
         home = m.position().clone();
         range = m.number("radius", 9);
         most = m.number("ball", .75f);
+        sight = m.number("sight", SIGHT);
         group = m.text("group", null);
         again = m.number("again", 0) != 0;
         walker = new Walker(home, .27f);
@@ -106,7 +108,7 @@ final class FrostImp extends Entity {
         float x = p.x - walker.position.x;
         float z = p.z - walker.position.z;
         float distance = FastMath.sqrt(x * x + z * z);
-        boolean sees = distance < SIGHT && Math.abs(p.y - walker.position.y) < 3 && p.distance(home) < range + 6 && session.isPlaying();
+        boolean sees = distance < sight && Math.abs(p.y - walker.position.y) < 3 && p.distance(home) < range + 6 && session.isPlaying();
         switch (state) {
             case WAIT -> {
                 float hx = home.x - walker.position.x;
