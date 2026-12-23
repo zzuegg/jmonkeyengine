@@ -427,5 +427,10 @@ public class InstancedNode extends GeometryGroupNode {
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         control = (InstancedNodeControl) im.getCapsule(this).readSavable("control", null);
+
+        // The InstancedGeometries don't know their instances after loading, so they have to be created again.
+        if (children.removeIf(child -> child instanceof InstancedGeometry)) {
+            instance();
+        }
     }
 }
