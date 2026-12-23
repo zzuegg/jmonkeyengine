@@ -59,6 +59,7 @@ public final class AnimationContext {
     private final Transform spatialToParent = new Transform();
     private final Transform parentToWorld = new Transform();
     private boolean applyingRootMotion;
+    private float frameTime;
 
     AnimationContext(PoseLayout layout, Map<String, AnimClip> clips,
             Map<String, AnimationParameter> parameters, RootMotionSettings rootMotion) {
@@ -109,6 +110,20 @@ public final class AnimationContext {
      */
     RootMotionSettings getRootMotion() {
         return rootMotion;
+    }
+
+    /**
+     * Returns the time since the last update of the graph, regardless of the
+     * speed at which it plays its clips. Movements in the world need this.
+     *
+     * @return the time in seconds
+     */
+    public float getFrameTime() {
+        return frameTime;
+    }
+
+    void setFrameTime(float tpf) {
+        this.frameTime = tpf;
     }
 
     /**
