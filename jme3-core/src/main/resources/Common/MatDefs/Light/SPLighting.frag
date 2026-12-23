@@ -27,7 +27,6 @@ varying vec4 DiffuseSum;
 varying vec3 SpecularSum;
 
 #ifndef VERTEX_LIGHTING
-    uniform mat4 g_ViewMatrix;
     uniform vec4 g_LightData[NB_LIGHTS];
     uniform int g_LightCount;
     varying vec3 vPos; 
@@ -86,8 +85,13 @@ uniform float m_Shininess;
   #define NORMAL_TYPE -1.0
 #endif
 
+uniform mat4 g_ViewMatrix;
+uniform mat4 g_ViewProjectionMatrix;
+#import "Common/ShaderLib/ViewDirection.glsllib"
+
 void main(){
     #if !defined(VERTEX_LIGHTING)
+        vec3 toCamera = ViewDirection_isParallel(g_ViewProjectionMatrix) ? vec3(0.0, 0.0, 1.0) : -vPos.xyz;
         #if defined(NORMALMAP) || defined(PARALLAXMAP)
             vec3 tbnNormal = normalize(vNormal.xyz);
             vec3 tbnTangent = vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal);
@@ -103,12 +107,12 @@ void main(){
                 tbnMat[2] = -tbnMat[2];
             }
 
-            vec3 tangentViewDir = normalize(-vPos.xyz * tbnMat);
+            vec3 tangentViewDir = normalize(toCamera * tbnMat);
         #endif
         #if defined(NORMALMAP)
             vec3 viewDir = tangentViewDir;
         #else
-            vec3 viewDir = normalize(-vPos.xyz);
+            vec3 viewDir = normalize(toCamera);
         #endif
     #endif
 

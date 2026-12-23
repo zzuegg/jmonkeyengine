@@ -1,5 +1,6 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/Lighting.glsllib"
+#import "Common/ShaderLib/ViewDirection.glsllib"
 
 uniform mat4 g_WorldViewProjectionMatrix;
 uniform mat4 g_WorldViewMatrix;
@@ -49,7 +50,8 @@ void main(){
 
     vec3 wvPosition = (g_WorldViewMatrix * pos).xyz;
     vec3 wvNormal  = normalize(g_NormalMatrix * inNormal);
-    vec3 viewDir = normalize(-wvPosition);
+    vec3 viewDir = ViewDirection_isParallel(g_WorldViewProjectionMatrix)
+            ? vec3(0.0, 0.0, 1.0) : normalize(-wvPosition);
 
     vec4 wvLightPos = (g_ViewMatrix * vec4(g_LightPosition.xyz,clamp(g_LightColor.w,0.0,1.0)));
     wvLightPos.w = g_LightPosition.w;
