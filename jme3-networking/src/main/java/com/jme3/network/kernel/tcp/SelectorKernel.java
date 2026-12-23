@@ -543,13 +543,30 @@ public class SelectorKernel extends AbstractKernel
                     if( !go.get() )
                         return;  // error likely due to shutting down
                     reportError( e );
-                    
+
+                    if( key.channel() == serverChannel ) {
+                        // Accepting failed, for example because there are too many
+                        // open files.  Keep the server socket, but give the problem
+                        // some time to go away.
+                        pause();
+                        continue;
+                    }
+
                     // And at this level, errors likely mean the key is now
                     // dead, and it doesn't hurt to kick them anyway.  If we
                     // find IOExceptions that are not fatal, this can be
                     // readdressed
                     cancel( key, (SocketChannel)key.channel() );                    
                 }                        
+            }
+        }
+
+        private void pause()
+        {
+            try {
+                Thread.sleep(100);
+            } catch( InterruptedException e ) {
+                Thread.currentThread().interrupt();
             }
         }
 
