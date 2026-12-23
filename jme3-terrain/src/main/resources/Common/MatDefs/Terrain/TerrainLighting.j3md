@@ -145,6 +145,9 @@ MaterialDef Terrain Lighting {
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        // The light of the sun that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
     }
 
     Technique {
@@ -205,6 +208,7 @@ MaterialDef Terrain Lighting {
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 
@@ -275,6 +279,7 @@ MaterialDef Terrain Lighting {
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 
@@ -337,6 +342,7 @@ MaterialDef Terrain Lighting {
             USE_ALPHA : useDiffuseAlpha
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 
@@ -407,6 +413,7 @@ MaterialDef Terrain Lighting {
             USE_SPECULARMAP_AS_SHININESS : useSpecularMapAsShininess
 
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 

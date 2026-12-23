@@ -1,0 +1,77 @@
+MaterialDef Snowfield {
+
+    // Snow, sinter, polished ice and rock. It is Nature/Ground with other surfaces, and with tracks that are pressed
+    // into the snow. Vertex color weights: r snow (grass), g sinter (sand), b ice (dirt), a baked ambient occlusion.
+    MaterialParameters {
+        Texture2D GrassColor
+        Texture2D GrassSurface -LINEAR
+        Texture2D SandColor
+        Texture2D SandSurface -LINEAR
+        Texture2D DirtColor
+        Texture2D DirtSurface -LINEAR
+        Texture2D RockColor
+        Texture2D RockSurface -LINEAR
+        // Texture repeats per metre for grass, sand, dirt, rock
+        Vector4 Tiling : 0.4 0.28 0.4 0.17
+        // Sand below this height is wet
+        Float WetHeight : 0.45
+        Boolean UseVertexColor : true
+        // How much snow is gone, seen from above: 0 is fresh
+        Texture2D Tracks -LINEAR
+        // World x and z of the corner of that map, and its size
+        Vector4 TracksArea
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150 : MatDefs/Nature/Ground.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Frost/Snowfield.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            TRACKS : Tracks
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            NormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+    }
+}

@@ -69,10 +69,14 @@ float getSunLight() {
     mat3 toWorld = mat3(m_ViewToWorld);
     vec3 normal = DepthSurface_getNormal(pixel, depth, view, pixelSize, toWorld,
             GBuffer_unpackNormal(texelFetch(m_Normals, pixel, 0).rg), error);
-    float light = SunShadows_getLight(toWorld * view, normal, error);
+    vec3 fromCamera = toWorld * view;
+    float light = SunShadows_getLightPastObjects(fromCamera, normal, error);
     if (light > 0.0 && m_ContactShadowLength > 0.0 && m_SunShadowData[3].x > 0.0) {
         light = min(light, SunShadows_fade(getContactLight(view, normal * toWorld, pixelSize, error), distance));
     }
+    #ifdef SUN_LIGHT_MAP
+        light *= SunShadows_getLightThroughClouds(fromCamera, normal);
+    #endif
     return light;
 }
 

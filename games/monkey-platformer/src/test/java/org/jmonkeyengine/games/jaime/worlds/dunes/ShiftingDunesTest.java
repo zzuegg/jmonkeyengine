@@ -1,6 +1,5 @@
 package org.jmonkeyengine.games.jaime.worlds.dunes;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +15,7 @@ import com.jme3.system.JmeSystem;
 import com.jme3.util.TempVars;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.jmonkeyengine.games.jaime.Script;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
@@ -138,11 +138,43 @@ class ShiftingDunesTest {
         finds("theatre", "at -61 .6 22.5; turn .95; wait 1; go -61 34.4; jump -60.9 36.4; wait .4; jump -64.1 36.4; wait .4; jump -67.7 36.4; wait .4; jump -71.6 36.4; wait .4; jump -70 39.5; go -66 39.8; wait .5");
     }
 
+    /** Each eye is content for itself as soon as it has what it wants, and no longer when the sun moves on. */
     @Test
-    void chimesAndMangoes() {
+    void eyesShowWhoIsContent() {
+        DunesRules rules = (DunesRules) session.getRules();
+        play("at -.8 .6 36.7; turn .3; wait 1", 20);
+        int early = rules.countContent("eyes");
+        play("turn .685; wait 1", 20);
+        assertEquals(2, rules.countContent("eyes"), "early there were " + early);
+        play("turn .3; wait .2", 20);
+        assertEquals(early, rules.countContent("eyes"));
+        assertFalse(rules.isOpen("eyes"));
+        play("turn .72; wait 1.5", 20);
+        assertTrue(rules.isOpen("eyes"));
+    }
+
+    @Test
+    void fiveVoicesInTheWind() {
+        play("at -10 .6 -14; wait .5", 5);
+        assertFalse(session.getLanterns().contains("chimes"), "the lantern is there before the chimes ring");
         play("at -52 .7 24; wait .5; at 58.2 .7 23; wait .5; at -15.5 1.5 27.2; wait .5; at -21.6 .7 56.4; wait .5; at 46.7 9.5 63.4; wait .5", 20);
-        assertAll(() -> assertTrue(session.getQuests().isComplete("chimes"), "chimes"), () -> assertEquals(9, session.getLanternsInLevel()));
-        assertTrue(session.getLevel().getMarkers().stream().filter(m -> m.kind().equals("mango")).count() > 100);
+        finds("chimes", "at -14 .6 -14; go -10 -14; wait .5");
+    }
+
+    /** Takes every mango of the level from the place where it hangs. */
+    @Test
+    void hundredDesertMangoes() {
+        play("at 9 .6 -51; wait .5", 5);
+        assertFalse(session.getLanterns().contains("mangoes"), "the lantern is there before the mangoes are found");
+        for (Level.Marker mango : session.getLevel().getMarkers()) {
+            if (mango.kind().equals("mango")) {
+                Vector3f p = mango.position();
+                play(String.format(Locale.ROOT, "at %.2f %.2f %.2f; wait .1", p.x, p.y - .5f, p.z), 5);
+            }
+        }
+        assertTrue(session.getQuests().isComplete("mangoes"), "too few mangoes");
+        finds("mangoes", "at 9 .6 -47; go 9 -51; wait .5");
+        assertEquals(9, session.getLanternsInLevel());
     }
 
     /** With more lights an object is drawn in a second pass, which the shadows of the sun do not support. */

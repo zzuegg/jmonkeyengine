@@ -4,7 +4,9 @@ import Common.ShaderLib.Lights;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.GBuffer;
 import Common.MatDefs.Light.PbrMaterial;
+import Common.MatDefs.Light.PbrGBuffer;
 
 uniform float4 m_BaseColor;
 uniform float4 m_FogColor;
@@ -12,6 +14,7 @@ uniform float2 m_LinearFog;
 uniform float m_ExpFog;
 uniform float m_ExpSqFog;
 uniform int m_DebugValuesMode;
+uniform int m_ExcludedDecalLayers;
 
 struct VertexInput {
     float3 inPosition;
@@ -103,12 +106,7 @@ float3 debugColor(PbrSurface surface, float alpha, float3 color) {
     }
 }
 
-[shader("fragment")]
-float4 fragmentMain(Varyings input
-#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
-        , bool isFrontFace : SV_IsFrontFace
-#endif
-        ) : SV_Target {
+SurfaceInput getSurfaceInput(Varyings input) {
     SurfaceInput point;
     point.position = input.position;
     point.normal = input.normal;
@@ -124,6 +122,16 @@ float4 fragmentMain(Varyings input
 #ifdef TRANSMISSION
     point.scale = input.scale;
 #endif
+    return point;
+}
+
+[shader("fragment")]
+float4 fragmentMain(Varyings input
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) : SV_Target {
+    SurfaceInput point = getSurfaceInput(input);
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
     point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
@@ -171,4 +179,19 @@ float4 fragmentMain(Varyings input
             m_DebugValuesMode >= 0 ? 1.0 : color.a);
 #endif
     return color;
+}
+
+// Fills the G-buffer for deferred lighting.
+[shader("fragment")]
+GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position) {
+    PbrSurface surface;
+    float alpha;
+    if (!evaluateSurface(getSurfaceInput(input), surface, alpha)) {
+        discard;
+    }
+    GBufferSurface result = toGBuffer(surface);
+#ifdef EXCLUDED_DECAL_LAYERS
+    result.excludedDecalLayers = m_ExcludedDecalLayers;
+#endif
+    return packGBuffer(result, pixel.xy);
 }

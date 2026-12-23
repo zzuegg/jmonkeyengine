@@ -4,6 +4,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -18,6 +19,7 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
+import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
  * Frostcap Springs: a snowball grows as it rolls over fresh snow, and melts where it is warm. Its size opens and closes
@@ -25,6 +27,10 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
  */
 public final class FrostRules extends WorldRules {
 
+    /** The way that sunlight travels. */
+    static final Vector3f SUN = new Vector3f(-.62f, -.46f, -.38f).normalizeLocal();
+
+    private static final Vector3f PEAK = new Vector3f(0, 38, -62);
     private static final int MOST_BALLS = 6;                    // that he made himself
     private static final float BIGGER = 1.12f;                  // how much bigger a ball must be to swallow another one
     private static final int LESSONS = 3;                       // how often the screen says how to make a snowball
@@ -51,6 +57,10 @@ public final class FrostRules extends WorldRules {
     private int stoodFor;
     private int scooped;
     private float far;
+    private TrayRace race;
+    private Zone shelter;
+    private final Vector3f lastTread = new Vector3f();
+    private boolean left;
 
     /** @param test true for the grey test level */
     public FrostRules(boolean test) {
@@ -60,6 +70,22 @@ public final class FrostRules extends WorldRules {
     @Override
     public Node scene(AssetManager assets) {
         return test ? new TestLevel(assets).build() : null;
+    }
+
+    @Override
+    public String music() {
+        return test ? super.music() : "Sounds/FrostcapSprings.ogg";
+    }
+
+    /** A bright winter morning: the sun is low, and the shadows on the snow are blue. */
+    @Override
+    public void light(DaylightState daylight) {
+        daylight.setSun(SUN, new ColorRGBA(4.1f, 3.5f, 2.75f, 1));
+        daylight.setSkyColors(new ColorRGBA(.13f, .30f, .66f, 1), new ColorRGBA(.80f, .78f, .84f, 1), new ColorRGBA(.12f, .26f, .38f, 1));
+        daylight.setClouds(new ColorRGBA(1.25f, 1.14f, 1.08f, 1), new ColorRGBA(.44f, .52f, .70f, 1), .42f);
+        daylight.setSeaColors(new ColorRGBA(.10f, .38f, .46f, 1), new ColorRGBA(.012f, .06f, .12f, 1), new ColorRGBA(.9f, .85f, .8f, 1));
+        daylight.setShadeColor(new ColorRGBA(.80f, .92f, 1.18f, 1));
+        daylight.setExposure(-.3f);
     }
 
     @Override
@@ -99,6 +125,14 @@ public final class FrostRules extends WorldRules {
                 porcupines.add(porcupine);
                 return porcupine;
             }
+            case "horn" -> {
+                return new Horn(session, m);
+            }
+            case "tray" -> {
+                race = new TrayRace(session, this, m);
+                return race;
+            }
+            case "roof" -> shelter = Zone.of(m);
             default -> {
             }
         }
@@ -115,6 +149,16 @@ public final class FrostRules extends WorldRules {
         if (test) {
             tracks = new TestTracks(session.getAssets());
             session.getScene().attachChild(tracks.getGeometry());
+        } else {
+            session.getSounds().loop("wind", PEAK, .5f, 14);
+            kettles.forEach(k -> session.getSounds().loop("river", k.getPlace(), .35f, 9));
+            session.getScene().attachChild(new Snowfall(session.getAssets(), shelter).getGeometry());
+            session.getScene().depthFirstTraversal(s -> {
+                if (s instanceof Geometry g && "Snowfield".equals(g.getMaterial().getMaterialDef().getName())) {
+                    g.getMaterial().setTexture("Tracks", cover.getPicture());
+                    g.getMaterial().setVector4("TracksArea", cover.getArea());
+                }
+            });
         }
     }
 
@@ -135,10 +179,29 @@ public final class FrostRules extends WorldRules {
                 break;
             }
         }
+        if (race != null) {
+            race.steer(session, dt);
+            if (race.isRunning()) {
+                return;
+            }
+        }
+        tread();
         if (held != null) {
             useHeld(session, in);
-        } else if (session.isPlaying() && player.isGrounded() && player.getMove() == Move.GROUND && player.getSize() == 1) {
+        } else if (session.isPlaying() && player.isGrounded() && player.getMove() == Move.GROUND && player.getSize() == 1 && (race == null || !race.isOffered())) {
             offerSnow(session);
+        }
+    }
+
+    /** His feet leave traces in the snow, left and right. */
+    private void tread() {
+        Vector3f p = player.getPosition();
+        if (player.isGrounded() && player.getMove() == Move.GROUND && lastTread.distanceSquared(p) > .55f * .55f) {
+            float a = player.getFacing();
+            float side = (left ? .16f : -.16f) * player.getSize();
+            cover.tread(p.x + FastMath.cos(a) * side, p.z - FastMath.sin(a) * side);
+            left = !left;
+            lastTread.set(p);
         }
     }
 
@@ -271,6 +334,7 @@ public final class FrostRules extends WorldRules {
         if (tracks != null) {
             tracks.update();
         }
+        cover.show(player.getPosition().x, player.getPosition().z);
     }
 
     // --- snow and warmth ----------------------------------------------------------------------------------
@@ -439,6 +503,10 @@ public final class FrostRules extends WorldRules {
 
     Snowball getHeld() {
         return held;
+    }
+
+    TrayRace getRace() {
+        return race;
     }
 
     List<Vent> getVents() {

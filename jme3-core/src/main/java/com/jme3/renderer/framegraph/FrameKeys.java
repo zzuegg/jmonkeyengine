@@ -136,6 +136,12 @@ public final class FrameKeys {
      */
     public static final FrameKey<Light[]> SHADOW_LIGHTS = FrameKey.of("ShadowLights", Light[].class);
     /**
+     * How much of the light of the sun gets through the clouds, for everything that the
+     * sun shines on.
+     */
+    public static final FrameKey<SunLightMap> SUN_LIGHT_MAP = FrameKey.of("SunLightMap", SunLightMap.class);
+
+    /**
      * Point and spot lights for objects that are drawn with their own materials. A
      * technique that draws lit objects should do so through
      * {@link ClusteredLights#render}, if a lighting technique has published this.

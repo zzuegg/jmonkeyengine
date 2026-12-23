@@ -263,6 +263,11 @@ public class VisibilityBuffer extends RenderTechnique {
                 return false;
             }
         }
+        for (MatParamOverride forced : renderManager.getForcedMatParams()) {
+            if (forced.isEnabled() && params.contains(forced.getName())) {
+                return false;
+            }
+        }
         return true;
     }
 

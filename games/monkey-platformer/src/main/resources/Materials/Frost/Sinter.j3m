@@ -1,0 +1,8 @@
+Material Sinter : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Frost/Sinter_Color.png
+        SurfaceMap : Repeat Textures/Frost/Sinter_Surface.png
+        Triplanar : true
+        Tiling : 0.3
+    }
+}

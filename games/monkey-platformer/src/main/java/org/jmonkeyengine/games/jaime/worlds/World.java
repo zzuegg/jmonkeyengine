@@ -14,6 +14,7 @@ public enum World {
     BIG_PINCH("BigPinch", "Big Pinch's Beach", "He has the biggest shell of all", 12, 1),
     SUNKEN_TEMPLE("SunkenTemple", "Sunken Temple", "Water hangs on the walls", 14, 9),
     EMBER_CALDERA("EmberCaldera", "Ember Caldera", "The mountain has a heartbeat", 22, 9),
+    MOON_STAGE("MoonStage", "The Moonlit Bowl", "Dance back what he plays", 30, 1),
     FROSTCAP_SPRINGS("FrostcapSprings", "Frostcap Springs", "It starts with one snowball", 32, 9),
     CLOCKWORK_CARNIVAL("ClockworkCarnival", "Clockwork Carnival", "You are your own best partner", 42, 9),
     SHIFTING_DUNES("ShiftingDunes", "Shifting Dunes", "Walk where the shadows fall", 52, 9),
