@@ -127,6 +127,40 @@ Links can also be added and removed later, with `NavMesh.addLink` and `NavMesh.r
 `Waypoint.getLink()` tells which corners of a path start a link. `setTwoWay(false)` is for a
 jump that can't be done back. In a `NavMeshView`, closed and unconnected links are red.
 
+## Worlds that change
+
+`NavigationState` keeps the navigation mesh up to date while the game runs. Background threads build only the tiles that
+changed, so it takes some frames until a change can be seen:
+
+<!-- given: Node level, Spatial door, Vector3f start, Vector3f goal -->
+```java
+NavigationState navigation = new NavigationState(new NavMeshSettings());
+navigation.addScene(level);      // doesn't move
+navigation.addObstacle(door);    // may move, turn, grow or shrink at any time
+stateManager.attach(navigation);
+navigation.finishUpdates();      // waits, for example behind a loading screen
+
+NavPath path = navigation.getNavMesh().findPath(start, goal);
+```
+
+Keep obstacles out of the scenes that you add, or else their first place stays blocked. For example, give them a node of
+their own. `addScene` can be called at any time to add another part of the level, or to read one again that you have
+changed, and `removeScene` takes it out.
+
+An endless `StreamingTerrain` needs a range. The navigation mesh then follows the players that you add, or else the camera:
+
+<!-- given: NavigationState navigation, com.jme3.terrain.streaming.StreamingTerrain terrain, Spatial player, BoundingBox crater -->
+```java
+navigation.addScene(terrain);
+navigation.setRange(200f);
+navigation.addCenter(player);
+
+navigation.invalidate(crater);   // after the terrain was edited there
+```
+
+To start with a navigation mesh that you saved, name what it was built from: `new NavigationState(navMesh, level)`.
+Then only changes are built. Add volumes and sources again, because it doesn't know them.
+
 ## More questions to ask
 
 <!-- given: NavMesh navMesh, Vector3f position, Vector3f target -->
@@ -154,6 +188,7 @@ NavMesh loaded = (NavMesh) assetManager.loadAsset("Scenes/Level1-navigation.j3o"
 
 * The corners of a path are on the ground, but the straight line between two of them can pass above or below it, for
   example across a hill. Take the height of a character from the ground.
+* Objects are hollow. The floor inside a closed building or a large box counts as walkable, although no path leads there.
 * Heights are rounded to steps of `NavMeshSettings.getCellHeight()`, and on steep slopes they are a bit too high.
 * Positions are floats. Beyond some 10,000 units from the origin, small characters get inexact edges.
 * Not tried on Android and iOS yet.
