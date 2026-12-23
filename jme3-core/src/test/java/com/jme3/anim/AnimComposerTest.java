@@ -33,6 +33,7 @@ package com.jme3.anim;
 
 import com.jme3.anim.tween.Tweens;
 import com.jme3.anim.tween.action.Action;
+import com.jme3.math.Vector3f;
 import com.jme3.util.clone.Cloner;
 import java.util.Set;
 import java.util.TreeSet;
@@ -46,6 +47,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @author Remy Van Doosselaer
  */
 public class AnimComposerTest {
+
+    private int ticks;
 
     @Test
     public void testGetAnimClips() {
@@ -129,6 +132,50 @@ public class AnimComposerTest {
         AnimComposer clone = (AnimComposer) composer.jmeClone();
         clone.cloneFields(new Cloner(), composer);
         assertNotNull(clone.getLayer(AnimComposer.DEFAULT_LAYER));
+    }
+
+    /**
+     * The time that passes the end of a looping action must carry over into the
+     * next cycle, otherwise the loop gets longer when the frame rate drops.
+     */
+    @Test
+    public void testLoopKeepsOvershoot() {
+        Joint joint = new Joint("joint");
+        TransformTrack track = new TransformTrack(joint, new float[]{0f, 1f},
+                new Vector3f[]{new Vector3f(0f, 0f, 0f), new Vector3f(1f, 0f, 0f)}, null, null);
+        AnimClip clip = new AnimClip("clip");
+        clip.setTracks(new AnimTrack[]{track});
+
+        AnimComposer composer = new AnimComposer();
+        composer.addAnimClip(clip);
+        composer.setCurrentAction("clip");
+
+        for (int i = 0; i < 10; ++i) {
+            composer.controlUpdate(0.375f);
+        }
+
+        assertEquals(0.75, composer.getTime(), 1e-6);
+    }
+
+    /**
+     * A looping sequence must run its callbacks in each cycle, even when a
+     * cycle is hardly longer than a frame.
+     */
+    @Test
+    public void testShortLoopRunsCallbacks() {
+        AnimComposer composer = new AnimComposer();
+        composer.actionSequence("tick", Tweens.delay(0.02), Tweens.callMethod(this, "tick"));
+        composer.setCurrentAction("tick");
+
+        for (int i = 0; i < 10; ++i) {
+            composer.controlUpdate(0.0167f);
+        }
+
+        assertEquals(5, ticks);
+    }
+
+    public void tick() {
+        ++ticks;
     }
 
     /**
