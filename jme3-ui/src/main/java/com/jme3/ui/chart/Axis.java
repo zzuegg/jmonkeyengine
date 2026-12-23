@@ -270,13 +270,14 @@ public final class Axis {
         if (!a.isFree() || !b.isFree()) {
             return;
         }
+        long most = steps > 3 ? steps * 3L / 2 : steps;
         double[] first = a.wanted(rangeA);
         double[] second = b.wanted(rangeB);
         if (a.min <= 0 && a.max >= 0 && b.min <= 0 && b.max >= 0 && (hasZero(first) || hasZero(second))) {
             long under = Math.max(Math.round(-a.min / (double) a.step), Math.round(-b.min / (double) b.step));
             long above = Math.max(Math.round(a.max / (double) a.step), Math.round(b.max / (double) b.step));
             // The lines of both together can be too many.
-            while (under + above > (steps > 3 ? steps + 1 : steps) && Math.max(under, above) > 1) {
+            while (under + above > most && Math.max(under, above) > 1) {
                 under = (under + 1) / 2;
                 above = (above + 1) / 2;
             }
@@ -285,8 +286,8 @@ public final class Axis {
         } else {
             long lines = Math.max(Math.round((a.max - (double) a.min) / a.step),
                     Math.round((b.max - (double) b.min) / b.step));
-            a.showSteps(first, lines);
-            b.showSteps(second, lines);
+            a.showSteps(first, Math.min(most, lines));
+            b.showSteps(second, Math.min(most, lines));
         }
     }
 
