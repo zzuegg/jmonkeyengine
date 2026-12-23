@@ -15,10 +15,11 @@ import java.util.Set;
 import org.jmonkeyengine.games.shared.monkey.Cast;
 import org.jmonkeyengine.games.shared.monkey.Fur;
 
-/** One of the monkeys, with its fur and its clips. */
+/** One of the monkeys or creatures, with its fur and its clips. */
 public final class Puppet {
 
-    private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing");
+    private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing",
+            "Dizzy", "Push", "Tumble", "Flee");
 
     private final Spatial model;
     private final Cast.Member member;
@@ -27,11 +28,12 @@ public final class Puppet {
     private String playing = "";
     private boolean finished;
 
-    /** @param name the name of a character in the cast, such as Bandit */
+    /** @param name the name of a character in the cast or of a creature, such as Bandit or EmberImp */
     public Puppet(AssetManager assets, Camera camera, String name) {
-        member = Cast.load(assets).get(name);
+        Cast.Member monkey = Cast.load(assets).get(name);
+        member = monkey != null ? monkey : Cast.loadCreatures(assets).get(name);
         if (member == null) {
-            throw new IllegalArgumentException("No monkey named " + name);
+            throw new IllegalArgumentException("Nobody is named " + name);
         }
         model = member.loadModel(assets);
         model.setShadowMode(ShadowMode.CastAndReceive);

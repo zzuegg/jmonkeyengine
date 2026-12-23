@@ -46,9 +46,9 @@ import javax.imageio.ImageIO;
  *
  * A shot is {@code Name[+Name...]:clip:time:yaw:distance[:height][:options]}: the characters side by side, the time in
  * the clip as a fraction, the angle of the camera around them in degrees (0 is the front) and its distance and aim
- * height in metres. Options are separated by commas: nofur shows the cheap version, vine adds a vine at the distance for
+ * height in metres. Options are separated by commas: nofur shows the cheap version, cold turns off what glows, hide=Name hides a node, vine adds a vine at the distance for
  * climbing, and Prop@place gives the character a prop, with the prop's own clip of the same name running along. A shot
- * whose name is that of a prop shows it alone.
+ * whose name is that of a prop shows it alone. Creatures work like characters.
  */
 public final class CastReview extends SimpleApplication {
     /** The offscreen surface holds linear colors. */
@@ -168,6 +168,9 @@ public final class CastReview extends SimpleApplication {
             Node n = new Node(name);
             Cast.Member member = Cast.load(assetManager).get(name);
             if (member == null) {
+                member = Cast.loadCreatures(assetManager).get(name);
+            }
+            if (member == null) {
                 Spatial prop = Prop.load(assetManager).get(name).loadModel(assetManager);
                 n.attachChild(prop);
                 n.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
@@ -228,6 +231,11 @@ public final class CastReview extends SimpleApplication {
                 show(composer(n), shot[1], fraction);
             }
             for (String option : options.split(",")) {
+                if (option.startsWith("hide=")) {
+                    Spatial part = n.getChild(option.substring(5));
+                    part.setCullHint(Spatial.CullHint.Always);
+                    undo.add(() -> part.setCullHint(Spatial.CullHint.Inherit));
+                }
                 String[] at = option.split("@");
                 if (at.length == 2) {
                     Prop prop = Prop.load(assetManager).get(at[0]);
@@ -239,6 +247,11 @@ public final class CastReview extends SimpleApplication {
                         show(composer(s), clip, fraction);
                     }
                 }
+            }
+            if (options.contains("cold")) {
+                Glow glow = new Glow(n);
+                glow.set(0);
+                undo.add(() -> glow.set(1));
             }
             rootNode.attachChild(n);
             vine.removeFromParent();
