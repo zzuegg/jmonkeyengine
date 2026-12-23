@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.jmonkeyengine.games.shared.level.LevelLoader;
+import org.jmonkeyengine.games.shared.world.CoarseShapes;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 import org.jmonkeyengine.games.shared.world.GrassField;
@@ -41,6 +42,7 @@ final class IslandScenery {
                 terrain.add(g);
             }
         }
+        CoarseShapes.add(level.getScene());
         Geometry tuft = firstGeometry(loader.loadModel("Models/Nature/GrassTuft.gltf"));
         Geometry farTuft = firstGeometry(loader.loadModel("Models/Nature/GrassTuft_Far.gltf"));
         GrassField grass = new GrassField(tuft.getMesh(), farTuft.getMesh(), loader.material(GRASS, true));

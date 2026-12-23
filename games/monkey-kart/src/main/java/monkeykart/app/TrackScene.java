@@ -14,11 +14,13 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.scene.Node;
 import com.jme3.texture.Image;
 import monkeykart.track.Track;
 import monkeykart.view.GradeFilter;
 import monkeykart.view.TrackView;
+import org.jmonkeyengine.games.shared.world.CoarseShapes;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 import org.jmonkeyengine.games.shared.world.SunShadowFilter;
 import org.jmonkeyengine.games.shared.world.WorldGraph;
@@ -52,6 +54,7 @@ final class TrackScene {
     TrackScene(Application app, Track track, Quality quality) {
         this.app = app;
         view = new TrackView(app.getAssetManager(), track);
+        CoarseShapes.add(view.node());
         node.attachChild(view.node());
         node.attachChild(view.sky());
         node.addLight(view.sun());
@@ -80,6 +83,12 @@ final class TrackScene {
             shadows.setDistance(SHADOW_DISTANCE);
             shadows.setSplitLambda(SHADOW_LAMBDA);
             graph.getTechnique(MipBloom.class).setIntensity(GLOW);
+            ProbeGlobalIllumination bouncedLight = graph.getTechnique(ProbeGlobalIllumination.class);
+            if (bouncedLight != null) {
+                // The karts are fast, and a track is flatter and has fewer corners than an island.
+                bouncedLight.setSpacing(4f);
+                bouncedLight.setProbeCount(16, 4, 16);
+            }
             graph.setTechnique(RenderSlots.FINISHING, new FilterTechnique(new GradeFilter(CONTRAST, SATURATION)));
         }
         if (shown) {

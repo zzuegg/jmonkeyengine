@@ -5,6 +5,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.RenderSlot;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.renderer.Statistics;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.system.AppSettings;
@@ -195,6 +196,7 @@ public final class FlyThrough extends SimpleApplication {
 
     private static final String LEVEL = System.getProperty("level", "MangoCove");
 
+    private static final int LONGEST_WAIT = 60;
     private static final List<String> WITHOUT = Arrays.asList(System.getProperty("without", "").split(","));
 
     private final File out;
@@ -204,6 +206,7 @@ public final class FlyThrough extends SimpleApplication {
     private final Clock clock = new Clock();
     private GameState game;
     private int frame;
+    private int waited;
     private long lastFrame;
     private final List<Long> times = new ArrayList<>();
     private FrameBuffer target;
@@ -327,6 +330,27 @@ public final class FlyThrough extends SimpleApplication {
         }
     }
 
+    /** Bounced light looks at the surroundings bit by bit. The films start when it knows them. */
+    private boolean isLightIncomplete() {
+        DaylightState daylight = stateManager.getState(DaylightState.class);
+        ProbeGlobalIllumination light = daylight == null || daylight.getFrameGraph() == null ? null
+                : daylight.getFrameGraph().getTechnique(ProbeGlobalIllumination.class);
+        if (light == null) {
+            return false;
+        }
+        boolean incomplete = light.getWaitingProbes(viewPort) > 0 && ++waited < LONGEST_WAIT;
+        if (waited == 1 && frame < FILM) {
+            light.setProbesPerFrame(192);
+        }
+        light.setDrawCallsPerFrame(incomplete ? 50_000 : 1000);
+        if (!incomplete) {
+            System.out.printf("%d pictures until the bounced light was complete, %d probes missing%n", waited,
+                    light.getWaitingProbes(viewPort));
+            waited = 0;
+        }
+        return incomplete;
+    }
+
     @Override
     public void simpleUpdate(float tpf) {
         if (frame == 1 && !WITHOUT.contains("")) {
@@ -391,6 +415,9 @@ public final class FlyThrough extends SimpleApplication {
             times.sort(null);
             System.out.printf("%-10s %,d ms for a picture%n", sight.name, times.get(times.size() / 2));
             times.clear();
+        }
+        if (frame % FILM == WARM_UP - 1 && isLightIncomplete()) {
+            frame--;
         }
         renderer.getStatistics().clearFrame();
         renderer.getStatistics().setEnabled(true);             // the statistics view turns it off

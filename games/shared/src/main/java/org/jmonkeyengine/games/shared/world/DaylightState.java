@@ -62,7 +62,9 @@ public class DaylightState extends BaseAppState {
         /** The frame graph with two shadow maps of 2048 and two thirds of the pixels each way, scaled up over time. */
         MEDIUM(24f, 14f, 34f, 1),
         /** Four shadow maps of 2048, finer occlusion and sea reflections, grass far into the distance. */
-        HIGH(38f, 20f, 46f, 4);
+        HIGH(38f, 20f, 46f, 4),
+        /** Like high, and light bounces from surface to surface. For fast computers. */
+        ULTRA(38f, 20f, 46f, 4);
 
         private final float detailDistance;
         private final float grassDetailDistance;
@@ -427,7 +429,7 @@ public class DaylightState extends BaseAppState {
 
     private void createPost(AssetManager assets) {
         int shadowSize = quality == Quality.LOW ? 1024 : 2048;
-        shadows = new SunShadowFilter(assets, shadowSize, quality.ordinal() + 2);
+        shadows = new SunShadowFilter(assets, shadowSize, Math.min(quality.ordinal() + 2, 4));
         shadows.setLight(sun);
         shadows.setShadeColor(shadeColor);
         shadows.getRenderer().setLambda(SHADOW_LAMBDA);
@@ -483,7 +485,7 @@ public class DaylightState extends BaseAppState {
         filter.setCausticsIntensity(0.35f);
         filter.setWindDirection(new Vector2f(0.7f, 0.4f));
         filter.setUseHQShoreline(quality != Quality.LOW);
-        filter.setReflectionMapSize(quality == Quality.HIGH ? 1024 : 512);
+        filter.setReflectionMapSize(quality.compareTo(Quality.HIGH) >= 0 ? 1024 : 512);
         return filter;
     }
 

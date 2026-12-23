@@ -15,6 +15,8 @@ MaterialDef Lava {
         Color SunColor : 2.6 1.7 1.2 1.0
         // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
         Texture2D SunShadowMap -LINEAR
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
     }
 
     Technique {
@@ -31,6 +33,24 @@ MaterialDef Lava {
         Defines {
             FALLING : Falling
             SUN_SHADOWS : SunShadowMap
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300 : MatDefs/Caldera/Lava.vert
+        FragmentShader GLSL330 GLSL300 : MatDefs/Caldera/Lava.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            Time
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
+            FALLING : Falling
         }
     }
 }

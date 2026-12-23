@@ -10,6 +10,8 @@ MaterialDef Solid Shadow {
         Texture2D CloudNoise -LINEAR
         // Set by the frame graph, see ShaderLib/AmbientShare.glsllib
         Texture2D SunShadowMap -LINEAR
+        // Always on. Tells the shader that the technique GBuffer uses it
+        Boolean SceneSurface : true
     }
 
     Technique {
@@ -27,6 +29,21 @@ MaterialDef Solid Shadow {
 
         RenderState {
             FaceCull Off
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300 : MatDefs/Dunes/SolidShadow.vert
+        FragmentShader GLSL330 GLSL300 : MatDefs/Dunes/SolidShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            Time
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
         }
     }
 }

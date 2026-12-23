@@ -1,0 +1,47 @@
+// What a surface gives back of the light that falls on it, for bounced light. The light probes around the camera read
+// this. They see an object through its technique "GBuffer"; without one it is plain white.
+//
+// That technique has the same shaders as the first one, and the define SCENE_SURFACE. The fragment shader imports
+// SceneSurfaceOutput.glsllib before everything else, and writes its surface instead of a color:
+//
+//     #ifdef SCENE_SURFACE
+//         SceneSurface_write(surface, vec3(0.0));
+//     #else
+//         ...
+//     #endif
+//
+// Nature/Solid is an example, and Caldera/Vein for a material without lighting.
+#ifndef __SCENE_SURFACE_GLSLLIB__
+#define __SCENE_SURFACE_GLSLLIB__
+
+#import "ShaderLib/AmbientShare.glsllib"
+
+#ifdef SCENE_SURFACE
+    #import "Common/ShaderLib/GBuffer.glsllib"
+
+    void SceneSurface_writeGlow(vec3 color){
+        GBufferSurface result = GBuffer_newSurface(vec3(0.0, 1.0, 0.0));
+        result.baseColor = vec3(0.0);
+        result.emission = color;
+        GBuffer_write(result);
+    }
+
+    #ifdef ENABLE_PBRLightingUtils_getWorldPosition
+        /** For lit materials. The glow is light of their own. */
+        void SceneSurface_write(PBRSurface surface, vec3 glow){
+            GBufferSurface result = GBuffer_newSurface(normalize(surface.normal));
+            result.baseColor = surface.albedo;
+            result.metallic = surface.metallic;
+            result.roughness = surface.roughness;
+            result.emission = glow;
+            GBuffer_write(result);
+        }
+    #endif
+#else
+    /** For opaque unlit materials, whose color is light of their own. Also works in their normal shader. */
+    void SceneSurface_writeGlow(vec3 color){
+        gl_FragColor = vec4(color, AMBIENT_SHARE_GLOW);
+    }
+#endif
+
+#endif
