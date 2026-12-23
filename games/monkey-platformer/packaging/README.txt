@@ -20,6 +20,8 @@ Change mask                   Tab                          bumpers
 Talk, grab                    E                            B
 Pause                         Escape                       Start
 
+The options have a page "Easier to see and play".
+
 SPEED REPORT
 
 Press F9 while playing. The game measures its speed for ten seconds and adds the result, with the name of the
