@@ -22,6 +22,7 @@ varying vec2 texCoord;
 
 // The steps are spread over this distance. Whatever lies behind it is one step.
 const float DETAILED = 130.0;
+const int FAR_READS = 6;
 
 // Two layers of noise that drift against each other. The height shifts them, so that the fog hangs in banks and not in curtains.
 // A long step reads a smaller size of the noise, or neighbouring pixels would find very different fog.
@@ -79,7 +80,17 @@ void main(){
         float leaves = enters + way.y * stepSize;
         before = after;
 
-        vec4 map = texture2D(m_Map, (p.xz - m_MapArea.xy) * m_MapArea.zw);
+        vec4 map;
+        if(i < STEPS){
+            map = texture2D(m_Map, (p.xz - m_MapArea.xy) * m_MapArea.zw);
+        } else {
+            // so long that one place in it says nothing about the rest
+            map = vec4(0.0);
+            for(int k = 0; k < FAR_READS; k++){
+                vec3 q = p + way * stepSize * ((float(k) + 0.5) / float(FAR_READS) - jitter);
+                map += texture2D(m_Map, (q.xz - m_MapArea.xy) * m_MapArea.zw) / float(FAR_READS);
+            }
+        }
         // far away the wisps are finer than the steps, so only their average is left
         float noise = mix(wisps(p, stepSize), 0.4, smoothstep(25.0, 90.0, near + before));
         // the average over the whole step, because the top of the layer is thinner than the long steps far away
