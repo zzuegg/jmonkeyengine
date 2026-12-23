@@ -57,6 +57,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -85,6 +86,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     // Channel management
     private int[] channels; // OpenAL source IDs
     private AudioSource[] channelSources; // jME source associated with each channel
+    private StreamQueue[] streamQueues; // Queued buffers of each channel that plays a stream
     private int nextChannelIndex = 0; // Next available channel index
     private final ArrayDeque<Integer> freeChannels = new ArrayDeque<>(); // Pool of freed channels
 
@@ -198,6 +200,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         ib = BufferUtils.createIntBuffer(channels.length);
         channelSources = new AudioSource[channels.length];
+        streamQueues = new StreamQueue[channels.length];
     }
 
     /**
@@ -284,6 +287,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         channels = null; // Force re-enumeration
         channelSources = null;
+        streamQueues = null;
         freeChannels.clear();
         nextChannelIndex = 0;
 
@@ -451,18 +455,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             if (data == null) {
                 return 0; // No audio data
             }
-            int playbackOffsetBytes = 0;
-
-            // For streams, add the bytes from buffers that have already been fully processed and unqueued.
-            if (data instanceof AudioStream) {
-                AudioStream stream = (AudioStream) data;
-                // This value is updated by the decoder thread when buffers are unqueued.
-                playbackOffsetBytes = stream.getUnqueuedBufferBytes();
-            }
-
-            // Add byte offset from source (for both streams and buffers)
             int byteOffset = al.alGetSourcei(sourceId, AL_BYTE_OFFSET);
-            playbackOffsetBytes += byteOffset;
+            StreamQueue queue = streamQueues[src.getChannel()];
+            int playbackOffsetBytes = queue == null ? byteOffset : queue.getPosition(byteOffset);
 
             // Compute time value from bytes
             // E.g. for 44100 source with 2 channels and 16 bits per sample:
@@ -846,9 +841,9 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      *
      * @param stream   The AudioStream to read from.
      * @param bufferId The OpenAL buffer ID to fill.
-     * @return True if the buffer was filled with data, false if stream EOF was reached before filling.
+     * @return The number of bytes, 0 if stream EOF was reached before filling.
      */
-    private boolean fillBuffer(AudioStream stream, int bufferId) {
+    private int fillBuffer(AudioStream stream, int bufferId) {
         int totalBytesRead = 0;
         int bytesRead;
 
@@ -863,7 +858,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         if (totalBytesRead == 0) {
-            return false;
+            return 0;
         }
 
         // Copy data from arrayBuf to nativeBuf
@@ -876,69 +871,80 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         int sampleRate = stream.getSampleRate();
         al.alBufferData(bufferId, format, nativeBuf, totalBytesRead, sampleRate);
 
+        return totalBytesRead;
+    }
+
+    /**
+     * Fills a buffer with the next part of a stream and queues it.
+     *
+     * @param sourceId The OpenAL source ID.
+     * @param bufferId The OpenAL buffer ID, which isn't queued.
+     * @param stream   The AudioStream.
+     * @param queue    The queue of the source.
+     * @param looping  Whether to start over at the end of the stream.
+     * @return True if there was data left.
+     */
+    private boolean queueNextBuffer(int sourceId, int bufferId, AudioStream stream, StreamQueue queue,
+            boolean looping) {
+        int position = stream.getUnqueuedBufferBytes();
+        int size = fillBuffer(stream, bufferId);
+        if (size == 0 && !stream.isEOF()) {
+            throw new AssertionError();
+        }
+
+        if (size == 0 && looping) {
+            stream.setTime(0);
+            position = 0;
+            size = fillBuffer(stream, bufferId);
+            if (size == 0) {
+                throw new IllegalStateException("Looping streaming source "
+                        + "was rewound but could not be filled");
+            }
+        }
+
+        if (size == 0) {
+            return false;
+        }
+
+        ib.clear().limit(1);
+        ib.put(0, bufferId);
+        al.alSourceQueueBuffers(sourceId, 1, ib);
+        queue.add(position, size);
+        stream.setUnqueuedBufferBytes(position + size);
         return true;
     }
 
     /**
      * Unqueues processed buffers from a streaming source and refills/requeues them.
-     * Updates the stream's internal count of processed bytes.
      *
      * @param sourceId The OpenAL source ID.
      * @param stream   The AudioStream.
+     * @param queue    The queue of the source.
      * @param looping  Whether the stream should loop internally.
      * @return True if at least one buffer was successfully refilled and requeued.
      */
-    private boolean fillStreamingSource(int sourceId, AudioStream stream, boolean looping) {
+    private boolean fillStreamingSource(int sourceId, AudioStream stream, StreamQueue queue, boolean looping) {
         boolean success = false;
         int processed = al.alGetSourcei(sourceId, AL_BUFFERS_PROCESSED);
-        int unqueuedBufferBytes = 0;
 
         for (int i = 0; i < processed; i++) {
-            int buffer;
-
             ib.clear().limit(1);
             al.alSourceUnqueueBuffers(sourceId, 1, ib);
-            buffer = ib.get(0);
+            int buffer = ib.get(0);
+            queue.remove();
 
-            // XXX: assume that reading from AudioStream always
-            // gives BUFFER_SIZE amount of bytes! This might not always
-            // be the case...
-            unqueuedBufferBytes += BUFFER_SIZE;
-
-            // Try to refill the buffer
-            boolean filled = fillBuffer(stream, buffer);
-            if (!filled && !stream.isEOF()) {
-                throw new AssertionError();
-            }
-
-            if (!filled && looping) {
-                stream.setTime(0);
-                filled = fillBuffer(stream, buffer); // Try filling again
-                if (!filled) {
-                    throw new IllegalStateException("Looping streaming source "
-                            + "was rewound but could not be filled");
-                }
-            }
-
-            if (filled) {
-                ib.clear().limit(1);
-                ib.put(0, buffer);
-                al.alSourceQueueBuffers(sourceId, 1, ib);
-                // At least one buffer enqueued = success.
-                success = true;
-            } else {
+            if (!queueNextBuffer(sourceId, buffer, stream, queue, looping)) {
                 // No more data left to process.
                 break;
             }
+            // At least one buffer enqueued = success.
+            success = true;
         }
-
-        // Update the stream's internal counter for processed bytes
-        stream.setUnqueuedBufferBytes(stream.getUnqueuedBufferBytes() + unqueuedBufferBytes);
 
         return success;
     }
 
-    private void attachStreamToSource(int sourceId, AudioStream stream, boolean looping) {
+    private void attachStreamToSource(int sourceId, AudioStream stream, StreamQueue queue, boolean looping) {
         boolean success = false;
 
         // Reset the stream. Typically, happens if it finished playing on its own and got reclaimed.
@@ -948,25 +954,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         for (int id : stream.getIds()) {
-            // Try to refill the buffer
-            boolean filled = fillBuffer(stream, id);
-            if (!filled && !stream.isEOF()) {
-                throw new AssertionError();
-            }
-
-            if (!filled && looping) {
-                stream.setTime(0);
-                filled = fillBuffer(stream, id);
-                if (!filled) {
-                    throw new IllegalStateException("Looping streaming source "
-                            + "was rewound but could not be filled");
-                }
-            }
-
-            if (filled) {
-                ib.clear().limit(1);
-                ib.put(id).flip();
-                al.alSourceQueueBuffers(sourceId, 1, ib);
+            if (queueNextBuffer(sourceId, id, stream, queue, looping)) {
                 success = true;
             }
         }
@@ -981,11 +969,13 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         al.alSourcei(sourceId, AL_BUFFER, buffer.getId());
     }
 
-    private void attachAudioToSource(int sourceId, AudioData data, boolean looping) {
+    private void attachAudioToSource(int index, AudioData data, boolean looping) {
+        int sourceId = channels[index];
         if (data instanceof AudioBuffer) {
             attachBufferToSource(sourceId, (AudioBuffer) data);
         } else if (data instanceof AudioStream) {
-            attachStreamToSource(sourceId, (AudioStream) data, looping);
+            streamQueues[index] = new StreamQueue();
+            attachStreamToSource(sourceId, (AudioStream) data, streamQueues[index], looping);
         } else {
             throw new UnsupportedOperationException();
         }
@@ -1021,6 +1011,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             }
 
             channelSources[index] = null;
+            streamQueues[index] = null;
         }
     }
 
@@ -1239,7 +1230,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             Status jmeStatus = src.getStatus();
 
             // Keep filling data (even if we are stopped / paused)
-            boolean buffersWereFilled = fillStreamingSource(sourceId, stream, src.isLooping());
+            boolean buffersWereFilled = fillStreamingSource(sourceId, stream, streamQueues[i], src.isLooping());
 
             // Check if the source stopped due to buffer starvation while it was supposed to be playing
             if (buffersWereFilled
@@ -1356,7 +1347,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             try {
                 // Set parameters for this specific instance (force non-looping)
                 setSourceParams(sourceId, src, true);
-                attachAudioToSource(sourceId, audioData, false);
+                attachAudioToSource(index, audioData, false);
             } catch (RuntimeException | Error ex) {
                 clearChannel(index);
                 freeChannel(index);
@@ -1414,7 +1405,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
                     // Set all source parameters and attach the audio data
                     setSourceParams(sourceId, src, false);
-                    attachAudioToSource(sourceId, audioData, src.isLooping());
+                    attachAudioToSource(index, audioData, src.isLooping());
                 } catch (RuntimeException | Error ex) {
                     src.setChannel(-1);
                     clearChannel(index);
@@ -1638,4 +1629,42 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
     }
 
+    /**
+     * Knows which part of a stream the queued buffers of a source hold. Their
+     * sizes differ, and they can come from before and after a rewind.
+     */
+    private static class StreamQueue {
+
+        // Alternates the position of a buffer in the stream and its size, both in bytes.
+        private final ArrayDeque<Integer> buffers = new ArrayDeque<>();
+        /** The position in the stream at the end of the last buffer. */
+        private int end;
+
+        void add(int position, int size) {
+            buffers.add(position);
+            buffers.add(size);
+            end = position + size;
+        }
+
+        void remove() {
+            buffers.remove();
+            buffers.remove();
+        }
+
+        /**
+         * Converts an offset in the queue to a position in the stream.
+         */
+        int getPosition(int offset) {
+            Iterator<Integer> it = buffers.iterator();
+            while (it.hasNext()) {
+                int start = it.next();
+                int size = it.next();
+                if (offset < size) {
+                    return start + offset;
+                }
+                offset -= size;
+            }
+            return end;
+        }
+    }
 }

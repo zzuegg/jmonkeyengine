@@ -51,11 +51,16 @@ class LoopbackALC implements ALC {
     private long context;
     /** What to report for ALC_CONNECTED. */
     volatile boolean connected = true;
+    /** Whether there is a device to open. */
+    volatile boolean available = true;
     /** How often a context was created. */
     volatile int numCreated;
 
     @Override
     public synchronized void createALC() {
+        if (!available) {
+            throw new IllegalStateException("There is no device.");
+        }
         device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
         ALCCapabilities caps = org.lwjgl.openal.ALC.createCapabilities(device);
         context = ALC10.alcCreateContext(device, new int[]{
