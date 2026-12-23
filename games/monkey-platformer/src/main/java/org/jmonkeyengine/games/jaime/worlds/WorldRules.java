@@ -10,6 +10,7 @@ import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
+import org.jmonkeyengine.games.jaime.worlds.temple.TempleRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
@@ -27,6 +28,8 @@ public class WorldRules {
             case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             case "EmberCaldera" -> new CalderaRules(false);
             case "ember-test" -> new CalderaRules(true);
+            case "SunkenTemple" -> new TempleRules(false);
+            case "temple-test" -> new TempleRules(true);
             case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };
