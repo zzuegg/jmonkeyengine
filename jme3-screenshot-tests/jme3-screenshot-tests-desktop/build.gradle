@@ -13,6 +13,7 @@ dependencies {
     implementation project(':jme3-terrain')
     implementation project(':jme3-lwjgl3')
     implementation project(':jme3-plugins')
+    implementation project(':jme3-meshopt')
     implementation project(':jme3-screenshot-tests:jme3-screenshot-tests-shared')
 
     implementation libs.extent.reports

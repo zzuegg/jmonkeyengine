@@ -63,11 +63,16 @@ import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkLayerProperties;
 import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkPhysicalDeviceAccelerationStructureFeaturesKHR;
+import org.lwjgl.vulkan.VkPhysicalDeviceAccelerationStructurePropertiesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceDepthClipControlFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
+import org.lwjgl.vulkan.VkPhysicalDeviceMaintenance5FeaturesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceLimits;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
+import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
@@ -80,7 +85,11 @@ import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.EXTDebugUtils.*;
 import static org.lwjgl.vulkan.EXTDepthClipControl.VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
 import static org.lwjgl.vulkan.EXTVertexAttributeDivisor.VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
+import static org.lwjgl.vulkan.KHRDeferredHostOperations.VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRPortabilityEnumeration.*;
+import static org.lwjgl.vulkan.KHRMaintenance5.VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
+import static org.lwjgl.vulkan.KHRRayQuery.VK_KHR_RAY_QUERY_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRSurface.*;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 import static org.lwjgl.vulkan.VK13.*;
@@ -91,6 +100,9 @@ import static org.lwjgl.vulkan.VK13.*;
  */
 final class VulkanDevice {
 
+    private static final Set<String> RAY_QUERY_EXTENSIONS = Set.of(
+            VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
+            VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
     private static final Logger logger = Logger.getLogger(VulkanDevice.class.getName());
     private static final String VALIDATION_LAYER = "VK_LAYER_KHRONOS_validation";
     /**
@@ -99,6 +111,13 @@ final class VulkanDevice {
      */
     private static final boolean FORCE_SHADER_DEPTH_CLIP
             = Boolean.getBoolean("jme.vulkan.shaderDepthClip");
+
+    /**
+     * Set to false to ignore that the device supports ray tracing. Meant for
+     * testing how an application looks without it.
+     */
+    private static final boolean ALLOW_RAY_TRACING
+            = !"false".equals(System.getProperty("jme.vulkan.rayTracing"));
 
     final VkInstance instance;
     final VkPhysicalDevice physicalDevice;
@@ -113,6 +132,8 @@ final class VulkanDevice {
     final boolean depthClipControl;
     final boolean vertexAttributeDivisor;
     final boolean debugUtils;
+    /** Whether shaders can trace rays with ray queries. */
+    final boolean rayQuery;
 
     final boolean wideLines;
     final boolean fillModeNonSolid;
@@ -146,6 +167,9 @@ final class VulkanDevice {
     final float timestampPeriod;
     final int uniformAlignment;
     final int storageAlignment;
+    final int scratchAlignment;
+    /** The most objects in one ray tracing scene. */
+    final int maxInstanceCount;
 
     private final long debugMessenger;
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
@@ -269,6 +293,8 @@ final class VulkanDevice {
                     = VkPhysicalDeviceDepthClipControlFeaturesEXT.calloc(stack).sType$Default();
             VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT hasDivisor
                     = VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT.calloc(stack).sType$Default();
+            VkPhysicalDeviceMaintenance5FeaturesKHR hasMaintenance5
+                    = VkPhysicalDeviceMaintenance5FeaturesKHR.calloc(stack).sType$Default();
             VkPhysicalDeviceFeatures2 has = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
                     .pNext(has13).pNext(has12).pNext(has11);
             if (deviceExtensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)) {
@@ -276,6 +302,17 @@ final class VulkanDevice {
             }
             if (deviceExtensions.contains(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) {
                 has.pNext(hasDivisor);
+            }
+            if (deviceExtensions.contains(VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
+                has.pNext(hasMaintenance5);
+            }
+            boolean rayExtensions = ALLOW_RAY_TRACING && deviceExtensions.containsAll(RAY_QUERY_EXTENSIONS);
+            VkPhysicalDeviceAccelerationStructureFeaturesKHR hasStructures
+                    = VkPhysicalDeviceAccelerationStructureFeaturesKHR.calloc(stack).sType$Default();
+            VkPhysicalDeviceRayQueryFeaturesKHR hasRayQuery
+                    = VkPhysicalDeviceRayQueryFeaturesKHR.calloc(stack).sType$Default();
+            if (rayExtensions) {
+                has.pNext(hasStructures).pNext(hasRayQuery);
             }
             vkGetPhysicalDeviceFeatures2(physicalDevice, has);
 
@@ -291,6 +328,16 @@ final class VulkanDevice {
             textureCompressionASTC = f.textureCompressionASTC_LDR();
             depthClipControl = hasClip.depthClipControl() && !FORCE_SHADER_DEPTH_CLIP;
             vertexAttributeDivisor = hasDivisor.vertexAttributeInstanceRateDivisor();
+            rayQuery = hasRayQuery.rayQuery() && hasStructures.accelerationStructure()
+                    && has12.bufferDeviceAddress();
+            VkPhysicalDeviceAccelerationStructurePropertiesKHR structureLimits
+                    = VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(stack).sType$Default();
+            if (rayQuery) {
+                vkGetPhysicalDeviceProperties2(physicalDevice, VkPhysicalDeviceProperties2.calloc(stack)
+                        .sType$Default().pNext(structureLimits));
+            }
+            scratchAlignment = Math.max(1, structureLimits.minAccelerationStructureScratchOffsetAlignment());
+            maxInstanceCount = (int) Math.min(Integer.MAX_VALUE, structureLimits.maxInstanceCount() & Long.MAX_VALUE);
 
             VkPhysicalDeviceVulkan13Features use13
                     = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default()
@@ -339,6 +386,17 @@ final class VulkanDevice {
             if (vertexAttributeDivisor) {
                 enabled.add(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME);
                 use.pNext(hasDivisor.pNext(0L));
+            }
+            if (hasMaintenance5.maintenance5()) {
+                // Points have a size of one if a shader doesn't set it, as in OpenGL.
+                enabled.add(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+                use.pNext(hasMaintenance5.pNext(0L));
+            }
+            if (rayQuery) {
+                enabled.addAll(RAY_QUERY_EXTENSIONS);
+                use.pNext(VkPhysicalDeviceAccelerationStructureFeaturesKHR.calloc(stack).sType$Default()
+                        .accelerationStructure(true));
+                use.pNext(VkPhysicalDeviceRayQueryFeaturesKHR.calloc(stack).sType$Default().rayQuery(true));
             }
 
             VkDeviceCreateInfo deviceInfo = VkDeviceCreateInfo.calloc(stack).sType$Default()
