@@ -35,10 +35,12 @@ import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.export.Savable;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.LightControl;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
+import java.util.Arrays;
 
 /**
  * Shows or hides a spatial, including everything below it. The value is 0 for
@@ -48,6 +50,11 @@ import java.io.IOException;
 public class VisibilityProperty implements AnimatedProperty {
 
     private Spatial spatial;
+    /**
+     * pairs of spatials: the second one of each pair is hidden together with
+     * the first one
+     */
+    private Spatial[] followers = new Spatial[0];
 
     /**
      * Serialization-only. Do not use.
@@ -112,6 +119,27 @@ public class VisibilityProperty implements AnimatedProperty {
         return spatial;
     }
 
+    /**
+     * Also hides a spatial that is somewhere else in the scene graph. This is
+     * for parts that belong to a hidden spatial, but can't be below it because
+     * they must not move with it.
+     *
+     * @param source the animated spatial or one below it. If it isn't, nothing
+     * happens.
+     * @param follower the spatial to hide whenever the source or one of its
+     * parents is hidden (not null)
+     */
+    public void addFollower(Spatial source, Spatial follower) {
+        for (Spatial parent = source; parent != null; parent = parent.getParent()) {
+            if (parent == spatial) {
+                followers = Arrays.copyOf(followers, followers.length + 2);
+                followers[followers.length - 2] = source;
+                followers[followers.length - 1] = follower;
+                return;
+            }
+        }
+    }
+
     @Override
     public int getComponentCount() {
         return 1;
@@ -125,6 +153,9 @@ public class VisibilityProperty implements AnimatedProperty {
     @Override
     public void setValue(float[] value) {
         setVisible(spatial, value[0] != 0f);
+        for (int i = 0; i < followers.length; i += 2) {
+            setVisible(followers[i + 1], followers[i].getCullHint() != Spatial.CullHint.Always);
+        }
     }
 
     @Override
@@ -146,17 +177,24 @@ public class VisibilityProperty implements AnimatedProperty {
     @Override
     public void cloneFields(Cloner cloner, Object original) {
         spatial = cloner.clone(spatial);
+        followers = followers.clone();
+        for (int i = 0; i < followers.length; ++i) {
+            followers[i] = cloner.clone(followers[i]);
+        }
     }
 
     @Override
     public void write(JmeExporter exporter) throws IOException {
         OutputCapsule capsule = exporter.getCapsule(this);
         capsule.write(spatial, "spatial", null);
+        capsule.write(followers, "followers", null);
     }
 
     @Override
     public void read(JmeImporter importer) throws IOException {
         InputCapsule capsule = importer.getCapsule(this);
         spatial = (Spatial) capsule.readSavable("spatial", null);
+        Savable[] savables = capsule.readSavableArray("followers", new Savable[0]);
+        followers = Arrays.copyOf(savables, savables.length, Spatial[].class);
     }
 }

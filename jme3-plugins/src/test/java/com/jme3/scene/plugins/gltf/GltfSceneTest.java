@@ -33,6 +33,7 @@ package com.jme3.scene.plugins.gltf;
 
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.Armature;
+import com.jme3.anim.MorphTrack;
 import com.jme3.anim.SkinningControl;
 import com.jme3.asset.AssetManager;
 import com.jme3.export.binary.BinaryExporter;
@@ -53,6 +54,8 @@ import com.jme3.util.BufferUtils;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -230,14 +233,14 @@ public class GltfSceneTest {
             channels.append(channels.length() == 0 ? "" : ",").append("{\"sampler\":0,\"target\":"
                     + "{\"path\":\"translation\",\"node\":").append(node).append("}}");
         }
-        String scene = skinnedScene(nodes, joints);
-        Spatial loaded = load(scene.substring(0, scene.length() - 1)
-                + ",{\"bufferView\":0,\"componentType\":5126,\"count\":1,\"type\":\"SCALAR\"},"
-                + "{\"bufferView\":1,\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}],"
-                + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":4},{\"buffer\":0,\"byteOffset\":4,\"byteLength\":12}],"
-                + "\"buffers\":[{\"byteLength\":16,\"uri\":\"data:application/octet-stream;base64,AAAAAAAAAAAAAEBAAAAAAA==\"}],"
-                + "\"animations\":[{\"name\":\"move\",\"channels\":[" + channels
-                + "],\"samplers\":[{\"input\":3,\"output\":4}]}]");
+        return playAnimation(skinnedScene(nodes, joints), channels.toString());
+    }
+
+    /**
+     * Loads and plays an animation. Its sampler 0 has the vector (0,3,0) and sampler 1 has the number 0.
+     */
+    private Spatial playAnimation(String scene, String channels) {
+        Spatial loaded = loadAnimation(scene, "{\"name\":\"move\"," + samplers(channels) + "}");
         // Joints and controls must also stay connected in copies.
         Spatial model = BinaryExporter.saveAndLoad(assetManager, loaded).clone();
         List<AnimComposer> composers = new ArrayList<>();
@@ -253,6 +256,112 @@ public class GltfSceneTest {
         model.updateLogicalState(1f);
         model.updateGeometricState();
         return model;
+    }
+
+    private Spatial loadAnimation(String scene, String animations) {
+        return load(scene.substring(0, scene.length() - 1)
+                + ",{\"bufferView\":0,\"componentType\":5126,\"count\":1,\"type\":\"SCALAR\"},"
+                + "{\"bufferView\":1,\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}],"
+                + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":4},{\"buffer\":0,\"byteOffset\":4,\"byteLength\":12}],"
+                + "\"buffers\":[{\"byteLength\":16,\"uri\":\"data:application/octet-stream;base64,"
+                + "AAAAAAAAAAAAAEBAAAAAAA==\"}],\"animations\":[" + animations + "]");
+    }
+
+    private static String samplers(String channels) {
+        return "\"channels\":[" + channels
+                + "],\"samplers\":[{\"input\":3,\"output\":4},{\"input\":3,\"output\":3}]";
+    }
+
+    private static String move(int node) {
+        return "{\"sampler\":0,\"target\":{\"path\":\"translation\",\"node\":" + node + "}}";
+    }
+
+    private static final String MESH_BELOW_JOINT = "{\"children\":[1]},{\"children\":[2]},"
+            + "{\"mesh\":0,\"skin\":0,\"extensions\":{\"KHR_node_visibility\":{\"visible\":true}}}";
+
+    /**
+     * The geometries of a skinned mesh can't stay below a joint, but its other animations still have to work.
+     */
+    @Test
+    public void animatesWeightsAndVisibilityOfSkinnedMeshBelowJoint() {
+        String morphScene = skinnedScene(MESH_BELOW_JOINT, "[1]").replace("\"WEIGHTS_0\":2}",
+                "\"WEIGHTS_0\":2},\"targets\":[{\"POSITION\":0}]");
+        Spatial model = playAnimation(morphScene,
+                move(1) + ",{\"sampler\":1,\"target\":{\"path\":\"weights\",\"node\":2}}");
+        long morphTracks = Arrays.stream(findComposer(model).getAnimClip("move").getTracks())
+                .filter(track -> track instanceof MorphTrack).count();
+        Assertions.assertEquals(1, morphTracks);
+
+        String hide = move(1) + ",{\"sampler\":1,\"target\":{\"path\":\"pointer\",\"extensions\":"
+                + "{\"KHR_animation_pointer\":{\"pointer\":\"/nodes/2/extensions/KHR_node_visibility/visible\"}}}}";
+        model = playAnimation(skinnedScene(MESH_BELOW_JOINT, "[1]"), hide);
+        assertSkinOrigins(model, new Vector3f(0, 3, 0));
+        model.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                Assertions.assertEquals(Spatial.CullHint.Always, spatial.getCullHint());
+            }
+        });
+    }
+
+    private static AnimComposer findComposer(Spatial model) {
+        List<AnimComposer> composers = new ArrayList<>();
+        model.depthFirstTraversal(spatial -> {
+            if (spatial.getControl(AnimComposer.class) != null) {
+                composers.add(spatial.getControl(AnimComposer.class));
+            }
+        });
+        Assertions.assertEquals(1, composers.size());
+        return composers.get(0);
+    }
+
+    /**
+     * Animations can have the same name, for example one for each character.
+     */
+    @Test
+    public void keepsAnimationsWithSameName() {
+        String nodes = "{\"children\":[1,2,3,4]},{\"mesh\":0,\"skin\":0},{\"mesh\":0,\"skin\":1},{},{}";
+        Spatial model = loadAnimation(skinnedScene(nodes, "[3]", "[4]"), "{\"name\":\"idle\"," + samplers(move(3))
+                + "},{\"name\":\"idle\"," + samplers(move(4)) + "}");
+        Assertions.assertEquals(new HashSet<>(Arrays.asList("idle", "idle_1")),
+                new HashSet<>(findComposer(model).getAnimClipsNames()));
+    }
+
+    /**
+     * A skeleton that is in no scene must not take the animation of other nodes with it.
+     */
+    @Test
+    public void ignoresSkeletonOutsideOfScene() {
+        String nodes = "{\"children\":[1,2]},{\"name\":\"box\"},{},{}";
+        Node model = (Node) playAnimation(skinnedScene(nodes, "[3]"), move(1) + "," + move(3));
+        Assertions.assertEquals(new Vector3f(0, 3, 0), model.getChild("box").getWorldTranslation());
+    }
+
+    /**
+     * Mirrored nodes don't influence a skinned mesh, unless they are above its joints.
+     */
+    @Test
+    public void placesSkinnedMeshOnMirroredNode() {
+        assertSkinOrigins(load(skinnedScene("{\"scale\":[-1,1,1],\"children\":[1,2]},{\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0]}", "[2]")), new Vector3f(-1, 0, 0));
+        assertSkinOrigins(load(skinnedScene("{\"children\":[1,2]},{\"scale\":[-1,1,1],\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0]}", "[2]")), new Vector3f(1, 0, 0));
+        assertSkinOrigins(load(skinnedScene("{\"children\":[1,2]},{\"scale\":[0,0,0],\"mesh\":0,\"skin\":0},"
+                + "{\"translation\":[1,0,0]}", "[2]")), new Vector3f(1, 0, 0));
+    }
+
+    /**
+     * If scenes share a node, its animations and lights must work in the default scene.
+     */
+    @Test
+    public void prefersDefaultSceneForSharedNodes() {
+        String scene = "\"scene\":1,\"scenes\":[{\"nodes\":[0]},{\"nodes\":[0]}],\"nodes\":[{\"name\":\"lamp\","
+                + "\"extensions\":{\"KHR_lights_punctual\":{\"light\":0}}}],\"extensions\":{\"KHR_lights_punctual\":"
+                + "{\"lights\":[{\"type\":\"point\"}]}},\"accessors\":[{},{},{}]";
+        Node model = (Node) playAnimation(scene, move(0));
+        Node defaultScene = (Node) model.getChild(1);
+        Assertions.assertNotEquals(Spatial.CullHint.Always, defaultScene.getCullHint());
+        Assertions.assertEquals(new Vector3f(0, 3, 0), defaultScene.getChild("lamp").getWorldTranslation());
+        Assertions.assertTrue(model.getLocalLightList().get(0).isEnabled());
     }
 
     /**

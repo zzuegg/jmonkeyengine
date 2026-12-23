@@ -88,6 +88,7 @@ import com.jme3.anim.Joint;
 import com.jme3.anim.MorphControl;
 import com.jme3.anim.MorphTrack;
 import com.jme3.anim.PropertyTrack;
+import com.jme3.anim.property.VisibilityProperty;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
@@ -114,6 +115,7 @@ import com.jme3.scene.CameraNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.SceneGraphVisitor;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Usage;
@@ -175,6 +177,8 @@ public class GltfLoader implements AssetLoader {
     // Skins that differ, in the order of the file
     private final List<SkinData> skinDataList = new ArrayList<>();
     private final Map<Integer, List<Material>> materialInstances = new HashMap<>();
+    // The geometries that are no longer below their node, by the index of the node
+    private final Map<Integer, Spatial> movedGeometries = new HashMap<>();
     private final List<AnimationData> animationDataList = new ArrayList<>();
     // The index of the parent of each node, or -1
     private int[] nodeParents;
@@ -203,6 +207,7 @@ public class GltfLoader implements AssetLoader {
             info = assetInfo;
             skinDataList.clear();
             materialInstances.clear();
+            movedGeometries.clear();
             animationDataList.clear();
             rootNode = new Node();
 
@@ -283,6 +288,7 @@ public class GltfLoader implements AssetLoader {
             skinBuffers.clear();
             skinDataList.clear();
             materialInstances.clear();
+            movedGeometries.clear();
             animationDataList.clear();
             nodeParents = null;
             info = null;
@@ -323,27 +329,37 @@ public class GltfLoader implements AssetLoader {
         }
 
         int defaultSceneIndex = defaultScene != null ? defaultScene.getAsInt() : 0;
-        Spatial activeScene = null;
+        // If scenes share nodes, the first one gets the nodes and the others get copies. Only the original nodes get
+        // skeletons, animations and lights, so the default scene has to be first.
+        List<Integer> order = new ArrayList<>();
         for (int i = 0; i < scenes.size(); i++) {
+            order.add(i == defaultSceneIndex ? 0 : order.size(), i);
+        }
+        Node[] sceneNodes = new Node[scenes.size()];
+        for (int i : order) {
             JsonElement scene = scenes.get(i);
-            Node sceneNode = new Node();
-            // Specs say that only the default scene should be rendered.
-            // If there are several scenes, they are attached to the rootScene, but they are culled.
-            sceneNode.setCullHint(Spatial.CullHint.Always);
-
-            sceneNode.setName(getAsString(scene.getAsJsonObject(), "name"));
             // If the scene is empty, ignore it.
             if (!scene.getAsJsonObject().has("nodes")) {
                 continue;
             }
-            JsonArray sceneNodes = scene.getAsJsonObject().getAsJsonArray("nodes");
+            Node sceneNode = new Node();
+            // Specs say that only the default scene should be rendered.
+            // If there are several scenes, they are attached to the rootScene, but they are culled.
+            sceneNode.setCullHint(Spatial.CullHint.Always);
+            sceneNode.setName(getAsString(scene.getAsJsonObject(), "name"));
             sceneNode = customContentManager.readExtensionAndExtras("scene", scene, sceneNode);
-            rootNode.attachChild(sceneNode);
-            if (activeScene == null || i == defaultSceneIndex) {
-                activeScene = sceneNode;
-            }
-            for (JsonElement node : sceneNodes) {
+            sceneNodes[i] = sceneNode;
+            for (JsonElement node : scene.getAsJsonObject().getAsJsonArray("nodes")) {
                 readChild(sceneNode, node);
+            }
+        }
+        Spatial activeScene = null;
+        for (int i = 0; i < sceneNodes.length; i++) {
+            if (sceneNodes[i] != null) {
+                rootNode.attachChild(sceneNodes[i]);
+                if (activeScene == null || i == defaultSceneIndex) {
+                    activeScene = sceneNodes[i];
+                }
             }
         }
 
@@ -433,7 +449,7 @@ public class GltfLoader implements AssetLoader {
                     readChild(spatial, child);
                 }
             }
-        } else if (loaded instanceof JointWrapper) {
+        } else if (loaded instanceof JointWrapper && ((JointWrapper) loaded).parent == null) {
             ((JointWrapper) loaded).parent = parent;
         }
     }
@@ -1513,11 +1529,16 @@ public class GltfLoader implements AssetLoader {
                     clipTracks.add(toTransformTrack(trackData, spatial));
                 }
                 if (trackData.weights != null) {
-                    spatial.depthFirstTraversal(part -> {
+                    SceneGraphVisitor visitor = part -> {
                         if (part instanceof Geometry) {
                             clipTracks.add(toMorphTrack(trackData, part));
                         }
-                    });
+                    };
+                    spatial.depthFirstTraversal(visitor);
+                    Spatial geometries = movedGeometries.get(i);
+                    if (geometries != null) {
+                        geometries.depthFirstTraversal(visitor);
+                    }
                 }
             }
             if (data.isTransformed(i)) {
@@ -1573,6 +1594,16 @@ public class GltfLoader implements AssetLoader {
         if (composer == null) {
             composer = new AnimComposer();
             spatial.addControl(composer);
+        }
+        if (composer.getAnimClip(clip.getName()) != null) {
+            // Names don't have to be unique in the file, but the composer needs different ones.
+            int number = 1;
+            while (composer.getAnimClip(clip.getName() + "_" + number) != null) {
+                number++;
+            }
+            AnimClip renamed = new AnimClip(clip.getName() + "_" + number);
+            renamed.setTracks(clip.getTracks());
+            clip = renamed;
         }
         composer.addAnimClip(clip);
         if (hasMorphTrack && spatial.getControl(MorphControl.class) == null) {
@@ -1723,6 +1754,9 @@ public class GltfLoader implements AssetLoader {
             JointWrapper wrapper = fetchFromCache("nodes", i, JointWrapper.class);
             if (wrapper != null && !wrapper.attachedSpatials.isEmpty()) {
                 SkinData skinData = findSkin(i);
+                if (skinData.skinningControl == null) {
+                    continue;
+                }
                 Node attachments = skinData.skinningControl.getAttachmentsNode(skinData.joints.get(i).getName());
                 for (Spatial attached : wrapper.attachedSpatials) {
                     attachments.attachChild(attached);
@@ -1751,6 +1785,9 @@ public class GltfLoader implements AssetLoader {
      * Skins without meshes are only needed for nodes attached to their joints, and for their animations.
      */
     private boolean isUsed(SkinData skinData) {
+        if (findSpatial(skinData) == null) {
+            return false;
+        }
         if (!skinData.meshNodes.isEmpty()) {
             return true;
         }
@@ -1773,7 +1810,7 @@ public class GltfLoader implements AssetLoader {
     }
 
     /**
-     * Finds the lowest node which contains all meshes and joints of a skin.
+     * Finds the lowest node which contains all meshes and joints of a skin, or null if none of them is in a scene.
      */
     private Node findSpatial(SkinData skinData) {
         List<Node> parents = new ArrayList<>();
@@ -1806,7 +1843,8 @@ public class GltfLoader implements AssetLoader {
     }
 
     /**
-     * Finds the lowest node that is equal to or above all given nodes. Ignores those that are not part of a scene.
+     * Finds the lowest node that is equal to or above all given nodes. Ignores those that are not part of a scene, and
+     * returns null if there are no others.
      */
     private Node findCommonNode(List<Node> candidates) {
         List<Node> common = null;
@@ -1824,7 +1862,7 @@ public class GltfLoader implements AssetLoader {
                 common.retainAll(path);
             }
         }
-        return common == null ? rootNode : common.get(0);
+        return common == null ? null : common.get(0);
     }
 
     /**
@@ -1923,22 +1961,47 @@ public class GltfLoader implements AssetLoader {
             Spatial geometries = meshNode.getChild(0);
             skinData.geometries.add(geometries);
             boolean moves = !meshNode.hasAncestor(skinData.spatial);
+            boolean hidden = false;
             for (int i = entry.getKey(); i >= 0 && !isNode(i, skinData.spatial); i = nodeParents[i]) {
                 moves |= isTransformed(i);
+                Spatial spatial = fetchFromCache("nodes", i, Spatial.class);
+                hidden |= spatial != null && spatial.getLocalCullHint() == Spatial.CullHint.Always;
             }
-            if (moves) {
-                if (meshNode.getCullHint() == Spatial.CullHint.Always) {
-                    geometries.setCullHint(Spatial.CullHint.Always);
-                }
-                skinData.spatial.attachChild(geometries);
-            } else {
-                Transform offset = skinData.spatial.getWorldTransform().clone();
+            if (!moves) {
+                Transform target = skinData.spatial.getWorldTransform();
+                Transform offset = target.clone();
                 offset.combineWithParent(meshNode.getWorldTransform().invert());
                 if (!isIdentity(offset)) {
                     geometries.setLocalTransform(offset);
                 }
+                // Not every transform can be inverted, for example if it contains a mirrored scale.
+                moves = !isSimilar(geometries.getWorldTransform(), target);
+            }
+            if (moves) {
+                geometries.setLocalTransform(new Transform());
+                skinData.spatial.attachChild(geometries);
+                movedGeometries.put(entry.getKey(), geometries);
+                if (hidden) {
+                    geometries.setCullHint(Spatial.CullHint.Always);
+                }
+                for (AnimationData animation : animationDataList) {
+                    for (PropertyTrack track : animation.propertyTracks) {
+                        if (track.getTarget() instanceof VisibilityProperty) {
+                            ((VisibilityProperty) track.getTarget()).addFollower(meshNode, geometries);
+                        }
+                    }
+                }
             }
         }
+    }
+
+    private static boolean isSimilar(Transform first, Transform second) {
+        float size = Math.max(1f, Math.max(second.getTranslation().length(), second.getScale().length()));
+        float epsilon = size * 1e-4f;
+        Quaternion rotation = first.getRotation();
+        return first.getTranslation().isSimilar(second.getTranslation(), epsilon)
+                && first.getScale().isSimilar(second.getScale(), epsilon)
+                && Math.abs(rotation.dot(second.getRotation())) > 1f - 1e-4f;
     }
 
     /**
@@ -2012,7 +2075,10 @@ public class GltfLoader implements AssetLoader {
             if (fetchFromCache("nodes", i, Spatial.class) != null) {
                 for (int parent = nodeParents[i]; parent >= 0; parent = nodeParents[parent]) {
                     if (fetchFromCache("nodes", parent, JointWrapper.class) != null) {
-                        result.add(findSkin(parent));
+                        SkinData skinData = findSkin(parent);
+                        if (usedSkins.contains(skinData)) {
+                            result.add(skinData);
+                        }
                         break;
                     }
                 }
