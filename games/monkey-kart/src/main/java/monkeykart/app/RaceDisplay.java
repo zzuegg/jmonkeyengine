@@ -69,6 +69,8 @@ final class RaceDisplay {
     private final Node lantern = new Node("Lantern");
     private final Picture lanternFull;
     private final BitmapText abilityName;
+    /** What the race waits for, or null. */
+    private String waiting;
     /** The times of the laps so far, in a time trial. */
     private final BitmapText lapTimes;
     /** The seconds that are left, while the player has the parcel. */
@@ -327,6 +329,23 @@ final class RaceDisplay {
         }
         message.setText(words);
         messageTime = 2.4f;
+    }
+
+    /** @param reason why the race can't go on, or null */
+    void setWaiting(String reason) {
+        if (reason != null) {
+            waiting = reason;
+            message.setText(reason);
+            messageTime = 0.5f;
+        } else if (waiting != null) {
+            waiting = null;
+            messageTime = 0f;
+        }
+    }
+
+    /** @return the size of a unit of this display in pixels */
+    float scale() {
+        return node.getLocalScale().x;
     }
 
     static String formatTime(float seconds) {

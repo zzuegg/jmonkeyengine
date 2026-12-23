@@ -133,6 +133,21 @@ public final class ClientPrediction {
     }
 
     /**
+     * Returns the moment that {@link #getValues()} shows. Use it for whatever
+     * else moves with the time and touches the object, like a lift that it
+     * stands on.
+     *
+     * @return the moment in ticks, usually between two steps, or 0 if the
+     * prediction hasn't started yet
+     */
+    public double getViewTick() {
+        if (!started) {
+            return 0;
+        }
+        return tick > firstTick ? tick - 1 + (now - Math.floor(now)) : tick;
+    }
+
+    /**
      * Returns how often the prediction was wrong. If this grows all the time
      * without contact to other objects, the simulation doesn't do the same on
      * both sides, or its state is incomplete.

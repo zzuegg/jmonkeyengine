@@ -130,4 +130,22 @@ public final class Crab extends Creature {
         velocity.set(push.x, 10f, push.z);
         race.emit(RaceEvent.Type.CREATURE_KNOCKED, null, null, position, 1f);
     }
+
+    @Override
+    public void save(CreatureState state) {
+        super.save(state);
+        state.velocity.set(velocity);
+        state.a = flying;
+        state.b = pause;
+        state.c = walked;
+    }
+
+    @Override
+    public void load(CreatureState state) {
+        super.load(state);
+        velocity.set(state.velocity);
+        flying = state.a;
+        pause = state.b;
+        walked = state.c;
+    }
 }

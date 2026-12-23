@@ -3,6 +3,7 @@ package monkeykart.race;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -28,6 +29,10 @@ public final class Race {
     private static final float EASY_TURNING = 0.35f;
     private static final float DRUM_REACH = 14f;
     private static final float GUM_REACH = 45f;
+    /** The last seconds of the absence of a box or mango, in which it grows back. */
+    private static final float GROWING = 0.4f;
+    /** Stands for an absence whose end only another computer knows. */
+    private static final float GONE = 100f;
     private static final float GUM_TIME = 5f;
     /** How fast an echo drives compared with its owner. */
     private static final float ECHO_PACE = 0.75f;
@@ -46,9 +51,18 @@ public final class Race {
     private final Vector3f temp = new Vector3f();
     private final Vector3f temp2 = new Vector3f();
 
-    private float clock = -COUNTDOWN;
+    /** Steps since the countdown began. */
+    private int tick;
     private float leftover;
     private double beat;
+    /** The time at which the leader began each lap, which decides how everything has turned since. */
+    private final float[] stageStart;
+    /** Whether steps are only repeated, so that nothing they do is news. */
+    private boolean isReplaying;
+    /** Whether only one kart drives on, so that nobody else may change. */
+    private boolean isAlone;
+    /** The kart whose driving is computed now, or null. */
+    private Kart driving;
     private int countdownShown = 4;
     private int finishers;
     /** The lap that the leader is in. */
@@ -56,6 +70,8 @@ public final class Race {
     private int openRoads;
     /** Whether the second road of each switch is open instead of the first. */
     private final boolean[] turned;
+    /** When each switch was turned last. */
+    private final float[] turnedAt;
     /** The one that is ticking, or null. */
     private Parcel parcel;
     private final List<Gong> gongs = new ArrayList<>();
@@ -70,7 +86,11 @@ public final class Race {
     public Race(Track track, long seed, boolean withItems) {
         this.track = track;
         this.random = new Random(seed);
+        stageStart = new float[Math.max(1, track.definition().laps) + 1];
+        stageStart[1] = -COUNTDOWN;
         turned = new boolean[track.definition().switches.size()];
+        turnedAt = new float[turned.length];
+        Arrays.fill(turnedAt, Float.NEGATIVE_INFINITY);
         for (int i = 0; i < turned.length; i++) {
             for (TrackDefinition.Gong gong : track.definition().switches.get(i).gongs) {
                 gongs.add(new Gong(gong, i, track));
@@ -79,7 +99,7 @@ public final class Race {
         for (TrackDefinition.Turntable turntable : track.definition().turntables) {
             turntables.add(new Turntable(turntable, track));
         }
-        openRoads = roadsOpenIn(1);
+        openRoads = roadsOpenAt(clock());
         for (TrackDefinition.BoxRow row : withItems ? track.definition().itemBoxes
                 : List.<TrackDefinition.BoxRow>of()) {
             float distance = track.at(row.sideRoad, row.at);
@@ -237,7 +257,12 @@ public final class Race {
 
     /** @return seconds since the start signal, negative during the countdown */
     public float clock() {
-        return clock;
+        return tick * STEP - COUNTDOWN;
+    }
+
+    /** @return the number of steps since the countdown began */
+    public int tick() {
+        return tick;
     }
 
     /** @return the number of beats of the music since the start signal */
@@ -301,7 +326,7 @@ public final class Race {
     }
 
     public boolean isRunning() {
-        return clock >= 0f;
+        return clock() >= 0f;
     }
 
     public boolean isOver() {
@@ -324,34 +349,31 @@ public final class Race {
     }
 
     public void step() {
-        clock += STEP;
-        if (clock < 0f) {
-            int number = (int) FastMath.ceil(-clock);
-            if (number < countdownShown) {
-                countdownShown = number;
-                emit(RaceEvent.Type.COUNTDOWN, null, null, Vector3f.ZERO, number);
-            }
-        } else if (countdownShown > 0) {
-            countdownShown = 0;
-            emit(RaceEvent.Type.GO, null, null, Vector3f.ZERO, 0f);
-        }
-        if (clock >= 0f) {
-            beat += beatRate() * STEP;
-        }
+        tick++;
+        float clock = clock();
+        countDown();
+        beat = beatAt(clock);
         for (ComputerDriver driver : computers) {
             driver.update(STEP);
         }
         for (Turntable turntable : turntables) {
-            turntable.step(this, STEP);
+            turntable.turnTo(clock, stage, stageStart);
         }
+        int stageBefore = stage;
         for (Kart kart : karts) {
+            driving = kart;
             kart.step(this, STEP);
+            driving = null;
             stepItem(kart);
             stepAbility(kart);
             // One press uses one item, however many steps a frame takes.
             kart.input.useItem = false;
             kart.input.useAbility = false;
             countLaps(kart);
+        }
+        if (stage != stageBefore) {
+            // Not before everybody has moved, so that a step is the same for all of them.
+            openRoads = roadsOpenAt(Float.POSITIVE_INFINITY);
         }
         collideKarts();
         if (parcel != null && parcel.step(this, STEP)) {
@@ -368,8 +390,239 @@ public final class Race {
         rank();
     }
 
+    /** Tells about the seconds before the start signal, each of them once. */
+    private void countDown() {
+        float clock = clock();
+        if (clock < 0f) {
+            int number = (int) FastMath.ceil(-clock);
+            if (number < countdownShown) {
+                countdownShown = number;
+                emit(RaceEvent.Type.COUNTDOWN, null, null, Vector3f.ZERO, number);
+            }
+        } else if (countdownShown > 0) {
+            countdownShown = 0;
+            emit(RaceEvent.Type.GO, null, null, Vector3f.ZERO, 0f);
+        }
+    }
+
+    private double beatAt(float clock) {
+        int laps = track.definition().laps;
+        double time = Math.max(0f, clock);
+        if (stage >= laps) {
+            time += (LAST_LAP_PACE - 1.0) * Math.max(0f, clock - Math.max(0f, stageStart[laps]));
+        }
+        return track.definition().tempo / 60.0 * time;
+    }
+
+    /**
+     * Moves everything that only depends on the time to another moment: the music, the turning ground and the tide.
+     *
+     * @param tick steps since the countdown began
+     */
+    public void setMoment(int tick) {
+        this.tick = tick;
+        float clock = clock();
+        beat = beatAt(clock);
+        for (Turntable turntable : turntables) {
+            turntable.turnTo(clock, stage, stageStart);
+        }
+        openRoads = roadsOpenAt(clock);
+    }
+
+    /**
+     * Drives one kart on by a step, without items or laps. Nobody else moves or changes. For a player whose race runs on another
+     * computer, so that the own kart does not have to wait for it.
+     *
+     * @param tick the number of the step
+     * @param isReplay true to repeat a step, without events
+     */
+    public void drive(Kart kart, int tick, boolean isReplay) {
+        setMoment(tick);
+        isReplaying = isReplay;
+        if (!isReplay) {
+            countDown();
+        }
+        isAlone = true;
+        driving = kart;
+        try {
+            kart.step(this, STEP);
+        } finally {
+            isReplaying = false;
+            isAlone = false;
+            driving = null;
+        }
+    }
+
+    /** Writes down what everybody shares besides karts and moving things. */
+    public void save(WorldState state) {
+        state.stage = stage;
+        for (int lap = 1; lap <= stage; lap++) {
+            state.lapStarts[lap] = tickAt(stageStart[lap]);
+        }
+        state.turned = 0;
+        for (int i = 0; i < turned.length; i++) {
+            state.turned |= turned[i] ? 1 << i : 0;
+            state.turnedAt[i] = turnedAt[i] == Float.NEGATIVE_INFINITY ? WorldState.NEVER : tickAt(turnedAt[i]);
+        }
+        Arrays.fill(state.boxes, 0);
+        for (int i = 0; i < boxes.size(); i++) {
+            // They grow back at the end.
+            state.boxes[i / 32] |= boxes.get(i).away > GROWING ? 1 << i % 32 : 0;
+        }
+        Arrays.fill(state.mangoes, 0);
+        for (int i = 0; i < mangoes.size(); i++) {
+            state.mangoes[i / 32] |= mangoes.get(i).away > GROWING ? 1 << i % 32 : 0;
+        }
+    }
+
+    /**
+     * Takes over what was saved, in a race that runs on another computer.
+     *
+     * @param seconds the time since the last call, in which boxes and mangoes grow back
+     */
+    public void load(WorldState state, float seconds) {
+        int laps = track.definition().laps;
+        stage = Math.max(1, Math.min(laps, state.stage));
+        for (int lap = 1; lap <= stage; lap++) {
+            stageStart[lap] = clockAt(state.lapStarts[lap]);
+        }
+        for (int i = 0; i < turned.length; i++) {
+            turned[i] = (state.turned >> i & 1) != 0;
+            turnedAt[i] = state.turnedAt[i] == WorldState.NEVER ? Float.NEGATIVE_INFINITY
+                    : clockAt(state.turnedAt[i]);
+        }
+        for (int i = 0; i < boxes.size(); i++) {
+            boolean gone = (state.boxes[i / 32] >> i % 32 & 1) != 0;
+            boxes.get(i).away = gone ? GONE : growBack(boxes.get(i).away, seconds);
+        }
+        for (int i = 0; i < mangoes.size(); i++) {
+            boolean gone = (state.mangoes[i / 32] >> i % 32 & 1) != 0;
+            mangoes.get(i).away = gone ? GONE : growBack(mangoes.get(i).away, seconds);
+        }
+    }
+
+    private static float growBack(float away, float seconds) {
+        return Math.max(0f, (away == GONE ? GROWING : away) - seconds);
+    }
+
+    private static float clockAt(int tick) {
+        return tick * STEP - COUNTDOWN;
+    }
+
+    private static int tickAt(float clock) {
+        return Math.round((clock + COUNTDOWN) / STEP);
+    }
+
+    /** Adds something that was thrown in a race that runs on another computer. */
+    public Projectile showProjectile(ItemType type, Kart owner) {
+        Projectile projectile = new Projectile(type, owner, null);
+        projectiles.add(projectile);
+        return projectile;
+    }
+
+    public void removeProjectile(Projectile projectile) {
+        projectile.gone = true;
+        projectiles.remove(projectile);
+    }
+
+    /** Adds a ramp that was built in a race that runs on another computer. */
+    public Gadget showGadget(Kart owner) {
+        Gadget gadget = new Gadget(owner);
+        gadgets.add(gadget);
+        return gadget;
+    }
+
+    public void removeGadget(Gadget gadget) {
+        gadget.gone = true;
+        gadgets.remove(gadget);
+    }
+
+    /**
+     * Shows the parcel of a race that runs on another computer.
+     *
+     * @param holder who has or gets it, or null if there is none
+     */
+    public void showParcel(Kart holder, Kart sender, float flight, float fuse) {
+        if (holder == null) {
+            parcel = null;
+            return;
+        }
+        if (parcel == null || parcel.sender != sender) {
+            parcel = new Parcel(sender, holder);
+        }
+        parcel.holder = holder;
+        parcel.flight = flight;
+        parcel.fuse = fuse;
+    }
+
+    /**
+     * Hides the mangoes and boxes that a kart touches, in a race that runs on another computer, which has not told
+     * about it yet.
+     *
+     * @param seconds how long to believe it without any news
+     */
+    public void believeTouches(Kart kart, float seconds) {
+        for (Mango mango : mangoes) {
+            if (mango.away <= 0f && touches(kart, mango.position, 1.5f, 1.7f)) {
+                mango.away = GROWING + seconds;
+            }
+        }
+        for (ItemBox box : boxes) {
+            if (box.away <= 0f && touchesBox(kart, box)) {
+                box.away = GROWING + seconds;
+            }
+        }
+    }
+
+    /** Lets the computer drive a kart whose player has left. */
+    public void letComputerDrive(Kart kart, float skill) {
+        if (computerOf(kart) == null) {
+            addComputer(kart, skill);
+        }
+    }
+
+    /** Tells the news of a race that runs on another computer. */
+    public void tell(RaceEvent event) {
+        if (event.type == RaceEvent.Type.GONG) {
+            for (Gong gong : gongs) {
+                if (gong.position.distanceSquared(event.position) < 1f) {
+                    gong.ringing = 0f;
+                }
+            }
+        }
+        events.add(event);
+    }
+
+    /** Lets everything that follows the time or the music catch up with {@link #setMoment}. */
+    public void followMoment(float seconds) {
+        // The other computer has told the places.
+        standings.sort(Comparator.comparingInt(k -> k.rank));
+        finishers = 0;
+        for (Kart kart : karts) {
+            finishers += kart.finished ? 1 : 0;
+        }
+        for (Creature creature : creatures) {
+            creature.follow(this);
+        }
+        for (Gong gong : gongs) {
+            gong.ringing += seconds;
+        }
+    }
+
+    /** @return whether a step is only repeated */
+    boolean isReplaying() {
+        return isReplaying;
+    }
+
+    /** @return whether only one kart drives on, so that it must not change others */
+    boolean isAlone() {
+        return isAlone;
+    }
+
     void emit(RaceEvent.Type type, Kart kart, ItemType item, Vector3f position, float value) {
-        events.add(new RaceEvent(type, kart, item, position, value));
+        if (!isReplaying) {
+            events.add(new RaceEvent(type, kart, item, position, value, kart != null && kart == driving));
+        }
     }
 
     /** Computer drivers get a little faster when behind the best human and slower when ahead. */
@@ -400,7 +653,12 @@ public final class Race {
         return null;
     }
 
-    private int roadsOpenIn(int lap) {
+    /** @return the roads that are open in a step, which are those that the steps before it have opened */
+    private int roadsOpenAt(float clock) {
+        int lap = 1;
+        while (lap < stage && stageStart[lap + 1] < clock) {
+            lap++;
+        }
         int open = 0;
         for (int i = 0; i < track.sideRoadCount(); i++) {
             if (lap >= track.definition().sideRoads.get(i).fromLap) {
@@ -409,7 +667,9 @@ public final class Race {
         }
         for (int i = 0; i < turned.length; i++) {
             TrackDefinition.Switch pair = track.definition().switches.get(i);
-            open &= ~(1 << (turned[i] ? pair.first : pair.second) - 1);
+            // Nobody can turn a switch twice so fast that the time before the last turn matters.
+            boolean isTurned = turned[i] == turnedAt[i] < clock;
+            open &= ~(1 << (isTurned ? pair.first : pair.second) - 1);
         }
         return open;
     }
@@ -417,7 +677,8 @@ public final class Race {
     /** Opens the other road of a switch. Who is on the closed one may finish it. */
     void turn(int number) {
         turned[number] = !turned[number];
-        openRoads = roadsOpenIn(stage);
+        turnedAt[number] = clock();
+        openRoads = roadsOpenAt(Float.POSITIVE_INFINITY);
     }
 
     public List<Gong> gongs() {
@@ -461,14 +722,16 @@ public final class Race {
             return;
         }
         if (kart.lap > 0) {
-            kart.lastLap = clock - kart.lapStart;
+            kart.lastLap = clock() - kart.lapStart;
             kart.bestLap = Math.min(kart.bestLap, kart.lastLap);
-            kart.lapStart = clock;
+            kart.lapStart = clock();
         }
         kart.lap = lap;
         if (lap > stage && lap <= track.definition().laps) {
+            for (int s = stage + 1; s <= lap; s++) {
+                stageStart[s] = clock();
+            }
             stage = lap;
-            openRoads = roadsOpenIn(stage);
             emit(RaceEvent.Type.STAGE, null, null, kart.position, stage);
             if (!turntables.isEmpty()) {
                 emit(RaceEvent.Type.TURNED_AROUND, null, null, kart.position, stage % 2 == 1 ? 1f : -1f);
@@ -476,7 +739,7 @@ public final class Race {
         }
         if (lap > track.definition().laps) {
             kart.finished = true;
-            kart.finishTime = clock;
+            kart.finishTime = clock();
             kart.item = null;
             kart.itemRoll = 0f;
             kart.lantern = 0f;
@@ -825,9 +1088,7 @@ public final class Race {
                 continue;
             }
             for (Kart kart : karts) {
-                float ex = kart.position.x - box.position.x;
-                float ez = kart.position.z - box.position.z;
-                if (ex * ex + ez * ez < 1.9f && Math.abs(kart.position.y - box.position.y) < 2f) {
+                if (touchesBox(kart, box)) {
                     box.away = 3f;
                     kart.light(this, 0.06f);
                     emit(RaceEvent.Type.BOX_TAKEN, kart, null, box.position, 1f);
@@ -841,6 +1102,12 @@ public final class Race {
                 }
             }
         }
+    }
+
+    private static boolean touchesBox(Kart kart, ItemBox box) {
+        float ex = kart.position.x - box.position.x;
+        float ez = kart.position.z - box.position.z;
+        return ex * ex + ez * ez < 1.9f && Math.abs(kart.position.y - box.position.y) < 2f;
     }
 
     private void stepItem(Kart kart) {

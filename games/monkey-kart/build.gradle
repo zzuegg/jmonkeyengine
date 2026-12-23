@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.2.0'
+version = '0.3.0'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
@@ -21,6 +21,7 @@ repositories {
 dependencies {
     implementation "org.jmonkeyengine:jme3-core:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-effects:$jmeVersion"
+    implementation "org.jmonkeyengine:jme3-networking:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-plugins:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-ui:$jmeVersion"
     implementation project(':shared')
@@ -57,6 +58,8 @@ application {
 test {
     testLogging.showStandardStreams = true
     useJUnitPlatform()
+    // Races online on all tracks, in real time: -Ponline=all
+    systemProperty 'online.tracks', project.findProperty('online') ?: 'one'
 }
 
 // Films the game without a player, for reviewing how it looks. See Capture for the options.
