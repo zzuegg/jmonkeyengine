@@ -32,10 +32,11 @@
 package com.jme3.renderer.opengl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RendererException;
 import com.jme3.shader.Shader;
-import com.jme3.shader.ShaderBufferBlock;
 import com.jme3.shader.ShaderBufferBlock.BufferType;
 import com.jme3.shader.bufferobject.BufferObject;
 import java.lang.reflect.Proxy;
@@ -49,8 +50,7 @@ import org.junit.jupiter.api.Test;
  */
 class StorageBlockBindingTest {
 
-    private static final int DECLARED_BINDING = 5;
-
+    private int declaredBinding = 5;
     private final List<String> calls = new ArrayList<>();
 
     @Test
@@ -67,7 +67,23 @@ class StorageBlockBindingTest {
                 "glShaderStorageBlockBinding 2"), calls);
     }
 
+    @Test
+    void openglEsAllowsBindingsThatTheContextDoesNotRemember() {
+        declaredBinding = 20;
+        draw(true, 1);
+        assertEquals("glBindBufferBase 20", calls.get(calls.size() - 1));
+    }
+
+    @Test
+    void openglEsReportsBlocksWithTheSameBinding() {
+        assertThrows(RendererException.class, () -> draw(true, 1, "m_A", "m_B"));
+    }
+
     private void draw(boolean es, int times) {
+        draw(es, times, "m_Buffer");
+    }
+
+    private void draw(boolean es, int times, String... blockNames) {
         GL gl = (GL) Proxy.newProxyInstance(GL.class.getClassLoader(), new Class<?>[]{GL.class},
                 (proxy, method, arguments) -> defaultValue(method.getReturnType()));
         GLExt glext = (GLExt) Proxy.newProxyInstance(GLExt.class.getClassLoader(), new Class<?>[]{GLExt.class},
@@ -84,7 +100,7 @@ class StorageBlockBindingTest {
                             return 1;
                         case "glGetShaderStorageBlockBinding":
                             calls.add(method.getName());
-                            return DECLARED_BINDING;
+                            return declaredBinding;
                         default:
                             return defaultValue(method.getReturnType());
                     }
@@ -100,8 +116,9 @@ class StorageBlockBindingTest {
         buffer.clearUpdateNeeded();
         Shader shader = new Shader();
         shader.setId(9);
-        ShaderBufferBlock block = shader.getBufferBlock("m_Buffer");
-        block.setBufferObject(BufferType.ShaderStorageBufferObject, buffer);
+        for (String name : blockNames) {
+            shader.getBufferBlock(name).setBufferObject(BufferType.ShaderStorageBufferObject, buffer);
+        }
         for (int i = 0; i < times; i++) {
             renderer.updateShaderBufferBlocks(shader);
         }
