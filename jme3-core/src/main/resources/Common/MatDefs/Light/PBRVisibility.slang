@@ -9,6 +9,7 @@ import Common.MatDefs.Light.PbrGBuffer;
 // that VisibilityBuffer has filled.
 
 uniform float4 m_BaseColor;
+uniform int m_ExcludedDecalLayers;
 
 [shader("vertex")]
 float4 vertexMain(uint index : SV_VulkanVertexID) : SV_Position {
@@ -36,5 +37,9 @@ GBufferOutput fragmentMain(float4 pixel : SV_Position) {
     float alpha;
     evaluateSurface(input, surface, alpha);
 
-    return packGBuffer(toGBuffer(surface), pixel.xy);
+    GBufferSurface result = toGBuffer(surface);
+#ifdef EXCLUDED_DECAL_LAYERS
+    result.excludedDecalLayers = m_ExcludedDecalLayers;
+#endif
+    return packGBuffer(result, pixel.xy);
 }

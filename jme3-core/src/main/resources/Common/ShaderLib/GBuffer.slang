@@ -56,6 +56,22 @@ public struct GBufferSurface {
         }
         baseColor = diffuse + specular - reflectance * (1 - metallic);
     }
+
+    /**
+     * Sets the color for the light model of the Lighting material.
+     *
+     * @param ambient how much ambient light the diffuse color reflects, 0 to 1
+     */
+    [mutating]
+    public void setPhong(float3 diffuse, float ambient, float3 specular, float shininess) {
+        shadingModel = GBUFFER_MODEL_PHONG;
+        baseColor = diffuse;
+        occlusion = saturate(ambient);
+        // Without a shininess, there are no highlights.
+        emission = shininess > 1 ? specular : 0;
+        // The width of the highlight is the same as with physical light models.
+        roughness = sqrt(sqrt(2 / (max(shininess, 0) + 2)));
+    }
 };
 
 public struct GBufferOutput {

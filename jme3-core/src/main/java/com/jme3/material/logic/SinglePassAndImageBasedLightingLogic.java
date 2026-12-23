@@ -180,7 +180,7 @@ public final class SinglePassAndImageBasedLightingLogic extends DefaultTechnique
         int endIndex = numLights + startIndex;
         for (curIndex = startIndex; curIndex < endIndex && curIndex < lightList.size(); curIndex++) {
             Light l = lightList.get(curIndex);
-            if(l.getType() == Light.Type.Ambient){
+            if(l.getType() == Light.Type.Ambient || l.getType() == Light.Type.Area){
                 endIndex++;
                 continue;
             }

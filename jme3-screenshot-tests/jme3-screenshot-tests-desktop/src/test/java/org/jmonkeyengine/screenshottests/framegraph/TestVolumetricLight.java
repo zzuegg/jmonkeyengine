@@ -55,6 +55,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -88,6 +89,7 @@ class TestVolumetricLight {
     private final List<FogVolume> volumes = new ArrayList<>();
     private final List<Light> lights = new ArrayList<>();
     private float surface;
+    private boolean lampShadows;
 
     private void start(SimpleApplication app, float surfaceBrightness) {
         surface = surfaceBrightness;
@@ -95,6 +97,7 @@ class TestVolumetricLight {
         boxes.clear();
         volumes.clear();
         lights.clear();
+        lampShadows = false;
         FrameGraph graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         app.getViewPort().setPipeline(graph);
@@ -202,6 +205,7 @@ class TestVolumetricLight {
                 to = position.subtract(p);
                 float distance = to.length();
                 to.divideLocal(distance);
+                amount *= lampShadows && hit(p, to) < distance ? 0f : 1f;
                 amount *= Math.max(1f - distance / range, 0f) / (1f + distance * distance / range);
                 if (spot) {
                     float inner = FastMath.cos(((SpotLight) light).getSpotInnerAngle());
@@ -407,6 +411,75 @@ class TestVolumetricLight {
             }
         });
         finish(problems);
+    }
+
+    private void useLampShadows(SimpleApplication app) {
+        ((FrameGraph) app.getViewPort().getPipeline()).addTechnique(RenderSlots.SHADOWS, new LampShadows());
+        lampShadows = true;
+    }
+
+    /** A point light behind the pillars, and a spot light that shines on them. */
+    private void addLamps(SimpleApplication app) {
+        useLampShadows(app);
+        add(app, new PointLight(new Vector3f(-1f, 2.5f, -9f), new ColorRGBA(12f, 12f, 12f, 1f), 25f));
+        add(app, new SpotLight(new Vector3f(9f, 5f, -10f), new Vector3f(-0.9f, -0.5f, 0.9f).normalizeLocal(), 25f,
+                new ColorRGBA(20f, 20f, 20f, 1f), 0.4f, 0.6f));
+    }
+
+    @Test
+    void lampsCastShadowsIntoFog() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 40);
+        run("lamp-shadows", steps, app -> {
+            createHall(app);
+            addLamps(app);
+        }, 0.05, 0.2);
+    }
+
+    @Test
+    void beamsOfLampsDoNotFlicker() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        repeat(steps, 48);
+        checkFlicker("lamp shadows", steps, app -> {
+            removeLights(app);
+            addLamps(app);
+            // Most of it comes from the cells close to the lamps, also without shadows (0.0058).
+        }, 0.008);
+    }
+
+    /** An object that changes in every frame, such as an animated one, makes the maps new each time. */
+    @Test
+    void beamsOfLampsHardlyFlickerWhenShadowsChange() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        Geometry[] mover = new Geometry[1];
+        for (int i = 0; i < 48; i++) {
+            float x = i % 2 * 1e-4f;
+            steps.add(app -> mover[0].setLocalTranslation(x, 0.4f, -7f));
+        }
+        checkFlicker("changing lamp shadows", steps, app -> {
+            removeLights(app);
+            addLamps(app);
+            mover[0] = add(app, 0f, 0.4f, -7f, 0.3f, 0.3f, 0.3f);
+        }, 0.02);
+    }
+
+    @Test
+    void shadowOfLampMovesWithoutTrail() throws Exception {
+        Geometry[] mover = new Geometry[1];
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            float x = i * 0.05f - 2f;
+            steps.add(app -> {
+                mover[0].setLocalTranslation(x, 2.5f, -5f);
+                boxes.set(boxes.size() - 1, new float[]{x - 0.7f, 1.8f, -5.7f, x + 0.7f, 3.2f, -4.3f});
+            });
+        }
+        run("moving-lamp-shadow", steps, app -> {
+            add(app, 0f, -0.5f, 0f, 60f, 0.5f, 60f);
+            look(app.getCamera(), 0f, 2.5f, 10f, 0f, 2.5f, -6f);
+            addLamps(app);
+            mover[0] = add(app, 0f, 2.5f, -5f, 0.7f, 0.7f, 0.7f);
+        }, 0.08, 0.3);
     }
 
     private void removeLights(SimpleApplication app) {

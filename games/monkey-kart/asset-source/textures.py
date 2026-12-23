@@ -207,6 +207,43 @@ def temple(out):
     save(f"{out}/Textures/Props/DrumSkinGlow.jpg", np.dstack([ring] * 3), quality=90)
 
 
+def treetops(out):
+    """The Canopy Switchyard: planks that lie across the road, and moss that grows over them."""
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    count = 16
+    row = np.floor(y * count).astype(int) % count
+    fy = y * count % 1
+    source = np.random.default_rng(61)
+    tone, warm = source.uniform(0, 1, count)[row], source.uniform(0, 1, count)[row]
+    # Planks end at different places, with two nails on each side.
+    ends = source.uniform(0, 1, count)[row]
+    gap = np.abs((x - ends + .5) % 1 - .5)
+    joint = smooth(.02, .075, np.minimum(fy, 1 - fy)) * smooth(.0008, .0035, gap)
+    grain = spectrum(20, 500, .5, stretch=(1, 14), seed=62)
+    broad = spectrum(3, 60, 1.0, stretch=(1, 7), seed=63)
+    shifted = grain[(np.arange(SIZE)[:, None]), (np.arange(SIZE)[None, :] + row * 137) % SIZE]
+    nails = sum(np.exp(-(((gap - .018) * 8) ** 2 + ((fy - at) * .5) ** 2) / .0022 ** 2 / 600) for at in (.28, .72))
+    nails = np.clip(nails, 0, 1)
+    worn = spectrum(2, 8, 1.2, seed=64)
+    colour = mix((.36, .25, .15), (.70, .53, .34), np.clip(.10 + .5 * tone + .55 * (shifted - .3) + .3 * (broad - .5), 0, 1))
+    colour = mix(colour, (.56, .50, .42), .45 * warm * worn)
+    colour = mix(colour, (.13, .10, .06), 1 - joint)
+    colour = mix(colour, (.10, .09, .09), nails * .9)
+    height = np.clip(joint * (.55 + .18 * tone) + .16 * shifted + .1 * broad, 0, 1)
+    surface(out, "Planks", colour, ndimage.gaussian_filter(height, .9, mode="wrap"), 2.2)
+
+    # Moss with some of the wood showing through.
+    cushions, second, which = cells(900, 65)
+    lumps = np.clip(1 - cushions * 1.5, 0, 1) ** .6
+    fine = spectrum(60, 512, .2, seed=66)
+    cover = smooth(.40, .56, spectrum(3, 24, 1.1, seed=67) + .12 * lumps)
+    shade = np.random.default_rng(68).uniform(.6, 1.1, 900)[which]
+    green = mix((.10, .19, .05), (.42, .55, .15), np.clip(.15 + .45 * lumps * shade + .55 * (fine - .2), 0, 1))
+    colour = mix(colour * .7, green, cover * .92)
+    height = np.clip(height * .5 * (1 - cover) + cover * (.35 + .4 * lumps + .2 * fine), 0, 1)
+    surface(out, "MossPlanks", colour, ndimage.gaussian_filter(height, .8, mode="wrap"), 2.6)
+
+
 def props(out):
     rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
     columns = rows.T
@@ -444,6 +481,8 @@ if __name__ == "__main__":
         grounds(out)
     if not only or "temple" in only:
         temple(out)
+    if not only or "treetops" in only:
+        treetops(out)
     if not only or "props" in only:
         props(out)
     if not only or "particles" in only:
@@ -460,3 +499,5 @@ if __name__ == "__main__":
         sky(out, "Lagoon", (-.5, -.75, -.4))
     if not only or "sky" in only or "dusk" in only:
         sky(out, "Dusk", (.75, -.15, .45), haze=2.5, tint=(1.25, .70, .62))
+    if not only or "sky" in only or "mist" in only:
+        sky(out, "Mist", (-.42, -.40, .55), haze=3.5, tint=(.80, 1.02, .86))

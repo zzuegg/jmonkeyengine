@@ -311,6 +311,8 @@ MaterialDef PBR Lighting {
         Vector4 ClusterInfo
         // Set by LampShadows, see LampShadows.glsllib
         Texture2D LampShadowMap -LINEAR
+        // Set if there are area lights, see AreaLights.glsllib
+        Texture2D AreaLightTable
 
          // debug the final value of the selected layer as a color output            
         Int DebugValuesMode
@@ -430,6 +432,7 @@ MaterialDef PBR Lighting {
 
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
+            AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
             IGNORE_ALPHA : IgnoreAlpha
@@ -504,6 +507,7 @@ MaterialDef PBR Lighting {
 
             SUN_SHADOWS : SunShadowMap
             LAMP_SHADOWS : LampShadowMap
+            AREA_LIGHTS : AreaLightTable
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
         }
@@ -687,6 +691,7 @@ MaterialDef PBR Lighting {
             AO_PACKED_IN_MR_MAP : AoPackedInMRMap
             AO_STRENGTH : AoStrength
             HSV_OFFSET : HSVOffset
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             EXPLICIT_GRADIENTS : VisibilityTexture
 
             // Materials that use one of these are drawn with the technique GBuffer.

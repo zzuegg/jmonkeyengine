@@ -120,14 +120,25 @@ float filterWide(Receiver receiver, float reach) {
 }
 
 /**
- * Returns how much of a light reaches a surface, from 0 to 1.
+ * Finds a point in the maps of a light.
  *
- * @param shadowMap the number from LightSample or LightData
- * @param fromLight the position relative to the light, with the axes of the world
- * @param normal the normal of the mesh in the world, without a normal map
- * @param error how far the position can be wrong, in world units
+ * @param receiver receives the point, without slope and bias
+ * @param position receives the point relative to the light, with the axes of the face
+ * @param faceNormal receives the normal with the axes of the face
+ * @param sizes receives a part of the record of the map
+ * @param radius receives the size of the lamp
+ * @param border receives how many texels the filter can reach outside of the face
+ * @param coordinates receives a number larger than the coordinates of the light
+ * @return how much light there is if this is known without the map, or -1
  */
-public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float error) {
+float find(int shadowMap, float3 fromLight, float3 normal, inout Receiver receiver,
+        out float3 position, out float3 faceNormal, out float4 sizes, out float radius, out float border, out float coordinates) {
+    position = fromLight;
+    faceNormal = normal;
+    sizes = float4(0.0, 0.0, 0.0, 0.0);
+    radius = 0.0;
+    border = 0.0;
+    coordinates = 1.0;
     if (shadowMap == 0) {
         return 1.0;
     }
@@ -135,15 +146,14 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
     // tiles of two faces each and the size, the direction of a cone and the radius of the
     // lamp. Lights without a cone have 2 plus a bit for each missing face as direction.
     float4 data0 = loadClusterLight(shadowMap - 1, 0);
-    float4 data1 = loadClusterLight(shadowMap - 1, 1);
+    sizes = loadClusterLight(shadowMap - 1, 1);
     float4 data2 = loadClusterLight(shadowMap - 1, 2);
 
     // The place in the map, which can be older than the light.
     fromLight += data0.xyz;
     int face = 0;
     float tangent = data2.x < 2.0 ? length(data2.xyz) : 0.0;
-    float3 position;
-    float3 faceNormal;
+    radius = data2.w;
     if (tangent > 0.0) {
         float3 direction = data2.xyz / tangent;
         float3 right = cross(direction, LAMP_SHADOW_CONE_SIDE);
@@ -188,23 +198,46 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
         return 1.0;
     }
 
-    Receiver receiver = {};
     float2 mapSize;
     m_LampShadowMap.GetDimensions(mapSize.x, mapSize.y);
-    int tiles = int(data1[face / 2]);
+    int tiles = int(sizes[face / 2]);
     int tile = face % 2 == 0 ? tiles % 4096 : tiles / 4096;
     // Both are powers of two. The second one is larger than the coordinates of the light.
-    int sizes = int(data1.w);
-    receiver.size = 1 << sizes % 16;
-    float coordinates = float(1 << sizes / 16);
+    int code = int(sizes.w);
+    receiver.size = 1 << code % 16;
+    coordinates = float(1 << code / 16);
     receiver.tile = int2(tile % LAMP_SHADOW_UNITS, tile / LAMP_SHADOW_UNITS)
             * (int(mapSize.x) / LAMP_SHADOW_UNITS);
     // What the filter can reach outside of the face.
-    float border = max(11.0, float(receiver.size) / 32.0);
+    border = max(11.0, float(receiver.size) / 32.0);
     float inner = float(receiver.size) - 2.0 * border;
     receiver.texelSize = 2.0 * tangent / inner;
     receiver.center = position.xy / (position.z * receiver.texelSize) + float(receiver.size) * 0.5;
     receiver.depthScale = position.z / data0.w;
+    return -1.0;
+}
+
+/**
+ * Returns how much of a light reaches a surface, from 0 to 1.
+ *
+ * @param shadowMap the number from LightSample or LightData
+ * @param fromLight the position relative to the light, with the axes of the world
+ * @param normal the normal of the mesh in the world, without a normal map
+ * @param error how far the position can be wrong, in world units
+ */
+public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float error) {
+    Receiver receiver = {};
+    float3 position;
+    float3 faceNormal;
+    float4 sizes;
+    float lampRadius;
+    float border;
+    float coordinates;
+    float known = find(shadowMap, fromLight, normal, receiver, position, faceNormal, sizes,
+            lampRadius, border, coordinates);
+    if (known >= 0.0) {
+        return known;
+    }
 
     float facing = dot(faceNormal, position);
     float least = 1e-3 * position.z;
@@ -217,15 +250,15 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
             + (error / position.z + 2e-4) * (1.0 + min(slope, 8.0)) + receiver.depthScale * 2.4e-7;
 
     // The filter gets wider before the resolution changes, so that this can't be seen.
-    float coarseness = 1.0 / frac(data1.w);
+    float coarseness = 1.0 / frac(sizes.w);
     float smallest = 2.5 * min(coarseness, 2.2);
     float largest = clamp(0.06 / receiver.texelSize, smallest * 1.15, border - 1.5);
-    if (data2.w == 0.0) {
+    if (lampRadius == 0.0) {
         return filterLight(receiver, smallest);
     }
     // The edges of a shadow get wider with the distance to its object. The factor makes up
     // for the weights of the filter, which are lower at its edge.
-    float softness = 1.22 * data2.w / (position.z * receiver.texelSize);
+    float softness = 1.22 * lampRadius / (position.z * receiver.texelSize);
     float search = clamp(softness * 3.5, smallest * 1.15, largest);
     float3 close = findBlockers(receiver, smallest, 4);
     float3 wide = findBlockers(receiver, search, 16);
@@ -240,9 +273,40 @@ public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float 
     float radius = clamp(softness * (blockers.x / blockers.y - 1.0), smallest, search / 1.15);
     return radius > 6.0 ? filterWide(receiver, radius) : filterLight(receiver, radius);
 }
+
+/**
+ * Returns how much of a light reaches a point that is not on a surface. A cheap version for
+ * many samples in fog, with hard edges.
+ *
+ * @param shadowMap the number from LightSample or LightData
+ * @param fromLight the position relative to the light, with the axes of the world
+ */
+public float getLampLightInAir(int shadowMap, float3 fromLight) {
+    Receiver receiver = {};
+    float3 position;
+    float3 faceNormal;
+    float4 sizes;
+    float lampRadius;
+    float border;
+    float coordinates;
+    float known = find(shadowMap, fromLight, float3(0.0, 0.0, 0.0), receiver, position, faceNormal, sizes,
+            lampRadius, border, coordinates);
+    if (known >= 0.0) {
+        return known;
+    }
+    float2 texel = floor(receiver.center - 0.5);
+    float2 part = receiver.center - 0.5 - texel;
+    float4 lit = 1.0 - step(1.0 + 2e-4 + receiver.depthScale * 2.4e-7, fetch(receiver, int2(texel)));
+    float2 rows = lerp(lit.wx, lit.zy, part.x);
+    return lerp(rows.x, rows.y, part.y);
+}
 #else
 /** Without shadows, all light arrives. */
 public float getLampLight(int shadowMap, float3 fromLight, float3 normal, float error) {
+    return 1.0;
+}
+
+public float getLampLightInAir(int shadowMap, float3 fromLight) {
     return 1.0;
 }
 #endif

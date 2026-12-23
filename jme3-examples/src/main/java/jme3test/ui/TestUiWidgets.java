@@ -45,6 +45,7 @@ import com.jme3.ui.event.UiAction;
 import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.CheckBox;
 import com.jme3.ui.widget.ColorPicker;
+import com.jme3.ui.widget.DateTimeField;
 import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Icon;
 import com.jme3.ui.widget.Label;
@@ -62,6 +63,7 @@ import com.jme3.ui.widget.TextArea;
 import com.jme3.ui.widget.TextField;
 import com.jme3.ui.widget.Tooltip;
 import com.jme3.ui.widget.Window;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -179,7 +181,9 @@ public class TestUiWidgets extends SimpleApplication {
 
         ColorPicker picker = new ColorPicker(new ColorRGBA(0.3f, 0.7f, 0.4f, 1));
         return new UiElement().css("flex-direction: row; gap: 16px; padding: 16px; align-items: start")
-                .add(choices, text, card("Color", picker).css("flex: none"));
+                .add(choices, text, new UiElement().css("gap: 16px")
+                        .add(card("Color", picker).css("flex: none"),
+                                card("Date and time", new DateTimeField(LocalDateTime.now())).css("flex: none")));
     }
 
     // --------------------------------------------------------------- lists
@@ -205,13 +209,17 @@ public class TestUiWidgets extends SimpleApplication {
     private UiElement charts() {
         float[] players = new float[60];
         float[] matches = new float[60];
+        float[] ping = new float[60];
         for (int i = 0; i < 60; i++) {
             players[i] = 40 + 20 * FastMath.sin(i * 0.2f) + i * 0.4f;
             matches[i] = 30 + 12 * FastMath.cos(i * 0.31f);
+            ping[i] = 60 + 25 * FastMath.sin(i * 0.15f + 2);
         }
         Chart lines = new Chart()
                 .add(new Series("Players", Series.Kind.LINE).setValues(players))
-                .add(new Series("Matches", Series.Kind.LINE).setValues(matches));
+                .add(new Series("Matches", Series.Kind.LINE).setValues(matches))
+                .addRight(new Series("Ping", Series.Kind.LINE).setValues(ping));
+        lines.getRightAxis().setUnit(" ms");
         lines.setZoomable(true);
 
         Chart bars = new Chart()

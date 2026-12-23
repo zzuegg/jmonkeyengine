@@ -13,11 +13,12 @@ MaterialDef Fog Light {
         Vector3 HeightFog
         Float Anisotropy
         Vector3Array Ambient
-        Int SunSamples
+        Int ShadowSamples
         // Optional
         Texture2D Volumes -LINEAR
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D LampShadowMap -LINEAR
         // Written by ClusteredLights
         Texture2D ClusterLights -LINEAR
         Texture2D ClusterIndices -LINEAR
@@ -45,7 +46,8 @@ MaterialDef Fog Light {
             ORTHOGRAPHIC : Orthographic
             VOLUMES : Volumes
             SUN_SHADOWS : SunShadowMap
-            SUN_SAMPLES : SunSamples
+            LAMP_SHADOWS : LampShadowMap
+            SHADOW_SAMPLES : ShadowSamples
             HISTORY : UseHistory
         }
     }

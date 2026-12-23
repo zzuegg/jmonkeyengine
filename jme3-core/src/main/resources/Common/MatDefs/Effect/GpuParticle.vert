@@ -115,6 +115,27 @@ float shadowTransmittance(vec3 position) {
     return mix(exp(-0.2 * depth), exp(-depth), 0.7);
 }
 #endif
+#ifdef SUN_SHADOWS
+#import "Common/ShaderLib/SunShadows.glsllib"
+uniform mat4 g_ViewMatrix;
+
+// The part of the light of the sun that gets past objects and clouds, for a whole particle.
+// Several samples let it fade when it moves into a shadow. They are moved towards the sun by
+// the radius, because half of a particle on the ground is below the ground, where it is dark.
+float sunTransmittance(vec3 center, float radius) {
+    vec3 toSun = -m_SunShadowData[2].xyz;
+    // Vectors times the matrix turn from the view back to the world.
+    vec3 place = center * mat3(g_ViewMatrix) + toSun * radius;
+    float light = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float angle = float(i) * 2.39996323;
+        vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / 8.0) * 0.5 * radius;
+        light += SunShadows_getLightInAir(place + offset.x * m_SunShadowData[0].xyz
+                + offset.y * m_SunShadowData[1].xyz);
+    }
+    return light / 8.0;
+}
+#endif
 #ifdef NUM_LIGHTS
 uniform vec4 m_LightColors[NUM_LIGHTS];
 uniform vec4 m_LightPositions[NUM_LIGHTS];
@@ -128,8 +149,8 @@ PARTICLE_LIGHT out vec3 vLightZ;
 PARTICLE_LIGHT out vec3 vRight;
 PARTICLE_LIGHT out vec3 vUp;
 
-// position: the center, where the light is computed; corner: where the shadow is
-void gatherLight(vec3 position, vec3 corner) {
+// position: the center, where the light is computed; corner: where the shadow of the particles is
+void gatherLight(vec3 position, vec3 corner, float radius) {
     vLight = m_Ambient[0].rgb;
     vLightX = m_Ambient[1].rgb;
     vLightY = m_Ambient[2].rgb;
@@ -144,6 +165,11 @@ void gatherLight(vec3 position, vec3 corner) {
 #ifdef SHADOW
         if (i == m_ShadowLight) {
             color *= shadowTransmittance(corner);
+        }
+#endif
+#ifdef SUN_SHADOWS
+        if (m_LightColors[i].w < 0.5 && SunShadows_isSun(m_LightPositions[i].xyz * mat3(g_ViewMatrix))) {
+            color *= sunTransmittance(position, radius);
         }
 #endif
         if (m_LightColors[i].w > 1.5) {
@@ -432,7 +458,7 @@ void main() {
     vCorner = vec3(corner, clamp(shape.y, 0.0, 1.0));
 
 #ifdef LIT
-    gatherLight(center, position);
+    gatherLight(center, position, radius);
     vRight = rotatedRight;
     vUp = rotatedUp;
 #endif

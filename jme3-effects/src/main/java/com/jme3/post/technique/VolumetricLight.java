@@ -60,6 +60,7 @@ import com.jme3.renderer.framegraph.FrameHistory;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -91,9 +92,10 @@ import java.util.stream.Stream;
  * <pre>
  * graph.setTechnique(RenderSlots.VOLUMETRICS, new VolumetricLight());
  * </pre>
- * The sun casts shadows into the fog if the graph has a technique in
- * {@link RenderSlots#SHADOWS} that publishes {@link FrameKeys#SUN_SHADOWS}. Point lights, spot
- * lights, ambient light and light probes light it too, wherever they are attached in the
+ * The lights cast shadows into the fog if the graph has techniques for that in
+ * {@link RenderSlots#SHADOWS}: one that publishes {@link FrameKeys#SUN_SHADOWS} for the sun, and
+ * one that publishes {@link FrameKeys#LAMP_SHADOWS} for point and spot lights. All of these
+ * lights, ambient light and light probes light it, wherever they are attached in the
  * scene. If there are light probes, ambient light changes their brightness, as in the material
  * PBRLighting.
  * <p>
@@ -125,13 +127,13 @@ public class VolumetricLight extends RenderTechnique {
         private final int rows;
         private final int slices;
         private final int slicesPerRow;
-        private final int sunSamples;
+        private final int shadowSamples;
 
-        Quality(int rows, int slices, int slicesPerRow, int sunSamples) {
+        Quality(int rows, int slices, int slicesPerRow, int shadowSamples) {
             this.rows = rows;
             this.slices = slices;
             this.slicesPerRow = slicesPerRow;
-            this.sunSamples = sunSamples;
+            this.shadowSamples = shadowSamples;
         }
     }
 
@@ -181,7 +183,10 @@ public class VolumetricLight extends RenderTechnique {
         final Vector3f previousLocation = new Vector3f();
         final Matrix4f viewToPreviousView = new Matrix4f();
         final Map<Light, LampState> lamps = new IdentityHashMap<>();
-        /** Centers and radii of what changed lamps reach, in view space. */
+        /**
+         * Centers and radii of what changed lamps reach, in view space. The radius is negative
+         * if only the shadows have changed.
+         */
         final List<Vector4f> changes = new ArrayList<>();
         boolean known;
     }
@@ -459,9 +464,13 @@ public class VolumetricLight extends RenderTechnique {
 
         FrameHistory history = builder.createHistory("Fog cells", desc);
         FrameTexture light = builder.createTexture("Fog light", desc);
+        LampShadowMaps lampShadows = builder.find(FrameKeys.LAMP_SHADOWS);
         FramePass lightPass = builder.addPass("Fog light").write(light).fullscreen(lightMaterial)
                 .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
-                .prepare(context -> updateLight(context, view, history));
+                .prepare(context -> updateLight(context, view, history, lampShadows));
+        if (lampShadows != null) {
+            lampShadows.bind(lightPass);
+        }
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
             shadows.bind(lightPass);
@@ -496,7 +505,7 @@ public class VolumetricLight extends RenderTechnique {
     // -------------------------------------------------------------- every frame
 
     /** Finds out where the grid is. Runs once per frame, before all passes. */
-    private void updateView(PassContext context, View view, boolean historyValid) {
+    private void updateView(PassContext context, View view, boolean historyValid, LampShadowMaps lampShadows) {
         view.previousMapping.set(view.data[1]);
         view.previousViewScaleOffset.set(view.viewScaleOffset);
         view.previousWorldToView.set(view.worldToView);
@@ -529,11 +538,11 @@ public class VolumetricLight extends RenderTechnique {
             Vector3f translation = view.previousWorldToView.mult(view.location.subtract(view.previousLocation));
             view.viewToPreviousView.setTransform(translation, Vector3f.UNIT_XYZ, rotation);
         }
-        findChanges(view, context.getFrame());
+        findChanges(view, context.getFrame(), lampShadows);
     }
 
-    /** Finds the lamps that have changed since the last frame. */
-    private void findChanges(View view, long frame) {
+    /** Finds the lamps that have changed since the last frame, or have other shadows. */
+    private void findChanges(View view, long frame, LampShadowMaps lampShadows) {
         view.changes.clear();
         LampState now = new LampState();
         for (Light light : view.lights) {
@@ -545,16 +554,18 @@ public class VolumetricLight extends RenderTechnique {
             if (before == null) {
                 before = new LampState();
                 view.lamps.put(light, before);
-                addChange(view, now);
+                addChange(view, now, false);
             } else if (!before.isSame(now)) {
-                addChange(view, before);
-                addChange(view, now);
+                addChange(view, before, false);
+                addChange(view, now, false);
+            } else if (lampShadows != null && lampShadows.isChanged(light)) {
+                addChange(view, now, true);
             }
             before.set(light, frame);
         }
         view.lamps.values().removeIf(lamp -> {
             if (lamp.frame != frame) {
-                addChange(view, lamp);
+                addChange(view, lamp, false);
             }
             return lamp.frame != frame;
         });
@@ -566,13 +577,14 @@ public class VolumetricLight extends RenderTechnique {
     }
 
     private static float getDistance(Vector4f sphere) {
-        return FastMath.sqrt(sphere.x * sphere.x + sphere.y * sphere.y + sphere.z * sphere.z) - sphere.w;
+        return FastMath.sqrt(sphere.x * sphere.x + sphere.y * sphere.y + sphere.z * sphere.z) - Math.abs(sphere.w);
     }
 
-    private void addChange(View view, LampState lamp) {
+    private void addChange(View view, LampState lamp, boolean onlyShadows) {
         Vector3f center = view.worldToView.mult(lamp.position.subtract(view.location));
         // A range of 0 has no end.
-        view.changes.add(new Vector4f(center.x, center.y, center.z, lamp.range > 0f ? lamp.range : 1e6f));
+        float range = lamp.range > 0f ? lamp.range : 1e6f;
+        view.changes.add(new Vector4f(center.x, center.y, center.z, onlyShadows ? -range : range));
     }
 
     private void updateGrid(Material material, PassContext context, View view, FrameHistory history) {
@@ -594,8 +606,8 @@ public class VolumetricLight extends RenderTechnique {
         }
     }
 
-    private void updateLight(PassContext context, View view, FrameHistory history) {
-        updateView(context, view, context.isHistoryValid(history));
+    private void updateLight(PassContext context, View view, FrameHistory history, LampShadowMaps lampShadows) {
+        updateView(context, view, context.isHistoryValid(history), lampShadows);
         updateGrid(lightMaterial, context, view, history);
         lightMaterial.setMatrix4("ClipToView", context.getCamera().getProjectionMatrix().invert(clipToView));
         lightMaterial.setParam("ViewToWorld", VarType.Matrix3, viewToWorld);
@@ -607,10 +619,10 @@ public class VolumetricLight extends RenderTechnique {
         lightMaterial.setVector3("HeightFog",
                 heightFog.set(underWater ? 0f : heightDensity, groundHeight, 1f / falloff));
         lightMaterial.setFloat("Anisotropy", anisotropy);
-        lightMaterial.setInt("SunSamples", quality.sunSamples);
+        lightMaterial.setInt("ShadowSamples", quality.shadowSamples);
         updateAmbient(view);
         lightMaterial.setParam("Ambient", VarType.Vector3Array, ambient);
-        clusters.apply(lightMaterial, context.getViewPort().getCamera(), view.lights);
+        clusters.apply(lightMaterial, context.getViewPort().getCamera(), view.lights, lampShadows);
         if (view.volumes.isEmpty() || underWater) {
             lightMaterial.clearParam("Volumes");
         } else {

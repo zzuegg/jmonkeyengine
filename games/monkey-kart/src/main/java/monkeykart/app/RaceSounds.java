@@ -197,6 +197,10 @@ final class RaceSounds {
             case DRUM_HIT:
                 play(event.value > 0f ? "DrumHigh" : "DrumLow", own ? 0.9f : 0.5f, event);
                 break;
+            case GONG:
+                play("Gong", own ? 1f : 0.7f, event.value > 0f ? 0.84f : 1f, own ? null : event.position);
+                play("Bridge", 0.6f, event);
+                break;
             case BOUNCE:
                 play("Bounce", 0.8f, event);
                 break;
