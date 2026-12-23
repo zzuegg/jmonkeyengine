@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.framegraph;
 
+import com.jme3.light.LightList;
 import com.jme3.material.Material;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
@@ -42,6 +43,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.FullscreenTriangle;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Texture2D;
+import java.util.function.Predicate;
 
 /**
  * What the code of a pass can use while it runs.
@@ -49,6 +51,7 @@ import com.jme3.texture.Texture2D;
 public final class PassContext {
 
     private final Geometry fullscreen = new Geometry("Frame graph pass", new FullscreenTriangle());
+    private final LightList noLights = new LightList(fullscreen);
 
     // Set by GraphInstance.
     RenderManager renderManager;
@@ -168,9 +171,28 @@ public final class PassContext {
      * @param material the material (not null)
      */
     public void drawFullscreen(Material material) {
+        noLights.clear();
+        drawFullscreen(material, noLights);
+    }
+
+    /**
+     * Draws a material over the whole target, with lights for materials whose
+     * technique uses them.
+     *
+     * @param material the material (not null)
+     * @param lights the lights, which rendering may remove from the list (not null)
+     */
+    public void drawFullscreen(Material material, LightList lights) {
         fullscreen.setMaterial(material);
         fullscreen.updateGeometricState();
-        renderManager.renderGeometry(fullscreen);
+        // The filter is meant for the objects of the scene.
+        Predicate<Geometry> filter = renderManager.getRenderFilter();
+        renderManager.setRenderFilter(null);
+        try {
+            renderManager.renderGeometry(fullscreen, lights);
+        } finally {
+            renderManager.setRenderFilter(filter);
+        }
     }
 
     /**
@@ -205,6 +227,40 @@ public final class PassContext {
         renderManager.setForcedTechnique(technique);
         try {
             renderQueue(bucket);
+        } finally {
+            renderManager.setForcedTechnique(previous);
+        }
+    }
+
+    /**
+     * Draws some of the visible objects of a bucket with their own materials.
+     *
+     * @param bucket the bucket (not null, not Gui)
+     * @param filter returns true for the objects to draw (not null)
+     */
+    public void renderQueue(Bucket bucket, Predicate<Geometry> filter) {
+        Predicate<Geometry> previous = renderManager.getRenderFilter();
+        renderManager.setRenderFilter(previous == null ? filter : previous.and(filter));
+        try {
+            renderQueue(bucket);
+        } finally {
+            renderManager.setRenderFilter(previous);
+        }
+    }
+
+    /**
+     * Draws some of the visible objects of a bucket with a technique of their
+     * material definitions. Objects whose material does not have it are skipped.
+     *
+     * @param bucket the bucket (not null, not Gui)
+     * @param technique the name of the technique in the material definition (not null)
+     * @param filter returns true for the objects to draw (not null)
+     */
+    public void renderQueue(Bucket bucket, String technique, Predicate<Geometry> filter) {
+        String previous = renderManager.getForcedTechnique();
+        renderManager.setForcedTechnique(technique);
+        try {
+            renderQueue(bucket, filter);
         } finally {
             renderManager.setForcedTechnique(previous);
         }

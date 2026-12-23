@@ -1,0 +1,45 @@
+MaterialDef Deferred Lighting {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+
+        Texture2D GBufferColor
+        Texture2D Normals
+        Texture2D GBufferMaterial
+        Texture2D GBufferEmissive
+        Texture2D Depth
+        // Optional
+        Texture2D AmbientOcclusion
+        Texture2D ShadowMask
+
+        // Written by LightClusters
+        Texture2D LightTexture -LINEAR
+        Texture2D ClusterTexture -LINEAR
+        Texture2D LightIndexTexture -LINEAR
+        Int GlobalLightCount
+        Vector3 ClusterCount
+        Vector2 ClusterDepth
+        Boolean LinearClusters
+
+        Matrix4 ClipToView
+        Matrix3 ViewToWorld
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/DeferredLighting.frag
+
+        WorldParameters {
+            CameraPosition
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            AMBIENT_OCCLUSION : AmbientOcclusion
+            SHADOW_MASK : ShadowMask
+            LINEAR_CLUSTERS : LinearClusters
+        }
+    }
+}

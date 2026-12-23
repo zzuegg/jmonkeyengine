@@ -37,7 +37,8 @@
 
 #if __VERSION__ >= 130
 
-#ifdef FRAGMENT_SHADER
+// Shaders that declare their own outputs define CUSTOM_FRAGMENT_OUTPUTS before the import.
+#if defined(FRAGMENT_SHADER) && !defined(CUSTOM_FRAGMENT_OUTPUTS)
   #ifdef GL_ES
     #ifdef BOUND_DRAW_BUFFER
       #for i=0..15 ( #if $i<=BOUND_DRAW_BUFFER  $0 #endif ) 

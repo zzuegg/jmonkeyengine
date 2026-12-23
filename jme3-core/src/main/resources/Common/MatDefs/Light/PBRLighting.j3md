@@ -278,6 +278,64 @@ MaterialDef PBR Lighting {
     }
 
 
+    // Fills the G-buffer for deferred lighting.
+    Technique GBuffer {
+
+        VertexShader   GLSL330 GLSL300: Common/MatDefs/Light/PBRLighting.vert
+        FragmentShader GLSL330 GLSL300: Common/MatDefs/Light/PBRGBuffer.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            BASECOLORMAP : BaseColorMap
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            METALLICMAP : MetallicMap
+            ROUGHNESSMAP : RoughnessMap
+            EMISSIVEMAP : EmissiveMap
+            EMISSIVE : Emissive
+            SPECGLOSSPIPELINE : UseSpecGloss
+            PARALLAXMAP : ParallaxMap
+            NORMALMAP_PARALLAX : PackedNormalParallax
+            STEEP_PARALLAX : SteepParallax
+            LIGHTMAP : LightMap
+            SEPARATE_TEXCOORD : SeparateTexCoord
+            DISCARD_ALPHA : AlphaDiscardThreshold
+            NUM_BONES : NumberOfBones
+            INSTANCING : UseInstancing
+            USE_PACKED_MR: MetallicRoughnessMap
+            USE_PACKED_SG: SpecularGlossinessMap
+            SPECULARMAP : SpecularMap
+            SPECULAR_AA : UseSpecularAA
+            SPECULAR_AA_SCREEN_SPACE_VARIANCE : SpecularAASigma
+            SPECULAR_AA_THRESHOLD : SpecularAAKappa
+            GLOSSINESSMAP : GlossinessMap
+            NORMAL_TYPE: NormalType
+            VERTEX_COLOR : UseVertexColor
+            AO_MAP: LightMapAsAOMap
+            AO_PACKED_IN_MR_MAP : AoPackedInMRMap
+            AO_STRENGTH : AoStrength
+            NUM_MORPH_TARGETS: NumberOfMorphTargets
+            NUM_TARGETS_BUFFERS: NumberOfTargetsBuffers
+            HSV_OFFSET : HSVOffset
+
+            // Materials that use one of these do not go into the G-buffer.
+            FORWARD_ONLY_FOG : UseFog
+            FORWARD_ONLY_EXPOSURE_MAP : SunLightExposureMap
+            FORWARD_ONLY_EXPOSURE_COLOR : UseVertexColorsAsSunIntensity
+            FORWARD_ONLY_EXPOSURE : StaticSunIntensity
+            FORWARD_ONLY_HORIZON_FADE : HorizonFade
+            FORWARD_ONLY_DEBUG : DebugValuesMode
+        }
+    }
+
     Technique PreShadow {
 
         VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PreShadow.vert
