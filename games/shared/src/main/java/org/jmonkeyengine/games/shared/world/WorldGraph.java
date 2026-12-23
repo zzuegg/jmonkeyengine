@@ -1,0 +1,87 @@
+package org.jmonkeyengine.games.shared.world;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.light.DirectionalLight;
+import com.jme3.post.technique.AutoExposure;
+import com.jme3.post.technique.GroundTruthAmbientOcclusion;
+import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.TemporalAntiAliasing;
+import com.jme3.post.technique.ToneMapping;
+import com.jme3.renderer.Renderer;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.RenderSlot;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
+import com.jme3.renderer.framegraph.technique.ForwardTransparency;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+
+/**
+ * The way both games draw a world with medium and high quality: any number of lamps, soft shadows of the sun, ambient
+ * occlusion that leaves sunlight alone, edges smoothed over time, and glow and exposure in the full range of brightness.
+ *
+ * <p>All parts are techniques of a {@link FrameGraph} and can be adjusted, replaced or removed. What a material needs
+ * for them is written in ShaderLib/SceneLight.glsllib. Lamps are normal point and spot lights with a radius; there is no
+ * limit for one object as long as its material takes part.
+ */
+public final class WorldGraph {
+
+    /** The transparent bucket: glass, fur and halos, which lie under the sea and in the fog. */
+    public static final RenderSlot COVERED = new RenderSlot("Covered");
+    /** Fog and hanging water, over the sea and under the translucent bucket with its dust, spray and mist. */
+    public static final RenderSlot AIR = new RenderSlot("Air");
+    /** How far the picture adapts to its brightness, in stops. Nights stay dark. */
+    private static final float DARKEN_AT_MOST = 0.1f;
+    private static final float BRIGHTEN_AT_MOST = 0.1f;
+    /** How far corners darken each other, in metres. */
+    static final float OCCLUSION_RADIUS = 1.6f;
+
+    private WorldGraph() {
+    }
+
+    /**
+     * Creates a graph for a view port.
+     *
+     * @param assets loads the shaders
+     * @param renderer tells what the hardware can do
+     * @param sun the light that casts shadows
+     * @param quality medium or high; low is meant for the plain path of the engine
+     * @return the graph, or null if the hardware can't do it
+     */
+    public static FrameGraph create(AssetManager assets, Renderer renderer, DirectionalLight sun, Quality quality) {
+        CascadedSunShadows shadows = new CascadedSunShadows(sun);
+        ForwardPlusLighting lighting = new ForwardPlusLighting();
+        TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
+        ToneMapping toneMapping = new ToneMapping(ToneMapping.Curve.NEUTRAL);
+        if (!shadows.isSupported(renderer) || !lighting.isSupported(renderer) || !antiAliasing.isSupported(renderer)
+                || !toneMapping.isSupported(renderer)) {
+            return null;
+        }
+        FrameGraph graph = new FrameGraph(assets);
+        shadows.setMapSize(2048);
+        shadows.setCascadeCount(quality == Quality.HIGH ? 4 : 3);
+        graph.setTechnique(RenderSlots.SHADOWS, shadows);
+        graph.setTechnique(RenderSlots.LIGHTING, lighting);
+
+        GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
+        occlusion.setAmbientShareInAlpha(true);
+        occlusion.setRadius(OCCLUSION_RADIUS);
+        occlusion.setQuality(quality == Quality.HIGH ? GroundTruthAmbientOcclusion.Quality.HIGH
+                : GroundTruthAmbientOcclusion.Quality.LOW);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+
+        graph.addSlotBefore(RenderSlots.WATER, COVERED);
+        graph.addSlotAfter(RenderSlots.WATER, AIR);
+        graph.setTechnique(COVERED, new ForwardTransparency(Bucket.Transparent));
+        graph.setTechnique(RenderSlots.TRANSPARENCY, new ForwardTransparency(Bucket.Translucent));
+
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
+        AutoExposure exposure = new AutoExposure();
+        exposure.setLimits(-DARKEN_AT_MOST, BRIGHTEN_AT_MOST);
+        graph.setTechnique(RenderSlots.EXPOSURE, exposure);
+        graph.setTechnique(RenderSlots.BLOOM, new MipBloom());
+        graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
+        return graph;
+    }
+}

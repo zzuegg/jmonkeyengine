@@ -1,0 +1,114 @@
+// The lights of the scene for physically based materials, in both ways that DaylightState can draw:
+//
+// With a frame graph, lamps come from clusters, so any number of them may reach an object, and the shadows of the sun
+// are part of the light. Without one, every object has a few lights of its own, and SunShadowFilter darkens the finished
+// picture. The alpha of the picture tells the effects that follow how much of the light is ambient.
+//
+// A material needs the parameters ClusterLights, ClusterIndices, ClusterMatrix, ClusterInfo, SunShadowMap and
+// SunShadowData, the world parameter ViewMatrix, and the defines
+//     CLUSTERED_LIGHTS : ClusterLights
+//     SUN_SHADOWS : SunShadowMap
+// Solid.j3md and Solid.frag are an example.
+//
+// A material through which the sun does not shine, and which adds no sunlight of its own, can define SCENE_LIGHT_SOLID
+// before the imports. That is faster.
+//
+//     #import "ShaderLib/SceneShadow.glsllib"
+//     #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+//     #import "ShaderLib/SceneLight.glsllib"
+//     ...
+//     vec3 ambient = SceneLight_add(surface);      // the lamps; the sun is in surface.directLightContribution
+//     PBRLightingUtils_computeProbesContribution(surface);
+//     if (g_IsFirstLightPass) ambient += surface.envLightContribution;
+//     gl_FragColor = SceneLight_finish(surface.directLightContribution, ambient);
+#ifndef __SCENE_LIGHT_GLSLLIB__
+#define __SCENE_LIGHT_GLSLLIB__
+
+#import "ShaderLib/AmbientShare.glsllib"
+#ifdef CLUSTERED_LIGHTS
+    #import "Common/ShaderLib/ClusteredLights.glsllib"
+    uniform mat4 g_ViewMatrix;
+#endif
+
+uniform vec4 g_LightData[NB_LIGHTS];
+uniform int g_LightCount;
+uniform bool g_IsFirstLightPass;
+
+// How far the color of shade goes from that of the sky to that of the sunlit surface; its brightness stays
+#define SHADE_WARMTH 0.6
+
+// How much of the sun reaches this pixel, set by SceneLight_add
+float sceneSunlight = 1.0;
+
+/**
+ * Adds all lights. That of the sun ends up in surface.directLightContribution, as if nothing were in its way.
+ *
+ * @return the light of the lamps, which the shadows of the sun leave alone
+ */
+vec3 SceneLight_add(inout PBRSurface surface){
+    vec3 lamps = vec3(0.0);
+    vec2 sunlight = vec2(0.0);
+    for(int i = 0; i < NB_LIGHTS; i += 3){
+        if(i >= g_LightCount * 3) break;
+        vec3 before = surface.directLightContribution;
+        PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i+1], g_LightData[i+2], surface);
+        if(g_LightData[i].w > 0.5){
+            lamps += surface.directLightContribution - before;
+            surface.directLightContribution = before;
+        }
+        #ifdef SCENE_SHADOWS
+            else {
+                // DaylightState splits the sun in two when its shadows are pale
+                float strength = dot(g_LightData[i].rgb, vec3(1.0));
+                // The shadow maps need not be read for what faces away from the sun
+                #ifdef SCENE_LIGHT_SOLID
+                    bool reached = surface.directLightContribution != before;
+                #else
+                    const bool reached = true;
+                #endif
+                sunlight += strength * vec2(reached ? SunShadows_getLight(g_LightData[i].w, g_LightData[i+1].xyz,
+                        surface.position, surface.geometryNormal) : 0.0, 1.0);
+            }
+        #endif
+    }
+    sceneSunlight = sunlight.y > 0.0 ? sunlight.x / sunlight.y : 1.0;
+    #ifdef CLUSTERED_LIGHTS
+        if(g_IsFirstLightPass){
+            vec3 sun = surface.directLightContribution;
+            ClusterRange lights = ClusteredLights_find((g_ViewMatrix * vec4(surface.position, 1.0)).xyz);
+            for(int i = 0; i < lights.count; i++){
+                vec4 light0;
+                vec4 light1;
+                vec4 light2;
+                ClusteredLights_read(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+                PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
+            }
+            lamps += surface.directLightContribution - sun;
+            surface.directLightContribution = sun;
+        }
+    #endif
+    return lamps;
+}
+
+/**
+ * Puts the light together.
+ *
+ * @param sun the light of the sun without shadows
+ * @param ambient all other light
+ */
+vec4 SceneLight_finish(vec3 sun, vec3 ambient){
+    #ifdef SCENE_SHADOWS
+        const vec3 weights = vec3(0.3, 0.5, 0.2);
+        // Sunlit ground lights up the shade around it. Without that, shade has only the blue of the sky.
+        vec3 open = sun + ambient;
+        vec3 bounced = open * dot(ambient, weights) / max(dot(open, weights), 0.00001);
+        vec3 color = sun * sceneSunlight + mix(ambient, bounced, SHADE_WARMTH * (1.0 - sceneSunlight));
+        float share = clamp(dot(ambient, weights) / max(dot(color, weights), 0.00001), 0.0, 1.0);
+        // the engine multiplies the light of further passes with their alpha
+        return vec4(color, g_IsFirstLightPass ? share : 1.0);
+    #else
+        return vec4(sun + ambient, AmbientShare_encode(ambient, sun));
+    #endif
+}
+
+#endif

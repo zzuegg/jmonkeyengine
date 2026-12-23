@@ -5,13 +5,12 @@
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
 #define SPECULAR_AA 1
+#define SCENE_LIGHT_SOLID 1
+#import "ShaderLib/SceneShadow.glsllib"
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
 #import "ShaderLib/Nature.glsllib"
-#import "ShaderLib/AmbientShare.glsllib"
+#import "ShaderLib/SceneLight.glsllib"
 
-uniform vec4 g_LightData[NB_LIGHTS];
-uniform int g_LightCount;
-uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
 
 uniform sampler2D m_SnowColor;
@@ -76,23 +75,12 @@ void main(){
     surface.ao = vec3(l.ao * (0.72 + 0.28 * n.y));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
-    vec3 local = vec3(0.0);  // point and spot lights, which the sun's shadows leave alone
-    for(int i = 0; i < NB_LIGHTS; i += 3){
-        if(i >= g_LightCount * 3) break;
-        vec3 before = surface.directLightContribution;
-        PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i+1], g_LightData[i+2], surface);
-        if(g_LightData[i].w > 0.5){
-            local += surface.directLightContribution - before;
-            surface.directLightContribution = before;
-        }
-    }
+    vec3 ambient = SceneLight_add(surface);
     surface.directLightContribution *= mix(1.0, l.ao, 0.45);
     PBRLightingUtils_computeProbesContribution(surface);
 
-    vec3 ambient = local;
     if(g_IsFirstLightPass){
         ambient += surface.envLightContribution;
     }
-    gl_FragColor.rgb = surface.directLightContribution + ambient;
-    gl_FragColor.a = AmbientShare_encode(ambient, surface.directLightContribution);
+    gl_FragColor = SceneLight_finish(surface.directLightContribution, ambient);
 }

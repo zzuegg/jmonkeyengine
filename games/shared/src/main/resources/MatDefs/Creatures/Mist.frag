@@ -5,11 +5,10 @@
 #define ENABLE_PBRLightingUtils_getTexCoord 1
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
+#import "ShaderLib/SceneShadow.glsllib"
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "ShaderLib/SceneLight.glsllib"
 
-uniform vec4 g_LightData[NB_LIGHTS];
-uniform int g_LightCount;
-uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
 uniform float g_Time;
 
@@ -70,17 +69,12 @@ void main() {
     // light passes through mist, so its shape shades it only a little
     surface.normal = normalize(surface.geometryNormal + vec3(0.0, 0.7, 0.0));
     PBRLightingUtils_calculatePreLightingValues(surface);
-    for (int i = 0; i < NB_LIGHTS; i += 3) {
-        if (i >= g_LightCount * 3) {
-            break;
-        }
-        PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i + 1], g_LightData[i + 2], surface);
-    }
+    vec3 ambient = SceneLight_add(surface);
     PBRLightingUtils_computeProbesContribution(surface);
-    vec3 color = surface.directLightContribution;
     if (g_IsFirstLightPass) {
-        color += surface.envLightContribution;
+        ambient += surface.envLightContribution;
     }
+    vec3 color = SceneLight_finish(surface.directLightContribution, ambient).rgb;
     gl_FragColor = vec4(color, alpha);
     #ifdef USE_FOG
         gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);

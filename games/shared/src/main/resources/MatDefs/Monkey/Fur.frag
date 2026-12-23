@@ -5,11 +5,10 @@
 #define ENABLE_PBRLightingUtils_getTexCoord 1
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
+#import "ShaderLib/SceneShadow.glsllib"
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+#import "ShaderLib/SceneLight.glsllib"
 
-uniform vec4 g_LightData[NB_LIGHTS];
-uniform int g_LightCount;
-uniform bool g_IsFirstLightPass;
 uniform vec3 g_CameraPosition;
 
 uniform float m_Roughness;
@@ -30,6 +29,16 @@ varying float cover;
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif
+
+/** The highlights of a cylinder: a white one from the surface of the hair, a colored one from inside. */
+vec3 getShine(PBRSurface surface, vec3 strand, vec3 albedo, vec4 light0, vec4 light1, vec4 light2) {
+    Light light = PBRLightingUtils_newLight(vec4(light0.rgb, 1.0), light1.xyz, light0.w, light1.w, light2.w, light2.xyz);
+    PBRLightingUtils_computeLightInWorldSpace(surface.position, surface.geometryNormal, surface.viewDir, light);
+    float along = dot(strand, normalize(light.dir + surface.viewDir));
+    float across = sqrt(max(0.0, 1.0 - along * along));
+    float facing = smoothstep(-0.2, 0.5, dot(surface.geometryNormal, light.dir));
+    return light.color.rgb * light.fallOff * facing * (0.10 * pow(across, 60.0) + 0.7 * albedo * pow(across, 14.0));
+}
 
 void main() {
     // A hair is there as long as it is higher than this layer. Its edge gets softer the more of the strand map falls
@@ -59,29 +68,40 @@ void main() {
     surface.normal = normalize(mix(surface.geometryNormal, wStrand, 0.35));
     PBRLightingUtils_calculatePreLightingValues(surface);
 
+    vec3 ambient = SceneLight_add(surface);
     vec3 strand = normalize(wStrand);
-    vec3 shine = vec3(0.0);
+    vec3 sunShine = vec3(0.0);
+    vec3 lampShine = vec3(0.0);
     for (int i = 0; i < NB_LIGHTS; i += 3) {
         if (i >= g_LightCount * 3) {
             break;
         }
-        PBRLightingUtils_computeDirectLightContribution(g_LightData[i], g_LightData[i + 1], g_LightData[i + 2], surface);
-
-        // highlights of a cylinder: a white one from the surface of the hair, a colored one from inside
-        Light light = PBRLightingUtils_newLight(vec4(g_LightData[i].rgb, 1.0), g_LightData[i + 1].xyz, g_LightData[i].w,
-                g_LightData[i + 1].w, g_LightData[i + 2].w, g_LightData[i + 2].xyz);
-        PBRLightingUtils_computeLightInWorldSpace(surface.position, surface.geometryNormal, viewDir, light);
-        float along = dot(strand, normalize(light.dir + viewDir));
-        float across = sqrt(max(0.0, 1.0 - along * along));
-        float facing = smoothstep(-0.2, 0.5, dot(surface.geometryNormal, light.dir));
-        shine += light.color.rgb * light.fallOff * facing * (0.10 * pow(across, 60.0) + 0.7 * albedo * pow(across, 14.0));
+        vec3 shine = getShine(surface, strand, albedo, g_LightData[i], g_LightData[i + 1], g_LightData[i + 2]);
+        if (g_LightData[i].w > 0.5) {
+            lampShine += shine;
+        } else {
+            sunShine += shine;
+        }
     }
+    #ifdef CLUSTERED_LIGHTS
+        if (g_IsFirstLightPass) {
+            ClusterRange lights = ClusteredLights_find((g_ViewMatrix * vec4(wPosition, 1.0)).xyz);
+            for (int i = 0; i < lights.count; i++) {
+                vec4 light0;
+                vec4 light1;
+                vec4 light2;
+                ClusteredLights_read(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+                lampShine += getShine(surface, strand, albedo, light0, light1, light2);
+            }
+        }
+    #endif
     PBRLightingUtils_computeProbesContribution(surface);
 
-    vec3 color = surface.directLightContribution + shine * m_Shine * open * layer;
+    ambient += lampShine * m_Shine * open * layer;
     if (g_IsFirstLightPass) {
-        color += surface.envLightContribution;
+        ambient += surface.envLightContribution;
     }
+    vec3 color = SceneLight_finish(surface.directLightContribution + sunShine * m_Shine * open * layer, ambient).rgb;
     gl_FragColor = vec4(color, alpha);
     #ifdef USE_FOG
         gl_FragColor = MaterialFog_calculateFogColor(gl_FragColor);
