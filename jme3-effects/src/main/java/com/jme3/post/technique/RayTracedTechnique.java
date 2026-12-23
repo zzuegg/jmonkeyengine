@@ -33,8 +33,7 @@ package com.jme3.post.technique;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.TextureKey;
-import com.jme3.math.Matrix4f;
-import com.jme3.math.Vector3f;
+import com.jme3.material.Material;
 import com.jme3.raytracing.RayTracingWorld;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -43,8 +42,11 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKey;
+import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
 import com.jme3.texture.image.ColorSpace;
 import java.util.Map;
@@ -64,41 +66,6 @@ public abstract class RayTracedTechnique extends RenderTechnique {
 
     /** The objects that rays can hit in the current frame. */
     public static final FrameKey<RayTracingWorld> WORLD = FrameKey.of("RayTracingWorld", RayTracingWorld.class);
-
-    /** The camera of this frame and the previous one, for one view port. */
-    static final class CameraHistory {
-        final Matrix4f inverseViewProjection = new Matrix4f();
-        final Matrix4f previousViewProjection = new Matrix4f();
-        final Vector3f location = new Vector3f();
-        final Vector3f forward = new Vector3f();
-        final Vector3f previousLocation = new Vector3f();
-        final Vector3f previousForward = new Vector3f();
-        private final Matrix4f viewProjection = new Matrix4f();
-        private long lastFrame = -2;
-
-        /** Must be called once in every frame. */
-        void update(PassContext context) {
-            Camera camera = context.getCamera();
-            boolean first = lastFrame != context.getFrame() - 1;
-            if (!first) {
-                remember();
-            }
-            viewProjection.set(camera.getViewProjectionMatrix());
-            viewProjection.invert(inverseViewProjection);
-            location.set(camera.getLocation());
-            camera.getDirection(forward);
-            if (first) {
-                remember();
-            }
-            lastFrame = context.getFrame();
-        }
-
-        private void remember() {
-            previousViewProjection.set(viewProjection);
-            previousLocation.set(location);
-            previousForward.set(forward);
-        }
-    }
 
     private final Map<ViewPort, RayTracingWorld> worlds = new WeakHashMap<>();
     private AssetManager assetManager;
@@ -133,7 +100,38 @@ public abstract class RayTracedTechnique extends RenderTechnique {
         return world;
     }
 
-    static Texture loadBlueNoise(AssetManager assetManager) {
+    /**
+     * Creates the material of a pass that traces one or more rays from each pixel.
+     *
+     * @param matDefName the material definition, whose shader imports
+     *     {@code Common.MatDefs.RayTracing.Surface} (not null)
+     */
+    static Material createTraceMaterial(AssetManager assetManager, String matDefName) {
+        Material material = new Material(assetManager, matDefName);
+        material.setTexture("BlueNoise", loadBlueNoise(assetManager));
+        return material;
+    }
+
+    /** Sets what all materials of {@link #createTraceMaterial} need in each frame. */
+    static void updateTraceMaterial(Material material, PassContext context, RayTracingWorld world) {
+        Camera camera = context.getCamera();
+        material.setParam("Scene", VarType.AccelerationStructure, world.getScene());
+        material.setMatrix4("InverseViewProjection", camera.getViewProjectionMatrix().invert());
+        material.setVector3("CameraLocation", camera.getLocation());
+        material.setVector3("CameraForward", camera.getDirection());
+        material.setInt("Frame", (int) (context.getFrame() & 1023));
+    }
+
+    /**
+     * Returns the normals of the G-buffer if there is one with a depth buffer.
+     *
+     * @return the normals, or null if the passes have to wait for the lighting
+     */
+    static FrameTexture findNormals(FrameGraphBuilder builder) {
+        return builder.find(FrameKeys.SCENE_DEPTH) == null ? null : builder.find(FrameKeys.NORMALS);
+    }
+
+    private static Texture loadBlueNoise(AssetManager assetManager) {
         Texture noise = assetManager.loadTexture(new TextureKey("Common/Textures/BlueNoise128.png", false));
         noise.getImage().setColorSpace(ColorSpace.Linear);
         noise.setMinFilter(Texture.MinFilter.NearestNoMipMaps);

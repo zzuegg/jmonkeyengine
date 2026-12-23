@@ -1,8 +1,8 @@
-MaterialDef Ray Traced Shadows Filter {
+MaterialDef Denoise Filter {
 
     MaterialParameters {
         Int BoundDrawBuffer
-        Texture2D Visibility
+        Texture2D Signal
         Texture2D Length
         Texture2D Surface
         Int Step
@@ -10,8 +10,8 @@ MaterialDef Ray Traced Shadows Filter {
     }
 
     Technique {
-        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
-        FragmentShader Slang : Common/MatDefs/RayTracing/ShadowFilter.slang
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Denoise/Filter.frag
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

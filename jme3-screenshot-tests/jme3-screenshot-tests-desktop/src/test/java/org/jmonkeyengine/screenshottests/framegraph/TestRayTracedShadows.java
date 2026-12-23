@@ -54,6 +54,7 @@ import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.renderer.visibility.VisibilityBuffer;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
@@ -64,6 +65,7 @@ import com.jme3.shadow.DirectionalLightShadowRenderer;
 import com.jme3.system.AppSettings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
 import org.junit.jupiter.api.Assumptions;
@@ -71,7 +73,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Checks ray traced shadows by measuring them: where they are, how much noise is left, and
@@ -88,7 +90,12 @@ class TestRayTracedShadows {
     private Geometry ball;
     private Spatial model;
     private boolean supported = true;
-    private boolean deferred;
+    /** How the scene is lit, and what fills the G-buffer. */
+    enum Lighting {
+        FORWARD, DEFERRED, VISIBILITY_BUFFER
+    }
+
+    private Lighting lighting = Lighting.FORWARD;
 
     @BeforeEach
     void requireVulkan() {
@@ -118,8 +125,9 @@ class TestRayTracedShadows {
         shadows = new RayTracedShadows(sun);
         graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
-        if (deferred) {
-            graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+        if (lighting != Lighting.FORWARD) {
+            graph.setTechnique(RenderSlots.GEOMETRY, lighting == Lighting.DEFERRED
+                    ? new GBufferGeometry() : new VisibilityBuffer());
             graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
         }
         app.getViewPort().setPipeline(graph);
@@ -127,9 +135,9 @@ class TestRayTracedShadows {
 
     private Material createMaterial(SimpleApplication app, ColorRGBA color) {
         // Only PBR materials go into the G-buffer.
-        Material material = new Material(app.getAssetManager(), deferred ? "Common/MatDefs/Light/PBRLighting.j3md"
+        Material material = new Material(app.getAssetManager(), lighting != Lighting.FORWARD ? "Common/MatDefs/Light/PBRLighting.j3md"
                 : "Common/MatDefs/Light/Lighting.j3md");
-        if (deferred) {
+        if (lighting != Lighting.FORWARD) {
             material.setColor("BaseColor", color);
             material.setFloat("Metallic", 0f);
             material.setFloat("Roughness", 1f);
@@ -181,10 +189,10 @@ class TestRayTracedShadows {
      * after it had time to settle.
      */
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void movingShadowsMatchSettledOnes(boolean deferred) throws Exception {
-        this.deferred = deferred;
-        String name = deferred ? "rt-shadows-deferred" : "rt-shadows";
+    @EnumSource
+    void movingShadowsMatchSettledOnes(Lighting lighting) throws Exception {
+        this.lighting = lighting;
+        String name = "rt-shadows-" + lighting.name().toLowerCase(Locale.ROOT);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         Vector3f shadow = new Vector3f();
         for (int i = 0; i < 130; i++) {
@@ -230,11 +238,11 @@ class TestRayTracedShadows {
 
     /** A sun, a lamp and a spot light at the same time, with instanced boxes that cast the shadows. */
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void lampsAndInstances(boolean deferred) throws Exception {
-        this.deferred = deferred;
+    @EnumSource
+    void lampsAndInstances(Lighting lighting) throws Exception {
+        this.lighting = lighting;
         // PBR materials get less light with the distance.
-        ColorRGBA color = ColorRGBA.White.mult(deferred ? 30f : 0.5f);
+        ColorRGBA color = ColorRGBA.White.mult(lighting != Lighting.FORWARD ? 30f : 0.5f);
         PointLight lamp = new PointLight(new Vector3f(-4f, 4f, 0f), color, 30f);
         SpotLight spot = new SpotLight(new Vector3f(4f, 5f, 0f), Vector3f.UNIT_Y.negate(), 30f,
                 color, FastMath.PI / 8f, FastMath.PI / 6f);
@@ -256,7 +264,7 @@ class TestRayTracedShadows {
             app.getRootNode().addLight(lamp);
             app.getRootNode().addLight(spot);
             shadows.setLights(lamp, spot);
-            if (deferred) {
+            if (lighting != Lighting.FORWARD) {
                 // Two techniques share the shadow mask.
                 shadows.setLights(lamp);
                 graph.addTechnique(RenderSlots.SHADOWS, new RayTracedShadows(spot));
@@ -280,7 +288,7 @@ class TestRayTracedShadows {
         }, steps);
         assertTrue(supported, "The driver can't trace rays");
         Frame last = frames.get(frames.size() - 1);
-        last.save(deferred ? "rt-shadows-deferred-lamps" : "rt-shadows-lamps", 1f);
+        last.save("rt-shadows-lamps-" + lighting.name().toLowerCase(Locale.ROOT), 1f);
         assertTrue(get(last, lampShadow) < 0.8f * get(last, unshadowed), "No shadow from the lamp");
         assertTrue(get(last, spotShadow) < 0.8f * get(last, behindLamp), "No shadow from the spot light");
     }

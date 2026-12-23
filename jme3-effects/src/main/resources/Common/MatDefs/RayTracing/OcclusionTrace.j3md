@@ -1,0 +1,25 @@
+MaterialDef Ray Traced Ambient Occlusion {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        AccelerationStructure Scene
+        Texture2D Depth
+        Texture2D Normals
+        Texture2D BlueNoise -LINEAR
+        Matrix4 InverseViewProjection
+        Vector3 CameraLocation
+        Vector3 CameraForward
+        Int Frame
+        Float Radius
+    }
+
+    Technique {
+        VertexShader   Slang : Common/ShaderLib/Fullscreen.slang
+        FragmentShader Slang : Common/MatDefs/RayTracing/OcclusionTrace.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_NORMALS : Normals
+        }
+    }
+}
