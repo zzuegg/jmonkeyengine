@@ -47,9 +47,11 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
+import org.opentest4j.TestAbortedException;
 
 /**
  * Renders frames into a floating point buffer and returns the exact values, for tests
@@ -201,6 +203,12 @@ final class HdrRenderer {
         try {
             app.start();
             result.get(100, TimeUnit.SECONDS);
+        } catch (ExecutionException exception) {
+            // So that a test can skip itself from inside the application.
+            if (exception.getCause() instanceof TestAbortedException) {
+                throw (TestAbortedException) exception.getCause();
+            }
+            throw exception;
         } finally {
             // Waiting for the context could block forever if a frame has failed.
             app.stop(false);

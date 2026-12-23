@@ -143,6 +143,11 @@ public final class BigPinch extends Entity {
         return new float[] {FastMath.sin(angle) * ring[0], ring[1], FastMath.cos(angle) * ring[0]};
     }
 
+    /** True while he is out of his shell. */
+    boolean isBare() {
+        return act == Act.POP || act == Act.FLEE || act == Act.BEATEN || act == Act.WAIT && round == ROUNDS;
+    }
+
     private void set(Act next) {
         act = next;
         time = 0;
@@ -241,7 +246,7 @@ public final class BigPinch extends Entity {
         }
         keepShells(session);
         block(session);
-        if (act != Act.POP && act != Act.FLEE && act != Act.BEATEN) {
+        if (!isBare()) {
             shell.set(position);
         }
         moveDome(dt);
@@ -637,7 +642,7 @@ public final class BigPinch extends Entity {
 
     /** Shells that slide against him. */
     private void block(Session session) {
-        if (act == Act.FLEE || act == Act.BEATEN || act == Act.POP || act == Act.HOP) {
+        if (isBare() || act == Act.HOP) {
             return;
         }
         for (Entity e : session.getEntities()) {
@@ -684,7 +689,7 @@ public final class BigPinch extends Entity {
         boolean high = act == Act.STAND || act == Act.CROUCH;
         dome.setEnabled(act != Act.SPIN && act != Act.HOP && act != Act.POP && !(act == Act.CRACK && time < .6f));
         // in the last round it is the empty shell
-        float height = act == Act.FLEE || act == Act.BEATEN ? -RAISED : high ? BELLY : 0;
+        float height = isBare() ? -RAISED : high ? BELLY : 0;
         dome.moveTo(shell.add(0, height, 0), Quaternion.IDENTITY, dt);
     }
 

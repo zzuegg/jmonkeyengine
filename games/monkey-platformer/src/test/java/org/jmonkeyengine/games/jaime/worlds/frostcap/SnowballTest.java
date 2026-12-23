@@ -100,6 +100,53 @@ class SnowballTest {
         assertFalse(rules.getPorcupines().get(0).isFrozen());
     }
 
+    /** Rolls the first imp into a ball that stands at a place. */
+    private Snowball ballWithImp(float x, float y, float z) {
+        Snowball ball = addBall(x, y, z, .8f);
+        ball.rollUp(run.getSession(), rules.getImps().get(0));
+        run.play("wait .1", 5);
+        return ball;
+    }
+
+    private Snowball addBall(float x, float y, float z, float radius) {
+        Snowball ball = rules.addBall(run.getSession(), new Vector3f(x, y, z), radius);
+        run.getSession().add(ball);
+        return ball;
+    }
+
+    @Test
+    void anImpMovesIntoTheBallThatSwallowsItsOwn() {
+        FrostImp imp = rules.getImps().get(0);
+        Snowball small = ballWithImp(0, 1, 10);
+        Snowball big = addBall(0, 1.7f, 12.2f, 1.6f);
+        small.getVelocity().set(0, 0, 4);
+        run.play("wait 1", 5);
+        assertTrue(small.isRemoved());
+        big.getVelocity().set(0, 0, 5);
+        run.play("wait 1", 5);
+        assertEquals(0, imp.getPlace().distance(big.getPosition()), .2f);
+        assertFalse(imp.isFree());
+    }
+
+    @Test
+    void aBeatenImpIsGone() {
+        FrostImp imp = rules.getImps().get(0);
+        ballWithImp(0, 1, 10).burst(run.getSession());         // it was counted, so it does not come back
+        run.play("wait .1", 5);
+        assertTrue(imp.isRemoved());
+        assertFalse(rules.getImps().contains(imp));
+    }
+
+    @Test
+    void anImpIsFreeWhenItsBallFallsOutOfTheWorld() {
+        FrostImp imp = rules.getImps().get(0);
+        Snowball ball = ballWithImp(0, 1, 10);
+        ball.getPosition().y = run.getSession().getLevel().getKillHeight() - 1;
+        run.play("wait .2", 5);
+        assertTrue(ball.isRemoved());
+        assertTrue(imp.isRemoved(), "it still sits in a ball that is gone");
+    }
+
     @Test
     void snowComesBackSoThatHeIsNeverStuck() {
         play(0, .1f, 6, BALL + "grow 1.6 -8 6 8 26; wait 11; wait 11; wait 11; wait 10; go 0 16; scoop");

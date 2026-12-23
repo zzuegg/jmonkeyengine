@@ -36,7 +36,9 @@ import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.event.TextEvent;
+import com.jme3.ui.style.Styles;
 import com.jme3.ui.event.UiEvent;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -49,11 +51,20 @@ public abstract class TextInput extends ValueElement<String> {
     private String hint = "";
     private final Label placeholder = new Label("");
     private Predicate<String> filter = s -> true;
+    private Function<? super String, String> check = s -> null;
+    /** Says what is wrong with the text. */
+    private final Popup problem = new Popup() {
+        @Override
+        boolean isDismissable() {
+            return false;
+        }
+    };
 
     TextInput(String type, String text, boolean multiline) {
         super(type, text);
         editor = new TextEditor(this, multiline);
         placeholder.addClass("placeholder");
+        problem.addClass("problem").set(Styles.POINTER_EVENTS, Styles.PointerEvents.NONE);
         getInteraction().setFocusable(true);
         on(EventType.TEXT, this::type);
         on(EventType.COMPOSE, e -> {
@@ -96,6 +107,11 @@ public abstract class TextInput extends ValueElement<String> {
         editor.updateCaret(0, focused);
         editor.requestPaint();
         onFocusChanged(focused);
+        if (!focused && isWrong()) {
+            // The last good text comes back.
+            showProblem(null);
+            onValueChanged();
+        }
     }
 
     void onFocusChanged(boolean focused) {
@@ -106,7 +122,35 @@ public abstract class TextInput extends ValueElement<String> {
     }
 
     void textEdited(String text) {
-        edit(text);
+        showProblem(check.apply(text));
+        placeholder.setShown(text.isEmpty());
+        if (!isWrong()) {
+            edit(text);
+        }
+    }
+
+    /** Tells whether the text does not pass the check now. */
+    final boolean isWrong() {
+        return hasState("invalid");
+    }
+
+    private void showProblem(String message) {
+        setState("invalid", message != null);
+        if (message == null || message.isEmpty() || getRoot() == null) {
+            problem.close();
+            return;
+        }
+        problem.detachAllChildren();
+        problem.add(new Label(message));
+        if (!problem.isOpen()) {
+            problem.open(this, Popup.Side.BELOW);
+        }
+    }
+
+    @Override
+    protected void onDetached() {
+        problem.close();
+        super.onDetached();
     }
 
     /** Scrolls down by a number of lines, or up if it is negative. */
@@ -125,6 +169,21 @@ public abstract class TextInput extends ValueElement<String> {
      */
     public TextInput setFilter(Predicate<String> filter) {
         this.filter = filter;
+        return this;
+    }
+
+    /**
+     * Tells the user what is wrong with the text while they type. Listeners
+     * don't get such a text, and the last good one comes back when the user
+     * leaves the widget. It has the state "invalid" meanwhile, and the message
+     * is a popup with the class "problem".
+     *
+     * @param check gets the text, and returns a message, or null if the text is
+     *     good
+     * @return this widget
+     */
+    public TextInput setCheck(Function<? super String, String> check) {
+        this.check = check;
         return this;
     }
 
@@ -178,6 +237,7 @@ public abstract class TextInput extends ValueElement<String> {
 
     @Override
     protected void onValueChanged() {
+        showProblem(null);
         editor.setText(isMixed() ? "" : getValue());
         placeholder.setText(isMixed() ? MIXED : hint);
         placeholder.setShown(isMixed() || getValue().isEmpty());

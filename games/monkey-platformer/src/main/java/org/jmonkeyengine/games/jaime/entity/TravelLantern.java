@@ -130,7 +130,7 @@ public final class TravelLantern extends Entity {
         }
         if (!open && distance < 4 && session.isPlaying()) {
             session.offer(session.isOpen(world) ? world.getTitle() + " is still in the dark"
-                    : world.getTitle() + " needs " + world.getLanterns() + " lanterns", null);
+                    : world.getTitle() + " needs " + session.getNeeded(world) + " lanterns", null);
         }
     }
 

@@ -39,8 +39,9 @@ import java.util.Locale;
 
 /**
  * A number that the user changes by dragging to the sides, or by typing after a
- * click. The shift key makes dragging finer and the control key coarser. Style
- * sheets call it "number-field".
+ * click, also something to work out, such as "3 * 0.25". The shift key makes
+ * dragging finer and the control key coarser. Style sheets call it
+ * "number-field".
  */
 public class NumberField extends ValueElement<Double> {
 
@@ -52,6 +53,7 @@ public class NumberField extends ValueElement<Double> {
     private double step = 0.1;
     private int decimals = 3;
     private boolean typing;
+    private boolean wrong;
     private boolean dragging;
     private double dragValue;
 
@@ -66,6 +68,10 @@ public class NumberField extends ValueElement<Double> {
         prefix.setShown(false);
         shown.addClass("number");
         field.setShown(false);
+        field.setCheck(text -> {
+            wrong = Double.isNaN(Arithmetic.evaluate(text));
+            return wrong ? "This is not a number" : null;
+        });
         add(prefix, shown, field);
         getInteraction().setFocusable(true);
         onClick(e -> {
@@ -191,6 +197,7 @@ public class NumberField extends ValueElement<Double> {
             return;
         }
         typing = true;
+        wrong = false;
         field.setValue(isMixed() ? "" : format(getValue()));
         field.setShown(true);
         shown.setShown(false);
@@ -208,13 +215,8 @@ public class NumberField extends ValueElement<Double> {
         field.setShown(false);
         shown.setShown(true);
         // The number has more digits than the text, which must not get lost by looking at it.
-        if (keep && !field.getValue().equals(isMixed() ? "" : format(getValue()))) {
-            try {
-                edit(Double.parseDouble(field.getValue().trim().replace(',', '.')));
-            } catch (NumberFormatException ex) {
-                // What was typed is not a number, so the old one stays.
-                onValueChanged();
-            }
+        if (keep && !wrong && !field.getValue().equals(isMixed() ? "" : format(getValue()))) {
+            edit(Arithmetic.evaluate(field.getValue()));
         }
     }
 

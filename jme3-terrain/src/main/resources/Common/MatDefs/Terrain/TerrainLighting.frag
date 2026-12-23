@@ -587,6 +587,14 @@ varying vec3 lightVec;
 
 
 
+#ifdef SUN_SHADOWS
+    #import "Common/ShaderLib/SunShadows.glsllib"
+    uniform vec4 g_LightPosition;
+    uniform vec4 g_LightColor;
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
 
     //----------------------
@@ -659,6 +667,10 @@ void main(){
     lightDir.xyz = normalize(lightDir.xyz);
 
     vec2 light = computeLighting(normal, vViewDir.xyz, lightDir.xyz,lightDir.w*spotFallOff,finalShininessValue);
+    #ifdef SUN_SHADOWS
+        light *= SunShadows_getLight(g_LightColor.w, g_LightPosition.xyz, sunShadowPosition,
+                sunShadowNormal);
+    #endif
 
     //--------------------------
     // final color calculations

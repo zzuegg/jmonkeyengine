@@ -71,6 +71,29 @@ class EmberCalderaTest {
     }
 
     @Test
+    void aLanternAppearsForAHundredMangoes() {
+        run.play("at 0 1.8 92; go -5 93; wait .2", 10);
+        assertEquals(Set.of(), run.getSession().getLanterns());
+        for (int i = 0; i < 100; i++) {
+            run.getSession().addMango(run.getSession().getPlayer().getPosition());
+        }
+        run.play("at 0 1.8 92; wait 1; go -5 93; wait .2", 10);
+        assertEquals(Set.of("mangoes"), run.getSession().getLanterns());
+    }
+
+    @Test
+    void aLanternAppearsForAllChimes() {
+        run.play("at 0 1.8 92; go 5 93; wait .2", 10);
+        assertEquals(Set.of(), run.getSession().getLanterns());
+        for (int note = 1; note <= CHIMES.size(); note++) {
+            run.play(CHIMES.get(note), 60);
+            assertEquals(note, run.getSession().getQuests().getDone(WindChime.GROUP));
+        }
+        run.play("at 0 1.8 92; wait 1; go 5 93; wait .2", 10);
+        assertEquals(Set.of("chimes"), run.getSession().getLanterns());
+    }
+
+    @Test
     void theWayFromTheSpawnLeadsToTheCone() {
         assertTrue(run.play("""
                 wait .3; go 0 84; go 0 82.8; beat 2.95; jump 0 75; jump 0 70; go 0 62; go 0 60.8; beat 2.95; jump 0 52; hop 0 50;
@@ -83,7 +106,7 @@ class EmberCalderaTest {
     void everythingIsThere() {
         Map<String, Long> kinds = run.getSession().getLevel().getMarkers().stream()
                 .collect(Collectors.groupingBy(Level.Marker::kind, Collectors.counting()));
-        assertEquals(LANTERNS.size(), kinds.get("lantern"));
+        assertEquals(LANTERNS.size() + 2, kinds.get("lantern"));
         assertEquals(CHIMES.size(), kinds.get("chime"));
         assertTrue(run.getSession().getLevel().getMarkers().stream().filter(m -> m.kind().equals("lantern"))
                 .noneMatch(m -> m.text("name", "").isEmpty()), "a lantern without a name");
