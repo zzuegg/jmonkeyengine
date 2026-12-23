@@ -24,6 +24,7 @@ import org.jmonkeyengine.games.jaime.player.PlayerView;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Vine;
+import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 
 /**
  * One visit to a level: Jaime, everything that lives there, and what was collected. The simulation runs in
@@ -44,6 +45,7 @@ public final class Session implements PlayerListener {
 
     private final AssetManager assets;
     private final Level level;
+    private final WorldRules rules;
     private final Node scene;
     private final Effects effects;
     private final Sounds sounds;
@@ -70,9 +72,10 @@ public final class Session implements PlayerListener {
     private float pause;
     private boolean cameraReset = true;
 
-    public Session(AssetManager assets, Level level, Sounds sounds, Messages messages) {
+    public Session(AssetManager assets, Level level, WorldRules rules, Sounds sounds, Messages messages) {
         this.assets = assets;
         this.level = level;
+        this.rules = rules;
         this.sounds = sounds;
         this.messages = messages;
         scene = level.getScene();
@@ -97,12 +100,18 @@ public final class Session implements PlayerListener {
                 case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
                 case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
                 default -> {
+                    Entity special = rules.create(this, m);
+                    if (special != null) {
+                        add(special);
+                    }
                 }
             }
         }
+        rules.start(this);
     }
 
-    private void add(Entity e) {
+    /** Adds something to the level from the next step on. */
+    public void add(Entity e) {
         arriving.add(e);
         scene.attachChild(e.getNode());
     }
@@ -123,6 +132,7 @@ public final class Session implements PlayerListener {
         for (Entity e : entities) {
             e.show(this, alpha, tpf);
         }
+        rules.show(this, alpha, tpf);
         effects.update(tpf);
     }
 
@@ -135,6 +145,7 @@ public final class Session implements PlayerListener {
         previous.set(player.getPosition());
         previousFacing = player.getFacing();
         level.step(STEP);
+        rules.step(this, STEP);
         player.step(input, cameraYaw, STEP);
         for (Entity e : entities) {
             if (!e.isRemoved()) {
@@ -333,6 +344,11 @@ public final class Session implements PlayerListener {
 
     public Set<String> getLanterns() {
         return lanterns;
+    }
+
+    /** True while he can touch things: not asleep and not holding up a lantern. */
+    public boolean isPlaying() {
+        return player.getHealth() > 0 && player.getMove() != Move.CELEBRATE;
     }
 
     public boolean isCelebrating() {

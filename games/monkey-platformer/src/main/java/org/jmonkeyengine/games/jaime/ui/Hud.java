@@ -23,9 +23,10 @@ public final class Hud implements Session.Messages {
     private final Label lanterns;
     private final Label title;
     private final Label subtitle;
-    private final int width;
-    private final int height;
-    private final float unit;
+    /** The screen is always 720 high here, and scaled to the window. */
+    private final float height = 720;
+    private final float unit = height / 100;
+    private float width = 1280;
     private float messageTime = 99;
     private float messageLength;
     private int shownMangoes = -1;
@@ -69,10 +70,7 @@ public final class Hud implements Session.Messages {
         }
     }
 
-    public Hud(AssetManager assets, int width, int height) {
-        this.width = width;
-        this.height = height;
-        unit = height / 100f;
+    public Hud(AssetManager assets) {
         BitmapFont font = assets.loadFont("Interface/Fonts/Default.fnt");
         for (int i = 0; i < HEALTH_FRAMES; i++) {
             health[i] = picture(assets, "Interface/health" + (i + 1) + ".png", 13);
@@ -86,6 +84,14 @@ public final class Hud implements Session.Messages {
         subtitle = label(font, 4);
         title.alpha(0);
         subtitle.alpha(0);
+    }
+
+    /** Fits it to the window. Can be called for every picture. */
+    public void resize(int windowWidth, int windowHeight) {
+        width = height * windowWidth / windowHeight;
+        node.setLocalScale(windowHeight / height, windowHeight / height, 1);
+        title.node.setLocalTranslation((width - title.width()) / 2, height * .27f, 0);
+        subtitle.node.setLocalTranslation((width - subtitle.width()) / 2, height * .18f, 0);
     }
 
     private Picture picture(AssetManager assets, String file, float size) {
@@ -116,8 +122,6 @@ public final class Hud implements Session.Messages {
     public void message(String big, String small, float seconds) {
         title.text(big);
         subtitle.text(small);
-        title.node.setLocalTranslation((width - title.width()) / 2, height * .27f, 0);
-        subtitle.node.setLocalTranslation((width - subtitle.width()) / 2, height * .18f, 0);
         messageTime = 0;
         messageLength = seconds;
     }
