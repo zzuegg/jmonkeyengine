@@ -34,16 +34,21 @@ package com.jme3.terrain.streaming;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.system.JmeSystem;
 import com.jme3.system.NullRenderer;
 import com.jme3.terrain.collision.BaseAWTTest;
 import com.jme3.terrain.vegetation.TerrainLayerMask;
 import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.texture.image.ImageRaster;
 import com.jme3.util.BufferUtils;
@@ -106,16 +111,64 @@ public class TerrainWeightSourceTest extends BaseAWTTest {
     }
 
     private void prepare(StreamingTerrain terrain) {
+        prepare(terrain, new NullRenderer());
+    }
+
+    private void prepare(StreamingTerrain terrain, Renderer renderer) {
         terrain.setMaterial(new Material(getAssetManager(), "Common/MatDefs/Terrain/PBRTerrain.j3md"));
         terrain.setCamera(new Camera(640, 480));
         terrain.setExecutor(Runnable::run);
-        RenderManager renderManager = new RenderManager(new NullRenderer());
+        RenderManager renderManager = new RenderManager(renderer);
         for (int i = 0; i < 1000 && !terrain.isFullyLoaded(); i++) {
             terrain.updateLogicalState(0.1f);
             terrain.updateGeometricState();
             terrain.runControlRender(renderManager, null);
         }
         Assertions.assertTrue(terrain.isFullyLoaded());
+    }
+
+    /**
+     * The alpha maps can be larger than the heights, so they must respect the limit too.
+     */
+    @Test
+    public void testSmallTextureLimit() {
+        NullRenderer renderer = new NullRenderer();
+        renderer.getLimits().put(Limits.TextureSize, 512);
+        StreamingTerrain terrain = new StreamingTerrain("terrain", createHeights(), 8);
+        // 67 texels per tile, so 7 tiles next to each other
+        terrain.setWeightSource(new ImageWeightSource(
+                createHeights(), createMap(4 * WORLD_SIZE, 0.2f)));
+        prepare(terrain, renderer);
+        int width = 0;
+        for (MatParamOverride override : terrain.getChild("Terrain patches").getLocalMatParamOverrides()) {
+            if (override.getName().equals("AlphaMap")) {
+                width = ((Texture) override.getValue()).getImage().getWidth();
+            }
+        }
+        Assertions.assertTrue(width > 67 && width <= 512, "width " + width);
+    }
+
+    /**
+     * A map that the source doesn't have must not be read at the places of tiles.
+     */
+    @Test
+    public void testMaterialWithMoreMaps() {
+        StreamingTerrain terrain = createTerrain(
+                new ImageWeightSource(createHeights(), createMap(WORLD_SIZE, 0.2f)));
+        terrain.getMaterial().setTexture("AlphaMap_2", new Texture2D(createMap(8, 1f)));
+        terrain.updateLogicalState(0.1f);
+        int found = 0;
+        for (MatParamOverride override : terrain.getChild("Terrain patches").getLocalMatParamOverrides()) {
+            if (override.getName().equals("AlphaMap_1")) {
+                Assertions.assertFalse(override.isEnabled());
+                found++;
+            } else if (override.getName().equals("AlphaMap_2")) {
+                Assertions.assertTrue(override.isEnabled());
+                Assertions.assertEquals(1, ((Texture) override.getValue()).getImage().getWidth());
+                found++;
+            }
+        }
+        Assertions.assertEquals(2, found);
     }
 
     /**

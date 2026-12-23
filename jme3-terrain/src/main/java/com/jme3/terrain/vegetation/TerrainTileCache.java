@@ -42,25 +42,23 @@ import java.util.concurrent.FutureTask;
  */
 final class TerrainTileCache<T> {
 
-    private static final int MAX_TILES = 64;
-
     interface Loader<T> {
         T load(int tileX, int tileZ) throws IOException;
     }
 
     private final Loader<T> loader;
-    private final Map<Long, FutureTask<T>> tiles
-            = new LinkedHashMap<Long, FutureTask<T>>(MAX_TILES, 0.75f, true) {
-        private static final long serialVersionUID = 1L;
+    private final Map<Long, FutureTask<T>> tiles;
 
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, FutureTask<T>> eldest) {
-            return size() > MAX_TILES;
-        }
-    };
-
-    TerrainTileCache(Loader<T> loader) {
+    TerrainTileCache(int maxTiles, Loader<T> loader) {
         this.loader = loader;
+        this.tiles = new LinkedHashMap<Long, FutureTask<T>>(64, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, FutureTask<T>> eldest) {
+                return size() > maxTiles;
+            }
+        };
     }
 
     static long getKey(int tileX, int tileZ) {

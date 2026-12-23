@@ -173,6 +173,7 @@ public class StreamingTerrain extends Node implements Terrain {
 
     /** The overrides that depend on the number of tiles. */
     private List<MatParamOverride> atlasOverrides;
+    private List<MatParamOverride> unusedMapOverrides;
 
     // temporary storage
     private TileKey tempKey = new TileKey();
@@ -235,6 +236,7 @@ public class StreamingTerrain extends Node implements Terrain {
         textureParam = new Vector4f();
         originParam = new Vector4f();
         atlasOverrides = new ArrayList<>();
+        unusedMapOverrides = new ArrayList<>();
         patchMesh = createPatchMesh(patchSize);
 
         patchNode = new Node("Terrain patches");
@@ -318,6 +320,7 @@ public class StreamingTerrain extends Node implements Terrain {
             patchNode.removeMatParamOverride(override);
         }
         atlasOverrides.clear();
+        unusedMapOverrides.clear();
         atlasOverrides.add(new MatParamOverride(VarType.Texture2D, "TerrainHeights", atlas));
         weightAtlases = null;
         if (weightSource != null) {
@@ -341,6 +344,15 @@ public class StreamingTerrain extends Node implements Terrain {
             weightAtlases[map] = texture;
             atlasOverrides.add(new MatParamOverride(VarType.Texture2D,
                     map == 0 ? "AlphaMap" : "AlphaMap_" + map, texture));
+        }
+        // The material may have been made for more maps, which don't fit to the tiles.
+        Texture2D none = new Texture2D(new Image(Image.Format.RGBA8, 1, 1,
+                BufferUtils.createByteBuffer(4), ColorSpace.Linear));
+        for (int map = weightAtlases.length; map < 3; map++) {
+            MatParamOverride override
+                    = new MatParamOverride(VarType.Texture2D, "AlphaMap_" + map, none);
+            unusedMapOverrides.add(override);
+            atlasOverrides.add(override);
         }
         // Terrain.j3md has another name for it.
         atlasOverrides.add(new MatParamOverride(VarType.Texture2D, "Alpha", weightAtlases[0]));
@@ -633,6 +645,11 @@ public class StreamingTerrain extends Node implements Terrain {
                 source.getWorldSize() > 0 ? 0f : streamer.getRadius(source.getNumLevels() - 1));
         originParam.set((float) originX, 0f, (float) originZ, 0f);
 
+        for (MatParamOverride override : unusedMapOverrides) {
+            // Without a map, the shader doesn't even read these layers.
+            override.setEnabled(terrainMaterial.getParam(override.getName()) != null);
+        }
+
         // The V axis is flipped, as for TerrainQuad.
         double repeat = getTextureRepeat();
         double offsetU = originX / repeat;
@@ -813,8 +830,10 @@ public class StreamingTerrain extends Node implements Terrain {
         Integer limit = renderer.getLimits().get(Limits.TextureSize);
         if (limit != null && limit > 0) {
             maxAtlasSize = limit;
-            if (Math.max(atlas.getImage().getWidth(), atlas.getImage().getHeight()) > limit
-                    && atlasColumns > 1) {
+            // The alpha maps can be larger than the heights.
+            Image largest = weightAtlases != null && getWeightStride() > source.getTileSize() + 3
+                    ? weightAtlases[0].getImage() : atlas.getImage();
+            if (Math.max(largest.getWidth(), largest.getHeight()) > limit && atlasColumns > 1) {
                 // Nothing has been drawn yet, so start again with fewer tiles.
                 streamer = null;
                 return;

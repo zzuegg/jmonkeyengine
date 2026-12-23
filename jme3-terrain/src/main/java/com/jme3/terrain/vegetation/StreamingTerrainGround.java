@@ -54,7 +54,7 @@ final class StreamingTerrainGround implements VegetationGround {
         this.scale = terrain.getWorldScale().clone();
         this.tileSize = terrain.getTileSource().getTileSize();
         this.halfSize = terrain.getTileSource().getWorldSize() / 2;
-        this.cache = new TerrainTileCache<>((x, z) -> terrain.loadHeights(0, x, z));
+        this.cache = new TerrainTileCache<>(64, (x, z) -> terrain.loadHeights(0, x, z));
     }
 
     @Override
