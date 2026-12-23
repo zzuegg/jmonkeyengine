@@ -50,6 +50,7 @@ import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.IlluminationGrid;
 import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.PassExecutor;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SubsurfaceProfiles;
@@ -217,9 +218,13 @@ public class DeferredLighting extends RenderTechnique {
         LampShadowMaps ownShadows = lampVisibility == null ? lampShadows : null;
         pass.lights(context -> prepareLights(context, objects, shadowLights, ownShadows));
 
+        PassExecutor draw = context -> forwardLights.render(context, lampShadows,
+                c -> c.renderQueue(Bucket.Opaque, objects.negate()));
         FramePass forward = builder.addPass("Forward objects").modify(color).modify(depth)
-                .execute(context -> forwardLights.render(context, lampShadows,
-                        c -> c.renderQueue(Bucket.Opaque, objects.negate())));
+                .execute(illumination == null ? draw : context -> illumination.render(context, draw));
+        if (illumination != null) {
+            illumination.read(forward);
+        }
         builder.publish(FrameKeys.CLUSTERED_LIGHTS, forwardLights);
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
