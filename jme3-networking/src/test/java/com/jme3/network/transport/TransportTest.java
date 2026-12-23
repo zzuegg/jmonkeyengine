@@ -413,6 +413,17 @@ public class TransportTest {
     }
 
     @Test
+    public void testServerRestartsWhileConnecting() {
+        start(NetworkConditions.PERFECT.withLatency(10), 1);
+        // The first server only gets to send its cookie
+        network.observer = (data, from, to) -> data[0] != Handshake.PACKET_ACCEPT;
+        network.run(100);
+        server = new TestServer(network, serverSettings);
+        network.observer = (data, from, to) -> true;
+        assertTrue(network.runUntil(() -> client.connection != null, 9000));
+    }
+
+    @Test
     public void testNoServer() {
         start(NetworkConditions.BROADBAND, 1);
         network.remove(server.address);

@@ -34,6 +34,7 @@ package com.jme3.network.transport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -43,6 +44,9 @@ import java.security.Signature;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * The long-lived key pair of a server. A client that knows the public key can
@@ -53,6 +57,8 @@ import java.util.Arrays;
  * with the game.
  */
 public final class ServerIdentity {
+
+    private static final Logger logger = Logger.getLogger(ServerIdentity.class.getName());
 
     private final PrivateKey privateKey;
     private final byte[] publicKey;
@@ -110,13 +116,16 @@ public final class ServerIdentity {
         byte[] secret = privateKey.getEncoded();
         byte[] data = Arrays.copyOf(publicKey, publicKey.length + secret.length);
         System.arraycopy(secret, 0, data, publicKey.length, secret.length);
-        Files.deleteIfExists(file);
+        Set<PosixFilePermission> onlyOwner = PosixFilePermissions.fromString("rw-------");
         try {
             // Nobody else may open it, not even before the key is written
-            Files.createFile(file, PosixFilePermissions.asFileAttribute(
-                    PosixFilePermissions.fromString("rw-------")));
+            if (Files.exists(file)) {
+                Files.setPosixFilePermissions(file, onlyOwner);
+            } else {
+                Files.createFile(file, PosixFilePermissions.asFileAttribute(onlyOwner));
+            }
         } catch (UnsupportedOperationException e) {
-            Files.createFile(file);
+            logger.log(Level.FINE, "This file system can''t restrict the access to {0}", file);
         }
         Files.write(file, data);
     }

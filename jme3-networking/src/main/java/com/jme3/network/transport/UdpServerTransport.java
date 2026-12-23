@@ -151,7 +151,8 @@ final class UdpServerTransport implements ServerCore.Listener {
             try {
                 // It may have waited for long
                 refusal = !connection.isOpen() ? null : check.verify(client, credentials);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // The server needs an answer in any case
                 logger.log(Level.WARNING, "Could not verify a client", e);
                 refusal = "The server could not check the credentials";
             }

@@ -76,6 +76,8 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
     private long started = -1;
     private long helloSent;
     private int helloCount;
+    private int nextRetry;
+    private int retryCount;
     private long nextHello;
     private long interval = FIRST_INTERVAL;
     private TransportConnection connection;
@@ -103,9 +105,12 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
         } else if (!ended && Handshake.belongsTo(data, size, random)) {
             switch (data[0]) {
                 case Handshake.PACKET_RETRY:
-                    // Later answers belong to repeated packets
-                    if (cookie == null && size == 1 + Handshake.RANDOM_SIZE + Handshake.COOKIE_SIZE) {
+                    if (size == 1 + Handshake.RANDOM_SIZE + Handshake.COOKIE_SIZE && helloCount >= nextRetry) {
                         cookie = Arrays.copyOfRange(data, 1 + Handshake.RANDOM_SIZE, size);
+                        // The next answers belong to repeated packets. If they don't stop, the
+                        // server has forgotten about this cookie.
+                        nextRetry = 4;
+                        retryCount++;
                         interval = FIRST_INTERVAL;
                         nextHello = now;
                         helloCount = 0;
@@ -160,7 +165,7 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
 
         // After several attempts, nobody knows which one was answered
         connection = new TransportConnection(id, keys.clientToServer(), keys.serverToClient(), server, settings,
-                this, now, helloCount == 1 ? now - helloSent : 0);
+                this, now, helloCount == 1 && retryCount == 1 ? now - helloSent : 0);
         byte[] credentials = settings.getCredentials();
         connection.send(TransportConnection.CONTROL_CHANNEL, DeliveryMode.RELIABLE_ORDERED, credentials, 0,
                 credentials.length, now);
