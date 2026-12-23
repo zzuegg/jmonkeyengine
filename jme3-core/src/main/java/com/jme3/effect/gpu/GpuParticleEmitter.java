@@ -1086,8 +1086,10 @@ public class GpuParticleEmitter extends Geometry {
     /**
      * Lights particles with the lights of the scene: ambient light, light
      * probes, and the strongest directional, point and spot lights. Particles
-     * do not receive shadows from the scene. See {@link #setSelfShadow(float)}
-     * for the shadow of particles on each other.
+     * receive the shadows of the sun if a frame graph has both
+     * {@link com.jme3.renderer.framegraph.technique.CascadedSunShadows} and
+     * {@link GpuParticlesTechnique}, and otherwise none from the scene. See
+     * {@link #setSelfShadow(float)} for the shadow of particles on each other.
      *
      * @param lit true to use lights, false for particles that glow
      */

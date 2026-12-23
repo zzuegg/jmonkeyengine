@@ -38,6 +38,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
 import com.jme3.material.Material;
+import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.SceneProcessor;
 import com.jme3.profile.AppProfiler;
 import com.jme3.profile.SpStep;
@@ -653,7 +654,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
             p.postFrame(vp.getOutputFrameBuffer());
         }
         step(prof, VpStep.ProcEndRender, vp);
-        if (!processors.isEmpty()) {
+        if (isTranslucentLast(vp)) {
             rm.renderTranslucentQueue(vp);
         }
 
@@ -661,6 +662,25 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         // Must not affect a later Renderer.copyFrameBuffer().
         renderer.clearClipRect();
         step(prof, VpStep.EndRender, vp);
+    }
+
+    /**
+     * Tells whether the translucent bucket is rendered after the scene processors, because its
+     * objects should not go through filters. That applies only to a {@link FilterPostProcessor}.
+     * Other scene processors don't change where the bucket is rendered, such as one that takes a
+     * screenshot. A technique in {@link RenderSlots#TRANSPARENCY} renders it then, before tone
+     * mapping.
+     *
+     * @param viewPort the view port (not null)
+     * @return true if techniques must leave out the translucent bucket
+     */
+    public static boolean isTranslucentLast(ViewPort viewPort) {
+        for (SceneProcessor processor : viewPort.getProcessors()) {
+            if (processor instanceof FilterPostProcessor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
