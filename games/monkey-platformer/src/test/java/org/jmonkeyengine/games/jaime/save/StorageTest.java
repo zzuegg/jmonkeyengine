@@ -67,14 +67,19 @@ class StorageTest {
     @Test
     void optionsAreRepaired() throws IOException {
         Storage storage = new Storage(folder);
-        Files.writeString(folder.resolve("options.json"), "{\"cameraSpeed\": 900, \"quality\": \"ULTRA\", \"musicVolume\": -1}");
+        Files.writeString(folder.resolve("options.json"), "{\"cameraSpeed\": 900, \"quality\": \"ULTRA\", \"musicVolume\": -1, \"textScale\": 9}");
         Options options = storage.loadOptions();
         assertEquals(3, options.cameraSpeed);
         assertEquals(0, options.musicVolume);
         assertEquals(Quality.HIGH, options.quality);
         assertTrue(options.verticalSync);
+        assertEquals(Options.LARGEST_TEXT, options.textScale);
         options.gentle = true;
+        options.highContrast = true;
+        options.textScale = 1.12f;
         storage.save(options);
+        assertTrue(storage.loadOptions().highContrast);
+        assertEquals(1.12f, storage.loadOptions().textScale, 0, "the menu would not know it again");
         assertTrue(storage.loadOptions().gentle);
     }
 

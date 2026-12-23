@@ -81,6 +81,7 @@ public final class GameFlow extends BaseAppState {
         worlds = World.available(app.getAssetManager());
         GameUi ui = getState(GameUi.class, true);
         controls.setGamepad(input != null && input.getJoysticks() != null && input.getJoysticks().length > 0);
+        ui.setOptions(options);
         menus = new Menus(ui, this, controls);
         cover.add(coverTitle.addClass("big"), coverMotto.addClass("small"));
         ui.getScreen().add(cover);
@@ -246,6 +247,7 @@ public final class GameFlow extends BaseAppState {
 
     /** Lets the player hear and see a change at once. */
     public void applyOptions() {
+        getState(GameUi.class, true).setOptions(options);
         if (state != null) {
             state.setOptions(options);
         }
