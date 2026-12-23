@@ -59,6 +59,7 @@ public final class DunesRules extends WorldRules {
     private static final float BLACK = .97f;
     private static final String DAY_MUSIC = "Sounds/DunesDay.ogg";
     private static final String DUSK_MUSIC = "Sounds/DunesDusk.ogg";
+    private static final float SEA_SEEN_FROM = 70;             // from farther away, cliffs hide the moving dunes
     private static final float LEAST_TUNE = 4;                 // seconds before the music may change again
     private static final ColorRGBA NOON = new ColorRGBA(4.9f, 4.3f, 3.4f, 1);
     private static final ColorRGBA AFTERNOON = new ColorRGBA(4.8f, 3.5f, 2.1f, 1);
@@ -91,6 +92,7 @@ public final class DunesRules extends WorldRules {
     private boolean duskMusic;
     private float tuneTime;
     private Regatta regatta;
+    private final FarThings farThings = new FarThings();
     private Vector3f racedTo;                                  // the gate that a script is on its way to
     private final Vector3f safe = new Vector3f();
     private float safeYaw;
@@ -442,7 +444,9 @@ public final class DunesRules extends WorldRules {
             light.setPosition(at);
             lampModels.get(id).setLocalTranslation(at);
         });
-        if (sea != null) {
+        Vector3f eye = session.getCamera().getLocation();
+        farThings.update(session);
+        if (sea != null && sea.depth(eye.x, eye.z) > -SEA_SEEN_FROM) {
             sea.show((1 - alpha) * Session.STEP);
         }
     }
@@ -519,6 +523,11 @@ public final class DunesRules extends WorldRules {
 
     List<MirrorScarab> getScarabs() {
         return scarabs;
+    }
+
+    /** How many eyes of a group are content now. */
+    int countContent(String group) {
+        return (int) eyes.getOrDefault(group, List.of()).stream().filter(ShadeEye::isContent).count();
     }
 
     boolean isOpen(String group) {

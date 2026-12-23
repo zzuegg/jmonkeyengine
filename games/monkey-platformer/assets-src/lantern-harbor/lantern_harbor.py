@@ -289,6 +289,7 @@ def east(t):
     t.deck("berth", BERTH, [((30, -40), (30, -27)), ((30, -27), (34.6, -27)), ((37.4, -27), (44, -27)), ((44, -30), (44, -27))], [(33, -40, 0)])
     t.stand("berth", 38.0, -29.0, 14, 0.0)
     t.marker("lantern", "lantern moth", (32.4, -36.6, 0.95), id="moth", name="Moth's Supper")
+    t.marker("travel", "travel Moonlit Bowl", (41.0, -31.2, 0), 0.0, world="MoonStage")
     t.prop("Harbor/Crane", (31.6, -30.0, 0), -2.2)
     t.prop("Harbor/Ship", (46.3, -35.0, SEA + 1.75), 0.0, kind="ship", moves=True, world="BigPinch")
     for x, y, k in ((42.6, -28.2, "Barrel"), (41.7, -28.0, "Barrel"), (31.2, -34.0, "Crate")):

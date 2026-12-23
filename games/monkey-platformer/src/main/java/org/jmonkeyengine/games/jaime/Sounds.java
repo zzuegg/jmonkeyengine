@@ -23,7 +23,8 @@ public final class Sounds {
         POUND_HIT("poundhit", 1), HURT("hurt", .7f), SLEEP("sleep", .7f), BONK("bonk", .8f), CRAB("crab", .7f), SPLASH("splash", .8f),
         SKID("skid", .4f), VINE("vine", .6f), MENU("menu", .5f), CHIME("chime", .6f),
         GEYSER("geyser", .7f), SIZZLE("sizzle", .7f), WIND("wind", .6f),
-        GONG("gong", 1), RUSH("rush", .9f), SPIT("spit", .7f), JELLY("jelly", .7f);
+        GONG("gong", 1), RUSH("rush", .9f), SPIT("spit", .7f), JELLY("jelly", .7f),
+        HOOT("hoot", .8f), HOWL("howl", 1), CHEER("cheer", .7f);
 
         final String file;
         final float volume;
@@ -45,6 +46,7 @@ public final class Sounds {
     private float volume = 1;
     private float musicVolume = .5f;
     private float musicFade = 1;
+    private float voice = 1;
 
     public Sounds(AssetManager assets, boolean silent) {
         this.assets = assets;
@@ -75,8 +77,13 @@ public final class Sounds {
         n.setLocalTranslation(at);
         n.updateGeometricState();
         n.setVolume(id.volume * strength * volume);
-        n.setPitch(FastMath.clamp(1 + (FastMath.nextRandomFloat() * 2 - 1) * vary, .5f, 2));
+        n.setPitch(FastMath.clamp(voice * (1 + (FastMath.nextRandomFloat() * 2 - 1) * vary), .5f, 2));
         n.playInstance();
+    }
+
+    /** Makes all effects without a pitch of their own higher or lower, for example while Jaime is tiny. 1 is usual. */
+    public void setVoice(float voice) {
+        this.voice = voice;
     }
 
     public void pitch(Id id, Vector3f at, float pitch) {

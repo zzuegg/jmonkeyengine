@@ -1,0 +1,29 @@
+MaterialDef Mist {
+
+    // Height fog and haze, computed in one step without marching. See MistFilter.
+    MaterialParameters {
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        Texture2D Noise -LINEAR
+        Matrix4 ViewProjectionMatrixInverse
+        Vector3 Eye
+        Vector3 Sun
+        Float Moment : 0.0
+        Float Closeness : 0.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Canopy/Mist.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+        }
+    }
+}

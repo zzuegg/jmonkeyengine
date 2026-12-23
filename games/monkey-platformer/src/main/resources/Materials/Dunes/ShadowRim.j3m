@@ -1,0 +1,11 @@
+Material Shadow Rim : MatDefs/Dunes/SolidShadow.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+    }
+    AdditionalRenderState {
+        Blend Additive
+        BlendEquation Max
+        DepthWrite Off
+        PolyOffset -1.0 -1.0
+    }
+}

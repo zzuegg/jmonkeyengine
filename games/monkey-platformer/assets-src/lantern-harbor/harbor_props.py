@@ -519,10 +519,13 @@ def lamp_string(a, b, rng, sag=0.7):
     """Paper lamps on a rope between two points. Returns the rope with caps, and the paper."""
     line = sagging(a, b, sag, 15)
     ropes, paper, dark = [rope(line, 0.018, 5)], [], []
+    a = np.linspace(0, np.pi, 13)
+    # pressed flat at both ends
+    ball = [(0.0, -0.50)] + [(0.05 + 0.155 * np.sin(k), -0.30 - 0.20 * np.cos(k)) for k in a] + [(0.0, -0.10)]
     for k in range(2, 14, 3):
         p = line[k]
         s = rng.uniform(0.85, 1.15)
-        paper.append(lathe([(0.0, -0.50), (0.09, -0.50), (0.17, -0.42), (0.205, -0.30), (0.17, -0.18), (0.09, -0.10), (0.0, -0.10)], 20).moved(p, None, s))
+        paper.append(lathe(ball, 24).moved(p, None, s))
         dark.append(lathe([(0.0, -0.11), (0.095, -0.11), (0.06, -0.05), (0.0, -0.02)], 10).moved(p, None, s))
     return finish([(ROPE, ropes), (DARK, dark)], rays=6), [(WINDOW, join(paper))]
 

@@ -19,6 +19,10 @@ BSD-3-Clause.
 | `Levels/LanternHarbor/*`, `Models/Harbor/*` | `lantern-harbor/lantern_harbor.py` and `lantern-harbor/harbor_props.py` |
 | `Materials/Harbor/*` | written by hand |
 | `Sounds/LanternHarbor.ogg` | `lantern-harbor/harbor_music.py` |
+| `Levels/CanopyCity/*`, `Models/Canopy/*`, `Textures/Canopy/*` | `canopy-city/canopy_city.py`, `canopy_models.py` and `canopy_textures.py` |
+| `Levels/CanopyTest/*` | `canopy-city/grey_test.py` |
+| `Materials/Canopy/*`, `MatDefs/Canopy/*` | written by hand |
+| `Sounds/CanopyBig.ogg`, `Sounds/CanopySmall.ogg` | `canopy-city/music.py` |
 | `Levels/SunkenTemple/*`, `Models/Temple/*`, `Textures/Temple/*` | `sunken-temple/sunken_temple.py`, `temple_models.py` and `temple_textures.py` |
 | `Materials/Temple/*`, `MatDefs/Temple/*` | written by hand |
 | `Sounds/SunkenTemple.ogg`, `Sounds/{gong,rush,spit,jelly,river}.ogg` | `sunken-temple/music.py` |
@@ -33,6 +37,7 @@ python mango_cove.py ../../src/main/resources`. The plants, rocks and ground tex
 
 The carnival is rebuilt the same way: `cd assets-src/clockwork-carnival && python carnival.py ../../src/main/resources`.
 So is the harbor: `cd assets-src/lantern-harbor && python lantern_harbor.py ../../src/main/resources`.
+So is Canopy City: `cd assets-src/canopy-city && python canopy_city.py ../../src/main/resources`.
 
 The temple, from this directory: `python assets-src/sunken-temple/sunken_temple.py src/main/resources` (5 seconds). Its models,
 textures and music have scripts of their own next to it, which take the same argument; `music.py` takes none.
