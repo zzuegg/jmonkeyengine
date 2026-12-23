@@ -715,6 +715,33 @@ public class VulkanRendererTest {
         }
     }
 
+    @Test
+    public void changedTexturesOfTablesDontAffectEarlierDraws() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "#extension GL_EXT_nonuniform_qualifier : require\nuniform sampler2D m_Textures[];\n"
+                + "uniform int m_Number;\nout vec4 color;\n"
+                + "void main() { color = texelFetch(m_Textures[m_Number], ivec2(1), 0); }");
+        Image image = new Image(Format.RGBA8, 4, 4, BufferUtils.createByteBuffer(64), ColorSpace.Linear);
+        TextureTable table = new TextureTable();
+        table.add(new Texture2D(image));
+        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            fill(image, 10 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            fill(image, 20 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+        table.dispose();
+    }
+
     private static void fill(Image image, int red) {
         ByteBuffer data = image.getData(0);
         for (int i = 0; i < data.capacity(); i += 4) {

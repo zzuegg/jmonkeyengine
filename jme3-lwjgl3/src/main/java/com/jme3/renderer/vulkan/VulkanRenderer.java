@@ -2964,6 +2964,7 @@ public final class VulkanRenderer implements Renderer {
             if (texture != null) {
                 VulkanImage image = updateImage(texture.getImage(), texture.getType(), 0);
                 VulkanImage.Use use = sampledUse(image, t);
+                image.usedIn = commands.recordingId();
                 if (image.getUse() != use) {
                     addUse(image, use);
                 }
