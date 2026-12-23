@@ -640,7 +640,7 @@ void main(){
       vec3 tbnBinormal = normalize(cross(tbnNormal, tbnTangent)) * sign(dot(vBinormal.xyz, cross(tbnNormal, tbnTangent)));
       mat3 tbnMat = mat3(tbnTangent, tbnBinormal, tbnNormal);
     #else
-      vec3 normal = vNormal;
+      vec3 normal = normalize(vNormal);
     #endif
 
 
