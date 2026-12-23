@@ -167,8 +167,14 @@ public final class FlexLayout implements UiLayout {
         item.element = e;
         item.marginMain = row ? e.getHorizontalMargin(width) : e.getVerticalMargin(width);
         item.marginCross = row ? e.getVerticalMargin(width) : e.getHorizontalMargin(width);
+        boolean reverse = container.getStyle().get(Styles.FLEX_DIRECTION).isReverse();
         StyleProperty<Length> first = row ? Styles.MARGIN_LEFT : Styles.MARGIN_TOP;
         StyleProperty<Length> last = row ? Styles.MARGIN_RIGHT : Styles.MARGIN_BOTTOM;
+        if (reverse) {
+            StyleProperty<Length> swap = first;
+            first = last;
+            last = swap;
+        }
         item.marginMainStart = length(s, first, width, 0);
         item.marginCrossStart = length(s, row ? Styles.MARGIN_TOP : Styles.MARGIN_LEFT, width, 0);
         item.autoStart = s.get(first).isAuto();

@@ -97,6 +97,7 @@ public final class StyleProperty<T> {
 
     private static final Map<String, StyleProperty<?>> BY_NAME = new HashMap<>();
     private static final List<StyleProperty<?>> ALL = new ArrayList<>();
+    private static volatile List<StyleProperty<?>> snapshot;
 
     private final int index;
     private final String name;
@@ -140,6 +141,7 @@ public final class StyleProperty<T> {
             StyleProperty<T> property = new StyleProperty<>(ALL.size(), name, initial, inherited, effect,
                     parser, mixer);
             ALL.add(property);
+            snapshot = null;
             BY_NAME.put(name, property);
             return property;
         }
@@ -159,9 +161,14 @@ public final class StyleProperty<T> {
     }
 
     static List<StyleProperty<?>> all() {
-        synchronized (BY_NAME) {
-            return Collections.unmodifiableList(new ArrayList<>(ALL));
+        List<StyleProperty<?>> result = snapshot;
+        if (result == null) {
+            synchronized (BY_NAME) {
+                result = Collections.unmodifiableList(new ArrayList<>(ALL));
+                snapshot = result;
+            }
         }
+        return result;
     }
 
     static int count() {

@@ -65,6 +65,11 @@ public class TextArea extends TextInput {
     }
 
     @Override
+    void scrollLines(int lines) {
+        pane.scrollBy(0, lines * getEditor().getCaretBox()[3]);
+    }
+
+    @Override
     void revealCaret() {
         float[] box = getEditor().getCaretBox();
         pane.reveal(box[0], box[1], box[2], box[3]);

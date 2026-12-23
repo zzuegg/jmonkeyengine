@@ -177,8 +177,17 @@ public class UiContext {
     }
 
     ComputedStyle resolve(UiElement element, ComputedStyle parent, UiRoot root) {
-        return resolver().resolve(element, element.getTypes(), element.getInline(), parent, root.getWidth(),
-                root.getHeight());
+        return resolver().resolve(element, element.getTypes(), element.getInline(), parent,
+                parent == null ? null : root.getStyle(), root.getWidth(), root.getHeight());
+    }
+
+    boolean isViewportStyled() {
+        return resolver().usesViewport();
+    }
+
+    /** Tells whether a style passes on more to the elements inside than the one before. */
+    boolean passesOnMore(ComputedStyle now, ComputedStyle before) {
+        return resolver().passesOnMore(now, before);
     }
 
     boolean isStateStyled(String state) {

@@ -85,6 +85,8 @@ public final class EventType<E> {
     public static final EventType<KeyEvent> KEY_UP = new EventType<>("key up");
     /** Text was typed. */
     public static final EventType<TextEvent> TEXT = new EventType<>("text");
+    /** An input method changed the text that it is composing. */
+    public static final EventType<ComposeEvent> COMPOSE = new EventType<>("compose");
 
     private final String name;
 

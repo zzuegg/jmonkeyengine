@@ -116,6 +116,8 @@ public class UiRoot extends UiElement {
     private boolean needsBatch = true;
     private int contextVersion = -1;
     private float pixelsPerUnit = 1;
+    private float styledWidth;
+    private float styledHeight;
 
     /**
      * Creates a root that is as large as its content.
@@ -264,6 +266,7 @@ public class UiRoot extends UiElement {
         }
         if (contextVersion != context.getVersion()) {
             contextVersion = context.getVersion();
+            refreshAll();
             requestStyle(true);
             requestLayout();
         }
@@ -274,6 +277,14 @@ public class UiRoot extends UiElement {
             Vector2f size = new Vector2f();
             measure(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NaN, Float.NaN, size);
             arrange(0, 0, size.x, size.y);
+            if (styledWidth != getWidth() || styledHeight != getHeight()) {
+                styledWidth = getWidth();
+                styledHeight = getHeight();
+                if (context.isViewportStyled()) {
+                    // The units "vw" and "vh" depend on the size.
+                    requestStyle(true);
+                }
+            }
         }
         if (needsBatch) {
             needsBatch = false;

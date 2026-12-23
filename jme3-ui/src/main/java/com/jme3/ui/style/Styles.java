@@ -346,7 +346,7 @@ public final class Styles {
             = constant("text-overflow", TextOverflow.CLIP, Effect.LAYOUT);
     /** The width of the line around letters. */
     public static final StyleProperty<Float> TEXT_OUTLINE_WIDTH = StyleProperty.create("text-outline-width", 0f,
-            true, Effect.PAINT, s -> Length.parse(s).resolve(Float.NaN), Styles::mixNumbers);
+            true, Effect.PAINT, Values::pixels, Styles::mixNumbers);
     /** The color of the line around letters. */
     public static final StyleProperty<ColorRGBA> TEXT_OUTLINE_COLOR
             = color("text-outline-color", new ColorRGBA(0, 0, 0, 1), true);
@@ -378,8 +378,7 @@ public final class Styles {
     /** Rotates the element clockwise in its plane, in degrees. */
     public static final StyleProperty<Float> ROTATE = angle("rotate");
 
-    /** The asset name of a material (j3m) that draws the box instead of the built-in shader. */
-    public static final StyleProperty<String> MATERIAL = string("material", "", false, Effect.PAINT);
+
     /** The shape of the mouse cursor over the element. */
     public static final StyleProperty<String> CURSOR = string("cursor", "default", true, Effect.NONE);
     /** Which properties move to new values over time. */

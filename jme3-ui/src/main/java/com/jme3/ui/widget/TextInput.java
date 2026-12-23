@@ -31,6 +31,7 @@
  */
 package com.jme3.ui.widget;
 
+import com.jme3.math.Vector2f;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.PointerEvent;
@@ -54,6 +55,10 @@ public abstract class TextInput extends ValueElement<String> {
         placeholder.addClass("placeholder");
         getInteraction().setFocusable(true);
         on(EventType.TEXT, this::type);
+        on(EventType.COMPOSE, e -> {
+            e.consume();
+            editor.compose(e.getText(), e.getCaret());
+        });
         on(EventType.KEY_DOWN, editor::key);
         on(EventType.POINTER_DOWN, e -> pointer(e, true));
         on(EventType.POINTER_MOVE, e -> pointer(e, false));
@@ -101,6 +106,10 @@ public abstract class TextInput extends ValueElement<String> {
 
     void textEdited(String text) {
         edit(text);
+    }
+
+    /** Scrolls down by a number of lines, or up if it is negative. */
+    void scrollLines(int lines) {
     }
 
     /** Scrolls so that the caret can be seen. */
@@ -175,6 +184,16 @@ public abstract class TextInput extends ValueElement<String> {
     public void update(float tpf) {
         super.update(tpf);
         editor.updateCaret(tpf, hasState("focus"));
+    }
+
+    @Override
+    protected float[] getTextInputArea() {
+        float[] box = editor.getCaretBox();
+        Vector2f at = editor.convertPoint(box[0], box[1], this);
+        // A caret that is scrolled out of view is at the nearest edge.
+        box[0] = Math.max(0, Math.min(getWidth(), at.x));
+        box[1] = Math.max(0, Math.min(getHeight(), at.y));
+        return box;
     }
 
     static void fill(UiElement e) {

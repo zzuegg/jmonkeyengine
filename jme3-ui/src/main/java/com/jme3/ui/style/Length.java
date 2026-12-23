@@ -72,6 +72,10 @@ public final class Length {
     private final float value;
     private final Unit unit;
 
+    boolean isOfViewport() {
+        return unit == Unit.VW || unit == Unit.VH;
+    }
+
     /**
      * Creates a length.
      *

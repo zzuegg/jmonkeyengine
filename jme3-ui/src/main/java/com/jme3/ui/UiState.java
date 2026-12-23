@@ -34,12 +34,20 @@ package com.jme3.ui;
 import com.jme3.app.Application;
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
+import com.jme3.input.CursorShape;
 import com.jme3.input.InputManager;
 import com.jme3.input.KeyInput;
+import com.jme3.input.KeyModifiers;
 import com.jme3.input.RawInputListenerAdapter;
+import com.jme3.input.event.InputEvent;
+import com.jme3.input.event.JoyAxisEvent;
+import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.input.event.KeyInputEvent;
 import com.jme3.input.event.MouseButtonEvent;
 import com.jme3.input.event.MouseMotionEvent;
+import com.jme3.input.event.NavigationEvent;
+import com.jme3.input.event.TextEditingEvent;
+import com.jme3.input.event.TextInputEvent;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
@@ -47,6 +55,7 @@ import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.ui.event.KeyEvent;
+import java.util.Arrays;
 
 /**
  * Brings the user interface into an application:
@@ -62,11 +71,16 @@ import com.jme3.ui.event.KeyEvent;
  */
 public class UiState extends BaseAppState {
 
-    private static final float WHEEL_NOTCH = 120;
+    /** Gets events before the game does. */
+    private static final int PRIORITY = 100;
 
     private final UiInput input = new UiInput();
     private final Listener listener = new Listener();
-    private final Node layer = new Node("UI");
+    private Node layer;
+    private boolean gamepadNavigation = true;
+    private boolean navigationBefore;
+    private boolean typing;
+    private float[] textArea;
     private UiContext context;
     private UiRoot screen;
     private float scale = 1;
@@ -78,15 +92,16 @@ public class UiState extends BaseAppState {
 
         @Override
         public void onMouseMotionEvent(MouseMotionEvent evt) {
-            if (!getApplication().getInputManager().isCursorVisible()) {
+            if (!followCursor()) {
                 return;
             }
+            input.setModifiers(modifiersOf(evt));
             boolean used = false;
             if (evt.getDX() != 0 || evt.getDY() != 0) {
                 used = input.pointerMoved(evt.getX(), evt.getY());
             }
-            if (evt.getDeltaWheel() != 0) {
-                used |= input.scrolled(0, evt.getDeltaWheel() / WHEEL_NOTCH);
+            if (evt.getScrollX() != 0 || evt.getScrollY() != 0) {
+                used |= input.scrolled(evt.getScrollX(), evt.getScrollY());
             }
             if (used) {
                 evt.setConsumed();
@@ -95,48 +110,168 @@ public class UiState extends BaseAppState {
 
         @Override
         public void onMouseButtonEvent(MouseButtonEvent evt) {
-            if (getApplication().getInputManager().isCursorVisible()
-                    && input.pointerButton(evt.getButtonIndex(), evt.isPressed(), evt.getX(), evt.getY())) {
+            // A release always counts, because the cursor can be hidden during a press.
+            boolean visible = followCursor();
+            if (!visible && evt.isPressed()) {
+                return;
+            }
+            input.setModifiers(modifiersOf(evt));
+            if (input.pointerButton(evt.getButtonIndex(), evt.isPressed(), evt.getX(), evt.getY())) {
                 evt.setConsumed();
             }
         }
 
         @Override
         public void onKeyEvent(KeyInputEvent evt) {
-            int modifier = modifierOf(evt.getKeyCode());
-            if (modifier != 0) {
-                int held = input.getModifiers();
-                input.setModifiers(evt.isPressed() ? held | modifier : held & ~modifier);
-            }
-            boolean used = input.key(evt.getKeyCode(), evt.isPressed() || evt.isRepeating(), evt.isRepeating());
-            char c = evt.getKeyChar();
-            boolean command = (input.getModifiers() & (KeyEvent.CTRL | KeyEvent.META)) != 0
-                    && (input.getModifiers() & KeyEvent.ALT) == 0;
-            if (!used && !command && (evt.isPressed() || evt.isRepeating()) && c >= ' ' && c != 127) {
-                used = input.text(String.valueOf(c));
-            }
+            input.setModifiers(modifiersOf(evt));
+            boolean pressed = evt.isPressed() || evt.isRepeating();
+            boolean used = input.key(evt.getKeyCode(), pressed, evt.isRepeating());
+            // A key that types must not also move the player.
+            used |= pressed && input.isForTyping(evt.getKeyCode());
+            followFocus();
             if (used) {
                 evt.setConsumed();
             }
         }
 
-        private int modifierOf(int keyCode) {
-            switch (keyCode) {
-                case KeyInput.KEY_LSHIFT:
-                case KeyInput.KEY_RSHIFT:
-                    return KeyEvent.SHIFT;
-                case KeyInput.KEY_LCONTROL:
-                case KeyInput.KEY_RCONTROL:
-                    return KeyEvent.CTRL;
-                case KeyInput.KEY_LMENU:
-                case KeyInput.KEY_RMENU:
-                    return KeyEvent.ALT;
-                case KeyInput.KEY_LMETA:
-                case KeyInput.KEY_RMETA:
-                    return KeyEvent.META;
-                default:
-                    return 0;
+        @Override
+        public void onTextInput(TextInputEvent evt) {
+            if (input.text(evt.getText())) {
+                evt.setConsumed();
             }
+        }
+
+        @Override
+        public void onTextEditing(TextEditingEvent evt) {
+            if (input.compose(evt.getText(), evt.getStart() + evt.getLength())) {
+                evt.setConsumed();
+            }
+        }
+
+        @Override
+        public void onNavigation(NavigationEvent evt) {
+            if (gamepadNavigation && input.navigate(keyFor(evt.getAction()), evt.isPressed(), evt.isRepeating(),
+                    evt.getAction() == NavigationEvent.Action.PREVIOUS)) {
+                evt.setConsumed();
+            }
+        }
+
+        @Override
+        public void onJoyAxisEvent(JoyAxisEvent evt) {
+            // Behind a dialog the player stands still.
+            if (gamepadNavigation && input.getModal() != null) {
+                evt.setConsumed();
+            }
+        }
+
+        @Override
+        public void onJoyButtonEvent(JoyButtonEvent evt) {
+            if (gamepadNavigation && input.getModal() != null && evt.isPressed()) {
+                evt.setConsumed();
+            }
+        }
+
+        private int keyFor(NavigationEvent.Action action) {
+            switch (action) {
+                case UP:
+                    return KeyInput.KEY_UP;
+                case DOWN:
+                    return KeyInput.KEY_DOWN;
+                case LEFT:
+                    return KeyInput.KEY_LEFT;
+                case RIGHT:
+                    return KeyInput.KEY_RIGHT;
+                case ACCEPT:
+                    return KeyInput.KEY_RETURN;
+                case CANCEL:
+                    return KeyInput.KEY_ESCAPE;
+                default:
+                    return KeyInput.KEY_TAB;
+            }
+        }
+
+        private int modifiersOf(InputEvent evt) {
+            int held = evt.getModifiers();
+            return ((held & KeyModifiers.SHIFT) != 0 ? KeyEvent.SHIFT : 0)
+                    | ((held & KeyModifiers.CTRL) != 0 ? KeyEvent.CTRL : 0)
+                    | ((held & KeyModifiers.ALT) != 0 ? KeyEvent.ALT : 0)
+                    | ((held & KeyModifiers.META) != 0 ? KeyEvent.META : 0);
+        }
+    }
+
+    /** The clipboard of the operating system. */
+    private final class SystemClipboard implements UiInput.Clipboard {
+
+        @Override
+        public String getText() {
+            return getApplication().getInputManager().getClipboardText();
+        }
+
+        @Override
+        public boolean setText(String text) {
+            return getApplication().getInputManager().setClipboardText(text);
+        }
+    }
+
+    /** Returns whether the cursor can be seen, and tells the input. */
+    private boolean followCursor() {
+        InputManager manager = getApplication().getInputManager();
+        boolean visible = manager == null || manager.isCursorVisible();
+        input.setPointerPresent(visible);
+        return visible;
+    }
+
+    /** Tells the system whether text can be entered, and where. */
+    private void followFocus() {
+        InputManager manager = getApplication().getInputManager();
+        if (manager == null) {
+            return;
+        }
+        boolean wanted = isEnabled() && input.isTextWanted();
+        if (wanted != typing) {
+            typing = wanted;
+            if (wanted) {
+                manager.startTextInput();
+            } else {
+                manager.stopTextInput();
+            }
+        }
+        float[] area = wanted ? input.getTextArea() : null;
+        if (area != null && !Arrays.equals(area, textArea)) {
+            manager.setTextInputArea(Math.round(area[0]), Math.round(area[1]), Math.max(1, Math.round(area[2])),
+                    Math.max(1, Math.round(area[3])), 0);
+        }
+        textArea = area;
+    }
+
+    private static CursorShape shapeOf(String cursor) {
+        switch (cursor) {
+            case "text":
+                return CursorShape.TEXT;
+            case "pointer":
+            case "grab":
+                return CursorShape.POINTER;
+            case "crosshair":
+                return CursorShape.CROSSHAIR;
+            case "move":
+            case "grabbing":
+                return CursorShape.MOVE;
+            case "ew-resize":
+            case "col-resize":
+                return CursorShape.RESIZE_HORIZONTAL;
+            case "ns-resize":
+            case "row-resize":
+                return CursorShape.RESIZE_VERTICAL;
+            case "nwse-resize":
+                return CursorShape.RESIZE_NWSE;
+            case "nesw-resize":
+                return CursorShape.RESIZE_NESW;
+            case "not-allowed":
+                return CursorShape.NOT_ALLOWED;
+            case "wait":
+                return CursorShape.WAIT;
+            default:
+                return CursorShape.DEFAULT;
         }
     }
 
@@ -147,7 +282,11 @@ public class UiState extends BaseAppState {
         context.setLinearOutput(app.getContext().getSettings().isGammaCorrection());
         screen = new UiRoot(context);
         screen.id("screen");
+        layer = new Node("UI");
         layer.attachChild(screen);
+        if (app.getInputManager() != null) {
+            input.setClipboard(new SystemClipboard());
+        }
         layer.setQueueBucket(Bucket.Gui);
         screen.setQueueBucket(Bucket.Inherit);
         if (app instanceof SimpleApplication) {
@@ -162,16 +301,30 @@ public class UiState extends BaseAppState {
 
     @Override
     protected void cleanup(Application app) {
+        // Everything is made again if the state is attached another time.
+        screen.detachAllChildren();
+        screen.removeFromParent();
         input.removeScene(layer);
-        layer.removeFromParent();
-        app.getGuiViewPort().detachScene(layer);
+        if (app instanceof SimpleApplication) {
+            input.removeScene(((SimpleApplication) app).getRootNode());
+            layer.removeFromParent();
+        } else {
+            app.getGuiViewPort().detachScene(layer);
+        }
+        input.setFocus(null, false);
+        input.reset();
+        layer = null;
+        screen = null;
+        context = null;
     }
 
     @Override
     protected void onEnable() {
         InputManager manager = getApplication().getInputManager();
         if (manager != null) {
-            manager.addRawInputListener(listener);
+            manager.addRawInputListener(listener, PRIORITY);
+            navigationBefore = manager.isNavigationEventsEnabled();
+            manager.setNavigationEventsEnabled(gamepadNavigation || navigationBefore);
         }
         layer.setCullHint(Spatial.CullHint.Inherit);
     }
@@ -181,7 +334,11 @@ public class UiState extends BaseAppState {
         InputManager manager = getApplication().getInputManager();
         if (manager != null) {
             manager.removeRawInputListener(listener);
+            manager.setNavigationEventsEnabled(navigationBefore);
+            manager.setCursorShape(CursorShape.DEFAULT);
         }
+        input.reset();
+        followFocus();
         layer.setCullHint(Spatial.CullHint.Always);
     }
 
@@ -204,8 +361,27 @@ public class UiState extends BaseAppState {
         if (layer.getParent() == null) {
             layer.updateLogicalState(tpf);
         }
+        boolean visible = followCursor();
         input.update(tpf);
+        followFocus();
+        if (visible && getApplication().getInputManager() != null) {
+            getApplication().getInputManager().setCursorShape(shapeOf(input.getCursor()));
+        }
         context.update();
+    }
+
+    /**
+     * Chooses whether a gamepad can move the focus and press buttons. This is on
+     * at first. While a modal window is open, the game gets nothing from
+     * gamepads then.
+     *
+     * @param on false to keep gamepads for the game
+     */
+    public void setGamepadNavigation(boolean on) {
+        gamepadNavigation = on;
+        if (isInitialized() && isEnabled() && getApplication().getInputManager() != null) {
+            getApplication().getInputManager().setNavigationEventsEnabled(on || navigationBefore);
+        }
     }
 
     @Override

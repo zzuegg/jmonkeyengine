@@ -378,9 +378,10 @@ public class NodeGraph extends UiElement {
     }
 
     private void startNodes(PointerEvent e) {
-        if (e.getButton() == PointerEvent.PRIMARY) {
+        Vector2f p = e.getPoint(this);
+        if (e.getButton() == PointerEvent.PRIMARY && p != null) {
             e.consume();
-            grabbed = toGraph(e.getPoint(this));
+            grabbed = toGraph(p);
             placesBefore.clear();
             for (GraphNode n : selection) {
                 placesBefore.put(n, n.getPlace());
@@ -389,9 +390,10 @@ public class NodeGraph extends UiElement {
     }
 
     private void moveNodes(PointerEvent e) {
-        if (grabbed != null) {
+        Vector2f at = e.getPoint(this);
+        if (grabbed != null && at != null) {
             e.consume();
-            Vector2f p = toGraph(e.getPoint(this));
+            Vector2f p = toGraph(at);
             for (Map.Entry<GraphNode, Vector2f> before : placesBefore.entrySet()) {
                 before.getKey().moveTo(before.getValue().x + p.x - grabbed.x, before.getValue().y + p.y - grabbed.y);
             }
@@ -636,9 +638,10 @@ public class NodeGraph extends UiElement {
     }
 
     private void dragWire(PointerEvent e) {
-        if (wireFrom != null) {
+        Vector2f p = e.getPoint(this);
+        if (wireFrom != null && p != null) {
             e.consume();
-            wireEnd = toGraph(e.getPoint(this));
+            wireEnd = toGraph(p);
             wireLayer.requestPaint();
         }
     }
@@ -670,7 +673,11 @@ public class NodeGraph extends UiElement {
             setView(p.x - e.getDeltaX() / zoom, p.y + e.getDeltaY() / zoom, zoom);
             return;
         }
-        boxEnd = e.getPoint(this);
+        Vector2f at = e.getPoint(this);
+        if (at == null) {
+            return;
+        }
+        boxEnd = at;
         float x = Math.min(boxStart.x, boxEnd.x);
         float y = Math.min(boxStart.y, boxEnd.y);
         float w = Math.abs(boxStart.x - boxEnd.x);

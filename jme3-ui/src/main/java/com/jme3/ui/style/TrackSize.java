@@ -73,6 +73,9 @@ public final class TrackSize {
         for (String part : Values.split(text, ' ')) {
             if (part.startsWith("repeat(")) {
                 List<String> args = Values.split(part.substring(7, part.length() - 1), ',');
+                if (args.size() != 2) {
+                    throw new IllegalArgumentException("Expected repeat(count, sizes) instead of \"" + part + "\"");
+                }
                 List<TrackSize> inner = parseList(args.get(1));
                 for (int i = 0; i < Integer.parseInt(args.get(0)); i++) {
                     tracks.addAll(inner);

@@ -34,8 +34,11 @@ package com.jme3.ui.style;
 import com.jme3.ui.style.StyleSheet.Declaration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The style values that are set on one element directly. They win over the
@@ -45,6 +48,8 @@ public final class InlineStyle {
 
     private final Map<StyleProperty<?>, Object> values = new HashMap<>();
     private final List<Declaration> withVariables = new ArrayList<>();
+    /** The properties that were set again after a declaration with variables. */
+    private final Map<Declaration, Set<StyleProperty<?>>> replaced = new IdentityHashMap<>();
 
     /**
      * Sets a property.
@@ -59,6 +64,21 @@ public final class InlineStyle {
         } else {
             values.put(property, value);
         }
+        replace(property);
+    }
+
+    private void replace(StyleProperty<?> property) {
+        for (Declaration d : withVariables) {
+            if (!d.isVariable()) {
+                replaced.computeIfAbsent(d, k -> new HashSet<>()).add(property);
+            }
+        }
+    }
+
+    /** Tells whether a value was set after a declaration that would set it too. */
+    boolean isReplaced(Declaration declaration, StyleProperty<?> property) {
+        Set<StyleProperty<?>> later = replaced.get(declaration);
+        return later != null && later.contains(property);
     }
 
     /**
@@ -81,10 +101,12 @@ public final class InlineStyle {
     public void set(String text) {
         for (Declaration d : StyleSheet.parseInline(text)) {
             withVariables.removeIf(old -> old.name.equals(d.name));
+            replaced.keySet().retainAll(withVariables);
             if (d.values == null) {
                 withVariables.add(d);
             } else {
                 values.putAll(d.values);
+                d.values.keySet().forEach(this::replace);
             }
         }
     }

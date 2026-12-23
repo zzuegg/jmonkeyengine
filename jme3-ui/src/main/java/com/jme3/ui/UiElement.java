@@ -31,6 +31,7 @@
  */
 package com.jme3.ui;
 
+import com.jme3.export.JmeExporter;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -53,10 +54,11 @@ import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Shadow;
 import com.jme3.ui.style.StyleProperty;
 import com.jme3.ui.style.Styleable;
-import com.jme3.ui.style.Styles;
 import com.jme3.ui.style.Styles.Display;
 import com.jme3.ui.style.Styles.ImageFit;
 import com.jme3.ui.style.Styles.Position;
+import com.jme3.ui.style.Styles;
+import com.jme3.util.clone.Cloner;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -284,6 +286,9 @@ public class UiElement extends Node implements Styleable {
         UiRoot old = root;
         if (newRoot == null && old != null) {
             old.forget(this);
+            if (interaction != null) {
+                interaction.attachedChanged(false);
+            }
             onDetached();
         }
         root = newRoot;
@@ -292,12 +297,63 @@ public class UiElement extends Node implements Styleable {
             deepStyleDirty = true;
             requestStyle(true);
             if (old == null) {
+                if (interaction != null) {
+                    interaction.attachedChanged(true);
+                }
                 onAttached();
             }
         }
         for (UiElement e : getElements()) {
             e.setRoot(newRoot);
         }
+    }
+
+    /** Lays out and paints everything again, after a font or a picture was replaced. */
+    void refreshAll() {
+        layoutDirty = true;
+        paintDirty = true;
+        measuredCount = 0;
+        for (UiElement e : getElements()) {
+            e.refreshAll();
+        }
+    }
+
+    /**
+     * Not possible: the listeners of the copy would still belong to the
+     * original. Build the element again instead.
+     *
+     * @param cloner unused
+     * @param original unused
+     * @throws UnsupportedOperationException always
+     */
+    @Override
+    public void cloneFields(Cloner cloner, Object original) {
+        throw new UnsupportedOperationException("Elements can't be cloned, because the listeners of " + this
+                + " belong to it. Take the panel out of the scene first, or build another one.");
+    }
+
+    /**
+     * Not possible, because listeners can't be saved. Take panels out of a
+     * scene before saving it.
+     *
+     * @param ex unused
+     * @throws UnsupportedOperationException always
+     */
+    @Override
+    public void write(JmeExporter ex) {
+        throw new UnsupportedOperationException("Elements can't be saved, because their listeners can't. Take "
+                + this + " out of the scene first.");
+    }
+
+    /**
+     * Returns where the user types, so that the keyboard on the screen does not
+     * cover it.
+     *
+     * @return the caret in this element as x, y, width and height, or null if
+     *     this is no text input
+     */
+    protected float[] getTextInputArea() {
+        return null;
     }
 
     /**
@@ -422,7 +478,8 @@ public class UiElement extends Node implements Styleable {
      */
     public <T> UiElement set(StyleProperty<T> property, T value) {
         T old = inline.get(property);
-        if (old == null ? value != null : !old.equals(value)) {
+        // Nothing can be known about a property that comes from a declaration with variables.
+        if (old == null || !old.equals(value)) {
             inline.set(property, value);
             requestStyle(false);
         }
@@ -521,7 +578,7 @@ public class UiElement extends Node implements Styleable {
             Display shown = before.get(Styles.DISPLAY);
             Position position = before.get(Styles.POSITION);
             StyleProperty.Effect effect = next.startFrom(fresh ? null : before);
-            deep |= next.passesOnMoreThan(before);
+            deep |= root.getContext().passesOnMore(next, before);
             style = next;
             if (next.isAnimating()) {
                 root.addAnimated(this);
@@ -1211,6 +1268,9 @@ public class UiElement extends Node implements Styleable {
         float solid = opacity * Math.max(0, Math.min(1, style.get(Styles.OPACITY)));
         clip = outside;
         target.append(painter.getList(), toPlane, solid, outside);
+        if (interaction != null && interaction.isActive() && painter.getList().size() == 0) {
+            target.touch(toPlane, width, height);
+        }
 
         PlaneBatch.Clip inside = outside;
         if (style.get(Styles.OVERFLOW) == Styles.Overflow.HIDDEN) {
@@ -1265,7 +1325,7 @@ public class UiElement extends Node implements Styleable {
      */
     UiElement pick(UiElement planeElement, float px, float py) {
         if (!isDisplayed() || getCullHint() == CullHint.Always || this != planeElement && isTilted()
-                || style.get(Styles.OPACITY) <= 0) {
+                || style.get(Styles.OPACITY) <= 0 || toPlane.isFlat()) {
             return null;
         }
         float[] p = new float[2];

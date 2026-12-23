@@ -36,6 +36,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.AbstractControl;
 import com.jme3.ui.UiElement;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -65,14 +66,27 @@ public final class Interaction {
     private final Set<String> states = new HashSet<>();
     private boolean focusable;
     private UiAction action;
-    private final Runnable actionFollower = this::followAction;
+    private Runnable actionFollower;
 
-    /** Keeps the interaction of a spatial that is not an element. */
-    private static final class Holder extends AbstractControl {
-        private final Interaction interaction;
+    /**
+     * Keeps the interaction of a spatial that is not an element. Only public
+     * because scenes are loaded with it. Listeners are neither saved nor
+     * cloned, so what has been loaded or cloned starts without any.
+     */
+    public static final class Holder extends AbstractControl {
+        private Interaction interaction;
 
-        Holder(Interaction interaction) {
-            this.interaction = interaction;
+        /**
+         * For loading only. Use {@link Interaction#of(Spatial)}.
+         */
+        public Holder() {
+        }
+
+        private Interaction get() {
+            if (interaction == null || interaction.spatial != spatial) {
+                interaction = new Interaction(spatial);
+            }
+            return interaction;
         }
 
         @Override
@@ -105,8 +119,8 @@ public final class Interaction {
         }
         Interaction found = peek(spatial);
         if (found == null) {
-            found = new Interaction(spatial);
-            spatial.addControl(new Holder(found));
+            spatial.addControl(new Holder());
+            found = peek(spatial);
         }
         return found;
     }
@@ -122,7 +136,7 @@ public final class Interaction {
             return ((UiElement) spatial).peekInteraction();
         }
         Holder holder = spatial.getControl(Holder.class);
-        return holder == null ? null : holder.interaction;
+        return holder == null ? null : holder.get();
     }
 
     /**
@@ -143,6 +157,10 @@ public final class Interaction {
      * @return this interaction
      */
     public <E> Interaction on(EventType<E> type, Consumer<? super E> listener) {
+        if (!isActive() && spatial instanceof UiElement) {
+            // An element that shows nothing can be hit from now on.
+            ((UiElement) spatial).requestPaint();
+        }
         // Copied on each change, so that listeners can add and remove listeners.
         List<Consumer<?>> list = new ArrayList<>(listeners.getOrDefault(type, List.of()));
         list.add(listener);
@@ -188,6 +206,22 @@ public final class Interaction {
     public Interaction onState(String state, Consumer<Boolean> listener) {
         stateListeners.computeIfAbsent(state, k -> new ArrayList<>()).add(listener);
         return this;
+    }
+
+    /**
+     * Stops calling back for a state.
+     *
+     * @param state the state
+     * @param listener the listener
+     */
+    public void offState(String state, Consumer<Boolean> listener) {
+        List<Consumer<Boolean>> list = stateListeners.get(state);
+        if (list != null) {
+            list.remove(listener);
+            if (list.isEmpty()) {
+                stateListeners.remove(state);
+            }
+        }
     }
 
     /**
@@ -239,22 +273,72 @@ public final class Interaction {
      * @return this interaction
      */
     public Interaction setAction(UiAction action) {
-        if (this.action != null) {
-            this.action.removeListener(actionFollower);
-        }
+        boolean had = this.action != null;
+        follow(false);
         this.action = action;
         if (action != null) {
-            action.addListener(actionFollower);
             followAction();
+            if (!(spatial instanceof UiElement) || ((UiElement) spatial).getRoot() != null) {
+                follow(true);
+            }
+        } else if (had) {
+            setState("disabled", false);
+            setState("checked", false);
         }
         return this;
     }
 
-    private void followAction() {
+    /**
+     * Elements call this when they become a part of a panel or leave it. An
+     * action often lives longer than what shows it, and must not keep that in
+     * memory.
+     *
+     * @param attached true if the element is in a panel now
+     */
+    public void attachedChanged(boolean attached) {
         if (action != null) {
-            setState("disabled", !action.isEnabled());
-            setState("checked", action.isCheckable() && action.isChecked());
+            follow(attached);
+            if (attached) {
+                followAction();
+            }
         }
+    }
+
+    private void follow(boolean on) {
+        if (actionFollower != null) {
+            action.removeListener(actionFollower);
+            actionFollower = null;
+        }
+        if (on) {
+            actionFollower = new Follower(this, action);
+            action.addListener(actionFollower);
+        }
+    }
+
+    /** Does not keep the spatial in memory, because nobody tells when it leaves the scene. */
+    private static final class Follower implements Runnable {
+        private final WeakReference<Interaction> interaction;
+        private final UiAction action;
+
+        Follower(Interaction interaction, UiAction action) {
+            this.interaction = new WeakReference<>(interaction);
+            this.action = action;
+        }
+
+        @Override
+        public void run() {
+            Interaction i = interaction.get();
+            if (i == null) {
+                action.removeListener(this);
+            } else {
+                i.followAction();
+            }
+        }
+    }
+
+    private void followAction() {
+        setState("disabled", !action.isEnabled());
+        setState("checked", action.isCheckable() && action.isChecked());
     }
 
     /**

@@ -66,7 +66,25 @@ public final class Transition {
      */
     public boolean matches(StyleProperty<?> candidate) {
         String name = candidate.getName();
-        return property.equals("all") || name.equals(property) || name.startsWith(property + "-");
+        if (property.equals("all") || name.equals(property) || name.startsWith(property + "-")) {
+            return true;
+        }
+        // Short names whose parts are called differently.
+        switch (property) {
+            case "border-radius":
+            case "border-color":
+            case "border-width":
+                String part = property.substring(property.indexOf('-'));
+                return name.startsWith("border-") && name.endsWith(part);
+            case "gap":
+                return name.equals("row-gap") || name.equals("column-gap");
+            case "size":
+                return name.equals("width") || name.equals("height");
+            case "inset":
+                return name.equals("left") || name.equals("top") || name.equals("right") || name.equals("bottom");
+            default:
+                return false;
+        }
     }
 
     /**

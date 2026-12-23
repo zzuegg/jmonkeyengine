@@ -288,7 +288,7 @@ public final class Values {
             for (String part : parts) {
                 char c = part.charAt(0);
                 if (count < 4 && (Character.isDigit(c) || c == '-' || c == '.')) {
-                    sizes[count++] = Length.parse(part).resolve(Float.NaN);
+                    sizes[count++] = pixels(part);
                 } else {
                     color = color(part);
                 }
@@ -299,6 +299,15 @@ public final class Values {
             result.add(new Shadow(sizes[0], sizes[1], sizes[2], sizes[3], color, inset));
         }
         return result;
+    }
+
+    /** Reads a length that can't depend on anything else. */
+    static float pixels(String text) {
+        Length length = Length.parse(text);
+        if (length.getUnit() != Length.Unit.PX) {
+            throw new IllegalArgumentException("Only px is possible here instead of \"" + text + "\"");
+        }
+        return length.getValue();
     }
 
     /**

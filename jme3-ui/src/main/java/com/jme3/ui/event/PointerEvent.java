@@ -209,17 +209,17 @@ public final class PointerEvent extends UiEvent {
      * Converts the pointer to the coordinates of an element, in 2D as in 3D.
      *
      * @param element the element
-     * @return the distances from the left and from the top of the element;
-     *     (0,0) if they are unknown
+     * @return the distances from the left and from the top of the element, or
+     *     null if there is no such point, for example for a click by keyboard
      */
     public Vector2f getPoint(UiElement element) {
         UiRoot root = element.getRoot();
-        Vector2f point = root == null || ray == null ? null : root.project(element, ray);
-        return point == null ? new Vector2f() : point;
+        return root == null || ray == null ? null : root.project(element, ray);
     }
 
     /**
-     * Returns the movement since the button went down.
+     * Returns the movement since the button went down. A drag with a ray, as in
+     * VR, has none on the screen; use {@link #getPoint} for it.
      *
      * @return pixels to the right, or 0 if this is not a drag
      */

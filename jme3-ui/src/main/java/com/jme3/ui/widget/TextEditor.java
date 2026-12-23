@@ -32,6 +32,7 @@
 package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
@@ -72,6 +73,9 @@ final class TextEditor extends UiElement {
     private final boolean multiline;
     private final UiElement caretElement = new UiElement("caret");
     private int pageLines = 10;
+    /** Text of an input method that is not finished yet, and the caret in it. */
+    private String composed = "";
+    private int composedCaret;
     private final List<State> undo = new ArrayList<>();
     private final List<State> redo = new ArrayList<>();
     private String text = "";
@@ -135,7 +139,8 @@ final class TextEditor extends UiElement {
     private TextLayout layout(float width) {
         ComputedStyle s = getStyle();
         if (layout == null || layoutStyle != s || multiline && layoutWidth != width) {
-            String shown = password ? "\u2022".repeat(text.length()) : text;
+            String shown = text.substring(0, caret) + composed + text.substring(caret);
+            shown = password ? "\u2022".repeat(shown.length()) : shown;
             layout = new TextLayout(shown, getRoot().getContext().getFont(s.get(Styles.FONT)),
                     s.get(Styles.FONT_SIZE).getValue(), s.get(Styles.LINE_HEIGHT), s.get(Styles.LETTER_SPACING),
                     multiline ? width : Float.POSITIVE_INFINITY, multiline, false);
@@ -162,8 +167,8 @@ final class TextEditor extends UiElement {
         TextLayout t = layout(getContentWidth());
         Vector2f size = new Vector2f();
         caretElement.measure(getWidth(), t.getLineHeight(), Float.NaN, t.getLineHeight(), size);
-        float x = getContentLeft() + t.getCaretX(caret);
-        float y = getContentTop() + t.getCaretLine(caret) * t.getLineHeight();
+        float x = getContentLeft() + t.getCaretX(caret + composedCaret);
+        float y = getContentTop() + t.getCaretLine(caret + composedCaret) * t.getLineHeight();
         caretElement.set(Styles.LEFT, Length.px(Math.round(x)));
         caretElement.set(Styles.TOP, Length.px(y));
         caretElement.set(Styles.HEIGHT, Length.px(t.getLineHeight()));
@@ -172,8 +177,22 @@ final class TextEditor extends UiElement {
     /** The place of the caret: x, y, width, height. */
     float[] getCaretBox() {
         TextLayout t = layout(getContentWidth());
-        return new float[]{getContentLeft() + t.getCaretX(caret),
-            getContentTop() + t.getCaretLine(caret) * t.getLineHeight(), 2, t.getLineHeight()};
+        return new float[]{getContentLeft() + t.getCaretX(caret + composedCaret),
+            getContentTop() + t.getCaretLine(caret + composedCaret) * t.getLineHeight(), 2, t.getLineHeight()};
+    }
+
+    /** Shows text that is not finished yet at the caret, or ends that with an empty text. */
+    void compose(String next, int caretInside) {
+        if (!next.isEmpty() && caret != anchor) {
+            delete(Math.min(caret, anchor), Math.max(caret, anchor));
+        }
+        composed = next;
+        composedCaret = Math.max(0, Math.min(next.length(), caretInside));
+        blink = 0;
+        textChanged();
+        if (getRoot() != null && getWidth() > 0) {
+            host.revealCaret();
+        }
     }
 
     @Override
@@ -201,6 +220,18 @@ final class TextEditor extends UiElement {
             }
         }
         Label.paintText(painter, t, left, top, getStyle());
+        if (!composed.isEmpty()) {
+            int end = caret + composed.length();
+            ColorRGBA color = getStyle(Styles.COLOR);
+            for (int line = t.getCaretLine(caret); line <= t.getCaretLine(end); line++) {
+                float y = top + (line + 1) * t.getLineHeight() - 2;
+                float[] ranges = t.getRanges(line, Math.max(caret, t.getLineStart(line)),
+                        Math.min(end, t.getLineEnd(line)));
+                for (int i = 0; i < ranges.length; i += 2) {
+                    painter.rect(left + ranges[i], y, ranges[i + 1] - ranges[i], 1, Paint.color(color));
+                }
+            }
+        }
     }
 
     // -------------------------------------------------------------- editing
@@ -216,8 +247,15 @@ final class TextEditor extends UiElement {
         redo.clear();
     }
 
+    private void endComposing() {
+        if (!composed.isEmpty()) {
+            compose("", 0);
+        }
+    }
+
     /** Puts text in place of the selection, as the user. */
     void insert(String added, boolean isTyping) {
+        endComposing();
         String clean = added.replace("\r\n", "\n").replace('\r', '\n');
         if (!multiline) {
             clean = clean.replace('\n', ' ');
@@ -363,6 +401,11 @@ final class TextEditor extends UiElement {
     void key(KeyEvent e) {
         boolean shift = e.isHeld(KeyEvent.SHIFT);
         boolean word = e.isHeld(KeyEvent.CTRL) || e.isHeld(KeyEvent.ALT);
+        if (!composed.isEmpty()) {
+            // These keys are for the input method.
+            e.consume();
+            return;
+        }
         TextLayout t = layout(getContentWidth());
         if (e.isCommand() && command(e, shift)) {
             e.consume();
@@ -386,7 +429,9 @@ final class TextEditor extends UiElement {
                 if (!multiline) {
                     return;
                 }
-                moveLines(e.getKeyCode() == KeyInput.KEY_PGUP ? -pageLines : pageLines, shift);
+                int lines = e.getKeyCode() == KeyInput.KEY_PGUP ? -pageLines : pageLines;
+                host.scrollLines(lines);
+                moveLines(lines, shift);
                 break;
             case KeyInput.KEY_HOME:
                 setCaret(e.isCommand() ? 0 : t.getLineStart(t.getCaretLine(caret)), shift);
@@ -427,8 +472,8 @@ final class TextEditor extends UiElement {
             case KeyInput.KEY_C:
             case KeyInput.KEY_X:
                 if (caret != anchor && !password) {
-                    clipboard.setText(getSelected());
-                    if (e.getKeyCode() == KeyInput.KEY_X) {
+                    boolean copied = clipboard.setText(getSelected());
+                    if (copied && e.getKeyCode() == KeyInput.KEY_X) {
                         delete(Math.min(caret, anchor), Math.max(caret, anchor));
                     }
                 }
@@ -452,6 +497,7 @@ final class TextEditor extends UiElement {
         if (p == null) {
             return;
         }
+        endComposing();
         int index = layout(getContentWidth()).getIndexAt(p.x - getContentLeft(), p.y - getContentTop());
         if (press) {
             byWord = e.getClickCount() == 2;
@@ -472,6 +518,9 @@ final class TextEditor extends UiElement {
 
     void updateCaret(float tpf, boolean focused) {
         blink += tpf;
+        if (!focused) {
+            endComposing();
+        }
         caretElement.setShown(focused);
         // Stays on for a moment after each move.
         caretElement.setState("off", blink % 1.06f > 0.53f);

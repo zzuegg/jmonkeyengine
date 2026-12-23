@@ -60,6 +60,18 @@ Interaction.of(door)
 `UiState` listens to the root node of a `SimpleApplication`. Add other scenes with
 `UiInput.addScene`.
 
+## Input
+
+* Text comes from the operating system, input methods included. `UiState` asks for it only while
+  a text field has the keyboard, and the game does not get the keys that type.
+* A gamepad moves the focus while a dialog or menu is open, or something has the focus.
+  `UiState.setGamepadNavigation(false)` keeps it for the game.
+* `UiInput.addModal` puts a dialog in front: only it gets events, and Escape calls its second
+  parameter. `Window.openModal` does this.
+* Clicks give the keyboard to what was clicked. `UiInput.setFocusedByClicks(false)` limits that to
+  text fields, for games whose keys must keep working.
+* `UiInput.setPointerRay` replaces the mouse with a ray, for example of a VR controller.
+
 ## Examples
 
 `jme3test.ui` in jme3-examples: `TestUiGame`, `TestUiWidgets` and `TestUiEditor`.
@@ -69,4 +81,6 @@ Run one with `./gradlew :jme3-examples:runExamples -Pexample=jme3test.ui.TestUiE
 
 * `overflow: hidden` does not cut tilted elements and other spatials inside of it.
 * Touch input relies on the simulated mouse.
+* Lists place rows exactly up to 16 million units, for example 600,000 rows of 26 units.
+* Elements can't be cloned or saved. Take panels off a spatial before it is.
 * Lines of Indic scripts are not reordered yet.

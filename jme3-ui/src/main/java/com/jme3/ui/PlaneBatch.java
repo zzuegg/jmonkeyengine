@@ -38,17 +38,19 @@ import com.jme3.collision.Collidable;
 import com.jme3.collision.CollisionResults;
 import com.jme3.collision.UnsupportedCollisionException;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
-import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.VertexBuffer.Format;
 import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.scene.VertexBuffer.Usage;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
+import com.jme3.ui.style.Paint;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -227,6 +229,7 @@ final class PlaneBatch {
     private float minY;
     private float maxX;
     private float maxY;
+    private boolean touched;
 
     PlaneBatch(UiElement plane) {
         this.plane = plane;
@@ -248,10 +251,32 @@ final class PlaneBatch {
         quads = 0;
         partCount = 0;
         part = null;
+        touched = false;
         minX = Float.POSITIVE_INFINITY;
         minY = Float.POSITIVE_INFINITY;
         maxX = Float.NEGATIVE_INFINITY;
         maxY = Float.NEGATIVE_INFINITY;
+    }
+
+    /**
+     * Adds an area that shows nothing but reacts to the pointer.
+     *
+     * @param t from the coordinates of the element to the plane
+     * @param width the width of the area
+     * @param height the height of the area
+     */
+    void touch(Affine t, float width, float height) {
+        touched = true;
+        for (int corner = 0; corner < 4; corner++) {
+            float px = corner % 2 * width;
+            float py = corner / 2 * height;
+            float x = t.a * px + t.b * py + t.x;
+            float y = t.c * px + t.d * py + t.y;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+        }
     }
 
     private void startPart() {
@@ -393,6 +418,12 @@ final class PlaneBatch {
      * @param linearOutput true if the frame buffer expects linear colors
      */
     void end(AssetManager assets, boolean linearOutput) {
+        if (partCount == 0 && touched) {
+            // Something has to be there for the pointer to hit. No pixel is as small as this.
+            Painter nothing = new Painter();
+            nothing.rect(minX, minY, 1e-3f, 1e-3f, Paint.color(ColorRGBA.BlackNoAlpha));
+            append(nothing.getList(), Affine.IDENTITY, 1, null);
+        }
         for (int i = 0; i < parts.size(); i++) {
             Part p = parts.get(i);
             if (i >= partCount) {

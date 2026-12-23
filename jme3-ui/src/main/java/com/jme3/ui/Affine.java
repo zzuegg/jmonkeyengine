@@ -59,6 +59,11 @@ final class Affine {
                 a * o.x + b * o.y + x, c * o.x + d * o.y + y);
     }
 
+    /** Tells whether everything lands on a line or a point, as with a scale of 0. */
+    boolean isFlat() {
+        return Math.abs(a * d - b * c) < 1e-12f;
+    }
+
     Affine invert() {
         float det = a * d - b * c;
         float s = Math.abs(det) < 1e-12f ? 0 : 1 / det;

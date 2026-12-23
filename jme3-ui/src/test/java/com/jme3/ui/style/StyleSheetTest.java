@@ -103,7 +103,7 @@ public class StyleSheetTest {
     }
 
     private static ComputedStyle resolve(StyleResolver r, Fake e, InlineStyle inline, ComputedStyle parent) {
-        return r.resolve(e, Collections.singletonList(e.type), inline, parent, 1000, 500);
+        return r.resolve(e, Collections.singletonList(e.type), inline, parent, parent, 1000, 500);
     }
 
     private static StyleResolver resolver(String... sheets) {

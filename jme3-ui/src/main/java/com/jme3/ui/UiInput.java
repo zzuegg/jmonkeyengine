@@ -31,6 +31,7 @@
  */
 package com.jme3.ui;
 
+import com.jme3.bounding.BoundingVolume;
 import com.jme3.collision.CollisionResult;
 import com.jme3.collision.CollisionResults;
 import com.jme3.input.KeyInput;
@@ -43,6 +44,7 @@ import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.ui.event.ComposeEvent;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.Interaction;
 import com.jme3.ui.event.KeyEvent;
@@ -68,6 +70,9 @@ public class UiInput {
     /** How far the pointer moves, in pixels, before a press becomes a drag. */
     private static final float DRAG_DISTANCE = 4;
     private static final double MULTI_CLICK_TIME = 0.4;
+    /** How far a ray has to turn (about 0.6 degrees) or move until it drags. */
+    private static final float RAY_DRAG_COS = 0.99995f;
+    private static final float RAY_DRAG_DISTANCE = 0.02f;
 
     private static final class Layer {
         private final Spatial scene;
@@ -112,8 +117,9 @@ public class UiInput {
          * Replaces the text.
          *
          * @param text the new text
+         * @return false if that was not possible, so that cut text must stay
          */
-        void setText(String text);
+        boolean setText(String text);
     }
 
     private static final class LocalClipboard implements Clipboard {
@@ -125,8 +131,9 @@ public class UiInput {
         }
 
         @Override
-        public void setText(String text) {
+        public boolean setText(String text) {
             this.text = text;
+            return true;
         }
     }
 
@@ -158,6 +165,10 @@ public class UiInput {
     private int modifiers;
     private Spatial focus;
     private Ray customRay;
+    private Ray pressRay;
+    private boolean pointerPresent = true;
+    private boolean focusedByClicks = true;
+    private int lastButton;
 
     /**
      * Lets the pointer reach a scene. Scenes that are added later are on top.
@@ -421,7 +432,7 @@ public class UiInput {
 
     // -------------------------------------------------------------- pointer
 
-    private Ray rayFor(Layer layer, float x, float y) {
+    private Ray rayFor(Layer layer, float x, float y, boolean held) {
         Camera cam = layer.viewPort.getCamera();
         if (isScreenSpace(layer)) {
             return new Ray(new Vector3f(x, y, 1e4f), new Vector3f(0, 0, -1));
@@ -429,8 +440,8 @@ public class UiInput {
         if (customRay != null) {
             return customRay;
         }
-        if (x < cam.getViewPortLeft() * cam.getWidth() || x > cam.getViewPortRight() * cam.getWidth()
-                || y < cam.getViewPortBottom() * cam.getHeight() || y > cam.getViewPortTop() * cam.getHeight()) {
+        if (!held && (x < cam.getViewPortLeft() * cam.getWidth() || x > cam.getViewPortRight() * cam.getWidth()
+                || y < cam.getViewPortBottom() * cam.getHeight() || y > cam.getViewPortTop() * cam.getHeight())) {
             return null;
         }
         Vector2f screen = new Vector2f(x, y);
@@ -450,15 +461,62 @@ public class UiInput {
      * @param ray the ray in world coordinates, or null to use the mouse again
      */
     public void setPointerRay(Ray ray) {
-        customRay = ray;
+        customRay = ray == null ? null : ray.clone();
+    }
+
+    /**
+     * Tells whether there is a pointer. Nothing is below it while the cursor is
+     * hidden, for example because the mouse turns the camera.
+     *
+     * @param present false while there is none
+     */
+    public void setPointerPresent(boolean present) {
+        pointerPresent = present;
+    }
+
+    /**
+     * Chooses whether a click gives the keyboard to what was clicked. Turn it
+     * off in games whose keys must keep working after a click on a button. Text
+     * fields always get the keyboard.
+     *
+     * @param focused false to leave the keyboard alone
+     */
+    public void setFocusedByClicks(boolean focused) {
+        focusedByClicks = focused;
+    }
+
+    /**
+     * Tells whether a ray can hit something that reacts. This only looks at
+     * bounding volumes, and most of a scene never needs an exact test.
+     */
+    private static boolean canReact(Spatial s, Ray ray) {
+        if (s.getLocalCullHint() == Spatial.CullHint.Always) {
+            return false;
+        }
+        BoundingVolume bound = s.getWorldBound();
+        if (bound == null || !bound.intersects(ray)) {
+            return false;
+        }
+        Interaction interaction = Interaction.peek(s);
+        if (s instanceof UiElement || interaction != null && interaction.isActive()) {
+            return true;
+        }
+        if (s instanceof Node) {
+            for (Spatial child : ((Node) s).getChildren()) {
+                if (canReact(child, ray)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private Target find(float x, float y) {
         Target target = new Target();
-        for (int i = layers.size() - 1; i >= 0; i--) {
+        for (int i = layers.size() - 1; i >= 0 && (pointerPresent || customRay != null); i--) {
             Layer layer = layers.get(i);
-            Ray ray = rayFor(layer, x, y);
-            if (ray == null) {
+            Ray ray = rayFor(layer, x, y, false);
+            if (ray == null || !isScreenSpace(layer) && !canReact(layer.scene, ray)) {
                 continue;
             }
             CollisionResults results = new CollisionResults();
@@ -487,7 +545,7 @@ public class UiInput {
             }
             Geometry geometry = result.getGeometry();
             Spatial found;
-            if (geometry.getCullHint() == Spatial.CullHint.Always) {
+            if (geometry.getCullHint() == Spatial.CullHint.Always || geometry.getQueueBucket() == Bucket.Sky) {
                 continue;
             }
             if (geometry instanceof PlaneBatch.UiGeometry) {
@@ -528,7 +586,7 @@ public class UiInput {
 
     /** Sends an event unless its target is disabled. */
     private PointerEvent send(EventType<PointerEvent> type, Spatial target, PointerEvent event) {
-        if (target instanceof UiElement && !((UiElement) target).isEnabled()) {
+        if (isDisabled(target)) {
             // Disabled widgets still cover what is behind them.
             event.consume();
             return event;
@@ -615,11 +673,11 @@ public class UiInput {
 
     private boolean dragTo(float dx, float dy) {
         // Elements that hold the pointer get a ray even beyond their edges.
-        Ray ray = rayFor(captureLayer, lastX, lastY);
+        Ray ray = rayFor(captureLayer, lastX, lastY, true);
         PointerEvent.Drag moved = drag == null ? new PointerEvent.Drag(pressX, pressY) : drag;
         Vector3f contact = over.spatial == captured ? over.contact : null;
         if (dragSource == null) {
-            if (Math.abs(lastX - pressX) + Math.abs(lastY - pressY) < DRAG_DISTANCE || drag != null) {
+            if (!isDraggedFar(ray) || drag != null) {
                 send(EventType.POINTER_MOVE, captured, new PointerEvent(captured, lastX, lastY, capturedButton,
                         clicks, modifiers, dx, dy, ray, contact, moved));
                 return true;
@@ -628,7 +686,7 @@ public class UiInput {
             dragSource = listener(captured, EventType.DRAG_START, EventType.DRAG);
             if (dragSource != null) {
                 // The event starts where the button went down, so nothing jumps.
-                Ray start = rayFor(captureLayer, pressX, pressY);
+                Ray start = pressRay;
                 send(EventType.DRAG_START, dragSource, new PointerEvent(dragSource, pressX, pressY,
                         capturedButton, clicks, modifiers, 0, 0, start, contact, drag));
             }
@@ -641,6 +699,14 @@ public class UiInput {
             updateDropTarget();
         }
         return true;
+    }
+
+    private boolean isDraggedFar(Ray ray) {
+        if (customRay != null && pressRay != null && !isScreenSpace(captureLayer)) {
+            return pressRay.getDirection().dot(ray.getDirection()) < RAY_DRAG_COS
+                    || pressRay.getOrigin().distance(ray.getOrigin()) > RAY_DRAG_DISTANCE;
+        }
+        return Math.abs(lastX - pressX) + Math.abs(lastY - pressY) >= DRAG_DISTANCE;
     }
 
     private static Spatial listener(Spatial from, EventType<?>... types) {
@@ -743,7 +809,8 @@ public class UiInput {
     }
 
     private static boolean isDisabled(Spatial s) {
-        return s instanceof UiElement && !((UiElement) s).isEnabled();
+        Interaction interaction = Interaction.peek(s);
+        return s instanceof UiElement ? !((UiElement) s).isEnabled() : interaction != null && !interaction.isEnabled();
     }
 
     private boolean press(int button) {
@@ -760,17 +827,20 @@ public class UiInput {
         Spatial target = over.spatial;
         if (target == null) {
             setFocus(null, false);
+            lostButton = dismissed ? button : -1;
             return dismissed;
         }
-        boolean again = target == lastClicked && time - lastClickTime < MULTI_CLICK_TIME
+        boolean again = target == lastClicked && button == lastButton && time - lastClickTime < MULTI_CLICK_TIME
                 && Math.abs(lastX - pressX) + Math.abs(lastY - pressY) < DRAG_DISTANCE;
         clicks = again ? clicks + 1 : 1;
         captured = target;
         capturedButton = button;
         capturedWorks = !isDisabled(target);
         captureLayer = layerOf(target);
+        lastButton = button;
         pressX = lastX;
         pressY = lastY;
+        pressRay = rayFor(captureLayer, lastX, lastY, true);
         if (button == PointerEvent.PRIMARY) {
             for (Spatial s : hovered) {
                 setState(s, "pressed", true);
@@ -780,7 +850,9 @@ public class UiInput {
         while (focusable != null && !isFocusable(focusable)) {
             focusable = focusable.getParent();
         }
-        setFocus(focusable, false);
+        if (focusedByClicks || focusable == null || Interaction.of(focusable).listensTo(EventType.TEXT)) {
+            setFocus(focusable, false);
+        }
         send(EventType.POINTER_DOWN, target, event(target, button, 0, 0));
         return true;
     }
@@ -855,8 +927,7 @@ public class UiInput {
         if (over.spatial == null) {
             return false;
         }
-        send(EventType.SCROLL, over.spatial, event(over.spatial, -1, x, y));
-        return true;
+        return send(EventType.SCROLL, over.spatial, event(over.spatial, -1, x, y)).isConsumed();
     }
 
     /**
@@ -893,6 +964,9 @@ public class UiInput {
             setFocus(null, false);
         }
         setOver(find(lastX, lastY));
+        if (captured != null && customRay != null) {
+            dragTo(0, 0);
+        }
     }
 
     // ------------------------------------------------------------- keyboard
@@ -907,10 +981,8 @@ public class UiInput {
     }
 
     /** Tells whether a shortcut would keep the user from typing. */
-    private boolean isForTyping(int keyCode) {
-        Interaction interaction = focus == null ? null : Interaction.peek(focus);
-        return interaction != null && interaction.listensTo(EventType.TEXT)
-                && (modifiers & (KeyEvent.CTRL | KeyEvent.ALT | KeyEvent.META)) == 0
+    boolean isForTyping(int keyCode) {
+        return isTextWanted() && (modifiers & (KeyEvent.CTRL | KeyEvent.ALT | KeyEvent.META)) == 0
                 && !(keyCode >= KeyInput.KEY_F1 && keyCode <= KeyInput.KEY_F10)
                 && !(keyCode >= KeyInput.KEY_F11 && keyCode <= KeyInput.KEY_F15) && keyCode != KeyInput.KEY_ESCAPE;
     }
@@ -1058,6 +1130,34 @@ public class UiInput {
     }
 
     /**
+     * Takes a step of a gamepad. It works like the key for the same thing, but
+     * only while there is something to use: a focus, a dialog or a menu.
+     *
+     * @param keyCode the arrow keys, return, escape or tab
+     * @param pressed true for a press
+     * @param repeating true if it was down before
+     * @param backwards true to go to the previous element with tab
+     * @return true if the user interface used it
+     */
+    public boolean navigate(int keyCode, boolean pressed, boolean repeating, boolean backwards) {
+        dropDetachedModals();
+        if (focus == null && modals.isEmpty() && overlays.isEmpty()) {
+            return false;
+        }
+        if (focus == null && pressed && keyCode != KeyInput.KEY_ESCAPE) {
+            return moveFocus(backwards ? Move.PREVIOUS : Move.NEXT);
+        }
+        modifiers = backwards ? KeyEvent.SHIFT : 0;
+        boolean used = key(keyCode, pressed, repeating);
+        modifiers = 0;
+        if (pressed && focus != null) {
+            // The user has to see where the focus is.
+            setState(focus, "focus-visible", true);
+        }
+        return used;
+    }
+
+    /**
      * Takes typed text.
      *
      * @param text one or more characters
@@ -1065,6 +1165,60 @@ public class UiInput {
      */
     public boolean text(String text) {
         return focus != null && UiEvent.dispatch(EventType.TEXT, new TextEvent(focus, text)).isConsumed();
+    }
+
+    /**
+     * Takes text that an input method is still composing, for example for
+     * Chinese. It is shown at the caret until the finished text arrives.
+     *
+     * @param text the text so far, or an empty string at the end
+     * @param caret the place of the caret in it
+     * @return true if the user interface used it
+     */
+    public boolean compose(String text, int caret) {
+        return focus != null && UiEvent.dispatch(EventType.COMPOSE, new ComposeEvent(focus, text, caret)).isConsumed();
+    }
+
+    /**
+     * Tells whether text can be entered now.
+     *
+     * @return true if a text field has the keyboard
+     */
+    public boolean isTextWanted() {
+        Interaction interaction = focus == null ? null : Interaction.peek(focus);
+        return interaction != null && interaction.listensTo(EventType.TEXT);
+    }
+
+    /**
+     * Returns where text is entered on the screen.
+     *
+     * @return the caret in pixels: the left edge, the bottom edge, the width and
+     *     the height, or null if there is none
+     */
+    public float[] getTextArea() {
+        float[] box = focus instanceof UiElement && isTextWanted() ? ((UiElement) focus).getTextInputArea() : null;
+        if (box == null || ((UiElement) focus).getRoot() == null) {
+            return null;
+        }
+        Layer layer = layerOf(focus);
+        Vector3f a = ((UiElement) focus).localToWorld(new Vector3f(box[0], -box[1] - box[3], 0), null);
+        Vector3f b = ((UiElement) focus).localToWorld(new Vector3f(box[0] + box[2], -box[1], 0), null);
+        if (!isScreenSpace(layer)) {
+            a = layer.viewPort.getCamera().getScreenCoordinates(a);
+            b = layer.viewPort.getCamera().getScreenCoordinates(b);
+        }
+        return new float[]{Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y)};
+    }
+
+    /**
+     * Forgets everything that is held: buttons, keys and drags. Call this when
+     * events stop coming, for example because the interface is switched off.
+     */
+    public void reset() {
+        cancelPointer();
+        lostButton = -1;
+        modifiers = 0;
+        setOver(new Target());
     }
 
     /**

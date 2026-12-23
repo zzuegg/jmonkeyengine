@@ -278,7 +278,7 @@ public class ListView<T> extends ScrollPane {
      * @param selection the items to select
      */
     public void setSelection(Collection<? extends T> selection) {
-        if (!selection.isEmpty() && !selection.contains(lead.item)) {
+        if (!selection.isEmpty() && !new HashSet<T>(selection).contains(lead.item)) {
             T first = selection.iterator().next();
             lead.set(first, -1);
             pivot.set(first, -1);
