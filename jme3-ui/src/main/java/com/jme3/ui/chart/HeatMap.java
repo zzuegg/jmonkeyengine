@@ -77,7 +77,7 @@ public class HeatMap extends UiElement {
         this.rows = List.copyOf(rows);
         set(Styles.POINTER_EVENTS, Styles.PointerEvents.ALL);
         tip.css("position: absolute; pointer-events: none");
-        tip.add(tipText.addClass("dim"), tipValue.addClass("value"));
+        tip.add(tipText.addClass("dim"), tipValue);
         tip.setShown(false);
         add(tip);
         on(EventType.POINTER_MOVE, e -> hover(e.getPoint(this)));
@@ -229,13 +229,16 @@ public class HeatMap extends UiElement {
                 free = top;
             }
         }
-        free = Float.NEGATIVE_INFINITY;
-        for (int c = 0; c < columns.size() && named; c++) {
-            TextLayout t = text(columns.get(c));
-            float x = Math.round(left + (c + 0.5f) * width - t.getWidth() / 2);
-            if (x >= free && !columns.get(c).isEmpty()) {
-                painter.text(t, x, bottom + 4, dim);
-                free = x + t.getWidth() + GAP;
+        if (named) {
+            float widest = 0;
+            for (String name : columns) {
+                widest = Math.max(widest, text(name).getWidth());
+            }
+            // Every second one, or every third and so on, so that they are easy to count.
+            int every = Math.max(1, (int) Math.ceil((widest + GAP) / width));
+            for (int c = 0; c < columns.size(); c += every) {
+                TextLayout t = text(columns.get(c));
+                painter.text(t, Math.round(left + (c + 0.5f) * width - t.getWidth() / 2), bottom + 4, dim);
             }
         }
     }
