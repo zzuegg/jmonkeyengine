@@ -57,6 +57,11 @@ public class ClipAction extends BlendableAction {
     // Values of the property that is being interpolated
     private float[] oldValue = new float[4];
     private float[] newValue = new float[4];
+    /**
+     * The tracks that {@link #movesOnlyJoints()} looked at.
+     */
+    private AnimTrack<?>[] checkedTracks;
+    private boolean onlyJoints;
 
     public ClipAction(AnimClip clip) {
         this.clip = clip;
@@ -106,6 +111,25 @@ public class ClipAction extends BlendableAction {
             }
         }
         return true;
+    }
+
+    @Override
+    public boolean movesOnlyJoints() {
+        if (getClass() != ClipAction.class) {
+            return false;
+        }
+        AnimTrack<?>[] tracks = clip.getTracks();
+        if (tracks != checkedTracks) {
+            checkedTracks = tracks;
+            onlyJoints = true;
+            for (AnimTrack<?> track : tracks) {
+                if (!(track instanceof TransformTrack)
+                        || !(((TransformTrack) track).getTarget() instanceof Joint)) {
+                    onlyJoints = false;
+                }
+            }
+        }
+        return onlyJoints;
     }
 
     private static boolean isPartOf(Spatial model, HasLocalTransform target) {

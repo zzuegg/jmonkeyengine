@@ -43,6 +43,7 @@ import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.material.RenderState;
 import com.jme3.material.TechniqueDef;
+import com.jme3.math.ColorRGBA;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
@@ -70,6 +71,8 @@ import java.util.function.Predicate;
  * {@value #TECHNIQUE}, it is drawn without blending, and none of its material
  * parameters needs something that the G-buffer cannot hold. The technique lists such
  * parameters among its defines, with names that start with {@value #FORWARD_ONLY}.
+ * Of the Lighting material, objects whose ambient color is not a darker shade of their
+ * diffuse color are left out too.
  * <p>
  * In a scene graph, a light only lights the objects below the node it is attached
  * to, while a G-buffer has no nodes. Objects are therefore grouped by the lights they
@@ -96,6 +99,8 @@ public class GBufferObjects implements Predicate<Geometry> {
     private static final class Owner {
         final List<LightProbe> probes = new ArrayList<>();
         final List<Group> groups = new ArrayList<>(1);
+        /** Objects that light probes don't light. They go together with any of the groups. */
+        Group withoutProbes;
         LightList lights;
     }
 
@@ -109,6 +114,12 @@ public class GBufferObjects implements Predicate<Geometry> {
         Group(Owner owner, long probes) {
             this.owner = owner;
             this.probes = probes;
+        }
+
+        /** Counts all objects that can be lit together with this group. */
+        int getTotalSize() {
+            Group more = owner.withoutProbes;
+            return more == null || more == this ? size : size + more.size;
         }
     }
 
@@ -145,7 +156,6 @@ public class GBufferObjects implements Predicate<Geometry> {
         size = 0;
         boolean forced = renderManager.getForcedMaterial() != null || renderManager.getForcedTechnique() != null;
         GeometryList opaque = viewPort.getQueue().getList(Bucket.Opaque);
-        Group largest = null;
         TempVars vars = TempVars.get();
         try {
             for (int i = 0; i < opaque.size(); i++) {
@@ -154,22 +164,27 @@ public class GBufferObjects implements Predicate<Geometry> {
                 if (!forced && accepts(geometry)) {
                     group = findGroup(geometry, viewPort.getCamera(), vars);
                     group.size++;
-                    if (largest == null || group.size > largest.size) {
-                        largest = group;
-                    }
                 }
                 groupOfObject.add(group);
             }
         } finally {
             vars.release();
         }
+        Group largest = null;
+        for (int i = 0; i < groupOfObject.size(); i++) {
+            Group group = groupOfObject.get(i);
+            if (group != null && (largest == null || group.getTotalSize() > largest.getTotalSize())) {
+                largest = group;
+            }
+        }
         for (int i = 0; i < opaque.size(); i++) {
-            if (groupOfObject.get(i) != largest || largest == null) {
+            Group group = groupOfObject.get(i);
+            if (group == null || group != largest && group != largest.owner.withoutProbes) {
                 others.add(opaque.get(i));
             }
         }
         if (largest != null) {
-            size = largest.size;
+            size = largest.getTotalSize();
             LightList list = largest.owner.lights;
             for (int i = 0; i < list.size(); i++) {
                 if (list.get(i).isEnabled()) {
@@ -201,6 +216,12 @@ public class GBufferObjects implements Predicate<Geometry> {
                 }
             }
             owners.put(spatial, owner);
+        }
+        if (hasPhongColors(geometry.getMaterial())) {
+            if (owner.withoutProbes == null) {
+                owner.withoutProbes = new Group(owner, 0);
+            }
+            return owner.withoutProbes;
         }
         long probesOfObject = findProbes(geometry, owner.probes, vars);
         for (int i = 0; i < owner.groups.size(); i++) {
@@ -270,7 +291,32 @@ public class GBufferObjects implements Predicate<Geometry> {
                 return false;
             }
         }
-        return true;
+        return !hasPhongColors(material)
+                || !Boolean.TRUE.equals(getValue(geometry, "UseMaterialColors"))
+                || canStoreAmbient(getValue(geometry, "Ambient"), getValue(geometry, "Diffuse"));
+    }
+
+    /** Tests for the light model of the Lighting material, which ignores light probes. */
+    private static boolean hasPhongColors(Material material) {
+        return material.getMaterialDef().getMaterialParam("UseMaterialColors") != null;
+    }
+
+    /**
+     * Tests the colors of the Lighting material. The G-buffer only has room for one number that
+     * tells how much ambient light the diffuse color reflects.
+     */
+    private static boolean canStoreAmbient(Object ambientColor, Object diffuseColor) {
+        ColorRGBA ambient = ambientColor instanceof ColorRGBA ? (ColorRGBA) ambientColor : ColorRGBA.Black;
+        ColorRGBA diffuse = diffuseColor instanceof ColorRGBA ? (ColorRGBA) diffuseColor : ColorRGBA.Black;
+        float brightest = Math.max(diffuse.r, Math.max(diffuse.g, diffuse.b));
+        float brightestAmbient = Math.max(ambient.r, Math.max(ambient.g, ambient.b));
+        if (brightest > 1f || brightestAmbient > brightest) {
+            return false;
+        }
+        float ratio = brightest > 0f ? brightestAmbient / brightest : 0f;
+        return Math.abs(ambient.r - diffuse.r * ratio) < 0.01f
+                && Math.abs(ambient.g - diffuse.g * ratio) < 0.01f
+                && Math.abs(ambient.b - diffuse.b * ratio) < 0.01f;
     }
 
     /**

@@ -66,4 +66,9 @@ public class TestCrowd extends ScreenshotTestDesktopBase {
     public void testDeferredCrowd() {
         ScenarioCrowd.testDeferredCrowd().run(new DesktopRunner());
     }
+
+    @Test
+    public void testUnshadedCrowdLevels() {
+        ScenarioCrowd.testUnshadedCrowdLevels().run(new DesktopRunner());
+    }
 }

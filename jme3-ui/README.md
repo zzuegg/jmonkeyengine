@@ -95,6 +95,7 @@ Interaction.of(door)
 | Try the game's own 3D panels and clickable objects | `SceneView.setInput`, with the input of their `UiContext` |
 | Text with several looks, links, icons and keys in it | `RichText`, also letter by letter with `typeOut`, and in `Subtitles` |
 | Edit scripts and shaders | `CodeEditor` with a `Syntax`; `mark` shows messages of a compiler |
+| Enter dates and times | `DateField`, `TimeField`, `DateTimeField`, `CalendarView`, and `PropertyPanel.date` and `time` |
 | Take only sensible values | `TextInput.setCheck`, `NumberField` (which also calculates), `RangeSlider`, `TagField`, `Dropdown.setSearchable` |
 | Share what is selected | `Selection` |
 | Show and reorder the scene graph | `TreeView` with a `SceneMover` |
@@ -102,7 +103,7 @@ Interaction.of(door)
 | Choose assets | `AssetLibrary`, `AssetBrowser`, `AssetField` |
 | Edit many things of the same kind | `Table`, whose columns can be moved, hidden, pinned and edited, and whose rows can be grouped (`Table.groupBy`) |
 | Connect things | `NodeGraph` |
-| Show numbers | `Chart`, `PieChart`, `HeatMap` |
+| Show numbers | `Chart` (with an axis on the right for `addRight`), `PieChart`, `HeatMap` |
 | Find out why a frame is slow | `PerformancePanel`, `ProfilePanel` |
 | Animate | `Timeline`, `Curve` with `CurveEditor`, `Gradient` with `GradientField` |
 | Undo | `History`, which all of these take |

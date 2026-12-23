@@ -9,6 +9,11 @@ MaterialDef Decal Lighting {
         Texture2D DecalMaterial
         Matrix4 ClipToView
         Matrix3 ViewToWorld
+        // set by CascadedSunShadows, see SunShadows.glsllib and SunLightMap.glsllib
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
     }
 
     Technique {
@@ -23,6 +28,8 @@ MaterialDef Decal Lighting {
 
         Defines {
             DEPTH_SAMPLES : NumSamplesDepth
+            SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 }

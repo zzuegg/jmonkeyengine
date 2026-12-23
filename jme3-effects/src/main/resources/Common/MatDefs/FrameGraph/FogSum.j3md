@@ -1,0 +1,26 @@
+MaterialDef Fog Sum {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Int Stride
+        Boolean FromCells
+        Vector4Array FogGridData
+        Vector4 ViewScaleOffset
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/FogSum.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+            FROM_CELLS : FromCells
+        }
+    }
+}

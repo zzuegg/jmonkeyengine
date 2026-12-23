@@ -64,7 +64,7 @@ import java.util.Objects;
  * doesn't support. The processor must not be added to the view port as well. It belongs to one view port,
  * so the graph cannot be shared between view ports. Processors that replace the output
  * of the view port, such as {@link com.jme3.post.FilterPostProcessor}, are not
- * supported here.
+ * supported here. Use {@link com.jme3.post.FilterTechnique} for the filters.
  */
 public class ProcessorTechnique extends RenderTechnique {
 

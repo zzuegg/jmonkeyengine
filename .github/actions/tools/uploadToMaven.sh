@@ -41,7 +41,7 @@ function uploadAllToMaven {
     path="$1"
     cdir="$PWD"
     cd "$path"
-    files="`find . \( -name "*.jar" -o -name "*.pom" \) -type f -print`"
+    files="`find . \( -name "*.jar" -o -name "*.pom" -o -name "*.module" \) -type f -print`"
     IFS="
 "
     set -f

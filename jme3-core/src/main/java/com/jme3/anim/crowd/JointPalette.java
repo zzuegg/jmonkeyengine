@@ -219,6 +219,38 @@ public final class JointPalette {
     }
 
     /**
+     * Copies matrices within this palette.
+     *
+     * @param from the index of the first joint to read
+     * @param to the index of the first joint to write
+     * @param numJoints the number of joints
+     */
+    void copy(int from, int to, int numJoints) {
+        for (int i = 0; i < numJoints * FLOATS_PER_JOINT; i++) {
+            floats.put(to * FLOATS_PER_JOINT + i, floats.get(from * FLOATS_PER_JOINT + i));
+        }
+    }
+
+    /**
+     * Adds a part of one matrix to another one, except for its last row.
+     */
+    void addMatrix(int joint, float weight, Matrix4f store) {
+        int i = joint * FLOATS_PER_JOINT;
+        store.m00 += floats.get(i) * weight;
+        store.m01 += floats.get(i + 1) * weight;
+        store.m02 += floats.get(i + 2) * weight;
+        store.m03 += floats.get(i + 3) * weight;
+        store.m10 += floats.get(i + 4) * weight;
+        store.m11 += floats.get(i + 5) * weight;
+        store.m12 += floats.get(i + 6) * weight;
+        store.m13 += floats.get(i + 7) * weight;
+        store.m20 += floats.get(i + 8) * weight;
+        store.m21 += floats.get(i + 9) * weight;
+        store.m22 += floats.get(i + 10) * weight;
+        store.m23 += floats.get(i + 11) * weight;
+    }
+
+    /**
      * Stores matrices in an array, in the layout of this palette.
      */
     static void copy(Matrix4f[] matrices, float[] store, int offset) {

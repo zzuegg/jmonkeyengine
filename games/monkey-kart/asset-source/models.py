@@ -58,6 +58,14 @@ COLOURS = {
     "MangoSkin": (0.95, 0.42, 0.05, 0.0, 0.4, 0),
     "LanternPaper": (0.95, 0.60, 0.22, 0.0, 0.8, 0),
     "Wave": (1.0, 0.8, 0.4, 0.0, 1.0, 0),
+    "Rope": (0.50, 0.38, 0.22, 0.0, 0.9, 0),
+    "Bronze": (0.72, 0.42, 0.16, 1.0, 0.3, 0),
+    "Mushroom": (0.62, 0.40, 0.22, 0.0, 0.8, 0),
+    "GlowCap": (0.25, 0.85, 0.75, 0.0, 0.6, 2.0),
+    "BarkInside": (0.45, 0.30, 0.17, 0.0, 0.9, 0),
+    "WindowLight": (1.0, 0.6, 0.2, 0.0, 0.8, 2.0),
+    "LampLight": (1.0, 0.6, 0.2, 0.0, 0.8, 2.0),
+    "SignalLight": (0.2, 0.9, 0.3, 0.0, 0.5, 2.0),
     "Beak": (0.05, 0.045, 0.04, 0.0, 0.35, 0),
 }
 
@@ -1117,7 +1125,251 @@ def wall_block():
     bake_occlusion([main], .9, .35)
 
 
+def crown(rng, parts, centres, blades, light, size=1.0):
+    """Clouds of leaves around the ends of branches."""
+    for end in centres:
+        for k in range(95):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(.25, .7))).normalized()
+            at = end + Vector((d.x * 5.2, d.y * 5.2, d.z * 2.4)) * rng.uniform(.65, 1.0) * size
+            tangent = d.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))))
+            (light if k % 4 == 0 else blades).append(
+                blade(at, tangent + d * .4, d, rng.uniform(1.8, 2.7) * size, rng.uniform(.55, .8) * size, "Leaf",
+                      droop=.3, steps=2))
+
+
+def giant_trunk(rng, base, top, height, roots, segments=36):
+    """A trunk with ribs that grow into roots. @return the mesh and its radius by height"""
+    v, uv, f = [], [], []
+    rings = 30
+    phases = [rng.uniform(0, 6.28) for _ in range(4)]
+
+    def radius(z, a):
+        t = max(0.0, z) / height
+        r = top + (base - top) * (1 - t) ** 2.2
+        flare = math.exp(-max(0.0, z) / (base * 1.6))
+        rib = .5 + .5 * math.cos(a * roots + phases[0] + .8 * math.sin(a + phases[1]))
+        return r * (1 + .10 * math.sin(3 * a + phases[2] + z * .05) + (.12 + 1.1 * flare) * rib ** 2 * (.4 + .6 * flare)
+                    + .05 * math.sin(7 * a + phases[3] - z * .11))
+    for i in range(rings + 1):
+        z = -2 + (height + 2) * (i / rings) ** 1.4
+        for s in range(segments + 1):
+            a = 2 * math.pi * s / segments
+            r = radius(z, a)
+            v.append((r * math.cos(a), r * math.sin(a), z))
+            # The furrows of the bark picture run along u, and here they run upwards.
+            uv.append((z * .07, round(base * 1.3) * s / segments))
+    w = segments + 1
+    for i in range(rings):
+        for s in range(segments):
+            f.append((i * w + s, i * w + s + 1, (i + 1) * w + s + 1, (i + 1) * w + s))
+    return mesh_object("trunk", v, f, "Bark", uv), radius
+
+
+def limbs(rng, parts, count, low, high, reach, thick, height):
+    """Great branches. @return where they end"""
+    ends = []
+    for i in range(count):
+        a = 2 * math.pi * i / count + rng.uniform(-.3, .3)
+        z = low + (high - low) * ((i * 5) % count) / count
+        out = Vector((math.cos(a), math.sin(a), 0))
+        far = reach * rng.uniform(.7, 1.0)
+        end = out * far + Vector((0, 0, z + far * rng.uniform(.25, .5)))
+        parts.append(tube(curve([(0, 0, z - 2), out * far * .45 + Vector((0, 0, z + far * .1)), end], 5),
+                          [thick * k for k in (1, .93, .85, .78, .7, .62, .54, .46, .38, .3, .2)], "Bark", 8, uv_length=.12))
+        ends.append(end)
+        side = out.cross(Vector((0, 0, 1))) * rng.choice((-1, 1))
+        fork = end * .62 + side * far * .4 + Vector((0, 0, (z + 1) * .38 + rng.uniform(0, 3)))
+        parts.append(tube(curve([out * far * .45 + Vector((0, 0, z + far * .1)), fork], 4),
+                          [thick * k for k in (.55, .45, .36, .28, .18)], "Bark", 7, uv_length=.12))
+        ends.append(fork)
+    ends.append(Vector((0, 0, height + 3)))
+    return ends
+
+
+def giant_tree():
+    """A tree of 70 m whose lowest branches are high above the bridges."""
+    rng = random.Random(21)
+    trunk, radius = giant_trunk(rng, 3.4, 1.5, 62, 7)
+    parts, blades, light = [trunk], [], []
+    ends = limbs(rng, parts, 7, 40, 58, 17, 1.0, 62)
+    crown(rng, parts, ends, blades, light)
+    # Bracket fungi and hanging roots.
+    for i in range(7):
+        a, z = rng.uniform(0, 6.28), rng.uniform(12, 34)
+        parts.append(ball(1.0, "Mushroom", (radius(z, a) * math.cos(a), radius(z, a) * math.sin(a), z), scale=(1.1, 1.1, .22),
+                          segments=12, rings=6))
+    parts.append(leaves(blades, "Leaf", (0, 0, 50)))
+    parts.append(leaves(light, "LeafLight", (0, 0, 50)))
+    bake_occlusion([join("GiantTree", parts)], 6.0, .30)
+
+
+def hut(parts, at, turn, size=1.0):
+    """A round hut of planks with a leaf roof, on a platform with a rail."""
+    made = []
+    made.append(tube([(0, 0, -.35), (0, 0, 0)], 3.4, "Wood", 20, uv_length=.4))
+    made.append(tube([(0, 0, 0), (0, 0, 2.5)], [2.2, 2.1], "Bamboo", 18, uv_length=.4))
+    for r, z, t in ((3.2, 2.2, .42), (2.7, 2.9, .38), (2.0, 3.6, .34), (1.2, 4.3, .3)):
+        blades = []
+        for i in range(22):
+            a = 2 * math.pi * i / 22 + z
+            out = Vector((math.cos(a), math.sin(a), 0))
+            blades.append(blade(out * (r - 1.6) + Vector((0, 0, z + 1.0)), out + Vector((0, 0, -.62)),
+                                (0, 0, 1), 2.1, t, "PalmLeaf", droop=.12, steps=3))
+        made.append(leaves(blades, "PalmLeaf"))
+    for i in range(14):
+        a = 2 * math.pi * i / 14
+        made.append(tube([(3.2 * math.cos(a), 3.2 * math.sin(a), 0), (3.2 * math.cos(a), 3.2 * math.sin(a), 1.0)], .06,
+                         "Bamboo", 6))
+    made.append(tube([(3.2 * math.cos(2 * math.pi * i / 28), 3.2 * math.sin(2 * math.pi * i / 28), 1.0)
+                      for i in range(29)], .07, "Bamboo", 6, caps=False))
+    for a in (0, 1.3, 2.5, 3.9, 5.1):
+        made.append(box((.12, .75, .95), "WindowLight", (2.17 * math.cos(a), 2.17 * math.sin(a), 1.35),
+                        (0, 0, math.degrees(a)), .02))
+        made.append(box((.10, .95, .12), "Wood", (2.22 * math.cos(a), 2.22 * math.sin(a), .85), (0, 0, math.degrees(a)), .02))
+        made.append(box((.10, .95, .12), "Wood", (2.22 * math.cos(a), 2.22 * math.sin(a), 1.85), (0, 0, math.degrees(a)), .02))
+    for part in made:
+        place(part, at, (0, 0, turn), (size, size, size))
+    parts += made
+
+
+def village_tree():
+    """A giant tree with huts, stairs around the trunk and rope bridges to its branches."""
+    rng = random.Random(33)
+    trunk, radius = giant_trunk(rng, 4.4, 2.2, 66, 8)
+    parts, blades, light = [trunk], [], []
+    crown(rng, parts, limbs(rng, parts, 8, 46, 60, 19, 1.2, 66), blades, light, 1.05)
+    for a, z, size in ((10, 19, 1.1), (130, 24, 1.25), (245, 28.5, 1.0), (330, 34, 1.15)):
+        t = math.radians(a)
+        r = 5.6
+        hut(parts, (r * math.cos(t), r * math.sin(t), z), a, size)
+        for k in (-.35, .35):
+            parts.append(tube([(1.8 * math.cos(t), 1.8 * math.sin(t), z - 5.5),
+                               (7.6 * math.cos(t + k), 7.6 * math.sin(t + k), z - .4)], .22, "Bark", 8, uv_length=.3))
+    # Stairs that wind up around the trunk.
+    for i in range(78):
+        a = math.radians(10 + i * 11)
+        z = 10 + i * .31
+        r = radius(z, a) + .8
+        parts.append(box((2.0, .55, .12), "Wood", (r * math.cos(a), r * math.sin(a), z), (0, 0, math.degrees(a)), 0))
+    parts.append(leaves(blades, "Leaf", (0, 0, 54)))
+    parts.append(leaves(light, "LeafLight", (0, 0, 54)))
+    bake_occlusion([join("VillageTree", parts)], 4.0, .35)
+
+
+def hollow_tree():
+    """A tree so big that the road runs through it. The road is at height 0, along Y."""
+    rng = random.Random(8)
+    trunk, radius = giant_trunk(rng, 25, 13, 62, 9, 96)
+    trunk.data.transform(Matrix.Translation((0, 0, -20)))
+    # A solid body, so that the way can be cut out.
+    apply(trunk, "WELD", merge_threshold=.001)
+    import bmesh
+    b = bmesh.new()
+    b.from_mesh(trunk.data)
+    bmesh.ops.holes_fill(b, edges=[e for e in b.edges if e.is_boundary], sides=0)
+    b.to_mesh(trunk.data)
+    b.free()
+    outline = [(-12, -4)] + [(12 * math.cos(a) * (1 + .05 * math.sin(5 * a)),
+                               1.5 + 8.8 * math.sin(a) * (1 + .06 * math.cos(3 * a)))
+                              for a in [math.pi - math.pi * i / 26 for i in range(27)]] + [(12, -4)]
+    n = len(outline)
+    rows = 13
+    v, uv, f = [], [], []
+    for j in range(rows):
+        y = -45 + 90 * j / (rows - 1)
+        for i, (x, z) in enumerate(outline):
+            k = 1 + .04 * math.sin(j * 1.9 + i * .8)
+            v.append((x * k, y, z * k if z > 0 else z))
+            uv.append((i * .25, y * .11))
+    for j in range(rows - 1):
+        for i in range(n):
+            a, c = j * n + i, j * n + (i + 1) % n
+            f.append((a, c, c + n, a + n))
+    f += [tuple(reversed(range(n))), tuple(range((rows - 1) * n, rows * n))]
+    way = mesh_object("way", v, f, "BarkInside", uv)
+    bpy.context.view_layer.objects.active = way
+    b = bmesh.new()
+    b.from_mesh(way.data)
+    bmesh.ops.recalc_face_normals(b, faces=b.faces)
+    b.to_mesh(way.data)
+    b.free()
+    apply(trunk, "BOOLEAN", object=way, operation="DIFFERENCE", solver="EXACT", material_mode="TRANSFER")
+    bpy.data.objects.remove(way)
+    parts, blades, light = [trunk], [], []
+    ends = [Vector((e.x, e.y, e.z)) for e in limbs(rng, parts, 9, 28, 42, 36, 3.2, 42)]
+    crown(rng, parts, ends, blades, light, 1.5)
+    for i in range(9):
+        a, z = rng.uniform(0, 6.28), rng.uniform(13, 24)
+        parts.append(ball(2.0, "Mushroom", (radius(z + 20, a) * math.cos(a), radius(z + 20, a) * math.sin(a), z),
+                          scale=(1.4, 1.4, .2),
+                          segments=16, rings=6))
+    # Glowing mushrooms along the way in.
+    for i in range(26):
+        s = -1 if i % 2 else 1
+        y = -15 + i * 1.2
+        z = rng.uniform(1.2, 5.5)
+        x = 11.7 * math.sqrt(max(0, 1 - ((z - 1.5) / 9.4) ** 2))
+        size = rng.uniform(.22, .5)
+        parts.append(ball(size, "GlowCap", (s * x, y, z), scale=(1, 1, .5), segments=12, rings=6))
+        parts.append(tube([(s * (x + .4), y, z - .5), (s * x, y, z)], size * .22, "Mushroom", 6))
+    parts.append(leaves(blades, "Leaf", (0, 0, 40)))
+    parts.append(leaves(light, "LeafLight", (0, 0, 40)))
+    bake_occlusion([join("HollowTree", parts)], 5.0, .30)
+
+
+def gong():
+    """A bronze disc of 1.3 m radius that hangs 3 m below its origin, with its ropes. It faces along Y."""
+    profile = [(0, .10), (.28, .09), (.36, .02), (.95, -.01), (1.05, .03), (1.22, .02), (1.30, -.05), (1.30, -.17),
+               (1.24, -.17), (1.20, -.06), (1.0, -.05), (.4, -.06), (.28, .01), (0, .02)]
+    disc = place(lathe(profile, "Bronze", 48), (0, 0, -3), (0, 0, 90))
+    parts = [disc]
+    ring = [(1.13 * math.cos(2 * math.pi * i / 40), .035, -3 + 1.13 * math.sin(2 * math.pi * i / 40)) for i in range(41)]
+    parts.append(tube(ring, .05, "TemplePaint", 8, caps=False))
+    for s in (-1, 1):
+        parts.append(tube([(.75 * s, -.05, -1.98), (.62 * s, 0, 0)], .045, "Rope", 8, uv_length=2))
+        parts.append(ball(.10, "Gold", (.75 * s, 0, -1.98), segments=10, rings=6))
+    bake_occlusion([join("Gong", parts)], .3, .6)
+
+
+def lamp_post():
+    """A crooked post with a paper lamp, 4.4 m high. The lamp hangs towards +Z of the engine."""
+    post = tube(curve([(0, 0, -.8), (.03, .02, 1.6), (0, .06, 3.3), (0, -.35, 4.2), (0, -1.1, 4.35)], 5),
+                [.13] * 6 + [.12] * 5 + [.10] * 5 + [.08] * 5, "Bark", 9, uv_length=.4)
+    parts = [post, tube([(0, -1.0, 4.33), (0, -1.0, 3.95)], .02, "Rope", 6)]
+    for z, w in ((3.93, .26), (3.12, .2)):
+        parts.append(tube([(0, -1, z - .05), (0, -1, z + .05)], w, "Wood", 14))
+    bake_occlusion([join("Post", parts)], .5, .5)
+    v, uv, f = [], [], []
+    for i in range(13):
+        t = i / 12
+        r = .22 + .26 * math.sin(math.pi * (t * .86 + .07)) + .015 * math.cos(t * 12 * math.pi)
+        for s in range(21):
+            a = 2 * math.pi * s / 20
+            v.append((r * math.cos(a), -1 + r * math.sin(a), 3.15 + .76 * t))
+            uv.append((s / 20, t))
+            if i and s:
+                k = i * 21 + s
+                f.append((k - 22, k - 21, k, k - 1))
+    join("Paper", [mesh_object("paper", v, f, "LampLight", uv)])
+
+
+def signal_lamp():
+    """A post with a big round lamp that shows whether a bridge is open."""
+    parts = [tube(curve([(0, 0, -.8), (.04, 0, 1.4), (0, 0, 3.0)], 5), .16, "Bark", 10, uv_length=.4)]
+    ring = [(.72 * math.cos(2 * math.pi * i / 32), 0, 3.7 + .72 * math.sin(2 * math.pi * i / 32)) for i in range(33)]
+    parts.append(tube(ring, .11, "Wood", 10, caps=False))
+    parts.append(tube([(0, 0, 4.4), (0, 0, 4.75)], [.14, .05], "Gold", 10))
+    bake_occlusion([join("Post", parts)], .5, .5)
+    join("Lamp", [ball(.62, "SignalLight", (0, 0, 3.7), scale=(1, .45, 1), segments=28, rings=16)])
+
+
 MODELS = {
+    "Scenery/GiantTree": giant_tree,
+    "Scenery/VillageTree": village_tree,
+    "Scenery/HollowTree": hollow_tree,
+    "Scenery/Gong": gong,
+    "Scenery/LampPost": lamp_post,
+    "Scenery/SignalLamp": signal_lamp,
     "Scenery/FloorDrum": floor_drum,
     "Scenery/Pyramid": pyramid,
     "Scenery/Brazier": brazier,
