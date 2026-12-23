@@ -892,6 +892,10 @@ public final class Menus extends BaseAppState {
             int team = Heist.teamOf(player);
             fillTeam(heist, team, "Your team");
             fillTeam(heist, 1 - team, "Rivals");
+            if (heist.points(0) == heist.points(1)) {
+                resultLines.add(label("Even on points. " + (isOurs(heist.winner()) ? "You" : "They")
+                        + " were closest to the mango at the end.", "small"));
+            }
             return;
         }
         for (Kart kart : race.race().standings()) {

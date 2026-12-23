@@ -99,6 +99,7 @@ track-map { size: 230px 190px; }
 .line .name { flex: 1; }
 .line.player { background: var(--mine); color: var(--accent); }
 
+.large .line { padding: 3px 14px; }
 .line.ours { color: var(--ours); font-size: 28px; }
 .line.theirs { color: var(--theirs); font-size: 28px; margin: 8px 0 0 0; }
 

@@ -223,9 +223,6 @@ public final class RaceState extends BaseAppState {
             names.update(camera, view::position, display.scale(), records.isOn("large") ? Menus.LARGE_TEXT : 1f);
         }
         updateDisplay(tpf);
-        if (race.heist() != null) {
-            display.point(getApplication().getCamera(), view::position, view.goldenMango());
-        }
         if (sounds != null) {
             sounds.update(tpf);
             Camera camera = getApplication().getCamera();
@@ -237,6 +234,9 @@ public final class RaceState extends BaseAppState {
     private void updateDisplay(float tpf) {
         display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
         display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
+        if (race.heist() != null) {
+            display.point(getApplication().getCamera(), view::position, view.goldenMango());
+        }
     }
 
     private void updateTrial(float tpf) {

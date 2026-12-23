@@ -66,6 +66,8 @@ final class RaceDisplay {
     private final Map<Integer, Material> sideLines = new HashMap<>();
     private final BitmapText message;
     private final float messageSize;
+    /** Whether the message tells who has the golden mango, which is soon no longer true. */
+    private boolean isNews;
     private final BitmapText count;
     private final Node slot = new Node("Item");
     private final Picture icon;
@@ -300,8 +302,9 @@ final class RaceDisplay {
                 break;
             case FINISH:
                 if (event.kart == player && heist != null) {
-                    announce(player.finishPlace <= race.karts().size() / 2 ? "YOUR TEAM WINS!" : "THE RIVALS WIN!",
-                            player);
+                    nextMessages.clear();
+                    boolean won = race.heist().winner() == Heist.teamOf(player);
+                    announce(won ? "YOUR TEAM WINS!" : "THE RIVALS WIN!", won ? HeistDisplay.OURS : HeistDisplay.THEIRS);
                 } else if (event.kart == player) {
                     addLapTime();
                     nextMessages.clear();
@@ -311,20 +314,29 @@ final class RaceDisplay {
                 break;
             case HEIST_TAKEN:
                 announce(event.kart == player ? "YOU HAVE THE MANGO!" : heist.isOurs(event.kart)
-                        ? "YOUR TEAM HAS IT!" : "THE RIVALS HAVE IT!", event.kart);
+                        ? "YOUR TEAM HAS IT!" : "THE RIVALS HAVE IT!", colorOf(event.kart));
                 break;
             case HEIST_STOLEN:
                 announce(event.kart == player ? "STOLEN! IT IS YOURS!" : heist.isOurs(event.kart)
-                        ? "YOUR TEAM STOLE IT!" : "THE RIVALS STOLE IT!", event.kart);
+                        ? "YOUR TEAM STOLE IT!" : "THE RIVALS STOLE IT!", colorOf(event.kart));
                 break;
             case HEIST_DROPPED:
-                if (event.kart == player) {
-                    announce("DROPPED!", null);
+                announce(event.kart == player ? "DROPPED!" : "IT IS ON THE ROAD!", GOLD);
+                break;
+            case HEIST_THROWN:
+                if (isNews) {
+                    messageTime = 0f;
+                }
+                break;
+            case HEIST_APPEARED:
+                if (messageTime <= 0f && race.clock() > 0f && race.heist().winner() < 0) {
+                    announce("A MANGO APPEARED!", GOLD);
                 }
                 break;
             case HEIST_DELIVERED:
                 heist.scored(event.kart);
-                announce(heist.isOurs(event.kart) ? "A POINT FOR YOUR TEAM!" : "A POINT FOR THE RIVALS!", event.kart);
+                announce(heist.isOurs(event.kart) ? "A POINT FOR YOUR TEAM!" : "A POINT FOR THE RIVALS!",
+                        colorOf(event.kart));
                 break;
             case PARCEL_SENT:
                 if (event.kart == player) {
@@ -374,20 +386,19 @@ final class RaceDisplay {
         message.setText(words);
         message.setColor(GOLD);
         messageTime = 2.4f;
+        isNews = false;
     }
 
-    /**
-     * Shows news of a heist at once, because older ones are no longer true.
-     *
-     * @param kart whose team gives it the color, or null
-     */
-    private void announce(String words, Kart kart) {
-        nextMessages.clear();
+    /** Shows news of a heist at once, because older ones are no longer true. Other messages wait. */
+    private void announce(String words, ColorRGBA color) {
         messageTime = 0f;
         show(words);
-        if (kart != null) {
-            message.setColor(heist.isOurs(kart) ? HeistDisplay.OURS : HeistDisplay.THEIRS);
-        }
+        isNews = true;
+        message.setColor(color);
+    }
+
+    private ColorRGBA colorOf(Kart kart) {
+        return heist.isOurs(kart) ? HeistDisplay.OURS : HeistDisplay.THEIRS;
     }
 
     /** @param reason why the race can't go on, or null */
@@ -541,7 +552,9 @@ final class RaceDisplay {
             fuse.setLocalTranslation(108f, 82f, 1f);
             float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
             parcel.setLocalScale(grow);
-            parcel.setLocalTranslation(width / 2f - 80f * grow, PAGE_HEIGHT - (heist == null ? 116f : 250f), 0f);
+            // In a heist the middle belongs to the news and the pointer.
+            parcel.setLocalTranslation(heist == null ? width / 2f - 80f * grow : MARGIN,
+                    PAGE_HEIGHT - (heist == null ? 116f : 390f), 0f);
         }
     }
 

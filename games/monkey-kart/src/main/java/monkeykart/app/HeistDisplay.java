@@ -186,8 +186,9 @@ final class HeistDisplay {
 
     /** @return what the clock shows */
     String clock() {
-        float left = heist.timeLeft();
-        return left > 0f || heist.winner() >= 0 ? RaceDisplay.formatTime(left) : "NEXT POINT WINS";
+        float now = player.finished ? player.finishTime : race.clock();
+        return now < Heist.LIMIT ? RaceDisplay.formatTime(Heist.LIMIT - Math.max(0f, now))
+                : "NEXT POINT WINS  " + RaceDisplay.formatTime(Math.max(0f, Heist.LAST_LIMIT - now));
     }
 
     /** @param width the width of the page */
@@ -225,7 +226,7 @@ final class HeistDisplay {
             Kart partner = heist.partnerOf(player);
             hint.setText(partner != null ? "Item button: throw to " + nameOf(partner)
                     : player.input.lookBack ? "Item button: throw back" : "Item button: throw ahead");
-            hint.setLocalTranslation(28f, PAGE_HEIGHT - 152f, 0f);
+            hint.setLocalTranslation(28f, PAGE_HEIGHT - 226f, 0f);
         }
     }
 
@@ -288,12 +289,14 @@ final class HeistDisplay {
             x = width / 2f + width / 2f * FastMath.clamp(right / Math.max(1f, -ahead), -1f, 1f);
             y = -EDGE;
         }
-        float shownX = FastMath.clamp(x, EDGE, width - EDGE);
         // Below the points and above the lower edge.
         float shownY = FastMath.clamp(y, EDGE, PAGE_HEIGHT - 235f);
-        // The mango itself is on the picture, even if there is no room above it.
-        boolean isInside = shownX == x && shownY <= y && y - 44f < PAGE_HEIGHT;
-        float angle = isInside ? 0f : FastMath.atan2(y - shownY, x - shownX) + FastMath.HALF_PI;
+        // At the lower right is the map.
+        float shownX = FastMath.clamp(x, EDGE, width - (shownY < 270f ? 270f : EDGE));
+        // The pointer keeps this distance from what it points at.
+        float target = y - 44f;
+        boolean isAbove = shownX == x && target < shownY && target > 0f;
+        float angle = isAbove ? 0f : FastMath.atan2(target - shownY, x - shownX) + FastMath.HALF_PI;
         pointer.setLocalTranslation(shownX, shownY, 0f);
         pointer.getChild(PICTURE).setLocalTranslation(-POINTER / 2f, -POINTER / 2f, 0f);
         arrow.node.setLocalRotation(new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Z));
