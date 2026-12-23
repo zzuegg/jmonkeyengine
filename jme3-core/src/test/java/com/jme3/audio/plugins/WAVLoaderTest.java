@@ -128,6 +128,18 @@ public class WAVLoaderTest {
                 () -> assertNull(load(riff(format(1, 16), chunk("LIST", new byte[10])), true)));
     }
 
+    @Test
+    public void rewindingClosesThePreviousFile() throws IOException {
+        AudioStream stream = (AudioStream) load(riff(format(1, 16), chunk("data", samples(100))), true);
+        for (int i = 0; i < 10; i++) {
+            stream.setTime(0);
+        }
+        assertEquals(1, openStreams);
+
+        stream.close();
+        assertEquals(0, openStreams);
+    }
+
     private AudioData load(byte[] file, boolean stream) throws IOException {
         AssetManager assetManager = JmeSystem.newAssetManager();
         AssetKey<?> key = new AudioKey("test.wav", stream);
