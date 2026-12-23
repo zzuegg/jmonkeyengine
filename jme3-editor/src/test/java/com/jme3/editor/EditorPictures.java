@@ -364,7 +364,8 @@ public final class EditorPictures {
             List<Spatial> empty = editor.getWindow().getDocument().getEmptyNodes();
             System.out.println(empty.size() + " empty nodes");
             if (!empty.isEmpty()) {
-                editor.getWindow().getDocument().getSelection().set(empty.get(empty.size() / 2));
+                editor.getWindow().getDocument().getSelection()
+                        .set(empty.subList(empty.size() / 2, Math.min(empty.size(), empty.size() / 2 + 20)));
             }
         });
         step(() -> key(KeyInput.KEY_F, 0));

@@ -30,3 +30,8 @@
     translate-y: 6px;
     pointer-events: all;
 }
+.chosen .light-marker, .chosen .empty-marker {
+    background: #ffb03a;
+    border-color: #ffffff;
+    color: #14161c;
+}

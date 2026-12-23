@@ -425,6 +425,18 @@ final class EditorWindow {
             tree.reveal(document.getSelection().getLast());
         }
         tree.setSelection(items);
+        highlightMarkers();
+    }
+
+    private void highlightMarkers() {
+        List<Spatial> items = document.getSelection().getItems();
+        shownMarkers.forEach((item, marker) -> {
+            if (items.contains(item)) {
+                marker.addClass("chosen");
+            } else {
+                marker.removeClass("chosen");
+            }
+        });
     }
 
     private void selectParent() {
@@ -482,6 +494,7 @@ final class EditorWindow {
                 return item instanceof LightHandle ? marker : marker.setRange(0, EMPTY_RANGE);
             });
         }
+        highlightMarkers();
     }
 
     // ---------------------------------------------------------------- files
