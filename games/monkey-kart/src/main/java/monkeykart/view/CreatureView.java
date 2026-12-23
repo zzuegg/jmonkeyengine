@@ -43,7 +43,8 @@ abstract class CreatureView {
         return new ToucanView(assets, (Toucan) creature);
     }
 
-    abstract void update(Race race, float tpf, float time);
+    /** @param ahead seconds that the picture is ahead of the last step of the race */
+    abstract void update(Race race, float tpf, float time, float ahead);
 
     private static final class CrabView extends CreatureView {
         private static final float SIZE = 2.1f;
@@ -72,10 +73,10 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time) {
+        void update(Race race, float tpf, float time, float ahead) {
             boolean flying = crab.flying >= 0f;
             node.setCullHint(crab.isOut(race) && crab.flying < 2.5f ? CullHint.Inherit : CullHint.Always);
-            node.setLocalTranslation(crab.position);
+            node.setLocalTranslation(crab.position(ahead, new Vector3f()));
             node.setLocalRotation(turn.fromAngles(flying ? crab.flying * 13f : 0f, crab.yaw,
                     flying ? crab.flying * 5f : 0f));
             float pace = crab.walked * 5f;
@@ -119,8 +120,6 @@ abstract class CreatureView {
             bud = model.getChild("Head");
             upper = model.getChild("Upper");
             lower = model.getChild("Lower");
-            paint(model.getChild("Upper"), new ColorRGBA(0.28f, 0.05f, 0.42f, 1f));
-            paint(model.getChild("Lower"), new ColorRGBA(0.16f, 0.03f, 0.3f, 1f));
             Spatial piece = model.getChild("Stem");
             Node parent = piece.getParent();
             for (int i = 0; i < SEGMENTS; i++) {
@@ -130,20 +129,8 @@ abstract class CreatureView {
             node.setLocalTranslation(vine.position);
         }
 
-        /** Gives the skin of a jaw one color instead of the one in its mesh. */
-        private static void paint(Spatial jaw, ColorRGBA color) {
-            jaw.depthFirstTraversal(spatial -> {
-                if (spatial instanceof Geometry && "Snapvine3".equals(((Geometry) spatial).getMaterial().getName())) {
-                    Material material = ((Geometry) spatial).getMaterial().clone();
-                    material.setBoolean("UseVertexColor", false);
-                    material.setColor("BaseColor", color);
-                    spatial.setMaterial(material);
-                }
-            });
-        }
-
         @Override
-        void update(Race race, float tpf, float time) {
+        void update(Race race, float tpf, float time, float ahead) {
             node.setCullHint(vine.isOut(race) ? CullHint.Inherit : CullHint.Always);
             facing += FastMath.normalize(vine.yaw - facing, -FastMath.PI, FastMath.PI) * Math.min(1f, tpf * 14f);
             float x = FastMath.sin(facing);
@@ -230,14 +217,14 @@ abstract class CreatureView {
         }
 
         @Override
-        void update(Race race, float tpf, float time) {
+        void update(Race race, float tpf, float time, float ahead) {
             node.setCullHint(toucan.isOut(race) ? CullHint.Inherit : CullHint.Always);
             float turned = FastMath.normalize(toucan.yaw - lastYaw, -FastMath.PI, FastMath.PI);
             lastYaw = toucan.yaw;
             if (tpf > 0f) {
                 bank += (FastMath.clamp(-turned / tpf * 0.4f, -0.7f, 0.7f) - bank) * Math.min(1f, tpf * 5f);
             }
-            model.setLocalTranslation(toucan.position);
+            model.setLocalTranslation(toucan.position.add(toucan.velocity.mult(ahead)));
             float pace = FastMath.sqrt(FastMath.sqr(toucan.velocity.x) + FastMath.sqr(toucan.velocity.z));
             model.setLocalRotation(turn.fromAngles(0.06f + 0.012f * pace, toucan.yaw, bank));
             float beat = FastMath.sin(time * (8f + pace * 0.4f)) * 0.75f;
@@ -250,7 +237,7 @@ abstract class CreatureView {
             gourd.setCullHint(falls ? CullHint.Inherit : CullHint.Always);
             ring.setCullHint(falls ? CullHint.Inherit : CullHint.Always);
             if (falls) {
-                gourd.setLocalTranslation(toucan.gourd);
+                gourd.setLocalTranslation(toucan.gourd.x, toucan.gourd.y - toucan.fallSpeed() * ahead, toucan.gourd.z);
                 gourd.setLocalRotation(new Quaternion().fromAngles(toucan.falling * 5f, toucan.falling * 2f, 0f));
                 // Closes in while the gourd comes down.
                 float size = Toucan.GOURD_REACH * (1.5f - 0.5f * Math.min(1f, toucan.falling));

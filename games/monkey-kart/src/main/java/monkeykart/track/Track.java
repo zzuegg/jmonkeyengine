@@ -4,6 +4,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * A closed race track as seen by the race logic: a curve with a width, on which every place has
@@ -624,7 +625,8 @@ public final class Track {
             }
         }
         for (TrackDefinition.Creatures group : definition.creatures) {
-            hash = 31 * hash + group.kind.hashCode() + group.count + Math.round(group.at * 1000f);
+            hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count,
+                    group.spacing, group.side, group.range, group.fromLap);
         }
         return hash;
     }

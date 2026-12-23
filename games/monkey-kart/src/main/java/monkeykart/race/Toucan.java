@@ -95,10 +95,14 @@ public final class Toucan extends Creature {
         float ez = goal.z - position.z;
         float far = FastMath.sqrt(ex * ex + ez * ez);
         // In a straight line, and never faster than a toucan can chase a kart.
-        float pace = Math.min(target == null ? 9f : SPEED + target.speed() * 0.4f, far * 5f);
+        float pace = Math.min(target == null ? 9f : SPEED, far * 5f);
         float hold = Math.min(1f, dt * 5f);
-        velocity.x += (ex / Math.max(far, 0.01f) * pace - velocity.x) * hold;
-        velocity.z += (ez / Math.max(far, 0.01f) * pace - velocity.z) * hold;
+        // Close to its goal it flies along with the kart, otherwise it would always lag behind.
+        float along = target == null ? 0f : FastMath.clamp(1.4f - far / 15f, 0f, 1f);
+        float alongX = target == null ? 0f : target.velocity.x * along;
+        float alongZ = target == null ? 0f : target.velocity.z * along;
+        velocity.x += (ex / Math.max(far, 0.01f) * pace + alongX - velocity.x) * hold;
+        velocity.z += (ez / Math.max(far, 0.01f) * pace + alongZ - velocity.z) * hold;
         velocity.y = (goal.y + 0.3f * FastMath.sin(age * 2f) - position.y) * 3f;
         position.addLocal(velocity.x * dt, velocity.y * dt, velocity.z * dt);
         if (velocity.x * velocity.x + velocity.z * velocity.z > 1f) {
@@ -109,6 +113,11 @@ public final class Toucan extends Creature {
         if (target != null && reload <= 0f && falling < 0f && far < 3.5f && !track.isGap(goalDistance)) {
             drop(race);
         }
+    }
+
+    /** @return how fast the gourd falls */
+    public float fallSpeed() {
+        return falling < 0f ? 0f : GRAVITY * falling;
     }
 
     private void drop(Race race) {
@@ -134,7 +143,9 @@ public final class Toucan extends Creature {
             if (gap < GOURD_REACH) {
                 kart.hit(race);
             } else {
-                race.passClosely(kart, gap - 1.5f);
+                if (gap < 4.1f) {
+                    race.rewardCloseCall(kart);
+                }
             }
         }
     }

@@ -28,6 +28,8 @@ public final class Snapvine extends Creature {
     private float dazed;
     private boolean fed;
     private final Track track;
+    private final Vector3f goal = new Vector3f();
+    private final TrackPosition aimed = new TrackPosition();
     private final TrackPosition place = new TrackPosition();
 
     Snapvine(TrackDefinition.Creatures definition, int number, Track track) {
@@ -83,16 +85,22 @@ public final class Snapvine extends Creature {
         float wait = AIM_TIME + BITE_TIME / 2f;
         float nearest = REACH;
         for (Kart kart : race.karts()) {
-            if (kart.rescueTime > 0f || kart.speed() < 3f || Math.abs(kart.position.y - position.y) > 1.6f
-                    || kart.item == null && kart.safeTime > 0f) {
+            if (kart.rescueTime > 0f || kart.speed() < 3f || kart.item == null && kart.safeTime > 0f) {
                 continue;
             }
             float x = kart.position.x + kart.velocity.x * wait;
             float z = kart.position.z + kart.velocity.z * wait;
             float far = FastMath.sqrt(FastMath.sqr(x - position.x) + FastMath.sqr(z - position.z));
             if (far < nearest) {
-                nearest = far;
-                target.set(x, kart.position.y, z);
+                // On a slope the kart is going to be higher or lower than it is now.
+                goal.set(x, 0f, z);
+                track.locate(goal, kart.place.distance, aimed);
+                float above = kart.position.y - track.height(kart.place.distance, kart.place.side);
+                goal.y = track.height(aimed.distance, aimed.side) + above;
+                if (Math.abs(goal.y - position.y) < 1.6f) {
+                    nearest = far;
+                    target.set(goal);
+                }
             }
         }
         if (nearest < REACH) {
@@ -114,7 +122,7 @@ public final class Snapvine extends Creature {
             if (gap < MOUTH) {
                 fed = true;
                 if (kart.chargeTime > 0f || kart.uses(Ability.NOSE_BALLOON)) {
-                    kart.light(race, 0.12f);
+                    kart.light(race, kart.chargeTime > 0f ? 0.12f : 0f);
                     race.emit(RaceEvent.Type.CREATURE_KNOCKED, null, null, target, 1f);
                 } else if (kart.item != null && !kart.shield) {
                     race.emit(RaceEvent.Type.BITTEN, kart, kart.item, target, 1f);
@@ -126,7 +134,7 @@ public final class Snapvine extends Creature {
                 }
                 return;
             }
-            race.passClosely(kart, gap - 0.6f);
+            race.passClosely(kart, target, 3.2f);
         }
     }
 

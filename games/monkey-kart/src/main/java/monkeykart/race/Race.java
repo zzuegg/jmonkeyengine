@@ -379,9 +379,18 @@ public final class Race {
         }
     }
 
-    /** Gives light to a kart that passes a danger at speed with little room. */
-    void passClosely(Kart kart, float gap) {
-        if (gap < 2.6f && kart.closeCallTime <= 0f && kart.grounded && kart.controllable()
+    /** Gives light to a kart that has just got past a danger with little room. */
+    void passClosely(Kart kart, Vector3f danger, float reach) {
+        float ex = kart.position.x - danger.x;
+        float ez = kart.position.z - danger.z;
+        boolean leaves = ex * kart.velocity.x + ez * kart.velocity.z > 0f;
+        if (leaves && ex * ex + ez * ez < reach * reach) {
+            rewardCloseCall(kart);
+        }
+    }
+
+    void rewardCloseCall(Kart kart) {
+        if (kart.closeCallTime <= 0f && kart.grounded && kart.controllable()
                 && kart.speed() > Kart.TOP_SPEED * 0.7f) {
             kart.closeCallTime = 1.5f;
             kart.light(this, 0.12f);

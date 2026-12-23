@@ -51,13 +51,31 @@ public final class Crab extends Creature {
         dangerReach = REACH;
     }
 
+    /** @return whether no kart is so close that the crab would come as an unfair surprise */
+    private boolean isFree(Race race) {
+        track.point(distance, 0f, velocity);
+        for (Kart kart : race.karts()) {
+            if (distance(kart, velocity) < 25f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** @return where it is a moment later, for smooth drawing */
+    public Vector3f position(float ahead, Vector3f store) {
+        store.set(position);
+        return flying < 0f || flying > AWAY_TIME ? store
+                : store.addLocal(velocity.x * ahead, velocity.y * ahead, velocity.z * ahead);
+    }
+
     @Override
     void step(Race race, float dt) {
         if (flying >= 0f) {
             flying += dt;
             velocity.y -= 24f * dt;
             position.addLocal(velocity.x * dt, velocity.y * dt, velocity.z * dt);
-            if (flying > AWAY_TIME) {
+            if (flying > AWAY_TIME && isFree(race)) {
                 // Comes back from the edge of the road.
                 flying = -1f;
                 side = -direction * range;
@@ -90,16 +108,15 @@ public final class Crab extends Creature {
             }
             float gap = distance(kart, position);
             if (gap < REACH) {
-                boolean unharmed = kart.chargeTime > 0f || kart.uses(Ability.NOSE_BALLOON);
                 Vector3f push = new Vector3f(kart.velocity).multLocal(0.8f);
-                if (unharmed) {
+                if (kart.chargeTime > 0f) {
                     kart.light(race, 0.12f);
                 }
                 kart.hit(race);
                 knock(race, push);
                 return;
             }
-            race.passClosely(kart, gap);
+            race.passClosely(kart, position, 2.6f);
         }
     }
 

@@ -163,7 +163,7 @@ public final class RaceView {
         }
         updateMangoes();
         for (CreatureView creature : creatures) {
-            creature.update(race, tpf, time);
+            creature.update(race, tpf, time, ahead);
         }
         updateGadgets(tpf);
         updateProjectiles(tpf, ahead);

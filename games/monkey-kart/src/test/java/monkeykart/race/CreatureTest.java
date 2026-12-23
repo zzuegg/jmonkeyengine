@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.ClasspathLocator;
 import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 import monkeykart.track.TrackLoader;
@@ -78,6 +79,7 @@ class CreatureTest {
         approach(crab, 6f, crab.danger.side, 22f);
         run(0.4f);
         assertTrue(kart.spinTime > 0f);
+        assertFalse(saw(RaceEvent.Type.CLOSE_CALL), "a crash is no close call");
         assertTrue(crab.flying >= 0f);
         assertTrue(saw(RaceEvent.Type.CREATURE_KNOCKED));
         run(6.5f);
@@ -115,6 +117,32 @@ class CreatureTest {
         assertNull(kart.item);
         assertEquals(0f, kart.spinTime, "the item was enough");
         assertEquals(Snapvine.Mood.DAZED, vine.mood);
+    }
+
+    /** Also at the one on the slope of a side road. */
+    @Test
+    void snapvinesBiteAtFullSpeed() {
+        for (Creature creature : race.creatures()) {
+            if (creature instanceof Snapvine) {
+                Snapvine vine = (Snapvine) creature;
+                vine.mood = Snapvine.Mood.SWAY;
+                float side = FastMath.sign(vine.danger.side) * (Math.abs(vine.danger.side) - 2.5f);
+                approach(vine, 16f, side, 27f);
+                // Straight to a place beside the plant, although the road bends.
+                Vector3f way = race.track().point(vine.danger.distance, side, new Vector3f())
+                        .subtractLocal(kart.position);
+                kart.yaw = FastMath.atan2(way.x, way.z);
+                kart.forward(kart.velocity).multLocal(27f);
+                for (int i = 0; i < 120; i++) {
+                    kart.step(race, Race.STEP);
+                    vine.step(race, Race.STEP);
+                }
+                assertTrue(saw(RaceEvent.Type.BITTEN), "at " + vine.danger.distance);
+                race.clearEvents();
+                kart.spinTime = 0f;
+                kart.safeTime = 0f;
+            }
+        }
     }
 
     @Test
