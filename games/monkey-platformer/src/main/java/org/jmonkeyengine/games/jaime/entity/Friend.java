@@ -21,6 +21,8 @@ import org.jmonkeyengine.games.jaime.world.Level;
 public final class Friend extends Entity {
 
     private static final float NEAR = 2.4f;
+    /** Long enough for a player who still presses the button. */
+    private static final float QUIET = 4;
     private static final float GREETS = 7;
     private static final float HOP_TIME = .35f;
 
@@ -32,6 +34,7 @@ public final class Friend extends Entity {
     private final float home;
     private float facing;
     private float previousFacing;
+    private float quiet;                                      // seconds until he can be talked to again, if Jaime stays
     private boolean asleep;
     private boolean greeted;
     private float snore;
@@ -97,7 +100,8 @@ public final class Friend extends Entity {
         if (!talking && gesture <= 0) {
             puppet.play("Idle", .25f);
         }
-        if (!talking && distance < NEAR && session.isPlaying() && session.getPlayer().isGrounded()) {
+        quiet = distance > NEAR * 1.2f ? 0 : quiet - dt;
+        if (!talking && quiet <= 0 && distance < NEAR && session.isPlaying() && session.getPlayer().isGrounded()) {
             session.offer("Talk to " + puppet.getMember().getTitle(), () -> session.talk(this));
         }
     }
@@ -131,12 +135,18 @@ public final class Friend extends Entity {
         return says;
     }
 
+    /** Where he stands. */
+    public Vector3f getPlace() {
+        return place;
+    }
+
     public String getName() {
         return puppet.getMember().getTitle();
     }
 
     /** The end of a talk. */
     public void bye(Session session) {
+        quiet = QUIET;
         if (teaches != null && !session.getPlayer().getAbilities().contains(teaches)) {
             gesture("Victory", 2.2f);
             session.teach(teaches);

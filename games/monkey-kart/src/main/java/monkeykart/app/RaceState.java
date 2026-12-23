@@ -61,7 +61,7 @@ public final class RaceState extends BaseAppState {
         java.util.Collections.reverse(drivers);
         int computers = karts.size() - setup.players;
         for (int i = 0; i < computers; i++) {
-            race.addComputer(karts.get(i), setup.difficulty + 0.3f * (0.5f - i / (float) Math.max(1, computers)));
+            race.addComputer(karts.get(i), setup.skill(drivers.get(i)));
         }
         player = karts.get(karts.size() - 1);
 
@@ -141,6 +141,7 @@ public final class RaceState extends BaseAppState {
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
         view.update(tpf, progress);
         chase.update(tpf, view.position(player));
+        display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
         display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
         if (sounds != null) {
             sounds.update(tpf);
@@ -231,6 +232,9 @@ public final class RaceState extends BaseAppState {
     }
 
     private void shakeCamera(RaceEvent event) {
+        if (records.isOn("calm")) {
+            return;
+        }
         switch (event.type) {
             case ABILITY_USED:
                 chase.shake(player.ability == Ability.CHEST_DRUM ? 0.8f : 0.15f);

@@ -92,7 +92,7 @@ class TestMotionVectors {
     private FrameGraph graph;
 
     /** Shows the motion vectors instead of the scene. */
-    private static class ShowMotion extends RenderTechnique {
+    static class ShowMotion extends RenderTechnique {
         private final MotionVectors motionVectors = new MotionVectors();
         private Material copy;
 

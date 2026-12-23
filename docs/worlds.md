@@ -120,7 +120,20 @@ Then load it with `new AssetTileSource(assetManager, "Terrains/Island")`. A heig
 * The material definitions in `Common/MatDefs/Terrain` work. `HideTiling` hides that textures repeat.
 * Change the ground with `setHeight` and `adjustHeight`. The changes are saved with the terrain.
 * `collideWith` finds the ground for rays and bounding volumes, as far as it is loaded.
-* The painted textures (the alpha map) are not streamed. They are one texture for the whole terrain.
+
+Textures are painted with alpha maps, which tell how strong each layer is. For large terrain, stream them too, instead
+of setting `AlphaMap` in the material:
+
+<!-- given: StreamingTerrain terrain, com.jme3.terrain.streaming.TerrainTileSource source, Texture alphaMap, java.io.File folder -->
+```java
+ImageWeightSource painted = new ImageWeightSource(source, alphaMap.getImage());
+AssetWeightSource.save(painted, source, folder);  // once, in a tool. It can be the folder of the heights
+
+terrain.setWeightSource(new AssetWeightSource(assetManager, "Terrains/Island"));
+```
+
+`terrain.getLayerWeights(position, 0)` then tells how strong the first four layers are, for example to choose the sound
+of steps. Plants can grow where a layer is painted: `grass.addMask(new TerrainLayerMask(terrain, 1), false)`.
 
 ## Grass, trees and rocks
 
@@ -259,6 +272,5 @@ them. With deferred lighting, objects that it draws with their own shaders get n
 * Ray traced techniques don't know the shape of a `StreamingTerrain`, and don't see plants.
 * The classes for physics have no shape for `StreamingTerrain` yet.
 * The sky has no moon and no stars.
-* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` can blur plants a little while the wind moves
-  them.
+* Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` helps, also while the wind moves the plants.
 * There are no measurements on real graphics cards. Clouds, dense grass and the ocean are the parts to watch.

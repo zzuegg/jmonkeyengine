@@ -32,6 +32,15 @@ uniform float4 m_TerrainMorph;
 uniform float4 m_TerrainCenter;
 /** The scale (x) and offset (yz) of texture coordinates. */
 uniform float4 m_TerrainTexCoord;
+#ifdef STREAMING_WEIGHTS
+/**
+ * The texel of the first vertex of the patch in the alpha maps, at this level
+ * of detail (xy) and at the next coarser one (zw).
+ */
+uniform float4 m_TerrainWeightAtlas;
+/** 1 / the size of the alpha maps (xy), and their texels per cell (z). */
+uniform float4 m_TerrainWeightSize;
+#endif
 /** What to add to vertex positions to get positions relative to the terrain. */
 uniform float4 m_TerrainOrigin;
 
@@ -153,3 +162,24 @@ public float2 getTerrainTexCoord(float3 position) {
 public float3 getTerrainLocalPosition(float3 position) {
     return position + m_TerrainOrigin.xyz;
 }
+
+#ifdef STREAMING_WEIGHTS
+/**
+ * Reads an alpha map that is streamed in tiles like the heights. Keep it in
+ * sync with TerrainWeights.glsllib.
+ *
+ * @param texCoord the texture coordinates of the terrain, without any scale
+ */
+public float4 readTerrainWeights(Sampler2D map, float2 texCoord) {
+    float2 position = float2(texCoord.x - m_TerrainTexCoord.y, m_TerrainTexCoord.z - texCoord.y)
+            / m_TerrainTexCoord.x;
+    // Rounding must not reach into the next tile.
+    float2 cell = clamp((position - m_TerrainPatch.xy) / m_TerrainPatch.z, 0, m_TerrainPatch.w)
+            * m_TerrainWeightSize.z;
+    float4 fine = map.SampleLevel(
+            (m_TerrainWeightAtlas.xy + cell + 0.5) * m_TerrainWeightSize.xy, 0);
+    float4 coarse = map.SampleLevel(
+            (m_TerrainWeightAtlas.zw + 0.5 * cell + 0.5) * m_TerrainWeightSize.xy, 0);
+    return lerp(fine, coarse, getMorph(position));
+}
+#endif

@@ -31,6 +31,8 @@
  */
 package com.jme3.terrain.streaming;
 
+import java.util.Arrays;
+
 /**
  * A tile in memory. Belongs to the loader thread while it is LOADING, and to the thread that
  * updates the scene graph otherwise.
@@ -40,7 +42,7 @@ final class Tile {
     enum State {
         /** A background thread fills in the heights. */
         LOADING,
-        /** The source has no such tile, so it waits for its parent to interpolate. */
+        /** The heights or the weights are missing, so it waits for its parent to interpolate. */
         ABSENT,
         /** The heights are known, but not yet on the GPU. */
         LOADED,
@@ -53,6 +55,8 @@ final class Tile {
     final int tileSize;
     final int patchSize;
     final float[] heights;
+    /** The strength of the layers, or null if they aren't streamed. */
+    final byte[] weights;
     final float[] patchMin;
     final float[] patchMax;
     State state = State.LOADING;
@@ -60,13 +64,17 @@ final class Tile {
     long lastNeeded;
     /** True if the heights changed after they were copied to the GPU. */
     boolean modified;
+    /** Whether the source had this tile. Set by the loader thread. */
+    boolean heightsFound;
+    boolean weightsFound;
     /** How soon the tile is needed, 0 being the most urgent. */
     float urgency;
 
     /**
+     * @param numWeights the length of the weights, or 0 for none
      * @param recycled a tile whose memory can be reused, or null
      */
-    Tile(TileKey key, int slot, int tileSize, int patchSize, Tile recycled) {
+    Tile(TileKey key, int slot, int tileSize, int patchSize, int numWeights, Tile recycled) {
         this.key = key;
         this.slot = slot;
         this.tileSize = tileSize;
@@ -74,13 +82,26 @@ final class Tile {
         if (recycled == null) {
             int patches = tileSize / patchSize;
             heights = new float[(tileSize + 3) * (tileSize + 3)];
+            weights = numWeights > 0 ? new byte[numWeights] : null;
             patchMin = new float[patches * patches];
             patchMax = new float[patches * patches];
         } else {
             heights = recycled.heights;
+            weights = recycled.weights;
             patchMin = recycled.patchMin;
             patchMax = recycled.patchMax;
         }
+    }
+
+    /**
+     * Returns the number of bytes that the weights of a tile take, or 0 without a source.
+     */
+    static int getNumWeights(TerrainWeightSource source) {
+        if (source == null) {
+            return 0;
+        }
+        int stride = source.getTileSize() * source.getSamplesPerCell() + 3;
+        return 4 * source.getNumMaps() * stride * stride;
     }
 
     boolean hasHeights() {
@@ -135,6 +156,51 @@ final class Tile {
                         * (parentHeights[row0 * stride + column0]
                         + parentHeights[row1 * stride + column1]);
             }
+        }
+    }
+
+    /**
+     * Fills in the weights from those of the next coarser level.
+     *
+     * @param parentKey the tile of the next coarser level that contains this one
+     * @param parentWeights the weights to interpolate (unaffected)
+     * @param weights storage for the result (modified)
+     * @param samples the number of samples along the edge of a tile, without the border
+     */
+    static void interpolateWeights(TileKey key, TileKey parentKey, byte[] parentWeights,
+            byte[] weights, int samples) {
+        int stride = samples + 3;
+        int originX = (key.x - 2 * parentKey.x) * samples / 2;
+        int originZ = (key.z - 2 * parentKey.z) * samples / 2;
+        int numMaps = weights.length / (4 * stride * stride);
+        int index = 0;
+        for (int map = 0; map < numMaps; map++) {
+            for (int z = -1; z <= samples + 1; z++) {
+                int row0 = (map * stride + originZ + (z >> 1) + 1) * stride;
+                int row1 = row0 + (z & 1) * stride;
+                for (int x = -1; x <= samples + 1; x++) {
+                    int column0 = originX + (x >> 1) + 1;
+                    int column1 = column0 + (x & 1);
+                    for (int channel = 0; channel < 4; channel++) {
+                        int sum = (parentWeights[4 * (row0 + column0) + channel] & 0xFF)
+                                + (parentWeights[4 * (row0 + column1) + channel] & 0xFF)
+                                + (parentWeights[4 * (row1 + column0) + channel] & 0xFF)
+                                + (parentWeights[4 * (row1 + column1) + channel] & 0xFF);
+                        weights[index++] = (byte) ((sum + 2) / 4);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Uses only the first layer, as materials without an alpha map do.
+     */
+    static void fillFirstLayer(byte[] weights, int samples) {
+        Arrays.fill(weights, (byte) 0);
+        int mapLength = 4 * (samples + 3) * (samples + 3);
+        for (int i = 0; i < mapLength; i += 4) {
+            weights[i] = (byte) 255;
         }
     }
 

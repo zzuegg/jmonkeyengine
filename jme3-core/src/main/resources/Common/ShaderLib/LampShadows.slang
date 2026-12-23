@@ -50,9 +50,16 @@ struct Place {
  */
 float4 fetch(Receiver receiver, int2 texel) {
     int2 first = clamp(texel, int2(0, 0), int2(receiver.size - 2, receiver.size - 2)) + receiver.tile;
+#ifdef JME_GLSL300
+    float4 depths = float4(m_LampShadowMap.Load(int3(first + int2(0, 1), 0)).r,
+            m_LampShadowMap.Load(int3(first + int2(1, 1), 0)).r,
+            m_LampShadowMap.Load(int3(first + int2(1, 0), 0)).r,
+            m_LampShadowMap.Load(int3(first, 0)).r);
+#else
     float2 size;
     m_LampShadowMap.GetDimensions(size.x, size.y);
     float4 depths = m_LampShadowMap.Gather((float2(first) + 1.0) / size);
+#endif
     return (1.0 - depths * LAMP_SHADOW_DEPTH) * receiver.depthScale;
 }
 

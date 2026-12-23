@@ -78,23 +78,27 @@ final class SkyLanterns {
         if (assets != null) {
             geometry.setMaterial(assets.loadMaterial("Materials/Harbor/SkyLantern.j3m"));
         }
-        step(0);
+        step(0, 0);
     }
 
     Geometry getGeometry() {
         return geometry;
     }
 
-    /** @param time in seconds since the first one was lit */
-    void step(float time) {
+    /**
+     * @param time in seconds since the first one was lit
+     * @param lost in seconds since a storm took them all, or 0
+     */
+    void step(float time, float lost) {
+        float away = 1 + lost * lost * .035f;
         geometry.setCullHint(time <= 0 ? Geometry.CullHint.Always : Geometry.CullHint.Inherit);
         for (int i = 0; i < from.length; i++) {
             float t = Math.max(0, time - late[i]);
             float size = Math.min(1, t * 1.4f);
             float rise = speed[i] * (t < 3 ? t * t / 6 : t - 1.5f);
-            float x = from[i].x + .5f * FastMath.sin(t * .5f + i);
+            float x = from[i].x * away + .5f * FastMath.sin(t * .5f + i);
             float y = from[i].y + 1 + rise;
-            float z = from[i].z + t * t * .012f + .4f * FastMath.sin(t * .37f + i * 2);
+            float z = from[i].z * away + t * t * .012f + .4f * FastMath.sin(t * .37f + i * 2);
             int base = i * POINTS * 3;
             for (int p = 0; p < shape.length; p += 3) {
                 positions.put(base + p, x + shape[p] * size);

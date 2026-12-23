@@ -107,8 +107,8 @@ public final class TrackSize {
         return share;
     }
 
-    TrackSize absolute(float em, float rem, float width, float height) {
-        return share > 0 ? this : of(length.absolute(em, rem, width, height));
+    TrackSize absolute(float em, float rem, float sp, float width, float height) {
+        return share > 0 ? this : of(length.absolute(em, rem, sp, width, height));
     }
 
     @Override

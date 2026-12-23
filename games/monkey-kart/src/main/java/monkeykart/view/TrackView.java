@@ -54,6 +54,7 @@ public final class TrackView {
     /** Holds what sinks into the mist when a side road is closed, by the number of the road. */
     private final Map<Integer, Bridge> bridges = new HashMap<>();
     private final List<Patch> patches = new ArrayList<>();
+    private final List<Moving> moving = new ArrayList<>();
     /** Null on tracks without water. */
     private Geometry water;
     /** How far the water has fallen. */
@@ -586,6 +587,9 @@ public final class TrackView {
      * @param openRoads one bit for each side road that is open
      */
     public void update(float tpf, int stage, int openRoads) {
+        for (Moving part : moving) {
+            part.update(tpf);
+        }
         float wanted = definition.theme.tide * (stage - 1);
         tide += FastMath.clamp(wanted - tide, -tpf * 0.25f, tpf * 0.25f);
         if (tpf <= 0f) {
@@ -711,6 +715,7 @@ public final class TrackView {
             Spatial model = models.load(row.model);
             fogAll(model);
             Map<Long, InstancedNode> cells = new HashMap<>();
+            LightStrings strings = new LightStrings();
             int count = (int) ((row.to - row.from) * track.length() / row.spacing) + 1;
             for (int i = 0; i < count; i++) {
                 float distance = row.from * track.length() + i * row.spacing;
@@ -720,7 +725,11 @@ public final class TrackView {
                     }
                     surface(distance, side * (track.barrier(distance) + row.beside), 0f, position);
                     if (terrain.roadDistance(position.x, position.z) < row.beside * 0.5f) {
+                        strings.interrupt(side);
                         continue;
+                    }
+                    if (row.lights > 0f) {
+                        strings.reach(side, position.add(0f, row.lights, 0f));
                     }
                     track.direction(distance, direction);
                     long cell = (long) Math.floor(position.x / SCENERY_CELL) * 100000L
@@ -735,6 +744,77 @@ public final class TrackView {
                 }
             }
             addPatches(cells, true, 1000f, node);
+            if (!strings.isEmpty()) {
+                add(node, "Strings", strings.ropes.build(true), material("DarkMetal"), ShadowMode.Off);
+                add(node, "Bulbs", strings.bulbs.build(true), material("Bulb"), ShadowMode.Off);
+            }
+        }
+    }
+
+    /** Strings of bulbs along both sides of the road. */
+    private static final class LightStrings {
+        private static final float SAG = 0.9f;
+        private static final int BULBS = 11;
+
+        final MeshData ropes = new MeshData();
+        final MeshData bulbs = new MeshData();
+        private final Vector3f[] last = new Vector3f[2];
+
+        boolean isEmpty() {
+            return ropes.isEmpty();
+        }
+
+        void interrupt(int side) {
+            last[side > 0 ? 1 : 0] = null;
+        }
+
+        void reach(int side, Vector3f top) {
+            Vector3f from = last[side > 0 ? 1 : 0];
+            last[side > 0 ? 1 : 0] = top;
+            if (from == null) {
+                return;
+            }
+            Vector3f before = from;
+            for (int i = 1; i <= BULBS + 1; i++) {
+                float t = i / (BULBS + 1f);
+                Vector3f next = new Vector3f().interpolateLocal(from, top, t);
+                next.y -= SAG * 4f * t * (1f - t);
+                ropes.tube(before, next, 0.02f, 4, 1f);
+                if (i <= BULBS) {
+                    bulb(next);
+                }
+                before = next;
+            }
+        }
+
+        /** A ball with few corners, which looks round from afar. */
+        private void bulb(Vector3f at) {
+            float size = 0.13f;
+            int sides = 8;
+            for (int s = 0; s < sides; s++) {
+                float a = s * FastMath.TWO_PI / sides;
+                float b = (s + 1) * FastMath.TWO_PI / sides;
+                Vector3f u = new Vector3f(FastMath.sin(a), 0f, FastMath.cos(a));
+                Vector3f v = new Vector3f(FastMath.sin(b), 0f, FastMath.cos(b));
+                int low = vertex(at.add(0f, -size - 0.12f, 0f), Vector3f.UNIT_Y.negate());
+                int high = vertex(at.add(0f, size - 0.12f, 0f), Vector3f.UNIT_Y);
+                int[] left = new int[2];
+                int[] right = new int[2];
+                for (int k = 0; k < 2; k++) {
+                    float y = (k - 0.5f) * size - 0.12f;
+                    left[k] = vertex(at.add(u.x * size * 0.87f, y, u.z * size * 0.87f), u);
+                    right[k] = vertex(at.add(v.x * size * 0.87f, y, v.z * size * 0.87f), v);
+                }
+                bulbs.triangle(low, right[0], left[0]);
+                bulbs.quad(left[0], right[0], right[1], left[1]);
+                bulbs.triangle(high, left[1], right[1]);
+            }
+        }
+
+        private int vertex(Vector3f position, Vector3f normal) {
+            int number = bulbs.vertex(position, normal, 0f, 0f);
+            bulbs.color(1f, 1f, 1f, 1f);
+            return number;
         }
     }
 
@@ -748,6 +828,39 @@ public final class TrackView {
             model.rotate(0f, landmark.angle * FastMath.DEG_TO_RAD, 0f);
             model.setShadowMode(ShadowMode.CastAndReceive);
             node.attachChild(model);
+            model.depthFirstTraversal(part -> {
+                String name = part.getName() == null ? "" : part.getName();
+                if (part instanceof Node && name.startsWith("Wheel")) {
+                    // One turn in 90 seconds.
+                    moving.add(new Moving(part, Vector3f.UNIT_Z, FastMath.TWO_PI / 90f, 0f));
+                } else if (part instanceof Node && name.startsWith("Hand")) {
+                    // The faces of a clock look away from its middle.
+                    Vector3f axis = part.getLocalTranslation().clone().setY(0f).normalizeLocal();
+                    boolean isLong = (name.charAt(4) - '0') % 2 == 0;
+                    moving.add(new Moving(part, axis, isLong ? -0.10f : -0.10f / 12f, -1.05f));
+                }
+            });
+        }
+    }
+
+    /** A part of a landmark that turns. */
+    private static final class Moving {
+        final Spatial part;
+        final Vector3f axis;
+        final float rate;
+        final Quaternion turn = new Quaternion();
+        float angle;
+
+        Moving(Spatial part, Vector3f axis, float rate, float angle) {
+            this.part = part;
+            this.axis = axis;
+            this.rate = rate;
+            this.angle = angle;
+        }
+
+        void update(float tpf) {
+            angle = FastMath.normalize(angle + rate * tpf, -FastMath.PI, FastMath.PI);
+            part.setLocalRotation(turn.fromAngleAxis(angle, axis));
         }
     }
 

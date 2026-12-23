@@ -56,6 +56,11 @@ public final class LastTextureState {
      * The smallest level of detail, relative to firstLevel.
      */
     public float minLod;
+
+    /**
+     * What is added to the level of detail.
+     */
+    public float lodBias;
     
     public LastTextureState() {
         reset();
@@ -75,5 +80,6 @@ public final class LastTextureState {
         shadowCompareMode = Texture.ShadowCompareMode.Off;
         firstLevel = 0;
         minLod = 0f;
+        lodBias = 0f;
     }
 }

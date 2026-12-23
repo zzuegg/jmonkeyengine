@@ -356,6 +356,18 @@ public interface GLExt {
     }
 
     /**
+     * Queries the binding point that a shader declares for a storage block.
+     * OpenGL ES needs this, because it can't assign another one.
+     *
+     * @param program           the name of a program object
+     * @param storageBlockIndex the index of the active storage block within {@code program}
+     * @return the index of the binding point (&ge;0)
+     */
+    public default int glGetShaderStorageBlockBinding(int program, int storageBlockIndex) {
+        throw new UnsupportedOperationException("Shader storage buffer objects are not supported");
+    }
+
+    /**
      * Assigns a uniform block to a binding point.
      *
      * @param program             the name of a program object

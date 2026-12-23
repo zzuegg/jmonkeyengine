@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/MatDefs/Terrain/TerrainWeights.glsllib"
 uniform sampler2D m_Alpha;
 uniform sampler2D m_Tex1;
 uniform sampler2D m_Tex2;
@@ -18,7 +19,7 @@ void main(void)
 {
 
     // get the alpha value at this 2D texture coord
-    vec4 alpha   = texture2D( m_Alpha, texCoord.xy );
+    vec4 alpha   = TerrainWeights_read(m_Alpha, texCoord.xy);
 
 #ifdef TRI_PLANAR_MAPPING
     // tri-planar texture bending factor for this fragment's normal

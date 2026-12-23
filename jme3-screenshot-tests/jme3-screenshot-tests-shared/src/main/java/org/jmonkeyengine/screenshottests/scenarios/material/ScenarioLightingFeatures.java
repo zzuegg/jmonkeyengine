@@ -299,6 +299,11 @@ public class ScenarioLightingFeatures {
             Material vertexSkinned = addSkinned();
             setShiny(vertexSkinned);
             vertexSkinned.setBoolean("VertexLighting", true);
+
+            addShiny().setTexture("DiffuseMap", monkey);
+            getLast().setLocalScale(-1f, 1f, 1f);
+            addShiny().setTexture("NormalMap", brickNormals);
+            getLast().setLocalScale(-1f, 1f, 1f);
         }
     }
 }

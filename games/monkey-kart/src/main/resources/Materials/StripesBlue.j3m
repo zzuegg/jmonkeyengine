@@ -1,0 +1,11 @@
+Material StripesBlue : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : 0.8
+        UseVertexColor : true
+        BaseColorMap : Repeat Textures/Props/StripesBlue.jpg
+        NormalMap : Repeat Textures/Props/StripesBlueNormal.jpg
+        NormalType : 1.0
+    }
+}

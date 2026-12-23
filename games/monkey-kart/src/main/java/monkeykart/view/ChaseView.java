@@ -21,6 +21,7 @@ public final class ChaseView {
     private float yaw;
     private float height;
     private float widening;
+    private final Vector3f velocity = new Vector3f();
     private float shake;
     private float shakeTime;
     private boolean started;
@@ -44,10 +45,11 @@ public final class ChaseView {
     /** @param position where the kart is drawn */
     public void update(float tpf, Vector3f position) {
         float heading = kart.yaw;
-        float flat = FastMath.sqrt(kart.velocity.x * kart.velocity.x + kart.velocity.z * kart.velocity.z);
+        kart.worldVelocity(velocity);
+        float flat = FastMath.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
         if (flat > 6f && kart.speed() > 0f) {
             // Looks partly where the kart goes, which opens the view into a drift.
-            float motion = FastMath.atan2(kart.velocity.x, kart.velocity.z);
+            float motion = FastMath.atan2(velocity.x, velocity.z);
             heading += 0.45f * FastMath.normalize(motion - heading, -FastMath.PI, FastMath.PI);
         }
         if (!started) {

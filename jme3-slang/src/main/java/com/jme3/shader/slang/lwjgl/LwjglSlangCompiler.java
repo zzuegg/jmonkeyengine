@@ -283,6 +283,9 @@ public class LwjglSlangCompiler implements SlangCompiler {
             if (key.getTargetLanguage().equals(ShaderSource.SPIRV_LANGUAGE)) {
                 // Only the Vulkan renderer reads SPIR-V. GLSL shaders get the same define there.
                 macros.add(new String[]{"JME_VULKAN", "1"});
+            } else if (key.getTargetLanguage().equals("GLSL300")) {
+                // OpenGL ES 3.0 lacks functions that all other targets have, such as Gather.
+                macros.add(new String[]{"JME_GLSL300", "1"});
             }
             PointerBuffer macroArray = stack.mallocPointer(Math.max(macros.size() * 2, 1));
             for (String[] macro : macros) {

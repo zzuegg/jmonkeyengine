@@ -223,7 +223,7 @@ public class FlameGraph extends UiElement {
         if (p == null || root == null) {
             return null;
         }
-        return find(root, (int) Math.floor(p.y / ROW), from + p.x / getWidth() * (to - from));
+        return find(root, (int) Math.floor(p.y / row()), from + p.x / getWidth() * (to - from));
     }
 
     private static Span find(Span span, int depth, float time) {
@@ -261,7 +261,7 @@ public class FlameGraph extends UiElement {
 
     @Override
     protected void measureInside(float availableWidth, float availableHeight, Vector2f store) {
-        store.set(320, ROW * 5);
+        store.set(320, row() * 5);
     }
 
     @Override
@@ -281,7 +281,7 @@ public class FlameGraph extends UiElement {
         float scale = getWidth() / (to - from);
         float x = (span.start - from) * scale;
         float right = x + span.duration * scale;
-        float y = depth * ROW;
+        float y = depth * row();
         if (right < 0 || x > getWidth() || y > getHeight()) {
             return;
         }
@@ -290,17 +290,22 @@ public class FlameGraph extends UiElement {
         float width = Math.max(1, right - x - (right - x > 3 ? 1 : 0));
         ColorRGBA dark = new ColorRGBA(0.07f, 0.08f, 0.1f, 1);
         ColorRGBA fill = new ColorRGBA().interpolateLocal(dark, color, span == hovered ? 0.85f : depth < 2 ? 0.6f : 0.42f);
-        painter.roundRect(x, y, width, ROW - 1, Math.min(3, width / 2), Paint.color(fill));
+        painter.roundRect(x, y, width, row() - 1, Math.min(3, width / 2), Paint.color(fill));
         float inside = Math.max(0, x) + 6;
         if (right - inside > 30) {
             TextLayout text = new TextLayout(span.name, getRoot().getContext().getFont(getStyle(Styles.FONT)),
                     Math.round(getStyle(Styles.FONT_SIZE).getValue() * 0.86f), 1, 0, right - inside - 4, false, true);
-            painter.text(text, Math.round(inside), Math.round(y + (ROW - 1 - text.getHeight()) / 2), ColorRGBA.White);
+            painter.text(text, Math.round(inside), Math.round(y + (row() - 1 - text.getHeight()) / 2), ColorRGBA.White);
         }
         if (depth > 0) {
             for (Span child : span.children) {
                 paint(painter, child, depth + 1, color);
             }
         }
+    }
+
+    /** Returns the height of a bar, which grows with the texts. */
+    private float row() {
+        return ROW * getTextScale();
     }
 }

@@ -349,6 +349,41 @@ class TestDepthOfField {
         assertEquals(0.0, difference(frames.get(0), frames.get(1)), 0.002);
     }
 
+    /** After upscaling, the depth has fewer pixels than the picture. */
+    @Test
+    void worksWithUpscaling() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int run = 0; run < 2; run++) {
+            float scale = run == 0 ? 1f : 0.5f;
+            for (int i = 0; i < 50; i++) {
+                boolean first = i == 0;
+                steps.add(app -> {
+                    if (first) {
+                        graph.setRenderScale(scale);
+                        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+                        graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, createTechnique(0.35f));
+                    }
+                });
+            }
+        }
+        steps.add(app -> graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, null));
+        HdrRenderer.Frame[] kept = new HdrRenderer.Frame[3];
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+            int step = next[0]++;
+            if (step % 50 == 49 || step == 100) {
+                kept[step / 50] = frame;
+            }
+        });
+        kept[0].save("dof-full-resolution", 0.7f);
+        kept[1].save("dof-upscaled", 0.7f);
+        double upscaled = difference(kept[0], kept[1]);
+        double without = difference(kept[0], kept[2]);
+        System.out.printf("upscaling: difference from the full resolution %.4f, and %.4f without depth of field%n",
+                upscaled, without);
+        assertTrue(upscaled < without * 0.3, upscaled + " instead of less than " + without);
+    }
+
     /** The automatic focus must find the ball in the center, and move to what replaces it. */
     @Test
     void focusesOnTheCenter() throws Exception {
