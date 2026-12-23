@@ -20,6 +20,8 @@ dependencies {
     implementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly libs.jme3.testdata
+    testRuntimeOnly project(':jme3-slang')
+    testRuntimeOnly project(path: ':jme3-slang', configuration: 'slangNatives')
 }
 
 testing {

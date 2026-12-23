@@ -6,6 +6,7 @@ checkstyle = "13.3.0"
 jacoco = "0.8.12"
 jmh = "1.37"
 lwjgl3 = "3.4.3"
+slang = "2026.18.3"
 angle = "2026-05-09"
 libjglios = "0.11"
 saferalloc = "0.0.12"
@@ -63,6 +64,7 @@ lwjgl3-jemalloc = { module = "org.lwjgl:lwjgl-jemalloc", version.ref = "lwjgl3" 
 lwjgl3-openal   = { module = "org.lwjgl:lwjgl-openal",   version.ref = "lwjgl3" }
 lwjgl3-opengl   = { module = "org.lwjgl:lwjgl-opengl",   version.ref = "lwjgl3" }
 lwjgl3-sdl      = { module = "org.lwjgl:lwjgl-sdl",      version.ref = "lwjgl3" }
+lwjgl3-spvc     = { module = "org.lwjgl:lwjgl-spvc",     version.ref = "lwjgl3" }
 lwjgl3-opengles = { module = "org.lwjgl:lwjgl-opengles", version.ref = "lwjgl3" }
 lwjgl3-egl   = { module = "org.lwjgl:lwjgl-egl", version.ref = "lwjgl3" }
 

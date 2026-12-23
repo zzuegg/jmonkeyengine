@@ -1112,7 +1112,7 @@ public final class Matrix4f implements Savable, Cloneable, java.io.Serializable 
             store = new Matrix4f();
         }
 
-        // Locals instead of fields, because store may be one of the factors.
+        // Local variables, because in2 or store may be this matrix.
         float r00 = m00 * in2.m00
                 + m01 * in2.m10
                 + m02 * in2.m20

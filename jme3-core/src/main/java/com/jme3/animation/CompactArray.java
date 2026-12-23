@@ -48,7 +48,7 @@ public abstract class CompactArray<T> implements JmeCloneable {
     protected Map<T, Integer> indexPool = new HashMap<>();
     protected int[] index;
     protected float[] array;
-    private boolean invalid;
+    private volatile boolean invalid;
 
     /**
      * Creates a compact array
@@ -155,6 +155,14 @@ public abstract class CompactArray<T> implements JmeCloneable {
      * serialize this compact array
      */
     public final void serialize() {
+        if (invalid) {
+            serializeInvalid();
+        }
+    }
+
+    private synchronized void serializeInvalid() {
+        // Clones of a model share their animation data, and may be updated in
+        // parallel.
         if (invalid) {
             int newSize = indexPool.size() * getTupleSize();
             if (array == null || Array.getLength(array) < newSize) {

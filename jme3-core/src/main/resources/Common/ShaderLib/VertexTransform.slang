@@ -1,0 +1,250 @@
+/**
+ * Moves vertices from the mesh to the screen, with morph targets, skinning and
+ * instancing if the material uses them.
+ *
+ * A vertex shader takes a VertexTransform parameter beside its own inputs:
+ *
+ *     Varyings vertexMain(VertexInput input, VertexTransform transform) {
+ *         float3 position = input.inPosition;
+ *         transform.deform(position);
+ *         output.position = transform.toClip(position);
+ *
+ * Defines: NUM_BONES, NUM_MORPH_TARGETS, NUM_TARGETS_BUFFERS, INSTANCING.
+ */
+module VertexTransform;
+
+import Common.ShaderLib.World;
+
+#ifdef NUM_BONES
+// In a block of its own, because 255 bones nearly fill the smallest maximum size.
+cbuffer Bones {
+    float4x4 m_BoneMatrices[NUM_BONES];
+}
+#endif
+
+#if defined(NUM_MORPH_TARGETS) && defined(NUM_TARGETS_BUFFERS)
+#define NUM_MORPH_BUFFERS (NUM_MORPH_TARGETS * NUM_TARGETS_BUFFERS)
+// There are at most 16 vertex attributes, so 14 beside position and normal.
+#if NUM_MORPH_BUFFERS > 14
+#define NUM_USED_TARGETS (14 / NUM_TARGETS_BUFFERS)
+#else
+#define NUM_USED_TARGETS NUM_MORPH_TARGETS
+#endif
+uniform float m_MorphWeights[NUM_MORPH_TARGETS];
+#else
+#define NUM_MORPH_BUFFERS 0
+#endif
+
+public struct VertexTransform {
+#ifdef NUM_BONES
+    float4 inHWBoneWeight;
+    float4 inHWBoneIndex;
+#endif
+#ifdef INSTANCING
+    // Each element holds a column of the world matrix, and one component of the
+    // rotation quaternion of the normals.
+    float4 inInstanceData[4];
+#endif
+#if NUM_MORPH_BUFFERS > 0
+    float3 inMorphTarget0;
+#endif
+#if NUM_MORPH_BUFFERS > 1
+    float3 inMorphTarget1;
+#endif
+#if NUM_MORPH_BUFFERS > 2
+    float3 inMorphTarget2;
+#endif
+#if NUM_MORPH_BUFFERS > 3
+    float3 inMorphTarget3;
+#endif
+#if NUM_MORPH_BUFFERS > 4
+    float3 inMorphTarget4;
+#endif
+#if NUM_MORPH_BUFFERS > 5
+    float3 inMorphTarget5;
+#endif
+#if NUM_MORPH_BUFFERS > 6
+    float3 inMorphTarget6;
+#endif
+#if NUM_MORPH_BUFFERS > 7
+    float3 inMorphTarget7;
+#endif
+#if NUM_MORPH_BUFFERS > 8
+    float3 inMorphTarget8;
+#endif
+#if NUM_MORPH_BUFFERS > 9
+    float3 inMorphTarget9;
+#endif
+#if NUM_MORPH_BUFFERS > 10
+    float3 inMorphTarget10;
+#endif
+#if NUM_MORPH_BUFFERS > 11
+    float3 inMorphTarget11;
+#endif
+#if NUM_MORPH_BUFFERS > 12
+    float3 inMorphTarget12;
+#endif
+#if NUM_MORPH_BUFFERS > 13
+    float3 inMorphTarget13;
+#endif
+
+    /**
+     * Applies morph targets and skinning.
+     */
+    public void deform(inout float3 position) {
+        float3 normal = 0;
+        float3 tangent = 0;
+        deform(position, normal, tangent);
+    }
+
+    public void deform(inout float3 position, inout float3 normal) {
+        float3 tangent = 0;
+        deform(position, normal, tangent);
+    }
+
+    public void deform(inout float3 position, inout float3 normal, inout float3 tangent) {
+        morph(position, normal, tangent);
+#ifdef NUM_BONES
+        if (inHWBoneWeight.x != 0.0) {
+            float4x4 bone = m_BoneMatrices[int(inHWBoneIndex.x)] * inHWBoneWeight.x
+                    + m_BoneMatrices[int(inHWBoneIndex.y)] * inHWBoneWeight.y
+                    + m_BoneMatrices[int(inHWBoneIndex.z)] * inHWBoneWeight.z
+                    + m_BoneMatrices[int(inHWBoneIndex.w)] * inHWBoneWeight.w;
+            float4 skinned = mul(bone, float4(position, 1));
+            position = skinned.xyz / skinned.w; // w is the sum of the weights
+            normal = mul((float3x3) bone, normal);
+            tangent = mul((float3x3) bone, tangent);
+        }
+#endif
+    }
+
+    /**
+     * Returns the position in the world.
+     */
+    public float3 toWorld(float3 position) {
+#ifdef INSTANCING
+        return position.x * inInstanceData[0].xyz + position.y * inInstanceData[1].xyz
+                + position.z * inInstanceData[2].xyz + inInstanceData[3].xyz;
+#else
+        return mul(g_WorldMatrix, float4(position, 1)).xyz;
+#endif
+    }
+
+    /**
+     * Returns the position relative to the camera.
+     */
+    public float3 toView(float3 position) {
+#ifdef INSTANCING
+        return mul(g_ViewMatrix, float4(toWorld(position), 1)).xyz;
+#else
+        return mul(g_WorldViewMatrix, float4(position, 1)).xyz;
+#endif
+    }
+
+    /**
+     * Returns the position on the screen, for SV_Position.
+     */
+    public float4 toClip(float3 position) {
+#ifdef INSTANCING
+        return mul(g_ViewProjectionMatrix, float4(toWorld(position), 1));
+#else
+        return mul(g_WorldViewProjectionMatrix, float4(position, 1));
+#endif
+    }
+
+    /**
+     * Rotates a normal to the world.
+     */
+    public float3 normalToWorld(float3 normal) {
+#ifdef INSTANCING
+        float4 rotation = float4(inInstanceData[0].w, inInstanceData[1].w, inInstanceData[2].w,
+                inInstanceData[3].w);
+        return normal + 2 * cross(cross(normal, rotation.xyz) + rotation.w * normal, rotation.xyz);
+#else
+        return normalize(mul(g_WorldNormalMatrix, normal));
+#endif
+    }
+
+    /**
+     * Rotates a normal to the space of the camera.
+     */
+    public float3 normalToView(float3 normal) {
+#ifdef INSTANCING
+        return mul((float3x3) g_ViewMatrix, normalToWorld(normal));
+#else
+        return mul(g_NormalMatrix, normal);
+#endif
+    }
+
+    void morph(inout float3 position, inout float3 normal, inout float3 tangent) {
+#if NUM_MORPH_BUFFERS > 0
+        float3 targets[14] = {};
+        targets[0] = inMorphTarget0;
+#if NUM_MORPH_BUFFERS > 1
+        targets[1] = inMorphTarget1;
+#endif
+#if NUM_MORPH_BUFFERS > 2
+        targets[2] = inMorphTarget2;
+#endif
+#if NUM_MORPH_BUFFERS > 3
+        targets[3] = inMorphTarget3;
+#endif
+#if NUM_MORPH_BUFFERS > 4
+        targets[4] = inMorphTarget4;
+#endif
+#if NUM_MORPH_BUFFERS > 5
+        targets[5] = inMorphTarget5;
+#endif
+#if NUM_MORPH_BUFFERS > 6
+        targets[6] = inMorphTarget6;
+#endif
+#if NUM_MORPH_BUFFERS > 7
+        targets[7] = inMorphTarget7;
+#endif
+#if NUM_MORPH_BUFFERS > 8
+        targets[8] = inMorphTarget8;
+#endif
+#if NUM_MORPH_BUFFERS > 9
+        targets[9] = inMorphTarget9;
+#endif
+#if NUM_MORPH_BUFFERS > 10
+        targets[10] = inMorphTarget10;
+#endif
+#if NUM_MORPH_BUFFERS > 11
+        targets[11] = inMorphTarget11;
+#endif
+#if NUM_MORPH_BUFFERS > 12
+        targets[12] = inMorphTarget12;
+#endif
+#if NUM_MORPH_BUFFERS > 13
+        targets[13] = inMorphTarget13;
+#endif
+
+        // The sum of the weights may be more than 1. That is valid for
+        // positions, but the weights of normals must be normalized.
+        float sum = 0;
+        [ForceUnroll]
+        for (int i = 0; i < NUM_MORPH_TARGETS; i++) {
+            sum += m_MorphWeights[i];
+        }
+        float directionScale = 1.0 / max(1.0, sum);
+
+        [ForceUnroll]
+        for (int i = 0; i < NUM_USED_TARGETS; i++) {
+            float weight = m_MorphWeights[i];
+            position += weight * targets[i * NUM_TARGETS_BUFFERS];
+#if NUM_TARGETS_BUFFERS > 1
+            normal += weight * directionScale * targets[i * NUM_TARGETS_BUFFERS + 1];
+#endif
+#if NUM_TARGETS_BUFFERS > 2
+            tangent += weight * directionScale * targets[i * NUM_TARGETS_BUFFERS + 2];
+#endif
+        }
+#if NUM_TARGETS_BUFFERS == 2
+        // The targets have no tangents, so keep the tangent at a right angle.
+        float3 projected = tangent - dot(tangent, normal) * normal;
+        tangent = any(projected != 0) ? normalize(projected) : tangent;
+#endif
+#endif
+    }
+}
