@@ -25,6 +25,8 @@ root {
     selection-color: rgba(76, 141, 255, 0.4);
     /* Checked for color blindness and contrast on dark surfaces, in this order. */
     series-colors: #338ced, #e76624, #00a888, #d28e05, #e24d8b, #0aac23, #9887ef, #eb6263;
+    /* Keywords, types, functions, texts, numbers, comments, directives. */
+    syntax-colors: #c792ea, #6fc3df, #82aaff, #a5d67c, #f0a36b, #7a849b, #e0b050;
     grid-color: rgba(255, 255, 255, 0.09);
 }
 
@@ -204,6 +206,28 @@ tag-close { size: 16px; align-items: center; justify-content: center; border-rad
     color: var(--text-dim);
     &:hover { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
 }
+
+code-editor {
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    min-height: 60px;
+    overflow: hidden;
+    font: "Interface/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf";
+    font-size: 13px;
+    line-height: 1.15;
+    & code { cursor: text; }
+    & line-numbers { color: #596175; background: rgba(255, 255, 255, 0.025); }
+    & scroll-pane { padding: 0 0 0 6px; }
+}
+find-bar { right: 14px; top: 6px; padding: 6px; gap: 6px; background: var(--surface-raised); border: 1px var(--line);
+    border-radius: var(--radius); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); font: "Interface/Fonts/Inter/Inter-Regular.ttf";
+    line-height: 1; cursor: default;
+    & button { padding: 4px 7px; }
+    & button:checked { background: var(--accent); }
+    & text-field { padding: 4px 8px; }
+}
+find-row { flex-direction: row; align-items: center; gap: 5px; }
 
 caret { width: 2px; border-radius: 1px; background: var(--accent-hover); }
 caret:off { opacity: 0; }
