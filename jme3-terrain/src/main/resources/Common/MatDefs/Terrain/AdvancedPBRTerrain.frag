@@ -25,6 +25,10 @@ uniform vec3 g_CameraPosition;
     uniform int m_DebugValuesMode;
 #endif
 
+#ifdef DISCARD_ALPHA
+    uniform float m_AlphaDiscardThreshold;
+#endif
+
 #ifdef USE_FOG
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif
@@ -63,6 +67,10 @@ void main(){
         terrainTextureLayer_$i.roughness = m_Roughness_$i;
         terrainTextureLayer_$i.metallic = m_Metallic_$i;
         terrainTextureLayer_$i.emission = m_EmissiveColor_$i;
+
+        #if defined(HIDE_TILING) && __VERSION__ >= 130 && !defined(USE_FIRST_LAYER_AS_TRANSPARENCY)
+            HideTiling_visibility = terrainTextureLayer_$i.blendValue;
+        #endif
 
         #ifdef USE_TEXTURE_ARRAYS
             #if defined(TRI_PLANAR_MAPPING) || defined(TRI_PLANAR_MAPPING_$i)
@@ -115,6 +123,11 @@ void main(){
         //blends this layer
         PBRTerrainUtils_blendPBRTerrainLayer(surface, terrainTextureLayer_$i);
     #endfor                     
+
+    #if defined(HIDE_TILING) && __VERSION__ >= 130
+        // What follows doesn't belong to a layer.
+        HideTiling_visibility = 1.0;
+    #endif
     
     #ifdef DISCARD_ALPHA
         if(surface.alpha < m_AlphaDiscardThreshold){

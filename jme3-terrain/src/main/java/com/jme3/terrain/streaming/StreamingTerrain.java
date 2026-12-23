@@ -124,6 +124,8 @@ public class StreamingTerrain extends Node implements Terrain {
             Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
     /** The render origin moves in steps of this many tiles of level 0. */
     private static final int ORIGIN_STEP = 4;
+    /** The number of textures after which the pattern of HideTiling.glsllib repeats. */
+    private static final double HIDE_TILING_PERIOD = 128;
     /** What most desktop GPUs support. The actual limit is known once the terrain is rendered. */
     private static final int DEFAULT_MAX_ATLAS_SIZE = 16384;
 
@@ -563,8 +565,13 @@ public class StreamingTerrain extends Node implements Terrain {
             offsetU += 0.5;
             offsetV += 0.5;
         } else {
-            offsetU -= Math.floor(offsetU);
-            offsetV -= Math.floor(offsetV);
+            // Small numbers are the most precise. Any whole number can be left out, unless the
+            // material hides the repetition of textures.
+            boolean hideTiling
+                    = Boolean.TRUE.equals(terrainMaterial.getParamValue("HideTiling"));
+            double period = hideTiling ? HIDE_TILING_PERIOD : 1.0;
+            offsetU -= period * Math.rint(offsetU / period);
+            offsetV -= period * Math.rint(offsetV / period);
         }
         textureParam.set((float) (1.0 / repeat), (float) offsetU, (float) offsetV, 0f);
 

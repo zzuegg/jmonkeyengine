@@ -37,6 +37,8 @@ import com.jme3.input.controls.*;
 import com.jme3.input.event.*;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
+import com.jme3.system.JmeSystem;
+import com.jme3.system.Platform;
 import com.jme3.util.IntMap;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
@@ -104,16 +106,51 @@ public class InputManager implements RawInputListener {
     private final IntMap<Float> axisValues = new IntMap<>();
     // The axes pressed in this update, which no analog listener knows about yet.
     private final IntMap<Boolean> newAxes = new IntMap<>();
-    private final SafeArrayList<RawInputListener> rawListeners = new SafeArrayList<>(RawInputListener.class);
+    private final SafeArrayList<PrioritizedListener> rawListeners = new SafeArrayList<>(PrioritizedListener.class);
     private final ArrayList<InputEvent> inputQueue = new ArrayList<>();
     private final SafeArrayList<JoystickConnectionListener> joystickConnectionListeners
             = new SafeArrayList<>(JoystickConnectionListener.class);
     private int[] hashScratch = new int[16];
+    // How far the mouse wheel was turned since the last action.
+    private float wheelTravel;
+
+    // The keys of KeyModifiers that are held, one bit for each side.
+    private int heldModifierKeys;
+    private int modifiersAtLastUpdate;
+    // Alternates the time and the new modifiers of each change since then.
+    private final ArrayList<Long> modifierChanges = new ArrayList<>();
+
+    private boolean textInputActive;
+    // Whether to derive the text from key events.
+    private boolean textFromKeys;
+    // Used if there is no clipboard of the operating system.
+    private String clipboardText = "";
+
+    private JmeCursor mouseCursor;
+    private CursorShape cursorShape = CursorShape.DEFAULT;
+    // Whether the mouse shows a shape instead of the cursor above.
+    private boolean cursorShapeVisible;
+
+    private final JoystickNavigation navigation = new JoystickNavigation(inputQueue);
+
+    // How far the bit of a right modifier key is shifted.
+    private static final int RIGHT_SIDE = 4;
 
     // What to dispatch to the listeners of a trigger.
     private static final int ACTION = 1;
     private static final int ANALOG = 2;
     private static final int TOUCH = 4;
+
+    private static class PrioritizedListener {
+
+        private final RawInputListener listener;
+        private final int priority;
+
+        PrioritizedListener(RawInputListener listener, int priority) {
+            this.listener = listener;
+            this.priority = priority;
+        }
+    }
 
     private static class Mapping {
 
@@ -388,7 +425,11 @@ public class InputManager implements RawInputListener {
             throw new UnsupportedOperationException("JoyInput has raised an event at an illegal time.");
         }
 
+        evt.setModifiers(getModifiers(evt.getTime()));
         inputQueue.add(evt);
+        if (navigation.isActive()) {
+            navigation.onAxis(evt, globalAxisDeadZone);
+        }
     }
 
     private void onJoyButtonEventQueued(JoyButtonEvent evt) {
@@ -410,7 +451,11 @@ public class InputManager implements RawInputListener {
             throw new UnsupportedOperationException("JoyInput has raised an event at an illegal time.");
         }
 
+        evt.setModifiers(getModifiers(evt.getTime()));
         inputQueue.add(evt);
+        if (navigation.isActive()) {
+            navigation.onButton(evt, currentTime);
+        }
     }
 
     private void onMouseMotionEventQueued(MouseMotionEvent evt) {
@@ -427,8 +472,15 @@ public class InputManager implements RawInputListener {
             invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_Y, evt.getDY() < 0), val);
         }
         if (evt.getDeltaWheel() != 0) {
-            float val = Math.abs(evt.getDeltaWheel()) / 100f;
-            invokeRelativeAxis(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_WHEEL, evt.getDeltaWheel() < 0), val);
+            float delta = evt.getDeltaWheel() / 100f;
+            // Slow scrolling with a precise wheel has to reach the dead zone too.
+            wheelTravel = delta * wheelTravel < 0 ? delta : wheelTravel + delta;
+            boolean moved = Math.abs(wheelTravel) >= globalAxisDeadZone;
+            if (moved) {
+                wheelTravel = 0;
+            }
+            dispatch(MouseAxisTrigger.mouseAxisHash(MouseInput.AXIS_WHEEL, delta < 0),
+                    moved ? ACTION | ANALOG : ANALOG, true, Math.abs(delta), null);
         }
     }
 
@@ -442,7 +494,10 @@ public class InputManager implements RawInputListener {
      * @see JmeCursor
      */
     public void setMouseCursor(JmeCursor jmeCursor) {
-        mouse.setNativeCursor(jmeCursor);
+        mouseCursor = jmeCursor;
+        if (!cursorShapeVisible) {
+            mouse.setNativeCursor(jmeCursor);
+        }
     }
 
     /**
@@ -461,6 +516,7 @@ public class InputManager implements RawInputListener {
          */
         cursorPos.set(evt.getX(), evt.getY());
         if (eventsPermitted) {
+            evt.setModifiers(getModifiers(evt.getTime()));
             inputQueue.add(evt);
         }
     }
@@ -479,6 +535,7 @@ public class InputManager implements RawInputListener {
         if (!eventsPermitted) {
             throw new UnsupportedOperationException("MouseInput has raised an event at an illegal time.");
         }
+        evt.setModifiers(getModifiers(evt.getTime()));
         // Update cursor pos on click, so that non-Android touch events can properly update cursor position.
         cursorPos.set(evt.getX(), evt.getY());
         inputQueue.add(evt);
@@ -503,7 +560,240 @@ public class InputManager implements RawInputListener {
             throw new UnsupportedOperationException("KeyInput has raised an event at an illegal time.");
         }
 
+        updateModifiers(evt);
+        evt.setModifiers(getModifiers());
         inputQueue.add(evt);
+        if (textFromKeys && evt.isPressed() && isText(evt)) {
+            onTextInput(new TextInputEvent(String.valueOf(evt.getKeyChar())));
+        }
+    }
+
+    private void updateModifiers(KeyInputEvent evt) {
+        int key;
+        switch (evt.getKeyCode()) {
+            case KeyInput.KEY_LSHIFT:
+                key = KeyModifiers.SHIFT;
+                break;
+            case KeyInput.KEY_LCONTROL:
+                key = KeyModifiers.CTRL;
+                break;
+            case KeyInput.KEY_LMENU:
+                key = KeyModifiers.ALT;
+                break;
+            case KeyInput.KEY_LMETA:
+                key = KeyModifiers.META;
+                break;
+            case KeyInput.KEY_RSHIFT:
+                key = KeyModifiers.SHIFT << RIGHT_SIDE;
+                break;
+            case KeyInput.KEY_RCONTROL:
+                key = KeyModifiers.CTRL << RIGHT_SIDE;
+                break;
+            case KeyInput.KEY_RMENU:
+                key = KeyModifiers.ALT << RIGHT_SIDE;
+                break;
+            case KeyInput.KEY_RMETA:
+                key = KeyModifiers.META << RIGHT_SIDE;
+                break;
+            default:
+                return;
+        }
+
+        heldModifierKeys = evt.isPressed() ? heldModifierKeys | key : heldModifierKeys & ~key;
+        modifierChanges.add(evt.getTime());
+        modifierChanges.add((long) getModifiers());
+    }
+
+    private int getModifiers() {
+        return (heldModifierKeys | heldModifierKeys >> RIGHT_SIDE) & (1 << RIGHT_SIDE) - 1;
+    }
+
+    /**
+     * Returns the modifiers at a time in this frame. All events of the keyboard
+     * arrive before those of the other devices.
+     */
+    private int getModifiers(long time) {
+        if (time == 0) {
+            return getModifiers();
+        }
+
+        int modifiers = modifiersAtLastUpdate;
+        for (int i = 0; i < modifierChanges.size(); i += 2) {
+            if (modifierChanges.get(i) <= time) {
+                modifiers = modifierChanges.get(i + 1).intValue();
+            }
+        }
+        return modifiers;
+    }
+
+    private boolean isText(KeyInputEvent evt) {
+        char character = evt.getKeyChar();
+        int modifiers = evt.getModifiers();
+        boolean ctrl = (modifiers & KeyModifiers.CTRL) != 0;
+        boolean alt = (modifiers & KeyModifiers.ALT) != 0;
+        // These enter characters: AltGr, which can be reported as Ctrl and Alt,
+        // and both Option keys of a Mac.
+        boolean altGr = ctrl && alt || (heldModifierKeys & KeyModifiers.ALT << RIGHT_SIDE) != 0
+                || alt && JmeSystem.getPlatform().getOs() == Platform.Os.MacOS;
+        boolean shortcut = (modifiers & KeyModifiers.META) != 0 || (ctrl || alt) && !altGr;
+        // 0xFFFF is the undefined character of AWT.
+        return !shortcut && !Character.isISOControl(character) && character != 0xFFFF;
+    }
+
+    /**
+     * Callback from the keyboard input when text was entered. Do not use.
+     */
+    @Override
+    public void onTextInput(TextInputEvent evt) {
+        if (!eventsPermitted) {
+            throw new UnsupportedOperationException("KeyInput has raised an event at an illegal time.");
+        }
+
+        evt.setModifiers(getModifiers());
+        inputQueue.add(evt);
+    }
+
+    /**
+     * Callback from the keyboard input when the composed text changes. Do not use.
+     */
+    @Override
+    public void onTextEditing(TextEditingEvent evt) {
+        if (!eventsPermitted) {
+            throw new UnsupportedOperationException("KeyInput has raised an event at an illegal time.");
+        }
+
+        evt.setModifiers(getModifiers());
+        inputQueue.add(evt);
+    }
+
+    /**
+     * Starts to report entered text to
+     * {@link RawInputListener#onTextInput(TextInputEvent)}. Call it when a text
+     * field gets the focus. Input methods and the keyboard on the screen are
+     * only available while text input is active. Key events are still reported.
+     */
+    public void startTextInput() {
+        if (!textInputActive) {
+            textInputActive = true;
+            textFromKeys = !keys.startTextInput();
+        }
+    }
+
+    /**
+     * Stops to report entered text. Call it when a text field loses the focus.
+     */
+    public void stopTextInput() {
+        if (textInputActive) {
+            textInputActive = false;
+            textFromKeys = false;
+            keys.stopTextInput();
+        }
+    }
+
+    /**
+     * Returns whether text input is active.
+     *
+     * @return true between {@link #startTextInput()} and {@link #stopTextInput()}
+     */
+    public boolean isTextInputActive() {
+        return textInputActive;
+    }
+
+    /**
+     * Sets where the text is entered, in the same coordinates as
+     * {@link #getCursorPosition()}. Input methods show their suggestions next to
+     * it, and the keyboard on the screen doesn't cover it.
+     *
+     * @param x           the left edge of the text field
+     * @param y           the bottom edge of the text field
+     * @param width       the width of the text field
+     * @param height      the height of the text field
+     * @param caretOffset the distance of the caret from the left edge
+     */
+    public void setTextInputArea(int x, int y, int width, int height, int caretOffset) {
+        keys.setTextInputArea(x, y, width, height, caretOffset);
+    }
+
+    /**
+     * Returns the text in the clipboard.
+     *
+     * @return the text, or an empty string if there is none
+     */
+    public String getClipboardText() {
+        String text = keys.getClipboardText();
+        return text == null ? clipboardText : text;
+    }
+
+    /**
+     * Copies a text to the clipboard.
+     *
+     * @param text the text, or null to clear the clipboard
+     * @return false if another application keeps the clipboard from being
+     * changed. Then a text field shouldn't delete the text that was cut.
+     */
+    public boolean setClipboardText(String text) {
+        // Only used if there is no clipboard outside of the application.
+        clipboardText = text == null ? "" : text;
+        return keys.setClipboardText(clipboardText) || keys.getClipboardText() == null;
+    }
+
+    /**
+     * Shows one of the cursors of the operating system, for example while the
+     * mouse is over a text field. Has no effect if the platform doesn't
+     * support it.
+     *
+     * @param shape the cursor. DEFAULT returns to the one set by
+     * {@link #setMouseCursor(JmeCursor)}, or to the normal cursor.
+     */
+    public void setCursorShape(CursorShape shape) {
+        if (shape == null) {
+            throw new IllegalArgumentException("The shape cannot be null");
+        }
+        if (shape == cursorShape) {
+            return;
+        }
+
+        cursorShape = shape;
+        if (shape != CursorShape.DEFAULT) {
+            cursorShapeVisible = mouse.setCursorShape(shape) || cursorShapeVisible;
+        } else if (cursorShapeVisible) {
+            cursorShapeVisible = false;
+            mouse.setNativeCursor(mouseCursor);
+        }
+    }
+
+    /**
+     * Returns the cursor set by {@link #setCursorShape(CursorShape)}.
+     *
+     * @return the shape (not null)
+     */
+    public CursorShape getCursorShape() {
+        return cursorShape;
+    }
+
+    /**
+     * Sets whether gamepads also cause {@link NavigationEvent}s. They are not
+     * enabled by default.
+     * <p>
+     * They arrive before the joystick events that cause them. After a listener
+     * consumed one, the game doesn't get anything from that button or stick
+     * until it is let go. A stick moves a little before it causes the first
+     * event, though, and only a listener that also consumes the joystick events
+     * keeps that from the game.
+     *
+     * @param enabled true to enable them
+     */
+    public void setNavigationEventsEnabled(boolean enabled) {
+        navigation.setEnabled(enabled, currentTime);
+    }
+
+    /**
+     * Returns whether gamepads also cause {@link NavigationEvent}s.
+     *
+     * @return true if they are enabled
+     */
+    public boolean isNavigationEventsEnabled() {
+        return navigation.isEnabled();
     }
 
     /**
@@ -718,7 +1008,7 @@ public class InputManager implements RawInputListener {
         }
         mappings.clear();
         bindings.clear();
-        reset();
+        releaseTriggers();
     }
 
     /**
@@ -726,6 +1016,14 @@ public class InputManager implements RawInputListener {
      * Called to reset pressed keys or buttons when focus is restored.
      */
     public void reset() {
+        releaseTriggers();
+        heldModifierKeys = 0;
+        modifiersAtLastUpdate = 0;
+        modifierChanges.clear();
+        navigation.reset(currentTime);
+    }
+
+    private void releaseTriggers() {
         pressedButtons.clear();
         axisValues.clear();
         newAxes.clear();
@@ -796,7 +1094,25 @@ public class InputManager implements RawInputListener {
      * @see RawInputListener
      */
     public void addRawInputListener(RawInputListener listener) {
-        rawListeners.add(listener);
+        addRawInputListener(listener, 0);
+    }
+
+    /**
+     * Adds a {@link RawInputListener} that gets the events before the listeners
+     * with a lower priority, and so can keep them from getting an event by
+     * {@link InputEvent#setConsumed() consuming} it.
+     *
+     * @param listener The listener to receive raw input events.
+     * @param priority The priority, which is 0 for listeners added without one.
+     * Listeners with the same priority get the events in the order in which
+     * they were added.
+     */
+    public void addRawInputListener(RawInputListener listener, int priority) {
+        int index = rawListeners.size();
+        while (index > 0 && rawListeners.get(index - 1).priority < priority) {
+            index--;
+        }
+        rawListeners.add(index, new PrioritizedListener(listener, priority));
     }
 
     /**
@@ -808,7 +1124,12 @@ public class InputManager implements RawInputListener {
      * @see InputManager#addRawInputListener(com.jme3.input.RawInputListener)
      */
     public void removeRawInputListener(RawInputListener listener) {
-        rawListeners.remove(listener);
+        for (PrioritizedListener entry : rawListeners.getArray()) {
+            if (entry.listener.equals(listener)) {
+                rawListeners.remove(entry);
+                return;
+            }
+        }
     }
 
     /**
@@ -913,9 +1234,10 @@ public class InputManager implements RawInputListener {
 
     private void processQueue() {
         int queueSize = inputQueue.size();
-        RawInputListener[] array = rawListeners.getArray(); 
+        PrioritizedListener[] array = rawListeners.getArray();
 
-        for (RawInputListener listener : array) {
+        for (PrioritizedListener entry : array) {
+            RawInputListener listener = entry.listener;
             listener.beginInput();
 
             for (int j = 0; j < queueSize; j++) {
@@ -936,6 +1258,12 @@ public class InputManager implements RawInputListener {
                     listener.onJoyButtonEvent((JoyButtonEvent) event);
                 } else if (event instanceof TouchEvent) {
                     listener.onTouchEvent((TouchEvent) event);
+                } else if (event instanceof TextInputEvent) {
+                    listener.onTextInput((TextInputEvent) event);
+                } else if (event instanceof TextEditingEvent) {
+                    listener.onTextEditing((TextEditingEvent) event);
+                } else if (event instanceof NavigationEvent) {
+                    listener.onNavigation((NavigationEvent) event);
                 } else {
                     assert false;
                 }
@@ -944,9 +1272,14 @@ public class InputManager implements RawInputListener {
             listener.endInput();
         }
 
+        navigation.checkConsumed(this);
         for (int i = 0; i < queueSize; i++) {
             InputEvent event = inputQueue.get(i);
-            if (event.isConsumed()) {
+            if (event instanceof NavigationEvent) {
+                // It has no mappings, and consuming it would consume its causes.
+                continue;
+            }
+            if (event.isConsumed() || navigation.isTaken(event)) {
                 releaseConsumed(event);
                 continue;
             }
@@ -963,9 +1296,9 @@ public class InputManager implements RawInputListener {
                 onJoyButtonEventQueued((JoyButtonEvent) event);
             } else if (event instanceof TouchEvent) {
                 onTouchEventQueued((TouchEvent) event);
-            } else {
-                assert false;
             }
+            // Mappings can't be bound to the other events.
+
             // larynx, 2011.06.10 - flag event as reusable because
             // the android input uses a non-allocating ringbuffer which
             // needs to know when the event is not anymore in inputQueue
@@ -973,7 +1306,19 @@ public class InputManager implements RawInputListener {
             event.setConsumed();
         }
 
-        inputQueue.clear();
+        navigation.endFrame();
+
+        // The listeners may have caused new events, by resetting this.
+        inputQueue.subList(0, queueSize).clear();
+    }
+
+    void releaseJoyButton(int joyId, int button) {
+        releaseButton(JoyButtonTrigger.joyButtonHash(joyId, button), currentTime);
+    }
+
+    void releaseJoyAxis(int joyId, int axis) {
+        releaseAxis(JoyAxisTrigger.joyAxisHash(joyId, axis, true));
+        releaseAxis(JoyAxisTrigger.joyAxisHash(joyId, axis, false));
     }
 
     /**
@@ -998,6 +1343,7 @@ public class InputManager implements RawInputListener {
         if (touch != null) {
             touch.update();
         }
+        navigation.update(currentTime, getModifiers());
 
         eventsPermitted = false;
 
@@ -1005,6 +1351,8 @@ public class InputManager implements RawInputListener {
         invokeUpdateActions();
 
         lastUpdateTime = currentTime;
+        modifiersAtLastUpdate = getModifiers();
+        modifierChanges.clear();
     }
 
     /**
@@ -1023,6 +1371,7 @@ public class InputManager implements RawInputListener {
         if (!eventsPermitted) {
             throw new UnsupportedOperationException("TouchInput has raised an event at an illegal time.");
         }
+        evt.setModifiers(getModifiers(evt.getTime()));
         cursorPos.set(evt.getX(), evt.getY());
         inputQueue.add(evt);
     }
@@ -1091,6 +1440,7 @@ public class InputManager implements RawInputListener {
      * Releases everything held on a joystick, which can't report it anymore.
      */
     private void releaseJoystick(int joyId) {
+        navigation.releaseJoystick(joyId, currentTime);
         for (int hash : heldHashes(pressedButtons, joyId)) {
             releaseButton(hash, currentTime);
         }

@@ -53,4 +53,20 @@ public class TestOcean extends ScreenshotTestDesktopBase {
     public void testBelow() {
         ScenarioOcean.testBelow().run(new DesktopRunner());
     }
+
+    /**
+     * Distant sea and hills in the air at noon.
+     */
+    @Test
+    public void testAirAtNoon() {
+        ScenarioOcean.testAir(50f).run(new DesktopRunner());
+    }
+
+    /**
+     * Distant sea and hills in the air when the sun is low.
+     */
+    @Test
+    public void testAirAtSunset() {
+        ScenarioOcean.testAir(3f).run(new DesktopRunner());
+    }
 }

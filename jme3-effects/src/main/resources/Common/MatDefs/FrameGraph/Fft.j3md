@@ -1,0 +1,27 @@
+MaterialDef Fft {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Boolean Horizontal
+        Boolean Inverse
+        Int Size
+        Int Stride
+        Int Radix
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/Fft.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HORIZONTAL : Horizontal
+            INVERSE : Inverse
+            RADIX : Radix
+        }
+    }
+}

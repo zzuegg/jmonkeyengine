@@ -39,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.asset.AssetManager;
 import com.jme3.atmosphere.AerialPerspectiveFilter;
 import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.AirShadowFilter;
+import com.jme3.atmosphere.AirShadowTechnique;
 import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.CloudsFilter;
 import com.jme3.atmosphere.CloudsTechnique;
@@ -146,6 +148,12 @@ public class TestAtmosphereShader {
         AerialPerspectiveFilter filter = new AerialPerspectiveFilter(atmosphere);
         filter.setMaxDistance(40f);
         assertEquals(40f, BinaryExporter.saveAndLoad(assetManager, filter).getMaxDistance());
+        AirShadowTechnique airShadow = new AirShadowTechnique(atmosphere);
+        airShadow.setDistance(5f);
+        assertEquals(5f, BinaryExporter.saveAndLoad(assetManager, airShadow).getDistance());
+        AirShadowFilter airShadowFilter = new AirShadowFilter(atmosphere);
+        airShadowFilter.setDistance(6f);
+        assertEquals(6f, BinaryExporter.saveAndLoad(assetManager, airShadowFilter).getDistance());
 
         Atmosphere loadedAtmosphere = BinaryExporter.saveAndLoad(assetManager, atmosphere);
         assertEquals(100f, loadedAtmosphere.getUnitsPerKilometer());
