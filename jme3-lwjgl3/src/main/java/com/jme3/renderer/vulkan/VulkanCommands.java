@@ -43,9 +43,6 @@ import org.lwjgl.vulkan.VkCommandBufferBeginInfo;
 import org.lwjgl.vulkan.VkCommandBufferSubmitInfo;
 import org.lwjgl.vulkan.VkCommandPoolCreateInfo;
 import org.lwjgl.vulkan.VkDependencyInfo;
-import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo;
-import org.lwjgl.vulkan.VkDescriptorPoolSize;
-import org.lwjgl.vulkan.VkDescriptorSetAllocateInfo;
 import org.lwjgl.vulkan.VkImageMemoryBarrier2;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkMemoryBarrier2;
@@ -56,7 +53,6 @@ import org.lwjgl.vulkan.VkSemaphoreWaitInfo;
 import org.lwjgl.vulkan.VkSubmitInfo2;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
-import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -74,7 +70,6 @@ final class VulkanCommands {
 
     private static final int FRAMES_IN_FLIGHT = 2;
     private static final long CHUNK_SIZE = 4 << 20;
-    private static final int SETS_PER_POOL = 512;
     private static final int MAX_BARRIERS = 64;
 
     /** Memory for data that the GPU reads during one frame only. */
@@ -93,8 +88,6 @@ final class VulkanCommands {
         int commandBuffersUsed;
         final List<Runnable> garbage = new ArrayList<>();
         final List<Chunk> chunks = new ArrayList<>();
-        final List<Long> descriptorPools = new ArrayList<>();
-        int descriptorPoolsUsed;
         long completionValue;
     }
 
@@ -108,8 +101,8 @@ final class VulkanCommands {
     private boolean recording;
     private VkCommandBuffer uploads;
     private VkCommandBuffer main;
-    /** Increases whenever descriptors allocated before are not valid any more. */
-    private long descriptorEpoch;
+    /** Increases whenever memory allocated before is not valid any more. */
+    private long frameNumber;
 
     /** The result of the last {@link #allocate(long, int)}. */
     Chunk chunk;
@@ -159,8 +152,17 @@ final class VulkanCommands {
         return uploads;
     }
 
-    long descriptorEpoch() {
-        return descriptorEpoch;
+    /**
+     * Returns a number that changes with every submission. What the main commands
+     * have not used since can still be changed by the upload commands, which run
+     * before them.
+     */
+    long recordingId() {
+        return submitted;
+    }
+
+    long frameNumber() {
+        return frameNumber;
     }
 
     private void begin() {
@@ -262,7 +264,7 @@ final class VulkanCommands {
         waitFor(frame.completionValue);
         recycle(frame);
         chunk = null;
-        descriptorEpoch++;
+        frameNumber++;
     }
 
     private void recycle(Frame f) {
@@ -279,10 +281,6 @@ final class VulkanCommands {
             }
         }
         f.chunks.clear();
-        for (int i = 0; i < f.descriptorPools.size(); i++) {
-            vkResetDescriptorPool(device.device, f.descriptorPools.get(i), 0);
-        }
-        f.descriptorPoolsUsed = 0;
         vkResetCommandPool(device.device, f.commandPool, 0);
         f.commandBuffersUsed = 0;
     }
@@ -324,46 +322,6 @@ final class VulkanCommands {
         return next.buffer.address;
     }
 
-    /** Allocates a descriptor set that stays valid until the end of the frame. */
-    long allocateDescriptorSet(long layout) {
-        try (MemoryStack stack = stackPush()) {
-            LongBuffer pSet = stack.mallocLong(1);
-            VkDescriptorSetAllocateInfo info = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
-                    .pSetLayouts(stack.longs(layout));
-            if (frame.descriptorPoolsUsed > 0) {
-                info.descriptorPool(frame.descriptorPools.get(frame.descriptorPoolsUsed - 1));
-                if (vkAllocateDescriptorSets(device.device, info, pSet) == VK_SUCCESS) {
-                    return pSet.get(0);
-                }
-            }
-            if (frame.descriptorPoolsUsed == frame.descriptorPools.size()) {
-                frame.descriptorPools.add(createDescriptorPool(device, SETS_PER_POOL));
-            }
-            info.descriptorPool(frame.descriptorPools.get(frame.descriptorPoolsUsed++));
-            VulkanDevice.check(vkAllocateDescriptorSets(device.device, info, pSet), "allocate descriptors");
-            return pSet.get(0);
-        }
-    }
-
-    static long createDescriptorPool(VulkanDevice device, int sets) {
-        try (MemoryStack stack = stackPush()) {
-            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(device.rayQuery ? 6 : 5, stack);
-            sizes.get(0).set(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 8);
-            sizes.get(1).set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets * 2);
-            sizes.get(2).set(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 2);
-            sizes.get(3).set(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, sets);
-            sizes.get(4).set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, sets * 2);
-            if (device.rayQuery) {
-                sizes.get(5).set(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, sets);
-            }
-            LongBuffer pPool = stack.mallocLong(1);
-            VulkanDevice.check(vkCreateDescriptorPool(device.device,
-                    VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sets).pPoolSizes(sizes),
-                    null, pPool), "create a descriptor pool");
-            return pPool.get(0);
-        }
-    }
-
     // Barriers
 
     /** @return true if using the image in this way requires a barrier first */
@@ -392,6 +350,7 @@ final class VulkanCommands {
      */
     void transition(VulkanImage image, int level, int levels, int layer, int layers,
             VulkanImage.Use use, boolean discard) {
+        image.usedIn = recordingId();
         VulkanImage.Use common = image.getUse();
         if (common != null) {
             if (common != use || use.writeAccess != 0L) {
@@ -457,7 +416,7 @@ final class VulkanCommands {
         barrierCount = 0;
     }
 
-    /** Issues a barrier for a whole new image in the upload commands. */
+    /** Issues a barrier in the upload commands for all layers of an image that the main commands don't use yet. */
     void transitionUpload(VulkanImage image, int level, int levels, VulkanImage.Use from, VulkanImage.Use to) {
         try (MemoryStack stack = stackPush()) {
             VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
@@ -482,9 +441,6 @@ final class VulkanCommands {
     void destroy() {
         for (Frame f : frames) {
             recycle(f);
-            for (long pool : f.descriptorPools) {
-                vkDestroyDescriptorPool(device.device, pool, null);
-            }
             vkDestroyCommandPool(device.device, f.commandPool, null);
         }
         for (Chunk c : freeChunks) {

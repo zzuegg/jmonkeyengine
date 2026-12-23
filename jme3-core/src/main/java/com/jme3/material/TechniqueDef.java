@@ -664,6 +664,11 @@ public class TechniqueDef implements Savable, Cloneable {
                         defines.set(id, true);
                     } else if (!previous.presenceDefines.get(oldId)) {
                         defines.set(id, oldDefines.getInt(oldId));
+                    } else if (defineTypes.get(id) == VarType.Float) {
+                        // The value isn't known, but any one finds mistakes.
+                        defines.set(id, 1f);
+                    } else {
+                        defines.set(id, 1);
                     }
                 }
             }

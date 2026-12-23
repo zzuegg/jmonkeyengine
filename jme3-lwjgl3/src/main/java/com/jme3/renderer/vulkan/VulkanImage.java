@@ -96,6 +96,8 @@ final class VulkanImage {
     }
 
     private final VulkanDevice device;
+    /** A number that is never reused, unlike the handle. */
+    final long id;
     /** The mipmap level of the texture that is stored in level 0. Larger levels are not in memory. */
     int firstLevel;
     final VulkanFormat format;
@@ -125,10 +127,13 @@ final class VulkanImage {
     /** The use of every level and layer if they all agree, else null. */
     private Use commonUse = Use.Undefined;
     private Use[] uses;
+    /** The {@link VulkanCommands#recordingId()} when the main commands used the image last. */
+    long usedIn = -1;
 
     VulkanImage(VulkanDevice device, VulkanFormat format, int storedFormat, int viewType, int width, int height, int depth,
             int levels, int layers, int samples, int usage) {
         this.device = device;
+        this.id = device.nextId();
         this.format = format;
         this.storedFormat = storedFormat;
         this.viewType = viewType;
