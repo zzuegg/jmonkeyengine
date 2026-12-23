@@ -62,8 +62,10 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
     private static final long FIRST_INTERVAL = 200 * TransportConnection.MILLISECOND;
     private static final long LONGEST_INTERVAL = 1000 * TransportConnection.MILLISECOND;
 
+    static final String NO_ANSWER = "The server doesn't answer";
+    private static final int UNANSWERED = 5;
+
     private final TransportSettings settings;
-    private final InetSocketAddress server;
     private final Listener listener;
     private final byte[] random = Crypto.randomBytes(Handshake.RANDOM_SIZE);
     private final KeyPair keyPair = Crypto.generateKeyPair();
@@ -72,6 +74,10 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
     /** Messages that have overtaken the confirmation of the server. */
     private final List<Early> early = new ArrayList<>();
 
+    /** The possible addresses of the server, or null before connecting. */
+    private List<InetSocketAddress> addresses;
+    /** The address that answered, or null. */
+    private InetSocketAddress server;
     private byte[] cookie;
     private long started = -1;
     private long helloSent;
@@ -85,15 +91,24 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
     private boolean connected;
     private boolean ended;
 
-    ClientCore(TransportSettings settings, InetSocketAddress server, Listener listener) {
+    ClientCore(TransportSettings settings, Listener listener) {
         this.settings = settings;
-        this.server = server;
         this.listener = listener;
+    }
+
+    /** Starts to connect. */
+    void connect(List<InetSocketAddress> addresses) {
+        this.addresses = new ArrayList<>(addresses);
+        if (addresses.size() == 1) {
+            server = addresses.get(0);
+        }
     }
 
     @Override
     public void receive(byte[] data, int size, InetSocketAddress source, TransportConnection.Link link, long now) {
-        if (!source.equals(server)) {
+        // Answers prove that the server got our secret random number, so any address is fine
+        // if there is a choice. A router may have changed it.
+        if (addresses == null || server != null && !source.equals(server)) {
             return;
         }
         if (connection != null) {
@@ -106,6 +121,7 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
             switch (data[0]) {
                 case Handshake.PACKET_RETRY:
                     if (size == 1 + Handshake.RANDOM_SIZE + Handshake.COOKIE_SIZE && helloCount >= nextRetry) {
+                        server = source;
                         cookie = Arrays.copyOfRange(data, 1 + Handshake.RANDOM_SIZE, size);
                         // The next answers belong to repeated packets. If they don't stop, the
                         // server has forgotten about this cookie.
@@ -117,11 +133,12 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
                     }
                     break;
                 case Handshake.PACKET_ACCEPT:
-                    accept(ByteBuffer.wrap(data, 1 + Handshake.RANDOM_SIZE, size - 1 - Handshake.RANDOM_SIZE), now);
+                    accept(ByteBuffer.wrap(data, 1 + Handshake.RANDOM_SIZE, size - 1 - Handshake.RANDOM_SIZE),
+                            source, now);
                     break;
                 case Handshake.PACKET_REFUSE:
                     int start = 1 + Handshake.RANDOM_SIZE;
-                    end(new String(data, start, size - start, StandardCharsets.UTF_8));
+                    reject(source, new String(data, start, size - start, StandardCharsets.UTF_8));
                     break;
                 default:
                     break;
@@ -129,7 +146,7 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
         }
     }
 
-    private void accept(ByteBuffer buffer, long now) {
+    private void accept(ByteBuffer buffer, InetSocketAddress source, long now) {
         if (buffer.remaining() < 4 + Crypto.POINT_SIZE + 32 + 2) {
             return;
         }
@@ -155,7 +172,7 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
             byte[] expected = settings.getExpectedServerKey();
             if (expected != null && (!Arrays.equals(expected, identity)
                     || !ServerIdentity.verify(identity, Handshake.signedData(transcript), signature))) {
-                end("The server has a wrong identity");
+                reject(source, "The server has a wrong identity");
                 return;
             }
         } catch (GeneralSecurityException e) {
@@ -163,6 +180,7 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
             return;
         }
 
+        server = source;
         // After several attempts, nobody knows which one was answered
         connection = new TransportConnection(id, keys.clientToServer(), keys.serverToClient(), server, settings,
                 this, now, helloCount == 1 && retryCount == 1 ? now - helloSent : 0);
@@ -170,6 +188,23 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
         connection.send(TransportConnection.CONTROL_CHANNEL, DeliveryMode.RELIABLE_ORDERED, credentials, 0,
                 credentials.length, now);
         nextPoll = now;
+    }
+
+    /** Gives up, or goes on with the other addresses: there may be another server at one of them. */
+    private void reject(InetSocketAddress source, String reason) {
+        addresses.remove(source);
+        if (addresses.isEmpty()) {
+            end(reason);
+        } else {
+            forgetAnswer();
+        }
+    }
+
+    private void forgetAnswer() {
+        server = addresses.size() == 1 ? addresses.get(0) : null;
+        cookie = null;
+        helloCount = 0;
+        nextRetry = 0;
     }
 
     private void end(String reason) {
@@ -181,13 +216,16 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
 
     @Override
     public long poll(TransportConnection.Link link, long now) {
+        if (addresses == null) {
+            return TransportConnection.NEVER;
+        }
         if (started < 0) {
             started = now;
             nextHello = now;
         }
         if (!ended && !connected && now - started >= settings.getTimeout() * TransportConnection.MILLISECOND) {
             if (connection == null) {
-                end("The server doesn't answer");
+                end(NO_ANSWER);
             } else {
                 connection.close("Connecting took too long", false, now);
                 nextPoll = now;
@@ -205,11 +243,23 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
         }
         if (now - nextHello >= 0) {
             byte[] hello = Handshake.hello(random, publicKey, cookie, settings.getMaxPacketSize());
-            link.send(hello, hello.length, server);
+            if (addresses.size() > 1 && cookie != null && helloCount >= UNANSWERED) {
+                // It worked in one direction only, or the path is gone
+                forgetAnswer();
+                hello = Handshake.hello(random, publicKey, null, settings.getMaxPacketSize());
+            }
+            if (server != null) {
+                link.send(hello, hello.length, server);
+            } else {
+                for (InetSocketAddress address : addresses) {
+                    link.send(hello, hello.length, address);
+                }
+            }
             helloSent = now;
             helloCount++;
             nextHello = now + interval;
-            interval = Math.min(interval * 2, LONGEST_INTERVAL);
+            // While routers get prepared for this connection, each packet can be the first to pass
+            interval = addresses.size() > 1 ? FIRST_INTERVAL : Math.min(interval * 2, LONGEST_INTERVAL);
         }
         return Math.min(nextHello, started + settings.getTimeout() * TransportConnection.MILLISECOND);
     }

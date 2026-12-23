@@ -35,7 +35,9 @@ import com.jme3.network.kernel.Connector;
 import com.jme3.network.kernel.ConnectorException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,7 +54,8 @@ final class UdpClientTransport implements ClientCore.Listener {
     private static final byte[] END = new byte[0];
     private static final long CLOSE_TIMEOUT = 500;
 
-    private final InetSocketAddress server;
+    private volatile List<InetSocketAddress> servers;
+    private final TransportSettings settings;
     private final ClientCore core;
     private final TransportLoop loop;
     private final Map<Integer, ChannelConnector> channels = new ConcurrentHashMap<>();
@@ -61,18 +64,63 @@ final class UdpClientTransport implements ClientCore.Listener {
     private volatile String closeReason;
     private volatile boolean closedHere;
 
-    /**
-     * Connects to a server, and waits until that is done.
-     */
-    UdpClientTransport(InetSocketAddress server, TransportSettings settings) throws IOException {
-        this.server = server;
-        if (server.isUnresolved()) {
-            throw new java.net.UnknownHostException(server.getHostString());
+    private final UdpSideChannel sideChannel = new UdpSideChannel() {
+        @Override
+        public int getPort() {
+            return loop.getPort();
         }
-        this.core = new ClientCore(settings, server, this);
+
+        @Override
+        public void send(byte[] data, InetSocketAddress target) {
+            loop.sendOther(data, target);
+        }
+
+        @Override
+        public void setReceiver(Receiver receiver) {
+            loop.setOtherReceiver(receiver);
+        }
+    };
+
+    /**
+     * Opens the socket.
+     */
+    UdpClientTransport(TransportSettings settings) throws IOException {
+        this.settings = settings;
+        this.core = new ClientCore(settings, this);
         this.loop = new TransportLoop("Network client", core, new InetSocketAddress(0),
                 settings.getSimulatedConditions());
         loop.start();
+    }
+
+    UdpSideChannel getSideChannel() {
+        return sideChannel;
+    }
+
+    /**
+     * Connects to a server, and waits until that is done.
+     *
+     * @param addresses one or more addresses of the server
+     * @param serverKey the expected key, or null for the one of the settings
+     */
+    void connect(List<InetSocketAddress> addresses, byte[] serverKey) throws IOException {
+        if (servers != null) {
+            throw new IllegalStateException("The socket is already used");
+        }
+        servers = addresses;
+        if (serverKey != null) {
+            settings.setExpectedServerKey(serverKey);
+        }
+        if (addresses.isEmpty()) {
+            loop.shutDown();
+            throw new IOException("The server has no address");
+        }
+        for (InetSocketAddress server : addresses) {
+            if (server.isUnresolved()) {
+                close();
+                throw new java.net.UnknownHostException(server.getHostString());
+            }
+        }
+        loop.execute(() -> core.connect(addresses));
         try {
             finished.await();
         } catch (InterruptedException e) {
@@ -82,8 +130,16 @@ final class UdpClientTransport implements ClientCore.Listener {
         }
         if (connection == null) {
             loop.shutDown();
-            throw new IOException("Could not connect to " + server + ": " + closeReason);
+            String message = "Could not connect to " + getServerName() + ": " + closeReason;
+            throw ClientCore.NO_ANSWER.equals(closeReason) ? new SocketTimeoutException(message)
+                    : new IOException(message);
         }
+    }
+
+    private String getServerName() {
+        TransportConnection current = connection;
+        return String.valueOf(current != null ? current.getAddress()
+                : servers.size() == 1 ? servers.get(0) : servers);
     }
 
     Connector getChannel(int channel, DeliveryMode mode) {
@@ -123,7 +179,7 @@ final class UdpClientTransport implements ClientCore.Listener {
         }
     }
 
-    private void close() {
+    void close() {
         if (closedHere) {
             return;
         }
@@ -189,7 +245,7 @@ final class UdpClientTransport implements ClientCore.Listener {
             if (closed || closedHere) {
                 return null;
             }
-            throw new ConnectorException("Connection to " + server + " closed: " + closeReason);
+            throw new ConnectorException("Connection to " + getServerName() + " closed: " + closeReason);
         }
 
         /** Gives the other channels time to handle what they have received. */
@@ -209,7 +265,7 @@ final class UdpClientTransport implements ClientCore.Listener {
         @Override
         public void write(ByteBuffer data) {
             if (closed) {
-                throw new ConnectorException("Connection is closed: " + server);
+                throw new ConnectorException("Connection is closed: " + getServerName());
             }
             byte[] message = UdpServerTransport.toArray(data, true);
             // The first message tells the server which client the channel belongs to
@@ -221,7 +277,7 @@ final class UdpClientTransport implements ClientCore.Listener {
 
         @Override
         public String toString() {
-            return "UdpClientTransport[" + server + ", channel " + channel + "]";
+            return "UdpClientTransport[" + getServerName() + ", channel " + channel + "]";
         }
     }
 }
