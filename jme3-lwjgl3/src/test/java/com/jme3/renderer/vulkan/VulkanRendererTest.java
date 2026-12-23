@@ -716,6 +716,33 @@ public class VulkanRendererTest {
         }
     }
 
+    @Test
+    public void changedTexturesOfTablesDontAffectEarlierDraws() {
+        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
+                "#extension GL_EXT_nonuniform_qualifier : require\nuniform sampler2D m_Textures[];\n"
+                + "uniform int m_Number;\nout vec4 color;\n"
+                + "void main() { color = texelFetch(m_Textures[m_Number], ivec2(1), 0); }");
+        Image image = new Image(Format.RGBA8, 4, 4, BufferUtils.createByteBuffer(64), ColorSpace.Linear);
+        TextureTable table = new TextureTable();
+        table.add(new Texture2D(image));
+        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        for (int frame = 0; frame < 6; frame++) {
+            fill(image, 10 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            renderer.copyFrameBuffer(null, first, true, false);
+            fill(image, 20 + frame * 20);
+            image.setUpdateNeeded();
+            drawToMain(shader, triangle());
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+        table.dispose();
+    }
+
     private static void fill(Image image, int red) {
         ByteBuffer data = image.getData(0);
         for (int i = 0; i < data.capacity(); i += 4) {
@@ -1059,35 +1086,6 @@ public class VulkanRendererTest {
         assertTexture(shader, table, 2, 2);
         table.dispose();
         renderer.postFrame();
-    }
-
-    @Test
-    public void earlierDrawsKeepTheTexturesOfATable() {
-        Assumptions.assumeTrue(renderer.getCaps().contains(Caps.BindlessTexture));
-        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment,
-                "#extension GL_EXT_nonuniform_qualifier : require\n"
-                + "uniform sampler2D m_Textures[];\nuniform int m_Number;\nout vec4 color;\n"
-                + "void main() { color = textureLod(m_Textures[nonuniformEXT(m_Number)], vec2(0.5), 0.0); }");
-        shader.getUniform("m_Number").setValue(VarType.Int, 0);
-        TextureTable table = new TextureTable();
-        Texture2D texture = gray(10);
-        table.add(texture);
-        shader.getUniform("m_Textures").setValue(VarType.TextureTable, table);
-        drawToMain(shader, triangle());
-        assertPixel(10, 10, 10, null); // the image exists and the GPU has finished with it
-
-        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
-        FrameBuffer second = frameBuffer(Format.RGBA8, 1);
-        for (FrameBuffer target : new FrameBuffer[]{first, second}) {
-            renderer.setFrameBuffer(target);
-            renderer.setViewPort(0, 0, SIZE, SIZE);
-            renderer.setShader(shader);
-            renderer.renderMesh(triangle(), 0, 1, null);
-            texture.getImage().setData(gray(20).getImage().getData(0));
-        }
-        assertPixel(10, 10, 10, first);
-        assertPixel(20, 20, 20, second);
-        table.dispose();
     }
 
     private static Texture2D gray(int value) {

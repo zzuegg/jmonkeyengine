@@ -156,6 +156,8 @@ public class TechniqueDef implements Savable, Cloneable {
     private ArrayList<String> defineNames;
     private ArrayList<VarType> defineTypes;
     private HashMap<String, Integer> paramToDefineId;
+    /** The IDs of the defines that tell whether a parameter is set. */
+    private BitSet presenceDefines = new BitSet();
     private final HashMap<DefineList, Shader> definesToShaderMap;
 
     private boolean usesNodes = false;
@@ -440,6 +442,50 @@ public class TechniqueDef implements Savable, Cloneable {
     }
 
     /**
+     * Adds a define that tells whether a material parameter is set.
+     * <p>
+     * In contrast to {@link #addShaderParamDefine(java.lang.String, com.jme3.shader.VarType, java.lang.String)
+     * addShaderParamDefine()}, the define doesn't contain the value of the
+     * parameter, so changing a number doesn't need another shader. In a J3MD
+     * file this is written as <code>NAME : isSet(Param)</code>.
+     *
+     * @param paramName The name of the material parameter to link to.
+     * @param paramType The type of the material parameter to link to.
+     * @param defineName The name of the define, which is 1 if the parameter is set
+     */
+    public void addShaderParamSetDefine(String paramName, VarType paramType, String defineName) {
+        presenceDefines.set(defineNames.size());
+        addShaderParamDefine(paramName, paramType, defineName);
+    }
+
+    /**
+     * Tests whether a define only tells that a material parameter is set.
+     *
+     * @param defineId The define ID to look up.
+     * @return true if the define was added by {@link #addShaderParamSetDefine(
+     *     java.lang.String, com.jme3.shader.VarType, java.lang.String)}
+     */
+    public boolean isShaderParamSetDefine(int defineId) {
+        return presenceDefines.get(defineId);
+    }
+
+    /**
+     * Sets a define to the value of a material parameter.
+     *
+     * @param defines the defines to change
+     * @param defineId the ID of the define
+     * @param type the type of the parameter
+     * @param value the value of the parameter, or null if it isn't set
+     */
+    void setParamDefine(DefineList defines, int defineId, VarType type, Object value) {
+        if (presenceDefines.get(defineId)) {
+            defines.set(defineId, value != null);
+        } else {
+            defines.set(defineId, type, value);
+        }
+    }
+
+    /**
      * Add an unmapped define which can only be set by define ID.
      *
      * Unmapped defines are used by technique renderers to
@@ -521,7 +567,11 @@ public class TechniqueDef implements Savable, Cloneable {
     private Shader loadShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, DefineList defines) {
         StringBuilder sb = new StringBuilder();
         sb.append(shaderPrologue);
-        defines.generateSource(sb, defineNames, defineTypes);
+        List<VarType> valueTypes = new ArrayList<>(defineTypes);
+        for (int i = presenceDefines.nextSetBit(0); i >= 0; i = presenceDefines.nextSetBit(i + 1)) {
+            valueTypes.set(i, VarType.Boolean);
+        }
+        defines.generateSource(sb, defineNames, valueTypes);
         String definesSourceCode = sb.toString();
 
         Shader shader;
@@ -625,7 +675,16 @@ public class TechniqueDef implements Savable, Cloneable {
                 int id = defineNames.indexOf(previous.defineNames.get(oldId));
                 if (id >= 0 && oldDefines.isSet(oldId)
                         && defineTypes.get(id) == previous.defineTypes.get(oldId)) {
-                    defines.set(id, oldDefines.getInt(oldId));
+                    if (presenceDefines.get(id)) {
+                        defines.set(id, true);
+                    } else if (!previous.presenceDefines.get(oldId)) {
+                        defines.set(id, oldDefines.getInt(oldId));
+                    } else if (defineTypes.get(id) == VarType.Float) {
+                        // The value isn't known, but any one finds mistakes.
+                        defines.set(id, 1f);
+                    } else {
+                        defines.set(id, 1);
+                    }
                 }
             }
             addShader(shaders, defines, assetManager, renderer);
@@ -635,7 +694,7 @@ public class TechniqueDef implements Savable, Cloneable {
                 for (MatParam param : changedDefaults) {
                     Integer id = paramToDefineId.get(param.getName());
                     if (id != null) {
-                        defines.set(id, param.getVarType(), param.getValue());
+                        setParamDefine(defines, id, param.getVarType(), param.getValue());
                     }
                 }
                 addShader(shaders, defines, assetManager, renderer);
@@ -671,7 +730,7 @@ public class TechniqueDef implements Savable, Cloneable {
             for (MatParam param : params) {
                 Integer id = paramToDefineId.get(param.getName());
                 if (id != null) {
-                    defines.set(id, param.getVarType(), param.getValue());
+                    setParamDefine(defines, id, param.getVarType(), param.getValue());
                 }
             }
             addShader(shaders, defines, assetManager, renderer);
@@ -968,6 +1027,7 @@ public class TechniqueDef implements Savable, Cloneable {
         clone.defineTypes = new ArrayList<>(defineTypes.size());
         clone.defineTypes.addAll(defineTypes);
 
+        clone.presenceDefines = (BitSet) presenceDefines.clone();
         clone.paramToDefineId = new HashMap<>(paramToDefineId.size());
         clone.paramToDefineId.putAll(paramToDefineId);
 

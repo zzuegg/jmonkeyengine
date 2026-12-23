@@ -2968,6 +2968,7 @@ public final class VulkanRenderer implements Renderer {
             if (texture != null) {
                 VulkanImage image = updateImage(texture.getImage(), texture.getType(), 0);
                 VulkanImage.Use use = sampledUse(image, t);
+                image.usedIn = commands.recordingId();
                 if (image.getUse() != use) {
                     addUse(image, use);
                 }
@@ -2997,7 +2998,6 @@ public final class VulkanRenderer implements Renderer {
                 }
             } else {
                 key = samplerKey(texture, image) & ~3; // never compares
-                image.usedIn = commands.recordingId(); // later uploads must not overtake this
             }
             gpuTable.put(i, image, sampler(key));
         }

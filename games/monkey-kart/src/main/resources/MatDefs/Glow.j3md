@@ -1,0 +1,29 @@
+MaterialDef Glow {
+
+    // Light without a surface, for waves and trails. It is brightest in the middle of the texture's
+    // v direction and gone at both ends.
+    MaterialParameters {
+        Color Color : 1.0 1.0 1.0 1.0
+        Color SecondColor : 1.0 1.0 1.0 1.0
+        // How many pairs of stripes there are for each 1 of the u direction. None if 0.
+        Float Stripes : 0.0
+        // Fades everything out, from 1 to 0.
+        Float Strength : 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Glow.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Glow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthWrite Off
+            FaceCull Off
+            PolyOffset -1 -1
+        }
+    }
+}

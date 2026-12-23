@@ -38,6 +38,13 @@ struct Varyings {
 #ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
     float sunIntensity;
 #endif
+#ifdef TRANSMISSION
+    float scale;
+#endif
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    // 1 if a negative scale turns the order of the vertices around
+    nointerpolation int isMirrored;
+#endif
 };
 
 struct VertexOutput {
@@ -68,6 +75,16 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
     output.varyings.sunIntensity = input.inColor.r;
 #endif
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    float3 origin = transform.toWorld(float3(0.0));
+    float3 axisX = transform.toWorld(float3(1.0, 0.0, 0.0)) - origin;
+    float3 axisY = transform.toWorld(float3(0.0, 1.0, 0.0)) - origin;
+    float3 axisZ = transform.toWorld(float3(0.0, 0.0, 1.0)) - origin;
+    output.varyings.isMirrored = dot(cross(axisX, axisY), axisZ) < 0.0 ? 1 : 0;
+#endif
+#ifdef TRANSMISSION
+    output.varyings.scale = length(axisX + axisY + axisZ) / sqrt(3.0);
+#endif
     return output;
 }
 
@@ -87,7 +104,11 @@ float3 debugColor(PbrSurface surface, float alpha, float3 color) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input) : SV_Target {
+float4 fragmentMain(Varyings input
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) : SV_Target {
     SurfaceInput point;
     point.position = input.position;
     point.normal = input.normal;
@@ -100,17 +121,36 @@ float4 fragmentMain(Varyings input) : SV_Target {
 #ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
     point.sunIntensity = input.sunIntensity;
 #endif
+#ifdef TRANSMISSION
+    point.scale = input.scale;
+#endif
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    point.isFrontFace = isFrontFace != (input.isMirrored != 0);
+#endif
 
     PbrSurface surface;
     float alpha;
     if (!evaluateSurface(point, surface, alpha)) {
         discard;
     }
-    float4 color = float4(shade(surface), alpha);
+    LightFromBehind behind;
+    float4 color = float4(shade(surface, behind), alpha);
+#ifdef TRANSMISSION
+    // Glass uses the blend mode PremultAlpha, so that its reflections stay
+    // bright where it is clear. Blending can't color what is behind. The blend
+    // mode of the other passes multiplies with alpha.
+    if (g_IsFirstLightPass) {
+        color = float4(color.rgb * alpha, alpha * (1.0 - dot(behind.transmittance, 1.0 / 3.0)));
+    }
+#endif
 #ifdef USE_FOG
     float fogDistance = distance(g_CameraPosition, input.position);
     // Other passes fade to black, as the first one draws the fog.
     float4 fogColor = g_IsFirstLightPass ? m_FogColor : float4(0, 0, 0, m_FogColor.a);
+#ifdef TRANSMISSION
+    // What is behind the glass has its own fog.
+    fogColor = float4(fogColor.rgb * color.a, color.a);
+#endif
 #ifdef FOG_LINEAR
     color = fogLinear(color, fogColor, m_LinearFog.x, m_LinearFog.y, fogDistance);
 #endif
@@ -120,6 +160,11 @@ float4 fragmentMain(Varyings input) : SV_Target {
 #ifdef FOG_EXPSQ
     color = fogExponentialSquared(color, fogColor, m_ExpSqFog, fogDistance);
 #endif
+#endif
+#ifdef TRANSMISSION
+    if (behind.isKnown) {
+        color = float4(color.rgb + behind.light * alpha, alpha);
+    }
 #endif
 #ifdef DEBUG_VALUES_MODE
     color = float4(debugColor(surface, alpha, color.rgb),
