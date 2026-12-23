@@ -36,6 +36,8 @@ import com.jme3.bounding.BoundingSphere;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
+import com.jme3.light.PointLight;
+import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
@@ -128,8 +130,9 @@ final class ProbeScene {
     final List<Geometry> sky = new ArrayList<>();
     final List<Change> changes = new ArrayList<>();
     /**
-     * The enabled lights of the scenes, and those of nodes with at least half of all objects.
-     * This does not depend on what the camera sees.
+     * The enabled lights of the scenes. Of those below a node, lamps always count, and other
+     * lights if the node has about half of all objects. This does not depend on what the
+     * camera sees.
      */
     final List<Light> lights = new ArrayList<>();
     /** Changes whenever an object does. */
@@ -148,12 +151,15 @@ final class ProbeScene {
     /** The instanced geometries of this frame, and which of them is compared next. */
     private final List<Item> instanced = new ArrayList<>();
     private int nextInstanced;
+    private final List<Light> previousLights = new ArrayList<>();
     private long nextState = 1;
     private long frame;
 
     void update(ViewPort viewPort) {
         sky.clear();
         changes.clear();
+        previousLights.clear();
+        previousLights.addAll(lights);
         lights.clear();
         litNodes.clear();
         litCounts.clear();
@@ -173,8 +179,8 @@ final class ProbeScene {
             sortNeeded = true;
         }
         for (int i = 0; i < litNodes.size(); i++) {
-            if (litCounts.get(i) * 2 >= foundCount && !scenes.contains(litNodes.get(i))) {
-                addLights(litNodes.get(i).getLocalLightList());
+            if (!scenes.contains(litNodes.get(i))) {
+                addPartialLights(litNodes.get(i).getLocalLightList(), (float) litCounts.get(i) / foundCount);
             }
         }
         if (known.size() > foundCount) {
@@ -192,6 +198,19 @@ final class ProbeScene {
             items.clear();
             items.addAll(found);
             items.sort(Comparator.comparingInt(item -> item.geometry.getMaterial().getSortId()));
+        }
+    }
+
+    /** Adds the lights that light only a share of all objects. */
+    private void addPartialLights(LightList list, float share) {
+        for (int i = 0; i < list.size(); i++) {
+            Light light = list.get(i);
+            boolean isLamp = light instanceof PointLight || light instanceof SpotLight;
+            // A light stays a little longer, so that a single object does not switch it all the time.
+            if (light.isEnabled() && !lights.contains(light)
+                    && (isLamp || share >= (previousLights.contains(light) ? 0.4f : 0.5f))) {
+                lights.add(light);
+            }
         }
     }
 

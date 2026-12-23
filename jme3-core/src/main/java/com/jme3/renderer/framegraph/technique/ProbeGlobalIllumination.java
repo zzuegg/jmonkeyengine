@@ -47,6 +47,7 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -97,9 +98,11 @@ import java.util.WeakHashMap;
  * <li>Where nothing is in the way, the light of the sky arrives. That is what is in the sky
  * bucket, else the light probe of the scene, else the background color. An ambient light
  * dims it, as it dims light probes. It does not reach closed rooms.</li>
- * <li>The brightest directional light has shadows. Light of lamps bounces from all surfaces
- * in their range, also from those behind a wall.</li>
- * <li>Lights of a node with less than half of the objects are ignored.</li>
+ * <li>The brightest directional light and the 64 most important lamps have shadows, whether
+ * or not their direct light has. Other directional lights bounce from all surfaces. An area
+ * light counts as a lamp, with a shadow as sharp as if it came from its center.</li>
+ * <li>Suns, ambient lights and light probes of a node with less than half of the objects are
+ * ignored. Lamps light all objects, whatever node they belong to.</li>
  * <li>Only what {@link DeferredLighting} lights receives the light. Objects that are drawn
  * forward, for example those with other lights than the rest of the scene, look the same as
  * without this technique.</li>
@@ -114,13 +117,17 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private static final int SKY_SIZE = 32;
     /** How many frames pass before the sky is drawn again. */
     private static final int SKY_INTERVAL = 8;
-    private static final int MAX_LAMPS = 64;
+    /** The part of a frame for lamps. */
+    private static final int LAMP_SHARE = 4;
+    private static final int LAMP_TEXELS = 5;
+    private static final int LAMP_VALUES = LAMP_TEXELS * 4;
     private static final ColorRGBA BLACK = new ColorRGBA(0f, 0f, 0f, 0f);
 
     /** The probes of a view port. */
     private static final class View {
         final ProbeLevels levels;
         final ProbeBatch batch;
+        final ProbeLamps lamps;
         final ProbeSunShadows sunShadows;
         final ProbeScene scene = new ProbeScene();
         final float maxDistance;
@@ -137,6 +144,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         View(ProbeLevels levels, ProbeBatch batch) {
             this.levels = levels;
             this.batch = batch;
+            lamps = new ProbeLamps(levels.tilesPerLevel * levels.levels);
             double last = levels.getSpacing(levels.levels - 1);
             int widest = Math.max(levels.countX, Math.max(levels.countY, levels.countZ));
             maxDistance = (float) (last * widest * 2);
@@ -148,6 +156,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         void reset() {
             levels.reset();
             sunShadows.reset();
+            lamps.reset();
             skyRendered = false;
         }
     }
@@ -158,6 +167,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private int levelCount = 4;
     private float spacing = 1f;
     private float intensity = 1f;
+    private Vector3f center;
     private float reactionTime = 0.1f;
     private int probesPerFrame = 32;
     private int drawCallsPerFrame = 400;
@@ -168,7 +178,8 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private final RasterProbeSource rasterSource = new RasterProbeSource();
     private ProbeSource preferredSource;
     private ProbeSource source;
-    private final DataTexture lamps = new DataTexture(Format.RGBA32F, 4, 3);
+    private final DataTexture lamps = new DataTexture(Format.RGBA32F, 4, LAMP_TEXELS);
+    private final List<Light> foundLamps = new ArrayList<>();
     /** The tiles whose light is computed in this frame. */
     private int[] litTiles = new int[0];
     private int litCount;
@@ -265,6 +276,26 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             throw new IllegalArgumentException("intensity must be at least 0: " + intensity);
         }
         this.intensity = intensity;
+    }
+
+    /**
+     * Returns the middle of the grid.
+     *
+     * @return the pre-existing position, or null for the camera
+     */
+    public Vector3f getCenter() {
+        return center;
+    }
+
+    /**
+     * Moves the grid away from the camera. The grid only lights what is inside of it, so for a
+     * camera high above the ground, use the place that it looks at. Move it along in each frame.
+     *
+     * @param center the position in the world (alias created), or null for the camera
+     *     (default=null)
+     */
+    public void setCenter(Vector3f center) {
+        this.center = center;
     }
 
     public float getReactionTime() {
@@ -431,6 +462,15 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         });
     }
 
+    private void updateLevels(ProbeLevels levels, ViewPort viewPort) {
+        Camera camera = viewPort.getCamera();
+        levels.update(camera.getLocation(), camera.getDirection(), getCenter(viewPort));
+    }
+
+    private Vector3f getCenter(ViewPort viewPort) {
+        return center == null ? viewPort.getCamera().getLocation() : center;
+    }
+
     @Override
     protected void preFrame(ViewPort viewPort, float tpf) {
         getView(viewPort).time += tpf;
@@ -446,11 +486,19 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         }
         view.frame++;
         view.scene.update(viewPort);
-        view.levels.update(viewPort.getCamera().getLocation(), viewPort.getCamera().getDirection());
+        updateLevels(view.levels, viewPort);
         view.levels.data[1].w = intensity;
         view.levels.updateRelevant(view.scene);
         view.levels.markOutdated(view.scene.changes);
         view.batch.clear(view.maxDistance);
+        lights.clear();
+        lights.addAll(view.scene.lights);
+        findLamps(viewPort.getCamera().getLocation());
+        view.lamps.update(foundLamps, view.scene.changes);
+        if (view.frame % 2 == 0) {
+            // Not always first, because the draw calls may end after a single one.
+            view.lamps.select(view.batch, Math.max(1, probesPerFrame / LAMP_SHARE));
+        }
         view.levels.select(view.batch, 1);
         rasterSource.setScene(view.scene);
         rasterSource.setMaxDrawCalls(drawCallsPerFrame);
@@ -547,8 +595,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             if (view.texture != null) {
                 // The textures are new, so what was captured in earlier frames is gone.
                 view.reset();
-                levels.update(context.getViewPort().getCamera().getLocation(),
-                        context.getViewPort().getCamera().getDirection());
+                updateLevels(levels, context.getViewPort());
             }
             view.texture = target;
         }
@@ -560,7 +607,15 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         levels.markCaptured(view.batch);
         for (int i = 0; i < view.batch.size(); i++) {
             int tile = view.batch.tiles[i];
-            addTile(levels, tile, DISTANCE_TILE, (float) levels.getSpacing(tile / levels.tilesPerLevel));
+            float reach;
+            if (view.lamps.isLamp(tile)) {
+                view.lamps.markCaptured(tile, view.batch.getPosition(i));
+                reach = view.lamps.getTileRange(tile);
+            } else {
+                // Farther than any place that reads it.
+                reach = (float) levels.getSpacing(tile / levels.tilesPerLevel) * 2.6f;
+            }
+            addTile(levels, tile, DISTANCE_TILE, reach);
         }
         mesh.render(distanceMaterial, context.getRenderManager());
     }
@@ -580,7 +635,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         DirectionalLight sun = findSun();
         if (sun != null) {
             view.sunShadows.render(context, view.scene, sun.getDirection(),
-                    context.getViewPort().getCamera().getLocation(), shadowMaterial);
+                    getCenter(context.getViewPort()), shadowMaterial);
         }
     }
 
@@ -627,7 +682,6 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         LightProbe probe = null;
         boolean ambient = false;
         Vector3f ambientColor = new Vector3f();
-        List<Light> found = new ArrayList<>();
         for (int i = 0; i < lights.size(); i++) {
             Light light = lights.get(i);
             if (light instanceof AmbientLight) {
@@ -639,8 +693,6 @@ public class ProbeGlobalIllumination extends RenderTechnique {
                         || candidate.getArea().getRadius() > probe.getArea().getRadius())) {
                     probe = candidate;
                 }
-            } else if (light != sun && getBrightness(light) > 0f && !(light instanceof AreaLight)) {
-                found.add(light);
             }
         }
         if (ambient) {
@@ -654,7 +706,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             lightMaterial.setParam("SkyCoefficients", probe.getShCoeffs());
         } else {
             ColorRGBA background = context.getViewPort().getBackgroundColor();
-            skyColor.set(background.r, background.g, background.b);
+            skyColor.multLocal(background.r, background.g, background.b);
         }
         lightMaterial.setInt("SkyMode", mode);
         lightMaterial.setVector3("SkyColor", skyColor);
@@ -664,23 +716,43 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         lightMaterial.setParam("SunShadowAxes", view.sunShadows.getAxes(camera));
         lightMaterial.setVector3("SunShadowTiles", new Vector3f(2f,
                 ProbeSunShadows.getRows(view.levels.levels), sun == null ? 0f : view.levels.levels));
-        updateLamps(found, camera);
+        updateLamps(view, camera, sun);
     }
 
     private static Vector3f toVector(ColorRGBA color) {
         return new Vector3f(color.r, color.g, color.b);
     }
 
-    private void updateLamps(List<Light> found, Vector3f camera) {
-        if (found.size() > MAX_LAMPS) {
-            found.sort(Comparator.comparingDouble(light -> -getImportance(light, camera)));
-            found.subList(MAX_LAMPS, found.size()).clear();
+    /** Finds the lamps with a position that matter most. */
+    private void findLamps(Vector3f camera) {
+        foundLamps.clear();
+        for (int i = 0; i < lights.size(); i++) {
+            Light light = lights.get(i);
+            if (ProbeLamps.isLamp(light) && getBrightness(light) > 0f) {
+                foundLamps.add(light);
+            }
         }
-        lamps.reserve(Math.max(1, found.size()) * 12);
+        if (foundLamps.size() > ProbeLamps.MAX_LAMPS) {
+            foundLamps.sort(Comparator.comparingDouble(light -> -getImportance(light, camera)));
+            foundLamps.subList(ProbeLamps.MAX_LAMPS, foundLamps.size()).clear();
+        }
+    }
+
+    private void updateLamps(View view, Vector3f camera, DirectionalLight sun) {
+        findLamps(camera);
+        List<Light> found = foundLamps;
+        for (int i = 0; i < lights.size(); i++) {
+            Light light = lights.get(i);
+            // Like more suns, without shadows.
+            if (light instanceof DirectionalLight && light != sun && getBrightness(light) > 0f) {
+                found.add(light);
+            }
+        }
+        lamps.reserve(Math.max(1, found.size()) * LAMP_VALUES);
         float[] data = lamps.data;
         for (int i = 0; i < found.size(); i++) {
             Light light = found.get(i);
-            int j = i * 12;
+            int j = i * LAMP_VALUES;
             data[j] = light.getColor().r;
             data[j + 1] = light.getColor().g;
             data[j + 2] = light.getColor().b;
@@ -694,6 +766,22 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             } else if (light instanceof PointLight) {
                 position = ((PointLight) light).getPosition().subtract(camera);
                 range = ((PointLight) light).getInvRadius();
+            } else if (light instanceof AreaLight) {
+                AreaLight area = (AreaLight) light;
+                position = area.getPosition().subtract(camera);
+                range = area.getRange() > 0f ? 1f / area.getRange() : 0f;
+                Vector3f right = area.getHalfWidth(new Vector3f());
+                Vector3f up = area.getHalfHeight(new Vector3f());
+                boolean isTube = area.getShape() == AreaLight.Shape.Tube;
+                direction = isTube ? right.normalize() : right.cross(up).normalizeLocal();
+                float size = right.length() * up.length();
+                boolean isRound = area.getShape() == AreaLight.Shape.Disk || area.getShape() == AreaLight.Shape.Sphere;
+                // The area that it shows to its front.
+                angles = isRound ? FastMath.PI * size : 4f * size;
+                data[j + 3] = getAreaKind(area);
+                boolean isRectangle = area.getShape() == AreaLight.Shape.Rectangle;
+                data[j + 16] = isRectangle ? FastMath.sqrt(right.lengthSquared() + up.lengthSquared())
+                        : Math.max(right.length(), up.length());
             } else {
                 SpotLight spot = (SpotLight) light;
                 position = spot.getPosition().subtract(camera);
@@ -709,19 +797,34 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             data[j + 9] = direction.y;
             data[j + 10] = direction.z;
             data[j + 11] = angles;
+            int tile = view.lamps.getTile(light);
+            data[j + 12] = tile;
+            if (tile >= 0) {
+                Vector3f place = view.lamps.getPlace(tile);
+                data[j + 13] = place.x - camera.x;
+                data[j + 14] = place.y - camera.y;
+                data[j + 15] = place.z - camera.z;
+            }
         }
-        lamps.upload(found.size() * 12);
+        lamps.upload(found.size() * LAMP_VALUES);
         lightMaterial.setTexture("LampTexture", lamps.texture);
         lightMaterial.setInt("LampCount", found.size());
     }
 
-    private static float getImportance(Light light, Vector3f camera) {
-        if (light instanceof DirectionalLight) {
-            return Float.MAX_VALUE;
+    /** Returns the number of the shape in the shader. */
+    private static int getAreaKind(AreaLight light) {
+        switch (light.getShape()) {
+            case Sphere:
+                return 5;
+            case Tube:
+                return 6;
+            default:
+                return light.isTwoSided() ? 4 : 3;
         }
-        Vector3f position = light instanceof PointLight ? ((PointLight) light).getPosition()
-                : ((SpotLight) light).getPosition();
-        return getBrightness(light) / Math.max(1f, position.distanceSquared(camera));
+    }
+
+    private static float getImportance(Light light, Vector3f camera) {
+        return getBrightness(light) / Math.max(1f, ProbeLamps.getPosition(light).distanceSquared(camera));
     }
 
     /**
@@ -735,7 +838,9 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         }
         litCount = 0;
         for (int i = 0; i < view.batch.size(); i++) {
-            litTiles[litCount++] = view.batch.tiles[i];
+            if (!view.lamps.isLamp(view.batch.tiles[i])) {
+                litTiles[litCount++] = view.batch.tiles[i];
+            }
         }
         int fresh = litCount;
         int visited = 0;
@@ -802,6 +907,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         oc.write(levelCount, "levels", 4);
         oc.write(spacing, "spacing", 1f);
         oc.write(intensity, "intensity", 1f);
+        oc.write(center, "center", null);
         oc.write(reactionTime, "reactionTime", 0.1f);
         oc.write(probesPerFrame, "probesPerFrame", 32);
         oc.write(drawCallsPerFrame, "drawCallsPerFrame", 400);
@@ -818,6 +924,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         levelCount = ic.readInt("levels", 4);
         spacing = ic.readFloat("spacing", 1f);
         intensity = ic.readFloat("intensity", 1f);
+        center = (Vector3f) ic.readSavable("center", null);
         reactionTime = ic.readFloat("reactionTime", 0.1f);
         probesPerFrame = ic.readInt("probesPerFrame", 32);
         drawCallsPerFrame = ic.readInt("drawCallsPerFrame", 400);

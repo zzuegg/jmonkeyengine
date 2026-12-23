@@ -33,11 +33,20 @@ package org.jmonkeyengine.screenshottests.framegraph;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.anim.Armature;
+import com.jme3.anim.Joint;
+import com.jme3.anim.SkinningControl;
 import com.jme3.app.SimpleApplication;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
@@ -46,8 +55,18 @@ import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedNode;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.CenterQuad;
 import com.jme3.system.Timer;
+import com.jme3.texture.FrameBuffer.FrameBufferTarget;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.Image;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -88,9 +107,15 @@ class TestGlobalIllumination {
                 .sky(new ColorRGBA(0.3f, 0.45f, 0.8f, 1f));
     }
 
+    /** Adds more to the next scene, or null. */
+    private Consumer<SimpleApplication> attached;
+
     private void setUp(SimpleApplication app, PathTracedBoxes scene, Vector3f eye, Vector3f target) {
         app.getRootNode().attachChild(scene.createNode(app.getAssetManager()));
         app.getViewPort().setBackgroundColor(scene.getSky());
+        if (attached != null) {
+            attached.accept(app);
+        }
         look(app.getCamera(), eye, target);
         graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
@@ -226,6 +251,278 @@ class TestGlobalIllumination {
         // The ground outside reflects about 2.5.
         System.out.printf("leak: mean %.4f, largest %.4f%n", mean, largest);
         assertTrue(mean < 0.01 && largest < 0.05, "light leaks: " + mean + ", " + largest);
+    }
+
+    /** Two closed rooms with a door between them. */
+    private static PathTracedBoxes createTwoRooms() {
+        return new PathTracedBoxes()
+                .add(-6.2, -0.2, -3.2, 6.2, 0, 3.2, WHITE)
+                .add(-6.2, 3, -3.2, 6.2, 3.2, 3.2, WHITE)
+                .add(-6.2, 0, -3.2, -6, 3, 3.2, RED)
+                .add(6, 0, -3.2, 6.2, 3, 3.2, WHITE)
+                .add(-6, 0, -3.2, 6, 3, -3, WHITE)
+                .add(-6, 0, 3, 6, 3, 3.2, WHITE)
+                .add(-0.1, 0, -3, 0.1, 3, 1, WHITE)
+                .add(-0.1, 2.2, 1, 0.1, 3, 2.2, WHITE)
+                .add(-0.1, 0, 2.2, 0.1, 3, 3, WHITE);
+    }
+
+    /** With a lamp in one of the rooms, only light through the door reaches the other. */
+    @Test
+    void lampsBounceOnlyWhereTheyShine() throws Exception {
+        PathTracedBoxes scene = createTwoRooms()
+                .lamp(new PointLight(new Vector3f(-3f, 2.2f, -0.5f), new ColorRGBA(60f, 55f, 45f, 1f), 30f));
+        Vector3f eye = new Vector3f(5.6f, 1.7f, 2.4f);
+        Vector3f target = new Vector3f(0f, 1.3f, -0.6f);
+        List<HdrRenderer.Frame> frames = render(scene, eye, target);
+        Camera camera = new Camera(WIDTH, HEIGHT);
+        look(camera, eye, target);
+        HdrRenderer.Frame expected = scene.traceBouncedLight(camera, WIDTH, HEIGHT, 300);
+        HdrRenderer.Frame actual = subtract(frames.get(1), frames.get(0));
+        expected.save("gi-lamp-expected", 1.5f);
+        actual.save("gi-lamp-actual", 1.5f);
+        double error = compare("lamp", expected, actual);
+        assertTrue(error < 0.35, "differs from path tracing by " + error);
+    }
+
+    /** A panel in the ceiling, with and without a mesh that shows where it is. */
+    @Test
+    void areaLightsBounce() throws Exception {
+        AreaLight panel = new AreaLight(AreaLight.Shape.Rectangle, 2f, 1.2f, new Vector3f(-3f, 2.98f, -0.5f),
+                new ColorRGBA(24f, 22f, 18f, 1f));
+        panel.setDirection(new Vector3f(0f, -1f, 0f), Vector3f.UNIT_Z);
+        PathTracedBoxes scene = createTwoRooms().panel(panel);
+        Vector3f eye = new Vector3f(-0.6f, 1.7f, 2.4f);
+        Vector3f target = new Vector3f(-4f, 1.1f, -2f);
+        List<HdrRenderer.Frame> frames = render(scene, eye, target);
+        HdrRenderer.Frame actual = subtract(frames.get(1), frames.get(0));
+        Camera camera = new Camera(WIDTH, HEIGHT);
+        look(camera, eye, target);
+        HdrRenderer.Frame expected = scene.traceBouncedLight(camera, WIDTH, HEIGHT, 80);
+        expected.save("gi-panel-expected", 1.5f);
+        actual.save("gi-panel-actual", 1.5f);
+        double error = compare("panel", expected, actual);
+        assertTrue(error < 0.3, "differs from path tracing by " + error);
+
+        attached = app -> {
+            Geometry mesh = new Geometry("Panel", new CenterQuad(2f, 1.2f));
+            Material material = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            material.setColor("Color", panel.getColor());
+            mesh.setMaterial(material);
+            mesh.setLocalTranslation(panel.getPosition());
+            mesh.setLocalRotation(panel.getRotation());
+            app.getRootNode().attachChild(mesh);
+        };
+        frames = render(scene, eye, target);
+        attached = null;
+        double difference = compare("panel-mesh", actual, subtract(frames.get(1), frames.get(0)));
+        // It hides a part of the ceiling, which reflects.
+        assertTrue(difference < 0.12, "the mesh of the light changes the light by " + difference);
+    }
+
+    /** Attaches a red wall like the one of followsMovingObjects, which the view does not show. */
+    private static void attachWall(SimpleApplication app, String kind) {
+        Mesh mesh = new Box(0.15f, 1.5f, 1.5f);
+        Geometry wall = new Geometry("Wall", mesh);
+        Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", RED);
+        material.setFloat("Metallic", 0f);
+        material.setFloat("Roughness", 1f);
+        wall.setMaterial(material);
+        Node parent = new Node("Walls");
+        Vector3f place = new Vector3f(1.1f, 1.5f, 1f);
+        if (kind.equals("instanced")) {
+            InstancedNode instances = new InstancedNode("Instances");
+            material.setBoolean("UseInstancing", true);
+            instances.attachChild(wall);
+            instances.instance();
+            wall.setLocalTranslation(place);
+            parent = instances;
+        } else if (kind.equals("skinned")) {
+            // The joint moves it to its place.
+            int vertices = mesh.getVertexCount();
+            float[] weights = new float[vertices * 4];
+            for (int i = 0; i < vertices; i++) {
+                weights[i * 4] = 1f;
+            }
+            mesh.setBuffer(VertexBuffer.Type.BoneIndex, 4, new byte[vertices * 4]);
+            mesh.setBuffer(VertexBuffer.Type.BoneWeight, 4, weights);
+            for (VertexBuffer.Type type : List.of(VertexBuffer.Type.BoneIndex, VertexBuffer.Type.BoneWeight)) {
+                mesh.getBuffer(type).setUsage(VertexBuffer.Usage.CpuOnly);
+            }
+            for (VertexBuffer.Type type : List.of(VertexBuffer.Type.HWBoneIndex, VertexBuffer.Type.HWBoneWeight)) {
+                VertexBuffer buffer = new VertexBuffer(type);
+                buffer.setUsage(VertexBuffer.Usage.CpuOnly);
+                mesh.setBuffer(buffer);
+            }
+            mesh.setMaxNumWeights(1);
+            mesh.generateBindPose();
+            // The engine does not know how far the joint moves it.
+            wall.setModelBound(new BoundingBox(Vector3f.ZERO, 2f, 2f, 3f));
+            parent.attachChild(wall);
+            Joint joint = new Joint("Joint");
+            Armature armature = new Armature(new Joint[]{joint});
+            armature.saveBindPose();
+            armature.saveInitialPose();
+            SkinningControl control = new SkinningControl(armature);
+            control.setHardwareSkinningPreferred(true);
+            parent.addControl(control);
+            joint.setLocalTranslation(place.subtract(0f, 1f, 0f));
+            parent.setLocalTranslation(0f, 1f, 0f);
+        } else {
+            wall.setLocalTranslation(place);
+            parent.attachChild(wall);
+        }
+        parent.setName("Walls");
+        ((Node) app.getRootNode().getChild("Boxes")).attachChild(parent);
+    }
+
+    /** The engine only skins and collects what the camera sees, but all of it reflects light. */
+    @Test
+    void allKindsOfObjectsBounceLightOutsideOfTheView() throws Exception {
+        PathTracedBoxes scene = createRoom();
+        // The second time, all lights have settled.
+        List<String> kinds = List.of("none", "plain", "plain", "instanced", "skinned");
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (String kind : kinds) {
+            steps.add(app -> {
+                Spatial old = app.getRootNode().getChild("Walls");
+                if (old != null) {
+                    old.removeFromParent();
+                }
+                if (!kind.equals("none")) {
+                    attachWall(app, kind);
+                }
+            });
+            for (int i = 1; i < SETTLE; i++) {
+                steps.add(app -> { });
+            }
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, scene, new Vector3f(0.3f, 1.9f, 3.7f), new Vector3f(-4f, 1.4f, 0f));
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+        }, steps);
+        HdrRenderer.Frame plain = frames.get(3 * SETTLE - 1);
+        double effect = getDifference(frames.get(SETTLE - 1), plain);
+        for (int i = 3; i < kinds.size(); i++) {
+            double difference = getDifference(plain, frames.get((i + 1) * SETTLE - 1));
+            System.out.printf("%s-wall: %.5f different from a plain one, which changes %.5f%n", kinds.get(i),
+                    difference, effect);
+            assertTrue(difference < effect * 0.05, kinds.get(i) + ": " + difference + " of " + effect);
+        }
+    }
+
+    /** A white floor below the open sky. */
+    private static PathTracedBoxes createFloor() {
+        return new PathTracedBoxes().add(-60, -0.5, -60, 60, 0, 60, WHITE).sky(new ColorRGBA(0.3f, 0.45f, 0.8f, 1f));
+    }
+
+    /** Below an open sky, the grid finds the same light as the light probe of that sky has. */
+    @Test
+    void lightProbeIsTheSky() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        steps.add(app -> { });
+        steps.add(app -> graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination));
+        for (int i = 0; i < SETTLE; i++) {
+            steps.add(app -> { });
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, createFloor(), new Vector3f(0f, 2f, 0f), new Vector3f(0f, 0f, -1f));
+            Node probe = (Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o");
+            app.getRootNode().addLight(probe.getLocalLightList().get(0));
+        }, steps);
+        double expected = getBrightness(frames.get(0));
+        double actual = getBrightness(frames.get(frames.size() - 1));
+        System.out.printf("sky: %.4f, light probe: %.4f%n", actual, expected);
+        assertTrue(Math.abs(actual - expected) < expected * 0.1, actual + " instead of " + expected);
+    }
+
+    /** An ambient light dims the background, as it dims light probes. */
+    @Test
+    void ambientLightDimsTheSky() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < SETTLE; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> app.getRootNode().addLight(new AmbientLight(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f))));
+        for (int i = 0; i < 40; i++) {
+            steps.add(app -> { });
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, createFloor(), new Vector3f(0f, 2f, 0f), new Vector3f(0f, 0f, -1f));
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+        }, steps);
+        double whole = getBrightness(frames.get(SETTLE - 1));
+        double half = getBrightness(frames.get(frames.size() - 1));
+        System.out.printf("ambient: %.4f of %.4f%n", half, whole);
+        // The floor has 0.7 of the sky, which is 0.45.
+        assertTrue(Math.abs(whole - 0.315) < 0.03, "wrong light: " + whole);
+        assertTrue(Math.abs(half - whole * 0.5) < whole * 0.02, half + " is not half of " + whole);
+    }
+
+    /** A map view from high above, once with the grid at the camera and once on the ground. */
+    @Test
+    void centerCanBeFarFromTheCamera() throws Exception {
+        PathTracedBoxes scene = createRoom();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < SETTLE; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> illumination.setCenter(new Vector3f(0f, 1f, 0f)));
+        for (int i = 0; i < SETTLE; i++) {
+            steps.add(app -> { });
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app, scene, new Vector3f(0f, 300f, 0f), Vector3f.ZERO);
+            Camera camera = app.getCamera();
+            camera.setParallelProjection(true);
+            camera.setFrustum(1f, 400f, -8f, 8f, 4.5f, -4.5f);
+            camera.lookAtDirection(new Vector3f(0f, -1f, 0f), Vector3f.UNIT_Z);
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+        }, steps);
+        HdrRenderer.Frame lit = frames.get(frames.size() - 1);
+        lit.save("gi-map", 0.8f);
+        double added = getBrightness(lit) - getBrightness(frames.get(SETTLE - 1));
+        System.out.printf("center: %.4f more light%n", added);
+        assertTrue(added > 0.1, "no light at the center: " + added);
+    }
+
+    /** A second view of another scene shares the technique, but not its probes. */
+    @Test
+    void viewPortsDoNotDisturbEachOther() throws Exception {
+        PathTracedBoxes scene = createRoom();
+        List<HdrRenderer.Frame> results = new ArrayList<>();
+        for (boolean second : new boolean[]{false, true}) {
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < SETTLE; i++) {
+                steps.add(app -> { });
+            }
+            List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                setUp(app, scene, new Vector3f(1.5f, 1.9f, 3.7f), new Vector3f(-0.6f, 1.5f, -2f));
+                graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+                if (second) {
+                    Camera camera = new Camera(64, 64);
+                    look(camera, new Vector3f(50f, 3f, 50f), new Vector3f(0f, 0f, 45f));
+                    ViewPort view = app.getRenderManager().createPreView("Second", camera);
+                    view.setClearFlags(true, true, true);
+                    view.setBackgroundColor(ColorRGBA.Green);
+                    FrameBuffer target = new FrameBuffer(64, 64, 1);
+                    target.addColorTarget(FrameBufferTarget.newTarget(Image.Format.RGBA16F));
+                    target.setDepthTarget(FrameBufferTarget.newTarget(Image.Format.Depth));
+                    view.setOutputFrameBuffer(target);
+                    Node other = createGallery().createNode(app.getAssetManager());
+                    other.setLocalTranslation(50f, 0f, 50f);
+                    other.updateGeometricState();
+                    view.attachScene(other);
+                    view.setPipeline(graph);
+                }
+            }, steps);
+            results.add(frames.get(frames.size() - 1));
+        }
+        double difference = getDifference(results.get(0), results.get(1));
+        System.out.printf("second view: %.6f different%n", difference);
+        assertTrue(getBrightness(results.get(0)) > 0.1, "the picture is dark");
+        assertTrue(difference < 1e-4, "the views disturb each other: " + difference);
     }
 
     /** Shows only what surfaces reflect from light probes. */
