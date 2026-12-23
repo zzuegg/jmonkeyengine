@@ -168,6 +168,16 @@ final class VulkanShaderCompiler {
                 return shaderc_tess_evaluation_shader;
             case Compute:
                 return shaderc_compute_shader;
+            case RayGeneration:
+                return shaderc_raygen_shader;
+            case AnyHit:
+                return shaderc_anyhit_shader;
+            case ClosestHit:
+                return shaderc_closesthit_shader;
+            case Miss:
+                return shaderc_miss_shader;
+            case Callable:
+                return shaderc_callable_shader;
             default:
                 throw new RendererException("GLSL is not supported for the shader stage " + type);
         }
@@ -181,7 +191,7 @@ final class VulkanShaderCompiler {
         if (type == ShaderType.Compute || STORAGE_BUFFER.matcher(source.getSource()).find()) {
             version = Math.max(version, 430);
         }
-        if (source.getSource().contains("GL_EXT_ray_query")) {
+        if (source.getSource().contains("GL_EXT_ray_")) {
             version = Math.max(version, 460);
         }
         // Older versions don't know continued lines, but OpenGL drivers accept them.
