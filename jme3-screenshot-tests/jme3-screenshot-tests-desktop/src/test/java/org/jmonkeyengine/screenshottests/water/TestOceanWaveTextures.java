@@ -46,6 +46,7 @@ import com.jme3.water.ocean.OceanWaves;
 import java.nio.ByteBuffer;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.jmonkeyengine.screenshottests.testframework.ScreenshotTest;
 import org.junit.jupiter.api.Assertions;
@@ -167,13 +168,17 @@ public class TestOceanWaveTextures {
     }
 
     /**
-     * Runs a check on the render thread of a short-lived application.
+     * Runs a check on the render thread of a short-lived application, and
+     * waits until that thread has shut SDL down. A second window opened before
+     * then can fail or crash.
      */
     private static void run(Consumer<SimpleApplication> check) throws Exception {
         CompletableFuture<Void> result = new CompletableFuture<>();
+        AtomicReference<Thread> renderThread = new AtomicReference<>();
         SimpleApplication app = new SimpleApplication() {
             @Override
             public void simpleInitApp() {
+                renderThread.set(Thread.currentThread());
                 try {
                     Assertions.assertTrue(OceanWaveTextures.isSupported(renderer));
                     check.accept(this);
@@ -198,6 +203,13 @@ public class TestOceanWaveTextures {
         app.setSettings(settings);
         app.setShowSettings(false);
         app.start(JmeContext.Type.OffscreenSurface);
-        result.get(60, TimeUnit.SECONDS);
+        try {
+            result.get(60, TimeUnit.SECONDS);
+        } finally {
+            Thread thread = renderThread.get();
+            if (thread != null && thread != Thread.currentThread()) {
+                thread.join(TimeUnit.SECONDS.toMillis(10));
+            }
+        }
     }
 }
