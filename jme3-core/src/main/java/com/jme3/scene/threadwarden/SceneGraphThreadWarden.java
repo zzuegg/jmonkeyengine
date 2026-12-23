@@ -48,6 +48,9 @@ public class SceneGraphThreadWarden {
             return true;
         }
         Thread thisThread = Thread.currentThread();
+        // The thread of an application refers to its scene, which would keep the
+        // application in memory after it was stopped.
+        spatialsThatAreMainThreadReserved.values().removeIf(thread -> !thread.isAlive());
         Thread existingRestriction = spatialsThatAreMainThreadReserved.get(rootNode);
         if(existingRestriction != null && existingRestriction != thisThread ){
             throw new IllegalStateException("The node is already restricted to " + existingRestriction.getName() + " but now it's being restricted to " + Thread.currentThread().getName());
