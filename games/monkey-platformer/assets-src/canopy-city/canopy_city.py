@@ -365,6 +365,7 @@ def start(v, gaps):
     x, y, z = START_DECK
     platform(v, "start deck", START_DECK, gaps[START_DECK])
     v.marker("spawn", (x, y + 0.05, z - 2.5))
+    v.marker("travel", (4.5, 0, -34), -1.57, world="LanternHarbor")
     v.marker("killzone", (0, -13, 0), height=-13.0)
     v.marker("friend", (x + 3.0, y, z + 1.6), np.pi + 0.7, who="Pip", teaches="ACORN_COPTER",
              says="Psst! Down here! I am Pip, the biggest monkey in Canopy City. Well... the bravest.|Our acorns are so fresh that they make you tiny! "
@@ -737,7 +738,7 @@ def crown(v):
     v.mango_ring((0, y + 0.9, 0), 5.6, 10)
     e = -d
     v.marker("glowflower", tuple(e * 5.8 + [0, y, 0]))
-    v.marker("lantern", tuple(np.array([e[2], 0, -e[0]]) * 5.7 + [0, y + 0.95, 0]), id="mangoes", name="A Hundred Mangoes", group="mangoes")
+    v.marker("lantern", tuple(np.array([e[2], 0, -e[0]]) * 5.7 + [0, y + 0.95, 0]), id="mangoes", name="A Hundred Giant Mangoes", group="mangoes")
     v.marker("lantern", tuple(np.array([-e[2], 0, e[0]]) * 5.7 + [0, y + 0.95, 0]), id="chimes", name="The Song of the Wind", group="chimes")
     q = d * 5.6 + np.array([d[2], 0, -d[0]]) * 2.0
     v.marker("chime", (q[0], y + 2.2, q[2]), note=5)

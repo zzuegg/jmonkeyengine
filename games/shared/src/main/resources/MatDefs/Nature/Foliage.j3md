@@ -18,6 +18,8 @@ MaterialDef Foliage {
         Vector4 PushAway
         // Shrinks plants to nothing between these distances: start, end
         Vector2 FadeDistance
+        // Leaves between these distances to the camera get thinner until they are gone: gone, whole
+        Vector2 NearFade
         Boolean UseInstancing
         Boolean UseVertexColor : true
         // Set by DaylightState and its frame graph, see ShaderLib/SceneLight.glsllib
@@ -53,6 +55,7 @@ MaterialDef Foliage {
             INSTANCING : UseInstancing
             PUSH_AWAY : PushAway
             FADE : FadeDistance
+            NEAR_FADE : NearFade
             CLUSTERED_LIGHTS : ClusterLights
             SUN_SHADOWS : SunShadowMap
         }

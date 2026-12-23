@@ -24,7 +24,8 @@ import org.jmonkeyengine.games.jaime.worlds.World;
  */
 public final class TravelLantern extends Entity {
 
-    private static final float NEAR = 1;
+    private static final float NEAR = 2.6f;
+    private static final float INSIDE = .8f;
     private static final float RISE_TIME = 3.2f;
     private static final float FILL_TIME = 2.5f;
 
@@ -63,6 +64,7 @@ public final class TravelLantern extends Entity {
         node.updateGeometricState();
         collision = CollisionMesh.of((Node) model.getChild("Basket"), Matrix4f.IDENTITY);
         collision.moveTo(place, rotation, 0);
+        collision.setHidingView(false);                        // else the camera would join him in the basket
         session.getLevel().getWorld().add(collision);
         node.setLocalTranslation(place);
         node.setLocalRotation(rotation);
@@ -121,6 +123,9 @@ public final class TravelLantern extends Entity {
         if (distance < NEAR && Math.abs(p.y - place.y) < 1 && session.isPlaying() && session.getPlayer().isGrounded()) {
             if (filled == 1) {
                 session.offer("Fly to " + world.getTitle(), () -> {
+                    if (distance > INSIDE) {
+                        session.getPlayer().place(place.add(0, .15f, 0), session.getPlayer().getFacing());
+                    }
                     rising = 0;
                     session.setIdle(true);                     // the floor carries him
                     session.getSounds().play(Sounds.Id.BIG_JUMP, place);

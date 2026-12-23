@@ -19,11 +19,20 @@ uniform float m_Veins;
 uniform float m_Roughness;
 uniform float m_TintVariation;
 
+#ifdef NEAR_FADE
+    uniform vec2 m_NearFade;
+#endif
+
 varying vec2 uv;
 varying vec4 shade;
 
 void main(){
     vec3 p = PBRLightingUtils_getWorldPosition();
+    #ifdef NEAR_FADE
+        // A camera inside a crown looks through it. The pattern stays the same on the screen, so it does not flicker.
+        float whole = smoothstep(m_NearFade.x, m_NearFade.y, distance(g_CameraPosition, p));
+        if(whole < fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;
+    #endif
     vec3 n = PBRLightingUtils_getWorldNormal();
     vec3 v = normalize(g_CameraPosition - p);
     if(!gl_FrontFacing) n = -n;

@@ -49,15 +49,15 @@ Jaime frees his friends, and each lends him their festival mask. He can change m
 | 0 | Lantern Harbor | The hub. **Light pushes back the fog**: every lantern brought home is placed by the player and uncovers what it shines on | 10 | start |
 | 1 | Mango Cove | **Shells and sky**: crab shells are bowled, stacked and ridden; the first flight circles the whole island | 9 | start |
 | 2 | Canopy City | **Two sizes**: every place is played big and small. A tree house is a room, then a landscape | 9 | 4 |
-| - | *Boss: Big Pinch* | Bowl his own shells back at him, then fight under his cracked shell at Pip's size | 1 | 12 |
-| 3 | Sunken Temple | **Water that hangs**: gongs turn the water, so that pools stand on walls and ceilings. Swim up a wall, drop out of it | 9 | 14 |
-| 4 | Ember Caldera | **The volcano has a heartbeat**: lava, rocks and enemies move on the beat of the music, and the Chest Drum changes the beat | 9 | 22 |
-| - | *Boss: Maestro Howl* | A duel of rhythms: answer his phrases with jumps, pounds and drums | 1 | 30 |
-| 5 | Frostcap Springs | **The growing snowball**: roll it, ride it, stack it, plug springs with it. Heat shrinks it, and size opens and closes paths | 9 | 32 |
-| 6 | Clockwork Carnival | **The wind-up double** repeats Jaime's last 12 seconds, so he solves puzzles together with himself, up to three times over | 9 | 42 |
-| 7 | Shifting Dunes | **Solid shadows**: turning the sun moves the shadows, and at noon to dusk shadows can be walked on | 9 | 52 |
-| 8 | Cloud Monastery | **Painting the wind**: flying leaves a ribbon of wind that carries Jaime, bells, boats and enemies where he drew it | 9 | 60 |
-| - | *Finale: Baron Mandrill* | **Hat tricks**: aboard the airship circus every hat leads to another hat, and speed is kept on the way through | 6 | 68 |
+| - | *Boss: Big Pinch* | Bowl his own shells back at him, then fight under his cracked shell at Pip's size | 1 | 11 |
+| 3 | Sunken Temple | **Water that hangs**: gongs turn the water, so that pools stand on walls and ceilings. Swim up a wall, drop out of it | 9 | 13 |
+| 4 | Ember Caldera | **The volcano has a heartbeat**: lava, rocks and enemies move on the beat of the music, and the Chest Drum changes the beat | 9 | 19 |
+| - | *Boss: Maestro Howl* | A duel of rhythms: answer his phrases with jumps, pounds and drums | 1 | 25 |
+| 5 | Frostcap Springs | **The growing snowball**: roll it, ride it, stack it, plug springs with it. Heat shrinks it, and size opens and closes paths | 9 | 27 |
+| 6 | Clockwork Carnival | **The wind-up double** repeats Jaime's last 12 seconds, so he solves puzzles together with himself, up to three times over | 9 | 33 |
+| 7 | Shifting Dunes | **Solid shadows**: turning the sun moves the shadows, and at noon to dusk shadows can be walked on | 9 | 39 |
+| 8 | Cloud Monastery | **Painting the wind**: flying leaves a ribbon of wind that carries Jaime, bells, boats and enemies where he drew it | 9 | 45 |
+| - | *Finale: Baron Mandrill* | **Hat tricks**: aboard the airship circus every hat leads to another hat, and speed is kept on the way through | 6 | 52 |
 
 Each world's nine lanterns: seven placed goals, one for 100 mangoes and one for the 5 wind chimes. In each world one of the seven
 needs an ability from a later world.

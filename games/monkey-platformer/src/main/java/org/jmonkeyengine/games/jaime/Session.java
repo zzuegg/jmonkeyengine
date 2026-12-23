@@ -60,6 +60,10 @@ public final class Session implements PlayerListener {
     /** The group of the lantern that appears for many mangoes. */
     private static final String MANY_MANGOES = "mangoes";
     private static final int MANGOES_FOR_LANTERN = 100;
+    /** How far he can go beyond the last piece of land before the wind blows him back. */
+    private static final float FREE_SEA = 40;
+    private static final float STRONGEST_WIND = 30;
+    private static final ColorRGBA SPRAY = new ColorRGBA(.9f, .96f, 1, .6f);
 
     /** What the screen should tell the player. */
     public interface Messages {
@@ -111,6 +115,7 @@ public final class Session implements PlayerListener {
     private Checkpoint checkpoint;
     private Lantern found;
     private float told = -99;                                 // when the last words were shown
+    private float warned;                                     // seconds until he is told again that he is too far out
     private Shell held;
     private Friend partner;
     private int line;
@@ -260,6 +265,7 @@ public final class Session implements PlayerListener {
         held = Shell.handle(this, held, input);
         rules.step(this, STEP);
         player.step(input, cameraYaw, STEP);
+        stayNear();
         for (Entity e : entities) {
             if (!e.isRemoved()) {
                 e.step(this, STEP);
@@ -273,6 +279,24 @@ public final class Session implements PlayerListener {
             }
         } else if (player.getPosition().y < level.getKillHeight()) {
             wakeUp(false);
+        }
+    }
+
+    /** Far outside of the level a wind blows him back, the stronger the farther he is, so that nobody gets lost at sea. */
+    private void stayNear() {
+        Vector3f back = level.wayBack(player.getPosition(), FREE_SEA);
+        float beyond = back.length();
+        warned -= STEP;
+        if (beyond == 0 || !isPlaying() || idle) {
+            return;
+        }
+        player.getPosition().addLocal(back.multLocal(Math.min(1, STRONGEST_WIND / beyond) * STEP));
+        if (random(STEP * 12)) {
+            effects.dust(player.getPosition().add(0, .6f, 0), 2, 2, SPRAY);
+        }
+        if (warned <= 0) {
+            warned = 12;
+            hint("Nothing but the horizon out here. A strong wind blows you back.");
         }
     }
 
@@ -400,7 +424,7 @@ public final class Session implements PlayerListener {
     }
 
     public boolean wasVisited(World world) {
-        return game.getWorld(world.getLevel()).getLanternsInWorld() > 0;
+        return world.wasVisited(game);
     }
 
     /** Leaves for another world. */
@@ -428,10 +452,14 @@ public final class Session implements PlayerListener {
             return;
         }
         int count = game.getLanternCount();
+        if (World.LANTERN_HARBOR.isAvailable(assets) && !wasVisited(World.LANTERN_HARBOR)) {
+            hint("Bring it home! The great paper lantern by the path flies to Lantern Harbor, where all ways meet.");
+            return;
+        }
         for (World world : World.available(assets)) {
             int missing = getNeeded(world) - count;
             if (missing == 0) {
-                hint(world.getTitle() + " is open! Pause and choose \"Other worlds\" to go there.");
+                hint(world.getTitle() + " is open! Its great lantern waits in the harbor, or pause and choose \"Other worlds\".");
                 return;
             } else if (missing > 0) {
                 hint(missing + (missing == 1 ? " more lantern opens " : " more lanterns open ") + world.getTitle() + ".");
