@@ -65,6 +65,9 @@ the asset manager, so choose the folder that is the root of your assets, for exa
   anything else. A model stays a link to its file.
 - "Grows on" keeps plants to one of the painted layers. They follow the brush: paint earth on the grass, and the grass is gone.
 - Everything is placed by rules: density, sizes, the steepest slope, and groups. The same scene always gets the same plants.
+- "Flat pictures far away" makes forests fast: only the trees near the camera are models, and the others are pictures of
+  them from all sides. "Models up to" says where the pictures begin. They add about 4 MB to the scene for each plant. Make
+  them again after the model has changed.
 - Plants stand on the terrain that they were made for, and are deleted with it. The terrain can be moved and scaled, but
   not turned. Plants don't take part in collisions, and baked light probes don't see them.
 - Plants only grow around a camera, and a file can't hold one. A game gives it to them after loading the scene:

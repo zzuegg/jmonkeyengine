@@ -35,6 +35,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -42,6 +43,8 @@ import com.jme3.scene.Spatial;
 import com.jme3.terrain.Terrain;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.vegetation.GrassTuft;
+import com.jme3.terrain.vegetation.Impostor;
+import com.jme3.terrain.vegetation.ImpostorBaker;
 import com.jme3.terrain.vegetation.TerrainLayerMask;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationGround;
@@ -55,6 +58,12 @@ final class Plants {
 
     /** They grow on all layers of the terrain. */
     static final int EVERYWHERE = -1;
+    /** How far away new models can be seen. */
+    private static final float DISTANCE = 150;
+
+    /** Farther away, flat pictures look the same as models. */
+    private static final float FULL_MODELS = 60;
+
     /** Something that only a game can make tells where they grow. */
     static final int OTHER = -2;
 
@@ -91,7 +100,7 @@ final class Plants {
 
     static VegetationType create(Spatial model, String name) {
         VegetationType plant = new VegetationType(name);
-        plant.addModel(model, 150);
+        plant.addModel(model, DISTANCE);
         plant.setDensity(0.02f);
         plant.setSlopeRange(0, 35 * FastMath.DEG_TO_RAD, 10 * FastMath.DEG_TO_RAD);
         return plant;
@@ -146,7 +155,14 @@ final class Plants {
         return result;
     }
 
+    /** Changes all distances. Does nothing if a model would end before the one in front of it. */
     static void setDistances(VegetationType type, float[] distances) {
+        for (int i = 0; i < type.getNumModels(); i++) {
+            // The type refuses these when its models are gone already.
+            if (!(distances[i] > (i == 0 ? 0 : distances[i - 1])) || Float.isInfinite(distances[i])) {
+                return;
+            }
+        }
         List<Spatial> models = new ArrayList<>();
         List<Integer> details = new ArrayList<>();
         for (int i = 0; i < type.getNumModels(); i++) {
@@ -160,6 +176,61 @@ final class Plants {
         if (type.getImpostor() != null) {
             type.setImpostor(type.getImpostor(), distances[models.size()]);
         }
+    }
+
+    /** Returns how far away the last model can be seen. Flat pictures can follow after it. */
+    static float getModelDistance(VegetationType type) {
+        return type.getNumModels() == 0 ? 0 : type.getDistance(type.getNumModels() - 1);
+    }
+
+    /** Takes pictures of a plant from all sides. */
+    static Impostor bake(VegetationType type, AssetManager assetManager, RenderManager renderManager) {
+        ImpostorBaker baker = new ImpostorBaker(assetManager);
+        // They are saved with the scene, and twice the size would be four times as much.
+        baker.setFrameSize(64);
+        return baker.bake(renderManager, type.getModel(type.getNumModels() - 1));
+    }
+
+    /** Shows flat pictures far away, in one step that can be undone. The models are only used near the camera then. */
+    static void addPictures(Vegetation plants, VegetationType type, Impostor pictures, SceneDocument document) {
+        float[] before = getDistances(type);
+        float far = getModelDistance(type);
+        float near = Math.min(far, FULL_MODELS);
+        float[] after = before.clone();
+        for (int i = 0; i < type.getNumModels(); i++) {
+            after[i] = before[i] * (near / far);
+        }
+        after[type.getNumModels()] = Math.max(far, near * 10);
+        document.getHistory().run("flat pictures far away", () -> {
+            type.setImpostor(pictures, 0);
+            setDistances(type, after);
+            plants.refresh();
+        }, () -> {
+            type.setImpostor(null, 0);
+            setDistances(type, before);
+            plants.refresh();
+        });
+    }
+
+    /** Shows only the models again, about as far away as those of new plants, in one step that can be undone. */
+    static void removePictures(Vegetation plants, VegetationType type, SceneDocument document) {
+        Impostor pictures = type.getImpostor();
+        float[] before = getDistances(type);
+        float near = getModelDistance(type);
+        float far = Math.max(near, Math.min(DISTANCE, type.getImpostorDistance()));
+        float[] after = before.clone();
+        for (int i = 0; i < type.getNumModels(); i++) {
+            after[i] = before[i] * (far / near);
+        }
+        document.getHistory().run("no flat pictures", () -> {
+            type.setImpostor(null, 0);
+            setDistances(type, after);
+            plants.refresh();
+        }, () -> {
+            type.setImpostor(pictures, 0);
+            setDistances(type, before);
+            plants.refresh();
+        });
     }
 
     /** Returns the layer of the terrain on which plants grow, or {@link #EVERYWHERE} or {@link #OTHER}. */
@@ -183,9 +254,10 @@ final class Plants {
         return type.getNumMasks() == TerrainLayers.MOST - found ? found : OTHER;
     }
 
-    static void setLayer(VegetationType type, TerrainQuad terrain, int layer) {
+    static void setLayer(VegetationType type, Terrain ground, int layer) {
         type.clearMasks();
         if (layer != EVERYWHERE) {
+            TerrainQuad terrain = (TerrainQuad) ground;
             type.addMask(new TerrainLayerMask(terrain, layer), false);
             // The layers above it hide it. Those that don't exist yet hide nothing.
             for (int above = layer + 1; above < TerrainLayers.MOST; above++) {
@@ -203,7 +275,7 @@ final class Plants {
             inverted.add(type.isMaskInverted(i));
         }
         document.getHistory().run("where plants grow", () -> {
-            setLayer(type, (TerrainQuad) plants.getTerrain(), layer);
+            setLayer(type, plants.getTerrain(), layer);
             plants.refresh();
         }, () -> {
             type.clearMasks();
