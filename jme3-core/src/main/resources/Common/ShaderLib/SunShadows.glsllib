@@ -185,6 +185,12 @@ float SunShadows_fade(float light, float distance) {
     return mix(1.0, light, clamp((m_SunShadowData[3].y - distance) * m_SunShadowData[3].z, 0.0, 1.0));
 }
 
+#ifdef SUN_LIGHT_MAP
+float SunShadows_getLightThroughClouds(vec3 fromCamera, vec3 normal) {
+    return SunLightMap_getLight(fromCamera, abs(dot(normal, fromCamera)) / max(length(fromCamera), 1e-6));
+}
+#endif
+
 // Without the clouds
 float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) {
     float distance = length(fromCamera);
@@ -231,8 +237,7 @@ float SunShadows_getLightPastObjects(vec3 fromCamera, vec3 normal, float error) 
 float SunShadows_getLight(vec3 fromCamera, vec3 normal, float error) {
     float light = SunShadows_getLightPastObjects(fromCamera, normal, error);
     #ifdef SUN_LIGHT_MAP
-        light *= SunLightMap_getLight(fromCamera,
-            abs(dot(normal, fromCamera)) / max(length(fromCamera), 1e-6));
+        light *= SunShadows_getLightThroughClouds(fromCamera, normal);
     #endif
     return light;
 }

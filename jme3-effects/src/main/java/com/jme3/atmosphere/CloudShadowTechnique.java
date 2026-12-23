@@ -36,6 +36,7 @@ import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -69,7 +70,7 @@ import java.util.WeakHashMap;
  * {@link com.jme3.water.ocean.OceanTechnique} and {@link AirShadowTechnique}
  * read it by themselves.</p>
  *
- * <p>The shadows cover the area up to about 13 kilometers from the camera.
+ * <p>The shadows cover the ground up to about 13 kilometers from the camera.
  * Farther away, the light has the average brightness. Points within the layer of
  * the clouds get brighter with their height, which is only roughly right.</p>
  */
@@ -77,6 +78,8 @@ public class CloudShadowTechnique extends RenderTechnique {
 
     private CloudsTechnique clouds;
     private AssetManager assetManager;
+    private Image.Format format;
+    private boolean cloudsEnabled;
     private final Map<ViewPort, View> views = new WeakHashMap<>();
 
     private static class View {
@@ -89,8 +92,9 @@ public class CloudShadowTechnique extends RenderTechnique {
     /**
      * Creates the shadows of clouds.
      *
-     * @param clouds draws the clouds in the same graph. While it is disabled,
-     *     there are no shadows. (not null, alias created)
+     * @param clouds draws the clouds. While it is disabled, there are no shadows.
+     *     If the graph does not contain it, there are shadows of clouds that are
+     *     not visible. (not null, alias created)
      */
     public CloudShadowTechnique(CloudsTechnique clouds) {
         if (clouds == null) {
@@ -122,11 +126,21 @@ public class CloudShadowTechnique extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.assetManager = assetManager;
+        format = renderManager.getRenderer().getCaps().contains(Caps.HalfFloatColorBufferR)
+                ? Image.Format.R16F : Image.Format.RGBA16F;
+    }
+
+    @Override
+    protected void preFrame(ViewPort viewPort, float tpf) {
+        if (clouds.isEnabled() != cloudsEnabled) {
+            invalidate();
+        }
     }
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        if (!clouds.isEnabled()) {
+        cloudsEnabled = clouds.isEnabled();
+        if (!cloudsEnabled) {
             return;
         }
         View view = views.computeIfAbsent(builder.getViewPort(), viewPort -> {
@@ -136,7 +150,7 @@ public class CloudShadowTechnique extends RenderTechnique {
         });
         CloudShadow shadow = view.shadow;
         FrameTexture map = builder.createPersistentTexture("Cloud shadow",
-                TextureDesc.fixed(Image.Format.R16F, CloudShadow.SIZE, CloudShadow.SIZE).withMipMaps(true));
+                TextureDesc.fixed(format, CloudShadow.SIZE, CloudShadow.SIZE).withMipMaps(true));
         // Without a target, so that it can render the noise
         builder.addPass("Prepare cloud shadow").keep().execute(context -> prepare(view, context));
         builder.addPass("Cloud shadow").write(map)

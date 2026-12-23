@@ -331,6 +331,7 @@ class TestSunShadows {
                 graph.setTechnique(RenderSlots.SHADOWS, null);
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
             });
+            steps.add(app -> turnShadowsOn(false));
             steps.add(app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()));
         }
         List<HdrRenderer.Frame> frames = HdrRenderer.render(960, 540, app -> {

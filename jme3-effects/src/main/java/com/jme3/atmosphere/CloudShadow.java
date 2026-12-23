@@ -105,11 +105,12 @@ final class CloudShadow {
         // Where the light to the camera passes through the base, in the space of the noise
         double x = location.x / units - clouds.getDriftX() + slope.x * toBase;
         double z = location.z / units - clouds.getDriftZ() + slope.z * toBase;
-        double newX = Math.rint(x / STEP) * STEP;
-        double newZ = Math.rint(z / STEP) * STEP;
-        if (Math.abs(x - centerX) > 0.75 * STEP || Math.abs(z - centerZ) > 0.75 * STEP) {
-            centerX = newX;
-            centerZ = newZ;
+        // The map is for the ground below the camera, which can be far away.
+        double groundX = x + slope.x * altitude;
+        double groundZ = z + slope.z * altitude;
+        if (Math.abs(groundX - centerX) > 0.75 * STEP || Math.abs(groundZ - centerZ) > 0.75 * STEP) {
+            centerX = Math.rint(groundX / STEP) * STEP;
+            centerZ = Math.rint(groundZ / STEP) * STEP;
             invalidate();
         }
 
