@@ -1,0 +1,21 @@
+MaterialDef Joined Motion {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D CameraVelocity
+        Texture2D ObjectVelocity
+        Int Samples
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL150 : Common/MatDefs/FrameGraph/JoinedMotion.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

@@ -1227,26 +1227,46 @@ public final class VulkanRenderer implements Renderer {
 
     /** Returns the number of samples that all attachments owned by the framebuffer support. */
     private int commonSamples(FrameBuffer fb) {
-        int samples = Math.max(1, fb.getSamples());
-        for (int i = 0; samples > 1 && i < fb.getNumColorTargets(); i++) {
-            samples = supportedSamples(samples, fb.getColorTarget(i), fb.isSrgb());
+        int counts = ~0;
+        for (int i = 0; i < fb.getNumColorTargets(); i++) {
+            counts &= sampleCounts(fb.getColorTarget(i), fb.isSrgb());
         }
-        return samples > 1 && fb.getDepthTarget() != null
-                ? supportedSamples(samples, fb.getDepthTarget(), false) : samples;
+        if (fb.getDepthTarget() != null) {
+            counts &= sampleCounts(fb.getDepthTarget(), false);
+        }
+        return supportedSamples(fb.getSamples(), counts);
     }
 
-    private int supportedSamples(int requested, RenderBuffer buffer, boolean srgb) {
+    private int sampleCounts(RenderBuffer buffer, boolean srgb) {
         VulkanFormat format = buffer.getTexture() != null ? null
                 : VulkanFormat.of(device, buffer.getFormat(), srgb);
-        return format == null ? requested : supportedSamples(requested, format);
+        return format == null ? ~0 : device.sampleCounts(format);
     }
 
     private int supportedSamples(int requested, VulkanFormat format) {
-        int samples = Integer.highestOneBit(Math.max(1, requested));
-        while (samples > 1 && (device.sampleCounts(format) & samples) == 0) {
-            samples >>= 1;
+        return requested <= 1 ? 1 : supportedSamples(requested, device.sampleCounts(format));
+    }
+
+    /**
+     * Chooses the next higher number of samples if the device can't do the requested one, as
+     * OpenGL does, or the highest one.
+     *
+     * @param counts all numbers that are possible, as VK_SAMPLE_COUNT_*
+     */
+    private static int supportedSamples(int requested, int counts) {
+        if (requested <= 1) {
+            return 1;
         }
-        return samples;
+        int lowest = Integer.highestOneBit(requested);
+        if (lowest < requested) {
+            lowest <<= 1;
+        }
+        for (int samples = lowest; samples <= VK_SAMPLE_COUNT_64_BIT; samples <<= 1) {
+            if ((counts & samples) != 0) {
+                return samples;
+            }
+        }
+        return Math.max(1, Integer.highestOneBit(counts & (lowest - 1)));
     }
 
     private void generateFrameBufferMipmaps(FrameBuffer fb) {

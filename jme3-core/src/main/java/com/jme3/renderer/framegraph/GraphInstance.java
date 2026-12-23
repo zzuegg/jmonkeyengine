@@ -476,7 +476,7 @@ final class GraphInstance {
     }
 
     private static FrameBuffer createFrameBuffer(FramePass pass, FrameTexture first, int parity) {
-        FrameBuffer frameBuffer = new FrameBuffer(first.getWidth(), first.getHeight(), 1);
+        FrameBuffer frameBuffer = new FrameBuffer(first.getWidth(), first.getHeight(), first.getDesc().getSamples());
         frameBuffer.setName(pass.name);
         int colors = 0;
         for (Access access : pass.accesses) {

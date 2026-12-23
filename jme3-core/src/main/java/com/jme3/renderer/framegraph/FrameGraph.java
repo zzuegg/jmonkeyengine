@@ -38,6 +38,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.HDRRenderer;
 import com.jme3.post.SceneProcessor;
@@ -46,6 +47,7 @@ import com.jme3.profile.SpStep;
 import com.jme3.profile.VpStep;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -101,6 +103,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
 
     /** After this many frames without rendering a view port, its textures are freed. */
     private static final int MAX_IDLE_FRAMES = 120;
+    private static final String RESOLVE_MATERIAL = "Common/MatDefs/FrameGraph/ResolveSamples.j3md";
 
     /**
      * The texture parameters that passes have bound to a material. A pass clears the
@@ -127,6 +130,8 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     private Format colorFormat = Format.RGBA16F;
     private Format depthFormat = Format.Depth;
     private float renderScale = 1f;
+    private int samples = 1;
+    private int usedSamples = 1;
     private boolean depthOutput;
     private boolean reversedDepth;
     private boolean usesReversedDepth;
@@ -137,6 +142,8 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     private final List<TransientPool> pools = new ArrayList<>(1);
     private final List<RenderTechnique> removed = new ArrayList<>();
     private Material presentMaterial;
+    private Material resolveColorMaterial;
+    private Material resolveDepthMaterial;
     private long version;
     private boolean choicesChanged = true;
     private boolean rendered;
@@ -467,6 +474,89 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     }
 
     /**
+     * Smooths the edges of objects with several samples for each pixel (MSAA). The image stays
+     * as sharp as without it, and nothing is taken from earlier frames. It doesn't help
+     * against flicker inside of surfaces, such as small highlights. For that, use
+     * {@link RenderSlots#ANTI_ALIASING}, also together with this.
+     * <p>
+     * Works for {@link RenderSlots#LIGHTING} that draws objects with their own materials, such
+     * as {@link com.jme3.renderer.framegraph.technique.ForwardLighting} and
+     * {@link com.jme3.renderer.framegraph.technique.ForwardPlusLighting}. Deferred lighting
+     * ignores it, and so do graphics cards without
+     * {@link com.jme3.renderer.Caps#TextureMultisample}, for example on phones. If the graphics
+     * card can't do as many, it takes as many as it can.
+     * <p>
+     * This is for the textures of the graph. The samples in the
+     * {@link com.jme3.system.AppSettings} are for the window, and only have an effect if the
+     * graph draws the scene directly into it.
+     *
+     * @param samples 1 for no multisampling, or 2, 4, 8 or 16 (default is 1)
+     */
+    public void setSamples(int samples) {
+        if (samples < 1 || samples > 16 || Integer.bitCount(samples) != 1) {
+            throw new IllegalArgumentException("samples must be 1, 2, 4, 8 or 16: " + samples);
+        }
+        this.samples = samples;
+        choicesChanged = true;
+        invalidate();
+    }
+
+    public int getSamples() {
+        return samples;
+    }
+
+    /** Returns the number of samples that the hardware can do. */
+    int getUsedSamples() {
+        return usedSamples;
+    }
+
+    private int findUsedSamples(Renderer renderer) {
+        if (samples == 1) {
+            return 1;
+        }
+        if (!renderer.getCaps().contains(Caps.TextureMultisample) || !renderer.getCaps().contains(Caps.GLSL150)) {
+            logger.log(Level.WARNING, "The hardware does not support textures with several samples per pixel.");
+            return 1;
+        }
+        int result = samples;
+        for (Limits limit : new Limits[]{Limits.FrameBufferSamples, Limits.ColorTextureSamples,
+            Limits.DepthTextureSamples}) {
+            Integer most = renderer.getLimits().get(limit);
+            while (most != null && result > Math.max(1, most)) {
+                result /= 2;
+            }
+        }
+        return result;
+    }
+
+    /** Makes a pass write one value for each pixel of a texture with several samples. */
+    void resolve(FramePass pass, FrameTexture source, FrameTexture result, boolean isDepth) {
+        if (!isDepth) {
+            if (resolveColorMaterial == null) {
+                resolveColorMaterial = new Material(assetManager, RESOLVE_MATERIAL);
+            }
+            pass.write(result).fullscreen(resolveColorMaterial)
+                    .texture("ColorSamples", source)
+                    .param("Samples", source.desc.getSamples())
+                    .param("ToneMapped", isUsed(RenderSlots.TONE_MAPPING));
+            return;
+        }
+        if (resolveDepthMaterial == null) {
+            resolveDepthMaterial = new Material(assetManager, RESOLVE_MATERIAL);
+            RenderState state = resolveDepthMaterial.getAdditionalRenderState();
+            state.setDepthTest(true);
+            state.setDepthWrite(true);
+            state.setDepthFunc(RenderState.TestFunction.Always);
+        }
+        Material material = resolveDepthMaterial;
+        pass.write(result).read(source).execute(context -> {
+            material.setTexture("DepthSamples", context.getTexture(source));
+            material.setInt("Samples", source.desc.getSamples());
+            context.drawFullscreen(material);
+        });
+    }
+
+    /**
      * Makes the depth of the scene available in the output of the view port, for
      * another view port that draws over this one without clearing the depth. Costs
      * a copy when effects are active. View ports with scene processors always do
@@ -612,6 +702,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         if (reversedDepth && !usesReversedDepth) {
             logger.log(Level.WARNING, "The hardware does not support reversed depth. Using ordinary depth.");
         }
+        usedSamples = findUsedSamples(rm.getRenderer());
         choicesChanged = false;
         // The choices can have changed after this frame was built.
         invalidate();
@@ -851,6 +942,8 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         }
         cleanupRemoved(rm);
         presentMaterial = null;
+        resolveColorMaterial = null;
+        resolveDepthMaterial = null;
         choicesChanged = true;
     }
 
@@ -878,6 +971,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         oc.write(colorFormat, "colorFormat", Format.RGBA16F);
         oc.write(depthFormat, "depthFormat", Format.Depth);
         oc.write(renderScale, "renderScale", 1f);
+        oc.write(samples, "samples", 1);
         oc.write(depthOutput, "depthOutput", false);
         oc.write(reversedDepth, "reversedDepth", false);
         String[] names = new String[slots.size()];
@@ -899,6 +993,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         colorFormat = ic.readEnum("colorFormat", Format.class, Format.RGBA16F);
         depthFormat = ic.readEnum("depthFormat", Format.class, Format.Depth);
         renderScale = ic.readFloat("renderScale", 1f);
+        samples = ic.readInt("samples", 1);
         depthOutput = ic.readBoolean("depthOutput", false);
         reversedDepth = ic.readBoolean("reversedDepth", false);
         String[] names = ic.readStringArray("slots", new String[0]);

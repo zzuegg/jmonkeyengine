@@ -63,6 +63,10 @@ public final class FrameGraphBuilder {
     private int width;
     private int height;
 
+    /** The image and the depth of the scene with all samples, or null. */
+    private FrameTexture multisampledColor;
+    private FrameTexture multisampledDepth;
+
     // The step that is being built.
     private RenderSlot slot;
     private RenderTechnique technique;
@@ -114,11 +118,17 @@ public final class FrameGraphBuilder {
      * @return the value, or null
      */
     public <T> T find(FrameKey<T> key) {
+        if (key.equals(FrameKeys.SCENE_COLOR) || key.equals(FrameKeys.SCENE_DEPTH)) {
+            resolveSamples(key);
+        }
         return key.getType().cast(published.get(key));
     }
 
     /**
      * Publishes a value for the techniques that follow, replacing the previous one.
+     * <p>
+     * {@link FrameKeys#SCENE_COLOR} and {@link FrameKeys#SCENE_DEPTH} can have more than one
+     * sample per pixel, see {@link #getSamples()}. Who gets them later finds ordinary textures.
      *
      * @param <T> the type of the value
      * @param key the key (not null)
@@ -127,8 +137,55 @@ public final class FrameGraphBuilder {
     public <T> void publish(FrameKey<T> key, T value) {
         published.put(key, key.getType().cast(Objects.requireNonNull(value, "value")));
         if (key.equals(FrameKeys.SCENE_DEPTH)) {
-            ((FrameTexture) value).sceneDepth = true;
+            FrameTexture depth = (FrameTexture) value;
+            depth.sceneDepth = true;
+            multisampledDepth = depth.desc.getSamples() > 1 ? depth : null;
+        } else if (key.equals(FrameKeys.SCENE_COLOR)) {
+            FrameTexture color = (FrameTexture) value;
+            multisampledColor = color.desc.getSamples() > 1 ? color : null;
         }
+    }
+
+    /**
+     * Adds a pass that turns the samples of each pixel into one value, if the published
+     * texture has several.
+     */
+    private void resolveSamples(FrameKey<?> key) {
+        Object value = published.get(key);
+        if (!(value instanceof FrameTexture) || ((FrameTexture) value).desc.getSamples() == 1) {
+            return;
+        }
+        FrameTexture samples = (FrameTexture) value;
+        boolean isDepth = key.equals(FrameKeys.SCENE_DEPTH);
+        FrameTexture result = createResolved(samples);
+        result.sceneDepth = isDepth;
+        result.resolvedSamples = samples.desc.getSamples();
+        FramePass pass = new FramePass("Resolve " + samples.name, "the frame graph", graph);
+        graph.resolve(pass, samples, result, isDepth);
+        // The caller may already have added the pass that needs the result.
+        int index = passes.size();
+        while (index > 0 && !writes(passes.get(index - 1), samples)) {
+            index--;
+        }
+        passes.add(index, pass);
+        published.put(key, result);
+        if (!isDepth) {
+            // Whoever draws from now on has to draw into the result.
+            multisampledColor = null;
+        }
+    }
+
+    private static FrameTexture createResolved(FrameTexture samples) {
+        return new FrameTexture(samples.name, samples.desc.withSamples(1), FrameTexture.Kind.TRANSIENT, null);
+    }
+
+    private static boolean writes(FramePass pass, FrameTexture texture) {
+        for (FramePass.Access access : pass.accesses) {
+            if (access.texture == texture && access.isTarget()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -172,6 +229,25 @@ public final class FrameGraphBuilder {
         FramePass pass = new FramePass(name, owner, graph);
         passes.add(pass);
         return pass;
+    }
+
+    /**
+     * Adds a pass that draws objects into the image of the scene, tested against its depth. It
+     * {@link FramePass#modify(FrameTexture) modifies} {@link FrameKeys#SCENE_COLOR} and
+     * {@link FrameKeys#SCENE_DEPTH}. With {@link FrameGraph#setSamples(int) multisampling},
+     * the edges of these objects are smooth too, as long as no technique has asked for the
+     * image of the scene before.
+     *
+     * @param name a name for error messages, profilers and debuggers (not null)
+     * @return the new pass
+     */
+    public FramePass addScenePass(String name) {
+        if (multisampledColor != null && multisampledDepth != null) {
+            return addPass(name).modify(multisampledColor).modify(multisampledDepth);
+        }
+        FrameTexture color = get(FrameKeys.SCENE_COLOR);
+        FrameTexture depth = get(FrameKeys.SCENE_DEPTH);
+        return addPass(name).modify(color).modify(depth);
     }
 
     /**
@@ -346,6 +422,19 @@ public final class FrameGraphBuilder {
      */
     public boolean isReversedDepth() {
         return graph.usesReversedDepth();
+    }
+
+    /**
+     * Returns how many samples per pixel the application wants for objects that are drawn
+     * into the image of the scene. Techniques for {@link RenderSlots#LIGHTING} that support it
+     * publish textures with this number of samples as {@link FrameKeys#SCENE_COLOR} and
+     * {@link FrameKeys#SCENE_DEPTH}.
+     *
+     * @return the number of samples, 1 for no multisampling
+     * @see FrameGraph#setSamples(int)
+     */
+    public int getSamples() {
+        return graph.getUsedSamples();
     }
 
     /**

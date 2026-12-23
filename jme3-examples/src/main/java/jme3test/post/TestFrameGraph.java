@@ -85,7 +85,8 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
         inputManager.addMapping("smooth", new KeyTrigger(KeyInput.KEY_3));
         inputManager.addMapping("exposure", new KeyTrigger(KeyInput.KEY_4));
         inputManager.addMapping("describe", new KeyTrigger(KeyInput.KEY_5));
-        inputManager.addListener(this, "bloom", "curve", "smooth", "exposure", "describe");
+        inputManager.addMapping("samples", new KeyTrigger(KeyInput.KEY_6));
+        inputManager.addListener(this, "bloom", "curve", "smooth", "exposure", "describe", "samples");
         updateText();
     }
 
@@ -118,6 +119,9 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
                 graph.setTechnique(RenderSlots.EXPOSURE,
                         graph.getTechnique(RenderSlots.EXPOSURE) == null ? new AutoExposure() : null);
                 break;
+            case "samples":
+                graph.setSamples(graph.getSamples() == 1 ? 4 : 1);
+                break;
             default:
                 System.out.println(graph.describe(viewPort));
                 break;
@@ -133,7 +137,8 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
                 + (graph.getTechnique(RenderSlots.ANTI_ALIASING) == null ? "off" : "on") + ")\n"
                 + "4: automatic exposure ("
                 + (graph.getTechnique(RenderSlots.EXPOSURE) == null ? "off" : "on") + ")\n"
-                + "5: print the passes to the console");
+                + "5: print the passes to the console\n"
+                + "6: samples per pixel (" + graph.getSamples() + ")");
     }
 
     private void createScene() {
