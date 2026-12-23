@@ -223,6 +223,10 @@ public class LwjglSlangCompiler implements SlangCompiler {
             target.putInt(16, GENERATE_SPIRV_DIRECTLY);
 
             List<String[]> macros = parseDefines(key.getDefines());
+            if (key.getTargetLanguage().equals(ShaderSource.SPIRV_LANGUAGE)) {
+                // Only the Vulkan renderer reads SPIR-V. GLSL shaders get the same define there.
+                macros.add(new String[]{"JME_VULKAN", "1"});
+            }
             PointerBuffer macroArray = stack.mallocPointer(Math.max(macros.size() * 2, 1));
             for (String[] macro : macros) {
                 macroArray.put(stack.UTF8(macro[0])).put(stack.UTF8(macro[1]));

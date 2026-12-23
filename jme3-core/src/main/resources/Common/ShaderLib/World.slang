@@ -5,6 +5,7 @@
 module World;
 
 public uniform float4x4 g_WorldMatrix;
+public uniform float4x4 g_WorldMatrixInverse;
 public uniform float4x4 g_ViewMatrix;
 public uniform float4x4 g_ProjectionMatrix;
 public uniform float4x4 g_WorldViewMatrix;
@@ -14,6 +15,8 @@ public uniform float3x3 g_NormalMatrix;
 public uniform float3x3 g_WorldNormalMatrix;
 public uniform float3 g_CameraPosition;
 public uniform float3 g_CameraDirection;
+/** The left and lower edge, the width and the height, in pixels. */
+public uniform float4 g_ViewPort;
 public uniform float2 g_Resolution;
 public uniform float2 g_FrustumNearFar;
 public uniform float g_Time;
