@@ -51,6 +51,9 @@ final class NostrRelay {
         /** The relay can be used now. Called after each connect. */
         void connected(NostrRelay relay);
 
+        /** The connection has ended. */
+        void disconnected(NostrRelay relay);
+
         /** Called for each event, which may be forged. */
         void eventReceived(String subscription, NostrEvent event);
 
@@ -112,6 +115,7 @@ final class NostrRelay {
                 connection = null;
                 if (current != null) {
                     current.close();
+                    listener.disconnected(this);
                 }
             }
             failures++;
@@ -192,7 +196,9 @@ final class NostrRelay {
         Connection current = connection;
         if (current != null) {
             // what was sent last, for example that the game is over, should still arrive
-            current.queue.offer(Connection.END);
+            if (!current.queue.offer(Connection.END)) {
+                current.close();
+            }
         }
     }
 

@@ -93,10 +93,10 @@ final class Json {
     }
 
     static long number(Object value) {
-        if (value instanceof Number) {
+        if (value instanceof Number && !(value instanceof Double)) {
             return ((Number) value).longValue();
         }
-        throw new IllegalArgumentException("Not a JSON number");
+        throw new IllegalArgumentException("Not a whole JSON number");
     }
 
     private IllegalArgumentException error() {

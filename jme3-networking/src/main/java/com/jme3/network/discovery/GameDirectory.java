@@ -102,7 +102,7 @@ public final class GameDirectory implements AutoCloseable {
     private static final long LOCAL_INTERVAL = 1500;
     private static final long LOCAL_LIFETIME = 5000;
     private static final long SEARCH_TIME = 12_000;
-    private static final long STUN_TIME = 2000;
+    private static final long STUN_TIME = 4000;
     private static final long ANSWER_TIME = 12_000;
     private static final long OFFER_INTERVAL = 2000;
     private static final int RECONNECT_PAUSE = 1000;
@@ -608,7 +608,7 @@ public final class GameDirectory implements AutoCloseable {
         }
         for (int i = 0; i < STUN_TIME / 50; i++) {
             // A second answer tells more about the router, but isn't worth a long wait
-            if (address.isKnown() && (address.isComplete() || i > STUN_TIME / 50 / 4)) {
+            if (address.isKnown() && (address.isComplete() || i > 20)) {
                 return;
             }
             if (i % 5 == 0) {
@@ -625,6 +625,10 @@ public final class GameDirectory implements AutoCloseable {
         while (System.nanoTime() - end < 0) {
             if (internet.isUnreachable()) {
                 throw offline();
+            }
+            if (!internet.isConnected()) {
+                Thread.sleep(50);
+                continue;
             }
             address.ask();
             Map<String, Object> offer = new LinkedHashMap<>();

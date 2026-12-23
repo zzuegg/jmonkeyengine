@@ -38,6 +38,79 @@ Listeners are called on network threads. Use `enqueue` of your application to ch
 A lost packet only delays the messages of its own channel, and a player who vanished is noticed after 10
 seconds.
 
+## Find and join games
+
+If players host games themselves, nobody should have to type an address. `GameDirectory` in
+`com.jme3.network.discovery` lists open games, in the local network and on the internet, and joins them. It
+needs no server of your own.
+
+```java
+GameDirectory directory = new GameDirectory(new DirectorySettings("My Game", 1)
+        .addRelay("wss://relay.example.com")
+        .addStunServer("stun.example.com:3478"));
+```
+
+The player who hosts starts a server on any free port and says who can find it:
+
+<!-- given: GameDirectory directory -->
+```java
+Server server = UdpNetwork.createServer("My Game", 1, 0, new TransportSettings());
+server.start();
+GameInfo info = new GameInfo("Fun race", 1, 8).with("track", "Drum Temple"); // 1 of 8 players
+HostedGame hosted = directory.host(server, info, Visibility.PUBLIC);
+
+hosted.setInfo(new GameInfo("Fun race", 2, 8)); // a player has joined
+String problem = hosted.getProblem();           // null, or why players may not get in
+hosted.close();                                 // nobody else can join, the server goes on
+```
+
+The others choose from the list:
+
+<!-- given: GameDirectory directory -->
+```java
+directory.startSearch();
+
+// In each frame of the menu
+List<GameListing> games = directory.getGames();
+
+// After a click
+JoinAttempt attempt = directory.join(games.get(0)); // or join("K7QF-2MXA") for a private game
+
+// In each frame, until it is done
+if (attempt.isDone()) {
+    try {
+        Client client = attempt.getClient(); // add listeners and services, then start it
+        client.start();
+    } catch (JoinException e) {
+        System.out.println(e.getReason() + ": " + e.getMessage()); // FULL, NOT_FOUND, UNREACHABLE...
+    }
+}
+```
+
+`getClient` also throws an `InterruptedException`, because it waits if the attempt isn't done. Close the
+directory when the game ends.
+
+| Visibility | Who finds the game |
+|---|---|
+| `LOCAL` | players in the same local network, nothing goes to the internet |
+| `PRIVATE` | players who type the code from `HostedGame.getCode()`, also in the local network |
+| `PUBLIC` | everybody |
+
+**Servers in the middle.** Relays of the open [Nostr](https://github.com/nostr-protocol/nips) network carry the list
+and help two players to connect. STUN servers tell players their own public address. After that, players talk
+directly, and the relays never see the game. The engine contains no addresses, because you should choose servers
+whose operators agree, or run your own; there are free programs for both. Name two or three relays, one that works is
+enough. Without relays, only the local network is searched.
+
+**What others learn.** A public listing contains the texts of `GameInfo`, but no address. Everybody who joins learns the
+host's internet address, and the host learns theirs, as with every direct connection. Relays and STUN servers
+see the addresses of those who use them. So let the player choose before you host a public game. The texts in the list
+come from strangers: show them as text only.
+
+**Routers at home.** Most let players connect directly. A strict router, common with mobile providers, uses
+another port for each target. Then the other side needs a port that is open, and the host's router is asked for one with
+UPnP or NAT-PMP. If that doesn't work either, joining fails with `UNREACHABLE` after about ten seconds.
+
 ## Send
 
 A message is a class that both sides register, in the same order and before they connect:
@@ -160,6 +233,9 @@ server, [give it an identity](../jme3-networking/README.md#security) and ship it
 ## Limits
 
 * Tested with simulated bad networks, but never over a real internet connection, and not on Android.
-* There is no search for games in the local network, no lobby, and no help for players who host behind a home
-  router. The port has to be reachable.
+* Finding games was tested with a real relay program and simulated home routers, but not with public relays.
+* If both players have strict routers and none opens a port, they can't play together. Nothing passes the game on for
+  them.
+* There is no lobby and no protection against senseless entries in a public list.
+* The local search uses IPv4. Android apps need a multicast lock to hear it.
 * Unlike `Network`, `UdpNetwork` can't talk to games that use the older version.

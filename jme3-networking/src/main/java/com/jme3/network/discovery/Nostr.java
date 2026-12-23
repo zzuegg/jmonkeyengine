@@ -61,7 +61,10 @@ final class Nostr implements NostrRelay.Listener {
 
     /** Hears what becomes of published events. */
     interface AnswerListener {
-        void answered(String eventId, boolean accepted, String message);
+        void answered(NostrRelay relay, String eventId, boolean accepted, String message);
+
+        /** A relay is gone for now. When it returns, it may have forgotten everything. */
+        void disconnected(NostrRelay relay);
     }
 
     private static final class Subscription {
@@ -197,6 +200,13 @@ final class Nostr implements NostrRelay.Listener {
     }
 
     @Override
+    public void disconnected(NostrRelay relay) {
+        for (AnswerListener listener : answerListeners) {
+            listener.disconnected(relay);
+        }
+    }
+
+    @Override
     public void eventReceived(String id, NostrEvent event) {
         Subscription subscription = subscriptions.get(id);
         if (subscription == null || !subscription.check.test(event)) {
@@ -233,7 +243,7 @@ final class Nostr implements NostrRelay.Listener {
             logger.log(Level.FINE, "{0} refused an event: {1}", new Object[]{relay, message});
         }
         for (AnswerListener listener : answerListeners) {
-            listener.answered(eventId, accepted, message);
+            listener.answered(relay, eventId, accepted, message);
         }
     }
 

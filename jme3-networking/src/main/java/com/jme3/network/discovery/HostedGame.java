@@ -67,6 +67,7 @@ public final class HostedGame implements AutoCloseable {
     static final int LIFETIME_SECONDS = 80;
     private static final int MIN_UPDATE_INTERVAL = 3000;
     private static final int STUN_SECONDS = 15;
+    private static final int STARTING_TIME = 8000;
     private static final int OPENING_INTERVAL = 100;
     private static final int OPENING_TIME = 10_000;
     private static final int MAX_OPENING = 64;
@@ -84,14 +85,32 @@ public final class HostedGame implements AutoCloseable {
     private final UdpSideChannel channel;
     private final List<ScheduledFuture<?>> tasks = new ArrayList<>();
     private final Runnable connectListener = this::publishSoon;
-    private final Nostr.AnswerListener answerListener = this::eventAnswered;
+    private final Nostr.AnswerListener answerListener = new Nostr.AnswerListener() {
+        @Override
+        public void answered(NostrRelay relay, String eventId, boolean accepted, String message) {
+            if (eventId.equals(lastEventId)) {
+                if (accepted) {
+                    listedBy.add(relay);
+                    problem = null;
+                } else if (listedBy.isEmpty()) {
+                    problem = "A relay refused the game: " + message;
+                }
+            }
+        }
+
+        @Override
+        public void disconnected(NostrRelay relay) {
+            listedBy.remove(relay);
+        }
+    };
 
     private volatile GameInfo info;
     private volatile GameCode code;
     private volatile boolean closed;
     private volatile String problem;
     private volatile String localProblem;
-    private volatile boolean listed;
+    /** The relays that have the game. */
+    private final Set<NostrRelay> listedBy = ConcurrentHashMap.newKeySet();
     private LocalNetwork local;
     private volatile PublicAddress publicAddress;
     private volatile PortMapping mapping;
@@ -99,6 +118,7 @@ public final class HostedGame implements AutoCloseable {
     private volatile long lastMapping = System.nanoTime();
     private boolean released;
 
+    private volatile long openedAt;
     private long lastPublish;
     private long lastEventTime;
     private volatile String lastEventId;
@@ -170,7 +190,14 @@ public final class HostedGame implements AutoCloseable {
             address.resolve();
             address.ask();
         });
-        repeat(address::ask, 1000, STUN_SECONDS * 1000);
+        openedAt = System.nanoTime();
+        repeat(address::ask, STUN_SECONDS * 1000, STUN_SECONDS * 1000);
+        // packets get lost
+        repeat(() -> {
+            if (!address.isComplete() && isStarting()) {
+                address.ask();
+            }
+        }, 300, 300);
         repeat(this::openWays, OPENING_INTERVAL, OPENING_INTERVAL);
         repeat(this::publish, REFRESH_SECONDS * 1000, REFRESH_SECONDS * 1000);
         if (settings.isPortMapping()) {
@@ -187,6 +214,11 @@ public final class HostedGame implements AutoCloseable {
             return filter;
         }, isSignalFor(key), this::receiveOffer);
         publish();
+    }
+
+    /** Returns true while it is normal that the own address isn't known. */
+    private boolean isStarting() {
+        return System.nanoTime() - openedAt < STARTING_TIME * 1_000_000L;
     }
 
     private void repeat(Runnable task, long delay, long interval) {
@@ -280,7 +312,7 @@ public final class HostedGame implements AutoCloseable {
      * @return true if at least one relay has the game and is connected
      */
     public boolean isListed() {
-        return listed && nostr != null && nostr.isConnected();
+        return !closed && !listedBy.isEmpty();
     }
 
     /**
@@ -328,29 +360,22 @@ public final class HostedGame implements AutoCloseable {
         }
     }
 
+    /** Returns the word under which players search. For a private game it only means something with its code. */
+    private String getTopic() {
+        return code == null ? settings.getTopic() : code.room;
+    }
+
     private void publish(Map<String, Object> content) {
         // Only a later one replaces the last one
         lastEventTime = Math.max(lastEventTime + 1, nostr.time());
-        GameCode current = code;
         String text = Json.write(content);
         NostrEvent event = NostrEvent.create(key, lastEventTime, GameDirectory.LISTING, Arrays.asList(
-                Arrays.asList("d", settings.getTopic()),
-                Arrays.asList("t", current == null ? settings.getTopic() : current.room),
+                Arrays.asList("d", getTopic()),
+                Arrays.asList("t", getTopic()),
                 Arrays.asList("expiration", String.valueOf(lastEventTime + LIFETIME_SECONDS))),
-                current == null ? text : Nip44.encrypt(current.key, text));
+                code == null ? text : Nip44.encrypt(code.key, text));
         lastEventId = event.id;
         nostr.publish(event);
-    }
-
-    private void eventAnswered(String eventId, boolean accepted, String message) {
-        if (eventId.equals(lastEventId)) {
-            if (accepted) {
-                listed = true;
-                problem = null;
-            } else if (!listed) {
-                problem = "A relay refused the game: " + message;
-            }
-        }
     }
 
     // ---- players on the internet
@@ -367,6 +392,10 @@ public final class HostedGame implements AutoCloseable {
         GameCode current = code;
         if (current != null && !current.proof(key.publicKeyHex, event.publicKey).equals(offer.get("proof"))) {
             // somebody without the code must not even learn that the game is there
+            return;
+        }
+        if (!publicAddress.isKnown() && mapped == null && isStarting() && !settings.getStunServers().isEmpty()) {
+            // The player asks again, and then there may be an address to tell
             return;
         }
         if (info.isFull()) {
@@ -472,7 +501,7 @@ public final class HostedGame implements AutoCloseable {
             // an empty description, so that lists drop it at once
             publish(Collections.emptyMap());
             nostr.publish(NostrEvent.create(key, lastEventTime, GameDirectory.DELETION, Collections.singletonList(
-                    Arrays.asList("a", GameDirectory.LISTING + ":" + key.publicKeyHex + ":" + settings.getTopic())),
+                    Arrays.asList("a", GameDirectory.LISTING + ":" + key.publicKeyHex + ":" + getTopic())),
                     ""));
             channel.setReceiver(null);
             nostr.unsubscribe(subscription());
