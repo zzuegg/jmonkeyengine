@@ -196,6 +196,8 @@ MaterialDef PBR Lighting {
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
+            BAKED_JOINTS : BakedJoints
+            BAKED_JOINTS_MAP : BakedJointsMap
             USE_PACKED_MR: MetallicRoughnessMap
             USE_PACKED_SG: SpecularGlossinessMap
             SPECULARMAP : SpecularMap

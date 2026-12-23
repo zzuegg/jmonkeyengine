@@ -33,6 +33,7 @@ package org.jmonkeyengine.screenshottests.scenarios.animation;
 
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.crowd.BakedClips;
 import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.anim.util.AnimMigrationUtils;
 import com.jme3.app.Application;
@@ -91,10 +92,36 @@ public class ScenarioCrowd {
         ).setFramesToTakeScreenshotsOn(1, 2, 3, 40);
     }
 
+    /**
+     * The same characters as in {@link #testCrowd()}, playing baked clips. While
+     * clips blend, they look a little different from the joints, so this
+     * compares the ways to read the samples with each other.
+     */
+    public static ScreenshotTest testBakedCrowd() {
+        return new ScreenshotTest(
+                new Scenario("Baked", new CrowdState(CrowdNode.PaletteAccess.Auto).setBaked()),
+                new Scenario("BakedWithTexture", new CrowdState(CrowdNode.PaletteAccess.Texture).setBaked())
+        ).setFramesToTakeScreenshotsOn(1, 3, 40);
+    }
+
+    /**
+     * Unshaded characters that play baked clips, with the GLSL shaders and with
+     * the Slang shaders.
+     */
+    public static ScreenshotTest testUnshadedBakedCrowd() {
+        return new ScreenshotTest(
+                new Scenario("GLSL", new CrowdState(CrowdNode.PaletteAccess.Auto, false).setBaked()),
+                new Scenario("Slang", new CrowdState(CrowdNode.PaletteAccess.Auto, true).setBaked()),
+                new Scenario("SlangWithTexture",
+                        new CrowdState(CrowdNode.PaletteAccess.Texture, true).setBaked())
+        ).setFramesToTakeScreenshotsOn(1, 3, 40);
+    }
+
     private static class CrowdState extends BaseAppState {
 
         private final CrowdNode.PaletteAccess access;
         private final Boolean useSlang;
+        private boolean baked = false;
 
         /**
          * @param access how the crowd passes the pose to the shaders, or null
@@ -113,6 +140,14 @@ public class ScenarioCrowd {
         CrowdState(CrowdNode.PaletteAccess access, Boolean useSlang) {
             this.access = access;
             this.useSlang = useSlang;
+        }
+
+        /**
+         * Makes the characters play baked clips.
+         */
+        CrowdState setBaked() {
+            baked = true;
+            return this;
         }
 
         @Override
@@ -184,6 +219,12 @@ public class ScenarioCrowd {
                     makeUnshaded(assetManager, model);
                 }
             }
+            BakedClips[] clipsOfModels = new BakedClips[models.length];
+            if (baked) {
+                for (int i = 0; i < models.length; i++) {
+                    clipsOfModels[i] = BakedClips.bake(models[i], 30f);
+                }
+            }
             for (int i = 0; i < 24; i++) {
                 Node model = models[i % models.length];
                 // The two ways to clone have to look the same too.
@@ -199,6 +240,8 @@ public class ScenarioCrowd {
                     crowd.attachChild(character);
                 } else if (!crowd.addCharacter(character)) {
                     throw new IllegalStateException(character + " is not instanced");
+                } else if (baked && !crowd.setBakedClips(character, clipsOfModels[i % models.length])) {
+                    throw new IllegalStateException(character + " cannot play baked clips");
                 }
             }
         }
