@@ -241,7 +241,7 @@ public class AwtMouseInput implements MouseInput, MouseListener, MouseWheelListe
         // Must flip Y!
         int y = component.getHeight() - awtEvt.getY();
         MouseButtonEvent evt = new MouseButtonEvent(getJMEButtonIndex(awtEvt), true, awtEvt.getX(), y);
-        evt.setTime(awtEvt.getWhen());
+        evt.setTime(getInputTimeNanos());
         synchronized (eventQueue) {
             eventQueue.add(evt);
         }
@@ -251,7 +251,7 @@ public class AwtMouseInput implements MouseInput, MouseListener, MouseWheelListe
     public void mouseReleased(MouseEvent awtEvt) {
         int y = component.getHeight() - awtEvt.getY();
         MouseButtonEvent evt = new MouseButtonEvent(getJMEButtonIndex(awtEvt), false, awtEvt.getX(), y);
-        evt.setTime(awtEvt.getWhen());
+        evt.setTime(getInputTimeNanos());
         synchronized (eventQueue) {
             eventQueue.add(evt);
         }
