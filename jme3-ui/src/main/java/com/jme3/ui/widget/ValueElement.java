@@ -191,10 +191,11 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
     }
 
     /**
-     * Calls back when the user gives up a change of values that differed, for
-     * example with the escape key during a drag. The listener has to restore
-     * all of them, since the widget knows only one. Without such a listener,
-     * all get the one that was shown.
+     * Calls back when the user gives up a change, for example with the escape
+     * key during a drag. The listener can restore more than the widget knows.
+     * If the values differed, it has to restore all of them, since the widget
+     * knows only one; without such a listener, all get the one that was shown.
+     * Otherwise the other listeners get the old value before.
      *
      * @param listener restores the values
      * @return this widget
@@ -224,10 +225,10 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
             if (startMixed && !cancelListeners.isEmpty()) {
                 setValue(old);
                 setMixed(true);
-                new ArrayList<>(cancelListeners).forEach(Runnable::run);
             } else {
                 edit(old);
             }
+            new ArrayList<>(cancelListeners).forEach(Runnable::run);
         }
         finishEdit();
     }

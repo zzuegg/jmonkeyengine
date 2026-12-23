@@ -13,6 +13,9 @@ MaterialDef Lagoon {
         Float FogDensity : 0.002
         // How much shallower the water has become since the depths were stored.
         Float Drop : 0.0
+        // Set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -24,6 +27,10 @@ MaterialDef Lagoon {
             WorldMatrix
             CameraPosition
             Time
+        }
+
+        Defines {
+            SUN_SHADOWS : SunShadowMap
         }
 
         RenderState {

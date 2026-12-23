@@ -49,6 +49,12 @@ public final class Quests {
         return g == null ? 0 : g.done;
     }
 
+    /** How many parts there are. */
+    public int getTotal(String group) {
+        Group g = groups.get(group);
+        return g == null ? 0 : g.total;
+    }
+
     /** True once every part is done. A group without parts is never complete. */
     public boolean isComplete(String group) {
         Group g = groups.get(group);

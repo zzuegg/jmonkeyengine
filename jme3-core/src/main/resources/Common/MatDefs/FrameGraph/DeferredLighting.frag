@@ -28,6 +28,13 @@ vec3 wNormal;
     vec3 bentNormal;
     #define PROBE_DIFFUSE_NORMAL bentNormal
 #endif
+#import "Common/ShaderLib/LeafLight.glsllib"
+bool isLeaf = false;
+// The light that shines through a white leaf.
+vec3 leafLight = vec3(0.0);
+#define addLeafLight(light, surface) if (isLeaf) { \
+        leafLight += light.color.rgb * (light.fallOff \
+        * LeafLight_getTransmitted(surface.normal, light.dir, surface.viewDir)); }
 #ifdef SUBSURFACE
     #import "Common/ShaderLib/Subsurface.glsllib"
     // Without the color of the surface, which the light gets when it leaves it.
@@ -37,8 +44,11 @@ vec3 wNormal;
     // The way of the light through the object, or 0 if none gets through.
     float wayThrough = 0.0;
     #define PBRLightingUtils_onDirectLight(light, surface, diffuse) \
+            addLeafLight(light, surface) \
             subsurfaceLight += light.fallOff * (diffuse * (1.0 - transmittance) + transmittance * light.color.rgb \
             * (Subsurface_getLightFromBehind(dot(surface.normal, light.dir)) / PI))
+#else
+    #define PBRLightingUtils_onDirectLight(light, surface, diffuse) addLeafLight(light, surface)
 #endif
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
@@ -113,8 +123,9 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
                     return;
                 }
             #endif
-            // The light does not reach surfaces that are turned away or too far.
-            light0.rgb *= dot(fromLight, normal) >= 0.0 || length(fromLight) * light1.w >= 1.0 ? 0.0
+            // The light does not reach surfaces that are turned away or too far. Leaves are lit
+            // from both sides.
+            light0.rgb *= !isLeaf && dot(fromLight, normal) >= 0.0 || length(fromLight) * light1.w >= 1.0 ? 0.0
                     : LampShadows_getLight(shadowMap, fromLight, meshNormal, positionError);
         }
     #endif
@@ -175,14 +186,13 @@ vec3 getProbeLight(PBRSurface surface) {
      * Returns the light that arrives at a white surface from all around.
      *
      * @param specular what the light probes add in reflections
-     * @param probeShare how much of the light of the probes to use where bounced light is known
      */
-    vec3 getIndirectLight(PBRSurface surface, vec3 specular, float probeShare, vec3 fromCamera, vec3 normal) {
+    vec3 getIndirectLight(PBRSurface surface, vec3 specular, vec3 fromCamera, vec3 normal) {
         surface.diffuseColor = vec3(1.0);
         vec3 light = getProbeLight(surface) - specular;
         #ifdef GLOBAL_ILLUMINATION
             vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, normal, surface.viewDir);
-            light = light * (1.0 - bounced.a) * probeShare + bounced.rgb * bounced.a * surface.ao;
+            light = light * (1.0 - bounced.a) + bounced.rgb * bounced.a * surface.ao;
         #endif
         return light;
     }
@@ -232,6 +242,7 @@ void main() {
         return;
     }
 
+    isLeaf = data.shadingModel == GBUFFER_MODEL_LEAF;
     wNormal = data.normal;
     PBRSurface surface = PBRLightingUtils_createPBRSurface(normalize(toCamera));
     surface.albedo = data.baseColor;
@@ -278,6 +289,11 @@ void main() {
                 vec3 areaLight = AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
                         surface.diffuseColor, surface.fZero, surface.roughness);
                 surface.directLightContribution += areaLight;
+                if (isLeaf) {
+                    // As much as from a small light right behind the leaf.
+                    leafLight += 0.8 * AreaLights_shade(area, wPosition, -surface.normal, surface.viewDir,
+                            vec3(1.0), vec3(0.0), 0.0, surface.roughness);
+                }
                 #ifdef SUBSURFACE
                     if (scatters) {
                         // The diffuse light is what a white surface adds to the reflections.
@@ -297,14 +313,12 @@ void main() {
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }
 
+    // Before anything changes the diffuse color.
+    surface.directLightContribution += surface.diffuseColor * data.transmission * leafLight;
+
     #ifdef GLOBAL_ILLUMINATION
         vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);
         vec3 bouncedLight = bounced.rgb * bounced.a * surface.diffuseColor * surface.ao;
-        // Light probes only light what the grid does not know, and keep their reflections.
-        surface.diffuseColor *= 1.0 - bounced.a;
-    #endif
-    PBRLightingUtils_computeProbesContribution(surface);
-    #ifdef GLOBAL_ILLUMINATION
         float probeShare = 1.0;
         #if NB_PROBES >= 1
             // Where less light arrives than at the light probe, there is less to reflect too.
@@ -316,22 +330,24 @@ void main() {
             float share = dot(bounced.rgb, LUMINANCE) / max(dot(probeLight, LUMINANCE), 1e-4);
             probeShare = mix(1.0, clamp(share, 0.0, 1.0), bounced.a);
         #endif
+        // Their diffuse light only comes where the grid knows nothing. The share is for reflections.
+        surface.diffuseColor *= (1.0 - bounced.a) / max(probeShare, 1e-4);
+    #endif
+    PBRLightingUtils_computeProbesContribution(surface);
+    #ifdef GLOBAL_ILLUMINATION
         surface.envLightContribution = surface.envLightContribution * probeShare + bouncedLight;
     #endif
     vec4 color = vec4(surface.directLightContribution + surface.envLightContribution + data.emission, 1.0);
     #ifdef SUBSURFACE
         outSubsurfaceLight = vec4(0.0);
         if (scatters) {
-            #ifndef GLOBAL_ILLUMINATION
-                const float probeShare = 1.0;
-            #endif
             vec3 specular = getProbeLight(surface);
             subsurfaceLight += (1.0 - transmittance)
-                    * getIndirectLight(surface, specular, probeShare, fromCamera, surface.normal);
+                    * getIndirectLight(surface, specular, fromCamera, surface.normal);
             if (data.translucency > 0.0) {
                 bentNormal = -bentNormal;
                 subsurfaceLight += transmittance
-                        * getIndirectLight(surface, specular, probeShare, fromCamera, -surface.normal);
+                        * getIndirectLight(surface, specular, fromCamera, -surface.normal);
                 bentNormal = -bentNormal;
             }
             outSubsurfaceLight = vec4(max(subsurfaceLight, 0.0), -view.z);

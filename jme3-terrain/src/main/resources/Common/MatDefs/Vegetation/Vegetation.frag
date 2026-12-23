@@ -22,16 +22,8 @@ uniform mat4 g_ViewMatrix;
 #import "Common/MatDefs/Vegetation/VegetationSurface.glsllib"
 
 #ifdef TRANSLUCENCY
+    #import "Common/ShaderLib/LeafLight.glsllib"
     uniform vec4 m_Translucency;
-
-    /** The light that reaches the camera through a leaf. */
-    vec3 getTransmittedLight(PBRSurface surface, Light light) {
-        float behind = clamp(0.2 - 0.8 * dot(surface.normal, light.dir), 0.0, 1.0);
-        // Leaves glow the most when they are in front of the light.
-        float glow = pow(clamp(-dot(surface.viewDir, light.dir), 0.0, 1.0), 6.0);
-        return surface.diffuseColor * light.color.rgb
-                * (light.fallOff * (0.8 * behind + 0.5 * glow) / PI);
-    }
 #endif
 
 #ifdef USE_FOG
@@ -68,7 +60,8 @@ void main() {
                     lightData0.w, lightData1.w, lightData2.w, lightData2.xyz);
             PBRLightingUtils_computeLightInWorldSpace(
                     surface.position, surface.normal, surface.viewDir, light);
-            vec3 through = getTransmittedLight(surface, light);
+            vec3 through = surface.diffuseColor * light.color.rgb * (light.fallOff
+                    * LeafLight_getTransmitted(surface.normal, light.dir, surface.viewDir));
             #ifdef SUN_SHADOWS
                 through *= SunShadows_getLight(lightData0.w, lightData1.xyz, surface.position,
                         surface.geometryNormal);
