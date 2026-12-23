@@ -40,10 +40,13 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -178,6 +181,66 @@ public class GltfSceneTest {
         for (int i = 0; i < expected.length; i++) {
             Assertions.assertTrue(expected[i].isSimilar(origins.get(i), 1e-4f), origins.toString());
         }
+    }
+
+    /**
+     * A lit mesh without normals gets flat ones, so each triangle needs its own vertices.
+     */
+    @Test
+    public void createsFlatNormals() {
+        List<Mesh> meshes = new ArrayList<>();
+        load(foldedStrip("{}")).depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                meshes.add(((Geometry) spatial).getMesh());
+            }
+        });
+        Mesh mesh = meshes.get(0);
+        Assertions.assertEquals(Mesh.Mode.Triangles, mesh.getMode());
+        Assertions.assertEquals(6, mesh.getVertexCount());
+        Assertions.assertEquals(2, mesh.getTriangleCount());
+        Vector3f[] normals = BufferUtils.getVector3Array(mesh.getFloatBuffer(VertexBuffer.Type.Normal));
+        Vector3f[] offsets = BufferUtils.getVector3Array(
+                mesh.getMorphTargets()[0].getBuffer(VertexBuffer.Type.Position));
+        Vector3f folded = new Vector3f(1, 1, 1).normalizeLocal();
+        for (int i = 0; i < 3; i++) {
+            Assertions.assertTrue(normals[i].isSimilar(Vector3f.UNIT_Z, 1e-6f), normals[i].toString());
+            Assertions.assertTrue(normals[i + 3].isSimilar(folded, 1e-6f), normals[i + 3].toString());
+        }
+        // The second triangle has the vertices 2, 1 and 3.
+        Assertions.assertArrayEquals(new Vector3f[]{Vector3f.ZERO, Vector3f.ZERO, Vector3f.UNIT_Z,
+            Vector3f.UNIT_Z, Vector3f.ZERO, new Vector3f(0, 0, 2)}, offsets);
+    }
+
+    /**
+     * Unlit materials don't need normals, so the mesh stays as small as it is.
+     */
+    @Test
+    public void keepsUnlitMeshWithoutNormals() {
+        load(foldedStrip("{\"extensions\":{\"KHR_materials_unlit\":{}}}")).depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                Mesh mesh = ((Geometry) spatial).getMesh();
+                Assertions.assertEquals(4, mesh.getVertexCount());
+                Assertions.assertNull(mesh.getBuffer(VertexBuffer.Type.Normal));
+            }
+        });
+    }
+
+    /**
+     * Two triangles as an indexed strip, with a morph target.
+     */
+    private static String foldedStrip(String material) {
+        return "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"materials\":[" + material + "],"
+                + "\"meshes\":[{\"primitives\":[{\"mode\":5,\"attributes\":{\"POSITION\":0},\"indices\":2,"
+                + "\"material\":0,\"targets\":[{\"POSITION\":1}]}]}],"
+                + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"},"
+                + "{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"},"
+                + "{\"bufferView\":2,\"componentType\":5121,\"count\":4,\"type\":\"SCALAR\"}],"
+                + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":48},"
+                + "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":48},"
+                + "{\"buffer\":0,\"byteOffset\":96,\"byteLength\":4}],"
+                + "\"buffers\":[{\"byteLength\":100,\"uri\":\"data:application/octet-stream;base64,"
+                + "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAIC/AAAA"
+                + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAABAAAECAw==\"}]";
     }
 
     /**

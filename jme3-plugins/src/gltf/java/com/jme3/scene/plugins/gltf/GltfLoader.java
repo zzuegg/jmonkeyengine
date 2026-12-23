@@ -546,6 +546,9 @@ public class GltfLoader implements AssetLoader {
 
                 // Read mesh extras
                 mesh = customContentManager.readExtensionAndExtras("primitive", meshObject, mesh);
+                if (mesh.getBuffer(VertexBuffer.Type.Normal) == null && !isUnlit(meshObject)) {
+                    GltfUtils.generateFlatNormals(mesh);
+                }
                 Geometry geom = new Geometry(null, mesh);
 
                 Integer materialIndex = getAsInteger(meshObject, "material");
@@ -589,6 +592,15 @@ public class GltfLoader implements AssetLoader {
             geoms[i] = geomArray[i].clone(false);
         }
         return geoms;
+    }
+
+    private boolean isUnlit(JsonObject primitive) {
+        Integer materialIndex = getAsInteger(primitive, "material");
+        if (materialIndex == null || materials == null) {
+            return false;
+        }
+        JsonObject extensions = materials.get(materialIndex).getAsJsonObject().getAsJsonObject("extensions");
+        return extensions != null && extensions.has(UnlitExtensionLoader.EXTENSION_NAME);
     }
 
     SkinBuffers getSkinBuffers(String bufferType) {
