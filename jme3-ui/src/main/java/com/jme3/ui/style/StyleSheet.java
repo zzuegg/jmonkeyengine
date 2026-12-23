@@ -41,9 +41,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A list of style rules, written in a language close to CSS and usually loaded
@@ -320,6 +322,8 @@ public final class StyleSheet {
     static final class Index {
         private static final List<Entry> EMPTY = Collections.emptyList();
         private final Map<String, List<Entry>> byType = new HashMap<>();
+        private final Set<String> ownStates = new HashSet<>();
+        private final Set<String> outerStates = new HashSet<>();
 
         static final class Entry implements Comparable<Entry> {
             final Rule rule;
@@ -342,10 +346,15 @@ public final class StyleSheet {
             for (StyleSheet s : sheets) {
                 for (Rule rule : s.rules) {
                     String type = rule.selector.getSubjectType();
+                    rule.selector.collectStates(ownStates, outerStates);
                     byType.computeIfAbsent(type == null ? "*" : type, k -> new ArrayList<>())
                             .add(new Entry(rule, order++));
                 }
             }
+        }
+
+        boolean usesState(String state, boolean forChildren) {
+            return outerStates.contains(state) || !forChildren && ownStates.contains(state);
         }
 
         void find(Styleable element, List<String> types, List<Entry> out) {

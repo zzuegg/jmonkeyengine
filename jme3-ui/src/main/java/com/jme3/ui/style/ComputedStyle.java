@@ -168,6 +168,39 @@ public final class ComputedStyle {
     }
 
     /**
+     * Tells whether children can see a difference to another style of the same
+     * element.
+     *
+     * @param before the other style
+     * @return true if an inherited value or a variable changed
+     */
+    public boolean passesOnMoreThan(ComputedStyle before) {
+        if (!variables.equals(before.variables)) {
+            return true;
+        }
+        for (StyleProperty<?> p : StyleProperty.all()) {
+            if (p.isInherited() && !get(p).equals(before.get(p))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Tells whether a transition of an inherited property is running.
+     *
+     * @return true if children must follow
+     */
+    public boolean isAnimatingInherited() {
+        for (int i = 0; i < animations.size(); i++) {
+            if (animations.get(i).property.isInherited()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Tells whether transitions are running.
      *
      * @return true if {@link #animate(float)} has work to do

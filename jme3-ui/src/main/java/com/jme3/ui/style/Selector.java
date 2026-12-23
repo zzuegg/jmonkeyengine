@@ -33,6 +33,7 @@ package com.jme3.ui.style;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -199,6 +200,16 @@ public final class Selector {
      */
     String getSubjectType() {
         return compounds.get(compounds.size() - 1).type;
+    }
+
+    void collectStates(Set<String> own, Set<String> outer) {
+        for (int i = 0; i < compounds.size(); i++) {
+            Set<String> target = i == compounds.size() - 1 ? own : outer;
+            target.addAll(compounds.get(i).states);
+            for (Compound c : compounds.get(i).not) {
+                target.addAll(c.states);
+            }
+        }
     }
 
     /**

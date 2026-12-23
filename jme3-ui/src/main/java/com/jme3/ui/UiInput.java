@@ -1,0 +1,862 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.ui;
+
+import com.jme3.collision.CollisionResult;
+import com.jme3.collision.CollisionResults;
+import com.jme3.input.KeyInput;
+import com.jme3.math.Ray;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.ui.event.EventType;
+import com.jme3.ui.event.Interaction;
+import com.jme3.ui.event.KeyEvent;
+import com.jme3.ui.event.PointerEvent;
+import com.jme3.ui.event.TextEvent;
+import com.jme3.ui.event.UiAction;
+import com.jme3.ui.event.UiEvent;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Turns input into events for elements and for other spatials. It knows nothing
+ * about devices: {@link UiState} feeds it from the input manager, and tests or
+ * other sources, such as a VR controller, can feed it in the same way.
+ *
+ * <p>The methods that take input return whether the user interface used it. If
+ * so, the game should ignore it.
+ */
+public class UiInput {
+
+    /** How far the pointer moves, in pixels, before a press becomes a drag. */
+    private static final float DRAG_DISTANCE = 4;
+    private static final double MULTI_CLICK_TIME = 0.4;
+
+    private static final class Layer {
+        private final Spatial scene;
+        private final ViewPort viewPort;
+
+        private Layer(Spatial scene, ViewPort viewPort) {
+            this.scene = scene;
+            this.viewPort = viewPort;
+        }
+    }
+
+    private static final class Target {
+        private Spatial spatial;
+        private Ray ray;
+        private Vector3f contact;
+    }
+
+    private final List<Layer> layers = new ArrayList<>();
+    private final List<UiAction> actions = new ArrayList<>();
+    private List<Spatial> hovered = new ArrayList<>();
+    private Target over = new Target();
+    private Layer captureLayer;
+    private Spatial captured;
+    private Spatial modal;
+    private int capturedButton = -1;
+    private Spatial dragSource;
+    private Spatial dropTarget;
+    private boolean dropAccepted;
+    private PointerEvent.Drag drag;
+    private float pressX;
+    private float pressY;
+    private float lastX;
+    private float lastY;
+    private int clicks;
+    private Spatial lastClicked;
+    private double lastClickTime = -10;
+    private double time;
+    private int modifiers;
+    private Spatial focus;
+    private Ray customRay;
+
+    /**
+     * Lets the pointer reach a scene. Scenes that are added later are on top.
+     *
+     * @param scene the root of the scene: a GUI node, the root node, or a part
+     *     of it
+     * @param viewPort the view that shows the scene
+     */
+    public void addScene(Spatial scene, ViewPort viewPort) {
+        layers.add(new Layer(scene, viewPort));
+    }
+
+    /**
+     * Stops the pointer from reaching a scene.
+     *
+     * @param scene the scene that was added
+     */
+    public void removeScene(Spatial scene) {
+        layers.removeIf(layer -> layer.scene == scene);
+    }
+
+    /**
+     * Makes the shortcut of an action work.
+     *
+     * @param action the action
+     */
+    public void addAction(UiAction action) {
+        actions.add(action);
+    }
+
+    /**
+     * Makes the shortcut of an action stop working.
+     *
+     * @param action the action
+     */
+    public void removeAction(UiAction action) {
+        actions.remove(action);
+    }
+
+    /**
+     * Keeps all input inside of one spatial, for dialogs. Everything else acts
+     * as if it were covered.
+     *
+     * @param modal the only spatial that gets input, or null for all
+     */
+    public void setModal(Spatial modal) {
+        this.modal = modal;
+        if (modal != null && focus != null && !isInside(focus, modal)) {
+            setFocus(null, false);
+        }
+        update(0);
+    }
+
+    /**
+     * Returns the spatial that all input is kept in.
+     *
+     * @return the spatial, or null if there is none
+     */
+    public Spatial getModal() {
+        return modal;
+    }
+
+    private static boolean isInside(Spatial s, Spatial ancestor) {
+        for (Spatial p = s; p != null; p = p.getParent()) {
+            if (p == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Tells whether a spatial is still in one of the scenes. */
+    private boolean isAttached(Spatial s) {
+        for (Layer layer : layers) {
+            if (isInside(s, layer.scene)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // -------------------------------------------------------------- pointer
+
+    private Ray rayFor(Layer layer, float x, float y) {
+        Camera cam = layer.viewPort.getCamera();
+        if (isScreenSpace(layer)) {
+            return new Ray(new Vector3f(x, y, 1e4f), new Vector3f(0, 0, -1));
+        }
+        if (customRay != null) {
+            return customRay;
+        }
+        if (x < cam.getViewPortLeft() * cam.getWidth() || x > cam.getViewPortRight() * cam.getWidth()
+                || y < cam.getViewPortBottom() * cam.getHeight() || y > cam.getViewPortTop() * cam.getHeight()) {
+            return null;
+        }
+        Vector2f screen = new Vector2f(x, y);
+        Vector3f near = cam.getWorldCoordinates(screen, 0);
+        Vector3f far = cam.getWorldCoordinates(screen, 1);
+        return new Ray(near, far.subtractLocal(near).normalizeLocal());
+    }
+
+    private static boolean isScreenSpace(Layer layer) {
+        return layer.scene.getQueueBucket() == Bucket.Gui;
+    }
+
+    /**
+     * Points into 3D scenes with a ray instead of the mouse, for example from a
+     * VR controller.
+     *
+     * @param ray the ray in world coordinates, or null to use the mouse again
+     */
+    public void setPointerRay(Ray ray) {
+        customRay = ray;
+    }
+
+    private Target find(float x, float y) {
+        Target target = new Target();
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            Layer layer = layers.get(i);
+            Ray ray = rayFor(layer, x, y);
+            if (ray == null) {
+                continue;
+            }
+            CollisionResults results = new CollisionResults();
+            layer.scene.collideWith(ray, results);
+            if (isScreenSpace(layer)) {
+                // On the screen, what is drawn last is on top. The distances of
+                // elements in one plane are equal, and sorting keeps their order.
+                find(results, ray, true, target);
+            } else {
+                find(results, ray, false, target);
+            }
+            if (target.spatial != null) {
+                target.ray = ray;
+                return target;
+            }
+        }
+        return target;
+    }
+
+    private void find(CollisionResults results, Ray ray, boolean lastWins, Target target) {
+        float distance = Float.NaN;
+        for (CollisionResult result : results) {
+            if (target.spatial != null && (!lastWins || result.getDistance() > distance + 1e-3f)) {
+                return;
+            }
+            Geometry geometry = result.getGeometry();
+            Spatial found;
+            if (geometry instanceof PlaneBatch.UiGeometry) {
+                found = ((PlaneBatch.UiGeometry) geometry).pickElement(ray);
+            } else if (geometry.getCullHint() == Spatial.CullHint.Always) {
+                continue;
+            } else {
+                found = interactive(geometry);
+                if (found == null) {
+                    if (!lastWins && geometry.getQueueBucket() != Bucket.Transparent
+                            && geometry.getQueueBucket() != Bucket.Translucent) {
+                        // A wall in front of a panel protects it.
+                        return;
+                    }
+                    continue;
+                }
+            }
+            if (found != null && (modal == null || isInside(found, modal))) {
+                target.spatial = found;
+                target.contact = result.getContactPoint();
+                distance = result.getDistance();
+            }
+        }
+    }
+
+    private static Spatial interactive(Spatial geometry) {
+        for (Spatial s = geometry; s != null; s = s.getParent()) {
+            Interaction interaction = Interaction.peek(s);
+            if (interaction != null && interaction.isActive()) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private PointerEvent event(Spatial target, int button, float dx, float dy) {
+        return new PointerEvent(target, lastX, lastY, button, clicks, modifiers, dx, dy, over.ray, over.contact,
+                drag);
+    }
+
+    /** Sends an event unless its target is disabled. */
+    private PointerEvent send(EventType<PointerEvent> type, Spatial target, PointerEvent event) {
+        if (target instanceof UiElement && !((UiElement) target).isEnabled()) {
+            // Disabled widgets still cover what is behind them.
+            event.consume();
+            return event;
+        }
+        return UiEvent.dispatch(type, event);
+    }
+
+    private static List<Spatial> pathOf(Spatial s) {
+        List<Spatial> path = new ArrayList<>();
+        for (Spatial p = s; p != null; p = p.getParent()) {
+            if (p instanceof UiElement || Interaction.peek(p) != null) {
+                path.add(p);
+            }
+        }
+        Collections.reverse(path);
+        return path;
+    }
+
+    private void setOver(Target target) {
+        Spatial before = over.spatial;
+        over = target;
+        if (before == target.spatial) {
+            return;
+        }
+        List<Spatial> path = pathOf(target.spatial);
+        List<Spatial> old = hovered;
+        hovered = path;
+        for (int i = old.size() - 1; i >= 0; i--) {
+            if (!path.contains(old.get(i))) {
+                hover(old.get(i), false);
+            }
+        }
+        for (Spatial s : path) {
+            if (!old.contains(s)) {
+                hover(s, true);
+            }
+        }
+    }
+
+    private void hover(Spatial s, boolean on) {
+        setState(s, "hover", on);
+        if (!on) {
+            setState(s, "pressed", false);
+        }
+        Interaction interaction = Interaction.peek(s);
+        if (interaction != null && (!on || interaction.isEnabled())) {
+            interaction.fire(on ? EventType.POINTER_ENTER : EventType.POINTER_LEAVE, event(s, -1, 0, 0));
+        }
+    }
+
+    private static void setState(Spatial s, String state, boolean on) {
+        if (s instanceof UiElement) {
+            ((UiElement) s).setState(state, on);
+        } else {
+            Interaction interaction = Interaction.peek(s);
+            if (interaction != null) {
+                interaction.setState(state, on);
+            }
+        }
+    }
+
+    /**
+     * Takes a movement of the pointer.
+     *
+     * @param x the new place, from the left of the screen
+     * @param y the new place, from the bottom of the screen
+     * @return true if the user interface used it
+     */
+    public boolean pointerMoved(float x, float y) {
+        float dx = x - lastX;
+        float dy = y - lastY;
+        lastX = x;
+        lastY = y;
+        setOver(find(x, y));
+        if (captured != null) {
+            return dragTo(dx, dy);
+        }
+        if (over.spatial == null) {
+            return false;
+        }
+        send(EventType.POINTER_MOVE, over.spatial, event(over.spatial, -1, dx, dy));
+        return true;
+    }
+
+    private boolean dragTo(float dx, float dy) {
+        // Elements that hold the pointer get a ray even beyond their edges.
+        Ray ray = rayFor(captureLayer, lastX, lastY);
+        PointerEvent.Drag moved = drag == null ? new PointerEvent.Drag(pressX, pressY) : drag;
+        Vector3f contact = over.spatial == captured ? over.contact : null;
+        if (dragSource == null) {
+            if (Math.abs(lastX - pressX) + Math.abs(lastY - pressY) < DRAG_DISTANCE || drag != null) {
+                send(EventType.POINTER_MOVE, captured, new PointerEvent(captured, lastX, lastY, capturedButton,
+                        clicks, modifiers, dx, dy, ray, contact, moved));
+                return true;
+            }
+            drag = moved;
+            dragSource = listener(captured, EventType.DRAG_START, EventType.DRAG);
+            if (dragSource != null) {
+                // The event starts where the button went down, so nothing jumps.
+                Ray start = rayFor(captureLayer, pressX, pressY);
+                send(EventType.DRAG_START, dragSource, new PointerEvent(dragSource, pressX, pressY,
+                        capturedButton, clicks, modifiers, 0, 0, start, contact, drag));
+            }
+        }
+        send(EventType.POINTER_MOVE, captured, new PointerEvent(captured, lastX, lastY, capturedButton, clicks,
+                modifiers, dx, dy, ray, contact, drag));
+        if (dragSource != null) {
+            send(EventType.DRAG, dragSource, new PointerEvent(dragSource, lastX, lastY, capturedButton, clicks,
+                    modifiers, dx, dy, ray, contact, drag));
+            updateDropTarget();
+        }
+        return true;
+    }
+
+    private static Spatial listener(Spatial from, EventType<?>... types) {
+        for (Spatial s = from; s != null; s = s.getParent()) {
+            Interaction interaction = Interaction.peek(s);
+            for (EventType<?> type : types) {
+                if (interaction != null && interaction.listensTo(type)) {
+                    return s;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void updateDropTarget() {
+        if (event(null, capturedButton, 0, 0).getDragData() == null) {
+            return;
+        }
+        Spatial target = over.spatial == null ? null : listener(over.spatial, EventType.DRAG_OVER, EventType.DROP);
+        if (dropTarget != null && dropTarget != target) {
+            setState(dropTarget, "drop", false);
+            send(EventType.DRAG_LEAVE, dropTarget, event(dropTarget, capturedButton, 0, 0));
+        }
+        dropTarget = target;
+        dropAccepted = false;
+        if (target != null) {
+            dropAccepted = !Interaction.of(target).listensTo(EventType.DRAG_OVER)
+                    || send(EventType.DRAG_OVER, target, event(target, capturedButton, 0, 0)).isConsumed();
+            setState(target, "drop", dropAccepted);
+        }
+    }
+
+    /**
+     * Takes a press or a release of a button.
+     *
+     * @param button the button, see {@link PointerEvent}
+     * @param pressed true for a press
+     * @param x the place, from the left of the screen
+     * @param y the place, from the bottom of the screen
+     * @return true if the user interface used it
+     */
+    public boolean pointerButton(int button, boolean pressed, float x, float y) {
+        if (x != lastX || y != lastY) {
+            pointerMoved(x, y);
+        }
+        if (pressed) {
+            return press(button);
+        }
+        if (captured == null) {
+            return false;
+        }
+        if (button == capturedButton) {
+            release();
+        }
+        return true;
+    }
+
+    private boolean press(int button) {
+        if (captured != null) {
+            // Another button while one is down belongs to the same target.
+            return true;
+        }
+        setOver(find(lastX, lastY));
+        Spatial target = over.spatial;
+        if (target == null) {
+            setFocus(null, false);
+            return false;
+        }
+        boolean again = target == lastClicked && time - lastClickTime < MULTI_CLICK_TIME
+                && Math.abs(lastX - pressX) + Math.abs(lastY - pressY) < DRAG_DISTANCE;
+        clicks = again ? clicks + 1 : 1;
+        captured = target;
+        capturedButton = button;
+        captureLayer = layerOf(target);
+        pressX = lastX;
+        pressY = lastY;
+        if (button == PointerEvent.PRIMARY) {
+            for (Spatial s : hovered) {
+                setState(s, "pressed", true);
+            }
+        }
+        Spatial focusable = target;
+        while (focusable != null && !isFocusable(focusable)) {
+            focusable = focusable.getParent();
+        }
+        setFocus(focusable, false);
+        send(EventType.POINTER_DOWN, target, event(target, button, 0, 0));
+        return true;
+    }
+
+    private Layer layerOf(Spatial s) {
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            if (isInside(s, layers.get(i).scene)) {
+                return layers.get(i);
+            }
+        }
+        return layers.get(0);
+    }
+
+    private void release() {
+        Spatial target = captured;
+        Spatial source = dragSource;
+        Spatial drop = dropAccepted ? dropTarget : null;
+        int button = capturedButton;
+        PointerEvent up = event(target, button, 0, 0);
+        // Forget everything first, because listeners can change the scene.
+        captured = null;
+        dragSource = null;
+        capturedButton = -1;
+        if (dropTarget != null) {
+            setState(dropTarget, "drop", false);
+        }
+        dropTarget = null;
+        dropAccepted = false;
+        for (Spatial s : hovered) {
+            setState(s, "pressed", false);
+        }
+        send(EventType.POINTER_UP, target, up);
+        if (source != null) {
+            if (drop != null) {
+                send(EventType.DROP, drop, event(drop, button, 0, 0));
+            }
+            send(EventType.DRAG_END, source, event(source, button, 0, 0));
+        } else if (over.spatial != null) {
+            Spatial clicked = commonParent(target, over.spatial);
+            if (clicked != null && button != PointerEvent.MIDDLE) {
+                lastClicked = target;
+                lastClickTime = time;
+                send(button == PointerEvent.PRIMARY ? EventType.CLICK : EventType.CONTEXT_CLICK, clicked,
+                        event(clicked, button, 0, 0));
+            }
+        }
+        drag = null;
+    }
+
+    private static Spatial commonParent(Spatial a, Spatial b) {
+        for (Spatial s = a; s != null; s = s.getParent()) {
+            if (isInside(b, s)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Takes a turn of the wheel.
+     *
+     * @param x how far it scrolled to the right, in notches
+     * @param y how far it scrolled up, in notches
+     * @return true if the user interface used it
+     */
+    public boolean scrolled(float x, float y) {
+        if (over.spatial == null) {
+            return false;
+        }
+        send(EventType.SCROLL, over.spatial, event(over.spatial, -1, x, y));
+        return true;
+    }
+
+    /**
+     * Returns what is under the pointer.
+     *
+     * @return the innermost element or spatial that reacts, or null
+     */
+    public Spatial getHovered() {
+        return over.spatial;
+    }
+
+    /**
+     * Returns the spatial that holds the pointer while a button is down.
+     *
+     * @return the spatial, or null
+     */
+    public Spatial getCaptured() {
+        return captured;
+    }
+
+    /**
+     * Moves the time forward and follows things that move under the pointer.
+     * Call this once per frame, after the scenes have been updated.
+     *
+     * @param tpf the time since the last frame, in seconds
+     */
+    public void update(float tpf) {
+        time += tpf;
+        if (captured != null && !isAttached(captured)) {
+            captured = null;
+            dragSource = null;
+            dropTarget = null;
+            capturedButton = -1;
+            drag = null;
+        }
+        if (focus != null && (!isAttached(focus) || !isFocusable(focus))) {
+            setFocus(null, false);
+        }
+        setOver(find(lastX, lastY));
+    }
+
+    // ------------------------------------------------------------- keyboard
+
+    private static boolean isFocusable(Spatial s) {
+        Interaction interaction = Interaction.peek(s);
+        return interaction != null && interaction.isFocusable();
+    }
+
+    /**
+     * Gives the keyboard to a spatial.
+     *
+     * @param spatial the spatial, or null for none
+     * @param visible true to show where the focus is, as after the tab key;
+     *     adds the state "focus-visible"
+     */
+    public void setFocus(Spatial spatial, boolean visible) {
+        if (focus == spatial) {
+            if (focus != null && visible) {
+                setState(focus, "focus-visible", true);
+            }
+            return;
+        }
+        Spatial old = focus;
+        focus = spatial;
+        if (old != null) {
+            setState(old, "focus", false);
+            setState(old, "focus-visible", false);
+            for (Spatial s : pathOf(old)) {
+                setState(s, "focus-within", false);
+            }
+            Interaction.of(old).fire(EventType.BLUR, new UiEvent(old));
+        }
+        // The listener above may have moved the focus on.
+        if (spatial != null && focus == spatial) {
+            setState(spatial, "focus", true);
+            setState(spatial, "focus-visible", visible);
+            for (Spatial s : pathOf(spatial)) {
+                setState(s, "focus-within", true);
+            }
+            Interaction.of(spatial).fire(EventType.FOCUS, new UiEvent(spatial));
+        }
+    }
+
+    /**
+     * Returns the spatial that has the keyboard.
+     *
+     * @return the spatial, or null
+     */
+    public Spatial getFocus() {
+        return focus;
+    }
+
+    /**
+     * Sets the modifier keys that are held.
+     *
+     * @param modifiers the modifiers of {@link KeyEvent}, added together
+     */
+    public void setModifiers(int modifiers) {
+        this.modifiers = modifiers;
+    }
+
+    /**
+     * Returns the modifier keys that are held.
+     *
+     * @return the modifiers of {@link KeyEvent}, added together
+     */
+    public int getModifiers() {
+        return modifiers;
+    }
+
+    /**
+     * Takes a press or a release of a key.
+     *
+     * @param keyCode the key, one of the constants of {@link KeyInput}
+     * @param pressed true for a press
+     * @param repeating true if the key was down before
+     * @return true if the user interface used it
+     */
+    public boolean key(int keyCode, boolean pressed, boolean repeating) {
+        KeyEvent event = new KeyEvent(focus != null ? focus : modal, keyCode, modifiers, repeating);
+        UiEvent.dispatch(pressed ? EventType.KEY_DOWN : EventType.KEY_UP, event);
+        if (event.isConsumed() || !pressed) {
+            return event.isConsumed();
+        }
+        for (int i = actions.size() - 1; i >= 0; i--) {
+            UiAction action = actions.get(i);
+            if (action.getShortcut() != null && action.getShortcut().matches(event)
+                    && (!repeating || !action.isCheckable()) && action.run()) {
+                return true;
+            }
+        }
+        if (focus == null) {
+            return false;
+        }
+        switch (keyCode) {
+            case KeyInput.KEY_TAB:
+                return moveFocus((modifiers & KeyEvent.SHIFT) != 0 ? Move.PREVIOUS : Move.NEXT);
+            case KeyInput.KEY_LEFT:
+                return moveFocus(Move.LEFT);
+            case KeyInput.KEY_RIGHT:
+                return moveFocus(Move.RIGHT);
+            case KeyInput.KEY_UP:
+                return moveFocus(Move.UP);
+            case KeyInput.KEY_DOWN:
+                return moveFocus(Move.DOWN);
+            case KeyInput.KEY_RETURN:
+            case KeyInput.KEY_NUMPADENTER:
+            case KeyInput.KEY_SPACE:
+                return !repeating && activate();
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Takes typed text.
+     *
+     * @param text one or more characters
+     * @return true if the user interface used it
+     */
+    public boolean text(String text) {
+        return focus != null && UiEvent.dispatch(EventType.TEXT, new TextEvent(focus, text)).isConsumed();
+    }
+
+    /**
+     * Clicks the spatial that has the keyboard.
+     *
+     * @return true if there was one
+     */
+    public boolean activate() {
+        if (focus == null || !isFocusable(focus)) {
+            return false;
+        }
+        UiEvent.dispatch(EventType.CLICK, new PointerEvent(focus, lastX, lastY, PointerEvent.PRIMARY, 1, modifiers,
+                0, 0, null, null, null));
+        return true;
+    }
+
+    /**
+     * A way to move the focus.
+     */
+    public enum Move {
+        /** To the next one in the order of the scene graph. */
+        NEXT,
+        /** To the previous one in the order of the scene graph. */
+        PREVIOUS,
+        /** To the closest one on the left. */
+        LEFT,
+        /** To the closest one on the right. */
+        RIGHT,
+        /** To the closest one above. */
+        UP,
+        /** To the closest one below. */
+        DOWN
+    }
+
+    /**
+     * Moves the focus, for the keyboard or a gamepad.
+     *
+     * @param move where to
+     * @return true if the focus moved
+     */
+    public boolean moveFocus(Move move) {
+        List<Spatial> all = new ArrayList<>();
+        if (modal != null) {
+            collectFocusable(modal, all);
+        } else if (focus != null) {
+            collectFocusable(layerOf(focus).scene, all);
+        } else {
+            for (int i = layers.size() - 1; i >= 0 && all.isEmpty(); i--) {
+                collectFocusable(layers.get(i).scene, all);
+            }
+        }
+        if (all.isEmpty()) {
+            return false;
+        }
+        int index = all.indexOf(focus);
+        Spatial next;
+        if (index < 0) {
+            next = all.get(move == Move.PREVIOUS ? all.size() - 1 : 0);
+        } else if (move == Move.NEXT || move == Move.PREVIOUS) {
+            next = all.get((index + (move == Move.NEXT ? 1 : all.size() - 1)) % all.size());
+        } else {
+            next = closest(all, move);
+        }
+        if (next == null || next == focus) {
+            return false;
+        }
+        setFocus(next, true);
+        return true;
+    }
+
+    private static void collectFocusable(Spatial s, List<Spatial> out) {
+        if (s.getCullHint() == Spatial.CullHint.Always
+                || s instanceof UiElement && !((UiElement) s).isDisplayed()) {
+            return;
+        }
+        if (isFocusable(s)) {
+            out.add(s);
+        }
+        if (s instanceof Node) {
+            for (Spatial child : ((Node) s).getChildren()) {
+                collectFocusable(child, out);
+            }
+        }
+    }
+
+    /** The middle of a spatial and half its size on the screen. */
+    private float[] screenBox(Spatial s) {
+        Layer layer = layerOf(s);
+        Vector3f a;
+        Vector3f b;
+        if (s instanceof UiElement) {
+            UiElement e = (UiElement) s;
+            a = e.localToWorld(new Vector3f(0, 0, 0), null);
+            b = e.localToWorld(new Vector3f(e.getWidth(), -e.getHeight(), 0), null);
+        } else {
+            Vector3f center = s.getWorldBound() == null ? s.getWorldTranslation() : s.getWorldBound().getCenter();
+            a = center.clone();
+            b = center.clone();
+        }
+        if (!isScreenSpace(layer)) {
+            a = layer.viewPort.getCamera().getScreenCoordinates(a);
+            b = layer.viewPort.getCamera().getScreenCoordinates(b);
+        }
+        return new float[]{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, Math.abs(a.x - b.x) * 0.5f,
+            Math.abs(a.y - b.y) * 0.5f};
+    }
+
+    private Spatial closest(List<Spatial> all, Move move) {
+        float[] from = screenBox(focus);
+        boolean horizontal = move == Move.LEFT || move == Move.RIGHT;
+        float sign = move == Move.RIGHT || move == Move.UP ? 1 : -1;
+        int along = horizontal ? 0 : 1;
+        int across = 1 - along;
+        Spatial best = null;
+        float bestScore = Float.POSITIVE_INFINITY;
+        for (Spatial s : all) {
+            float[] to = screenBox(s);
+            float ahead = (to[along] - from[along]) * sign;
+            if (s == focus || ahead <= 0.5f) {
+                continue;
+            }
+            // Things in the same row or column win over closer ones beside it.
+            float gap = Math.max(0, ahead - to[along + 2] - from[along + 2]);
+            float side = Math.max(0, Math.abs(to[across] - from[across]) - to[across + 2] - from[across + 2]);
+            float score = gap + side * 4 + Math.abs(to[across] - from[across]) * 0.2f + ahead * 0.1f;
+            if (score < bestScore) {
+                bestScore = score;
+                best = s;
+            }
+        }
+        return best;
+    }
+}

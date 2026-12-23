@@ -1,0 +1,41 @@
+MaterialDef Ui {
+
+    MaterialParameters {
+        // Distance fields of glyphs: shape in rgb, true distance in alpha
+        Texture2D Atlas (LINEAR)
+        // Pictures
+        Texture2D Image
+
+        // Three vectors for each clip rectangle:
+        // the matrix from the panel to the clip, its offset and half size, the corner radii
+        Vector4Array Clips
+
+        // Set when the frame buffer stores or expects linear colors
+        Boolean LinearOutput
+
+        Int BoundDrawBuffer
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   Common/MatDefs/Ui/Ui.vert
+        FragmentShader GLSL300 GLSL150: Common/MatDefs/Ui/Ui.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HAS_ATLAS : Atlas
+            HAS_IMAGE : Image
+            LINEAR_OUTPUT : LinearOutput
+        }
+
+        RenderState {
+            Blend PremultAlpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

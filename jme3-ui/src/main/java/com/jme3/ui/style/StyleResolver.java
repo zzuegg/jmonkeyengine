@@ -109,6 +109,19 @@ public final class StyleResolver {
         return new ComputedStyle(values, variables);
     }
 
+    /**
+     * Tells whether a rule depends on a state, so that changes of other states
+     * can be ignored.
+     *
+     * @param state the state, without the colon
+     * @param forChildren true to ask only for rules that style other elements
+     *     than the one in that state
+     * @return true if there is such a rule
+     */
+    public boolean usesState(String state, boolean forChildren) {
+        return index.usesState(state, forChildren);
+    }
+
     private static Map<String, String> addVariables(List<Declaration> declarations, Map<String, String> variables,
             Map<String, String> inherited) {
         Map<String, String> result = variables;
