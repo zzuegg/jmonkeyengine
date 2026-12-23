@@ -46,6 +46,7 @@ import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -170,7 +171,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private int[] litTiles = new int[0];
     private int litCount;
     private final List<Light> lights = new ArrayList<>();
-    private final LightList noLights = new LightList(new com.jme3.scene.Geometry("Probe sky"));
+    private final LightList noLights = new LightList(new Geometry("Probe sky"));
     private final Camera[] skyCameras = new Camera[6];
     private Material distanceMaterial;
     private Material lightMaterial;
@@ -520,7 +521,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
                 });
         builder.addPass("Probe light").modify(irradiance).read(radiance).execute(context -> {
             irradianceMaterial.setTexture("Radiance", context.getTexture(radiance));
-            irradianceMaterial.setVector2("TexelSize", new com.jme3.math.Vector2f(1f / width, 1f / height));
+            irradianceMaterial.setVector2("TexelSize", new Vector2f(1f / width, 1f / height));
             integrateLight(context, view);
         });
         builder.publish(FrameKeys.GLOBAL_ILLUMINATION, new IlluminationGrid(irradiance, distance, levels.data));
@@ -751,7 +752,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             int level = Math.min(Integer.numberOfTrailingZeros(view.step + 1), levels.levels - 1);
             int tile = level * levels.tilesPerLevel + view.cursor;
             visited++;
-            if (levels.isCaptured(tile) && view.lightTime[tile] != view.time && !isInBatch(view, tile)) {
+            if (levels.isCaptured(tile) && view.lightTime[tile] != view.time && !view.batch.contains(tile)) {
                 litTiles[litCount++] = tile;
             }
             if (++view.cursor == levels.tilesPerLevel) {
@@ -763,15 +764,6 @@ public class ProbeGlobalIllumination extends RenderTechnique {
                 }
             }
         }
-    }
-
-    private static boolean isInBatch(View view, int tile) {
-        for (int i = 0; i < view.batch.size(); i++) {
-            if (view.batch.tiles[i] == tile) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void addLitTiles(View view, int size) {

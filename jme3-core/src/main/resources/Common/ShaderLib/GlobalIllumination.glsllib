@@ -39,10 +39,13 @@ vec2 GlobalIllumination_place(vec2 tile, vec3 direction, float size, float inner
 }
 
 /**
- * Adds the light of a level. The weight in alpha is 0 outside of the level, and where it has
- * no probes that are ready.
+ * Returns the light of a level. Alpha is 0 outside of the level, and where it has no probes
+ * that are ready.
+ *
+ * @param trust how many of the probes see the position, from 0 to 1
  */
-vec4 GlobalIllumination_sampleLevel(int level, vec3 position, vec3 normal, vec3 viewDirection) {
+vec4 GlobalIllumination_sampleLevel(int level, vec3 position, vec3 normal, vec3 viewDirection, out float trust) {
+    trust = 0.0;
     vec4 first = m_IlluminationData[4 + level * 2];
     vec3 firstTile = m_IlluminationData[5 + level * 2].xyz;
     vec3 count = m_IlluminationData[1].xyz;
@@ -90,7 +93,11 @@ vec4 GlobalIllumination_sampleLevel(int level, vec3 position, vec3 normal, vec3 
             float variance = abs(seen.y - seen.x * seen.x);
             float excess = distance - seen.x;
             float chance = variance / (variance + excess * excess);
-            weight *= max(chance * chance * chance, 1e-4);
+            float visible = chance * chance * chance;
+            weight *= max(visible, 1e-4);
+            trust += near * visible;
+        } else {
+            trust += near;
         }
         // Very low weights only matter when all are low.
         weight = max(weight, 1e-6);
@@ -122,20 +129,23 @@ vec4 GlobalIllumination_sampleLevel(int level, vec3 position, vec3 normal, vec3 
  * @param viewDirection from the surface to the camera, length 1
  */
 vec4 GlobalIllumination_sampleRelative(vec3 position, vec3 normal, vec3 viewDirection) {
-    vec4 result = vec4(0.0);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    float known = 0.0;
     int levels = int(m_IlluminationData[0].w);
     for (int level = 0; level < levels; level++) {
-        vec4 light = GlobalIllumination_sampleLevel(level, position, normal, viewDirection);
-        float weight = light.a * (1.0 - result.a);
-        result += vec4(light.rgb * weight, weight);
-        if (result.a > 0.99) {
+        float trust;
+        vec4 light = GlobalIllumination_sampleLevel(level, position, normal, viewDirection, trust);
+        // If hardly any probe sees this place, the next level may know more.
+        float weight = light.a * (1.0 - weights) * clamp(trust * 4.0, 0.001, 1.0);
+        sum += light.rgb * weight;
+        weights += weight;
+        known = max(known, light.a);
+        if (weights > 0.99) {
             break;
         }
     }
-    if (result.a > 0.0) {
-        result.rgb *= m_IlluminationData[1].w / result.a;
-    }
-    return result;
+    return weights > 0.0 ? vec4(sum * m_IlluminationData[1].w / weights, known) : vec4(0.0);
 }
 
 /** Like GlobalIllumination_sampleRelative, for a position in the world. */

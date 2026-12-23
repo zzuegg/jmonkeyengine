@@ -47,6 +47,10 @@ import java.util.List;
  */
 final class ProbeLevels {
 
+    /** Farther away than this many times its radius, an object changes little. */
+    private static final double REACH = 4.0;
+    /** The part of a frame for probes that see something move, while others are still new. */
+    private static final double OUTDATED_SHARE = 0.5;
     /** Refreshing a probe that is probably still right has to wait for all others. */
     private static final double REFRESH = 1e9;
     /** Probes without an object close to them only light the air. */
@@ -254,8 +258,7 @@ final class ProbeLevels {
     void markOutdated(List<ProbeScene.Change> changes) {
         for (int i = 0; i < changes.size(); i++) {
             ProbeScene.Change change = changes.get(i);
-            // Beyond this distance it covers less than two texels.
-            double reach = change.radius * 6.0;
+            double reach = change.radius * REACH;
             for (int tile = 0; tile < captured.length; tile++) {
                 if (captured[tile] && !outdated[tile]) {
                     double x = getCoordinate(tile, 0) - change.center.x;
@@ -274,9 +277,24 @@ final class ProbeLevels {
      *     changed
      */
     void select(ProbeBatch batch, int refreshes) {
+        int capacity = batch.getCapacity();
+        int added = select(batch, true, Math.max(1, (int) (capacity * OUTDATED_SHARE)), 0);
+        added += select(batch, false, capacity - added, refreshes);
+        if (added < capacity) {
+            // Nothing else to do.
+            select(batch, true, capacity - added, 0);
+        }
+    }
+
+    private int select(ProbeBatch batch, boolean onlyOutdated, int limit, int refreshes) {
         selected = 0;
-        int limit = batch.getCapacity();
+        if (limit <= 0) {
+            return 0;
+        }
         for (int tile = 0; tile < captured.length; tile++) {
+            if (outdated[tile] != onlyOutdated || batch.contains(tile)) {
+                continue;
+            }
             double s = spacing[tile / tilesPerLevel];
             double x = (getCoordinate(tile, 0) - cameraX) / s;
             double y = (getCoordinate(tile, 1) - cameraY) / s;
@@ -293,6 +311,7 @@ final class ProbeLevels {
             insert(tile, score, limit);
         }
         int refreshed = 0;
+        int before = batch.size();
         for (int i = 0; i < selected; i++) {
             if (scores[i] > REFRESH / 2 && refreshed++ >= refreshes) {
                 break;
@@ -300,6 +319,7 @@ final class ProbeLevels {
             int tile = selection[i];
             batch.add(tile, getCoordinate(tile, 0), getCoordinate(tile, 1), getCoordinate(tile, 2));
         }
+        return batch.size() - before;
     }
 
     private void insert(int tile, double score, int limit) {

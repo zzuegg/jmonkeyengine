@@ -57,6 +57,9 @@ import java.util.Map;
  */
 final class ProbeScene {
 
+    /** How far an object can move before it is reported, as a part of its radius. */
+    private static final float SMALL_STEP = 0.25f;
+
     /** An opaque object. */
     static final class Item {
         final Geometry geometry;
@@ -68,8 +71,13 @@ final class ProbeScene {
         final Vector3f extent = new Vector3f();
         float radius;
         long seen = -1;
+        /** Whether the controls that deform the mesh have run in this frame. */
+        boolean deformed;
         /** Different for each object and each of its states. */
         long state;
+        /** The center when a change was last reported. */
+        private final Vector3f reported = new Vector3f();
+        private boolean moving;
 
         Item(Geometry geometry) {
             this.geometry = geometry;
@@ -163,22 +171,37 @@ final class ProbeScene {
         }
         if (isNew || item.mesh != geometry.getMesh() || item.material != geometry.getMaterial()
                 || !item.transform.equals(transform)) {
-            if (!isNew) {
-                changes.add(new Change(item.center, item.radius));
-            }
+            boolean onlyMoved = !isNew && item.mesh == geometry.getMesh() && item.material == geometry.getMaterial();
             item.mesh = geometry.getMesh();
             item.material = geometry.getMaterial();
             item.transform.set(transform);
             item.state = scramble(nextState++);
             measure(item, geometry.getWorldBound());
-            changes.add(new Change(item.center, item.radius));
+            // Small steps are collected, so that slow objects do not keep all probes busy.
+            item.moving = true;
+            if (!onlyMoved || item.center.distance(item.reported) > item.radius * SMALL_STEP) {
+                report(item, isNew);
+            }
         } else {
+            if (item.moving) {
+                report(item, false);
+            }
             // Instances and animated meshes can change their bounds alone.
             measure(item, geometry.getWorldBound());
         }
         item.seen = frame;
+        item.deformed = false;
         state += item.state;
         items.add(item);
+    }
+
+    private void report(Item item, boolean isNew) {
+        if (!isNew) {
+            changes.add(new Change(item.reported, item.radius));
+        }
+        changes.add(new Change(item.center, item.radius));
+        item.reported.set(item.center);
+        item.moving = false;
     }
 
     private static void measure(Item item, BoundingVolume bound) {

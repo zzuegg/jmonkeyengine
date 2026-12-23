@@ -193,7 +193,7 @@ final class ShadowCasters {
             }
             if (!used) {
                 used = true;
-                updateDeformation(geometry);
+                updateDeformation(geometry, renderManager, viewPort);
                 if (findStill) {
                     history = updateHistory(geometry);
                 }
@@ -221,7 +221,7 @@ final class ShadowCasters {
      * The controls that deform a mesh wait until a view shows it. This also runs them for
      * models outside of the view.
      */
-    private void updateDeformation(Geometry geometry) {
+    static void updateDeformation(Geometry geometry, RenderManager renderManager, ViewPort viewPort) {
         for (Spatial s = geometry; s != null; s = s.getParent()) {
             for (int i = 0; i < s.getNumControls(); i++) {
                 Control control = s.getControl(i);

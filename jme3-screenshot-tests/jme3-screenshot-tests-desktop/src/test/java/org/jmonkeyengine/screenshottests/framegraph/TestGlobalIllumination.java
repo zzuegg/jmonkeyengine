@@ -43,8 +43,11 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
+import com.jme3.scene.Node;
+import com.jme3.system.Timer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -55,8 +58,8 @@ import org.junit.jupiter.api.Test;
 @Tag("integration")
 class TestGlobalIllumination {
 
-    private static final int WIDTH = 160;
-    private static final int HEIGHT = 90;
+    private static final int WIDTH = 320;
+    private static final int HEIGHT = 180;
     /** Enough for all probes and several bounces. */
     private static final int SETTLE = 90;
 
@@ -145,12 +148,47 @@ class TestGlobalIllumination {
         List<HdrRenderer.Frame> frames = render(scene, eye, target);
         Camera camera = new Camera(WIDTH, HEIGHT);
         look(camera, eye, target);
-        HdrRenderer.Frame expected = scene.traceBouncedLight(camera, WIDTH, HEIGHT, 400);
+        HdrRenderer.Frame expected = scene.traceBouncedLight(camera, WIDTH, HEIGHT, 150);
         HdrRenderer.Frame actual = subtract(frames.get(1), frames.get(0));
         expected.save("gi-room-expected", 1.5f);
         actual.save("gi-room-actual", 1.5f);
         double error = compare("room", expected, actual);
         assertTrue(error < 0.2, "differs from path tracing by " + error);
+    }
+
+    /** The scene of the example jme3test.light.TestGlobalIllumination, with thin walls. */
+    private static PathTracedBoxes createGallery() {
+        PathTracedBoxes scene = new PathTracedBoxes()
+                .add(-15, -0.5, -15, 15, 0, 15, new ColorRGBA(0.45f, 0.42f, 0.35f, 1f))
+                .add(-7, 0, -3.4, 7, 4, -3, WHITE)
+                .add(-7, 4, -3.4, 7, 4.4, 2.4, WHITE)
+                .add(-7, 0, -3, -6.6, 4, 2, RED)
+                .add(6.6, 0, -3, 7, 4, 2, new ColorRGBA(0.08f, 0.3f, 0.7f, 1f))
+                .add(1, 0, -2.7, 1.4, 2, 0.3, new ColorRGBA(0.85f, 0.55f, 0.08f, 1f))
+                .add(-2.1, 0, -1.7, -1.1, 1, -0.7, WHITE)
+                .add(4.25, 0, -2.1, 4.55, 0.3, -1.1, ColorRGBA.Black, new ColorRGBA(6f, 2f, 8f, 1f))
+                .sun(new DirectionalLight(new Vector3f(-0.34f, -0.9f, -0.9f).normalizeLocal(), new ColorRGBA(10f, 9f, 7f, 1f)))
+                .sky(new ColorRGBA(0.25f, 0.4f, 0.8f, 1f));
+        for (int i = 0; i < 5; i++) {
+            scene.add(-5.2 + i * 2.5, 0, 1.8, -4.8 + i * 2.5, 4, 2.2, WHITE);
+        }
+        return scene;
+    }
+
+    @Test
+    void galleryMatchesPathTracing() throws Exception {
+        PathTracedBoxes scene = createGallery();
+        Vector3f eye = new Vector3f(-4.6f, 1.8f, 0.9f);
+        Vector3f target = new Vector3f(1.5f, 1.5f, -1.5f);
+        List<HdrRenderer.Frame> frames = render(scene, eye, target);
+        Camera camera = new Camera(WIDTH, HEIGHT);
+        look(camera, eye, target);
+        HdrRenderer.Frame expected = scene.traceBouncedLight(camera, WIDTH, HEIGHT, 150);
+        HdrRenderer.Frame actual = subtract(frames.get(1), frames.get(0));
+        expected.save("gi-gallery-expected", 2f);
+        actual.save("gi-gallery-actual", 2f);
+        double error = compare("gallery", expected, actual);
+        assertTrue(error < 0.25, "differs from path tracing by " + error);
     }
 
     /** A dark room next to a bright yard. Only the wall between them keeps the light out. */
@@ -180,7 +218,7 @@ class TestGlobalIllumination {
     }
 
     /** Time that does not depend on the speed of the computer. */
-    private static final class SteadyTimer extends com.jme3.system.Timer {
+    private static final class SteadyTimer extends Timer {
         private long frame;
 
         @Override
@@ -295,7 +333,7 @@ class TestGlobalIllumination {
                 .add(-60, -0.5, -60, 60, 0, 60, WHITE)
                 .sun(new DirectionalLight(new Vector3f(-0.75f, -0.6f, -0.3f).normalizeLocal(), new ColorRGBA(9f, 8f, 6f, 1f)))
                 .sky(new ColorRGBA(0.3f, 0.45f, 0.8f, 1f));
-        java.util.Random random = new java.util.Random(3);
+        Random random = new Random(3);
         for (int i = 0; i < 24; i++) {
             double z = i / 2 * 5 - 40;
             double x = i % 2 == 0 ? -7 : 3;
@@ -353,6 +391,66 @@ class TestGlobalIllumination {
         System.out.printf("walking: %.5f different from the finished light%n", late);
         assertTrue(worst < usual * 3, "the picture jumps while the camera moves: " + worst + " instead of " + usual);
         assertTrue(late < 0.01, "the light is late: " + late);
+    }
+
+    /**
+     * Slides a red wall through a white room with the default settings. The light it reflects
+     * and takes away has to follow without jumps, and has to be complete soon after it stops.
+     */
+    @Test
+    void followsMovingObjects() throws Exception {
+        PathTracedBoxes scene = createRoom();
+        Node wall = new Node("Wall");
+        int settle = 200;
+        int moving = 120;
+        int resting = 180;
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < settle; i++) {
+            steps.add(app -> { });
+        }
+        for (int i = 0; i < moving; i++) {
+            float x = 3.5f - i * 0.02f;
+            steps.add(app -> wall.setLocalTranslation(x, 0f, 1f));
+        }
+        for (int i = 0; i < resting; i++) {
+            steps.add(app -> { });
+        }
+        List<HdrRenderer.Frame> frames = new ArrayList<>();
+        int[] index = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            app.setTimer(new SteadyTimer());
+            setUp(app, scene, new Vector3f(-3.6f, 1.9f, 3.6f), new Vector3f(1f, 1.4f, -1.5f));
+            wall.setLocalTranslation(3.5f, 0f, 1f);
+            wall.attachChild(new PathTracedBoxes().add(-0.15, 0, -1.5, 0.15, 3, 1.5, RED).createNode(app.getAssetManager()));
+            app.getRootNode().attachChild(wall);
+            illumination = new ProbeGlobalIllumination();
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+        }, steps, frame -> {
+            if (index[0]++ >= settle) {
+                frames.add(frame);
+            }
+        });
+        double usual = 0;
+        double worst = 0;
+        for (int i = 1; i < moving; i++) {
+            double difference = getDifference(frames.get(i - 1), frames.get(i));
+            usual += difference / (moving - 1);
+            worst = Math.max(worst, difference);
+        }
+        HdrRenderer.Frame arrived = frames.get(moving - 1);
+        HdrRenderer.Frame rested = frames.get(frames.size() - 1);
+        arrived.save("gi-object-arrived", 0.8f);
+        rested.save("gi-object-rested", 0.8f);
+        double late = getDifference(arrived, rested);
+        int reaction = 0;
+        while (getDifference(frames.get(moving - 1 + reaction), rested) > 0.001) {
+            reaction++;
+        }
+        System.out.printf("object: usual change %.5f, largest %.5f%n", usual, worst);
+        System.out.printf("object: %.5f different from the finished light, below 0.001 after %d frames%n", late, reaction);
+        assertTrue(worst < usual * 3, "the picture jumps while an object moves: " + worst + " instead of " + usual);
+        assertTrue(late < 0.01, "the light is late: " + late);
+        assertTrue(reaction < 90, "the light follows slowly: " + reaction + " frames");
     }
 
     /** Returns the mean difference as seen on a display. */

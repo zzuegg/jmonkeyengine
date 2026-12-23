@@ -5,6 +5,9 @@ MaterialDef Probe Stand In {
         Texture2D ColorMap
         Boolean Unshaded
         Boolean UseInstancing
+        // Set by the control that moves the skin.
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
     }
 
     Technique {
@@ -22,6 +25,7 @@ MaterialDef Probe Stand In {
             COLORMAP : ColorMap
             UNSHADED : Unshaded
             INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
         }
     }
 }

@@ -55,6 +55,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.BiFunction;
 
 /**
  * Finds the surfaces around light probes by drawing the scene into the sides of small cubes.
@@ -200,7 +201,7 @@ final class RasterProbeSource implements ProbeSource {
                 }
                 float left = (float) (i / ROWS * 6 * FACE_SIZE) / width;
                 float bottom = (float) (i % ROWS * FACE_SIZE) / height;
-                draws += captureProbe(rm, batch.getPosition(i), batch.getMaxDistance(), left, bottom, width, height);
+                draws += captureProbe(context, batch.getPosition(i), batch.getMaxDistance(), left, bottom, width, height);
             }
         } finally {
             rm.setForcedRenderState(forcedState);
@@ -227,7 +228,7 @@ final class RasterProbeSource implements ProbeSource {
             }
         }
         if (!instanced.isEmpty()) {
-            java.util.function.BiFunction<Camera, Geometry, Boolean> function
+            BiFunction<Camera, Geometry, Boolean> function
                     = InstancedGeometry.getInstanceCullingFunction();
             InstancedGeometry.setInstanceCullingFunction(null);
             try {
@@ -240,8 +241,9 @@ final class RasterProbeSource implements ProbeSource {
         }
     }
 
-    private int captureProbe(RenderManager rm, Vector3f position, float maxDistance, float left, float bottom,
+    private int captureProbe(PassContext context, Vector3f position, float maxDistance, float left, float bottom,
             int width, int height) {
+        RenderManager rm = context.getRenderManager();
         int draws = 0;
         float faceWidth = (float) FACE_SIZE / width;
         float faceHeight = (float) FACE_SIZE / height;
@@ -259,6 +261,10 @@ final class RasterProbeSource implements ProbeSource {
                 if (!active) {
                     rm.setCamera(camera, false, width, height);
                     active = true;
+                }
+                if (!item.deformed) {
+                    ShadowCasters.updateDeformation(item.geometry, rm, context.getViewPort());
+                    item.deformed = true;
                 }
                 draw(rm, item.geometry);
                 draws++;

@@ -88,6 +88,15 @@ public final class ProbeBatch {
         size++;
     }
 
+    boolean contains(int tile) {
+        for (int i = 0; i < size; i++) {
+            if (tiles[i] == tile) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Returns how many probes a frame can have at most.
      *

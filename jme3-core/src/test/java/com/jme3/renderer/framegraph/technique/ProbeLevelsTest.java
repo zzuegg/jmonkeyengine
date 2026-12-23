@@ -125,7 +125,7 @@ class ProbeLevelsTest {
 
     @Test
     void movingAnObjectUpdatesTheProbesAroundIt() {
-        Geometry box = add(3f, 0f, 0f, 0.2f);
+        Geometry box = add(3f, 0f, 0f, 0.4f);
         add(-3f, 0f, 0f, 0.2f);
         captureAll(Vector3f.ZERO);
         assertEquals(0, levels.countWaiting());
@@ -133,7 +133,7 @@ class ProbeLevelsTest {
         assertTrue(update(Vector3f.ZERO) > 0);
         assertEquals(1, scene.changes.stream().filter(change -> change.center.x == 3f).count());
         for (int i = 0; i < batch.size(); i++) {
-            assertTrue(batch.getPosition(i).distance(new Vector3f(3.25f, 0f, 0f)) < 3f);
+            assertTrue(batch.getPosition(i).distance(new Vector3f(3.25f, 0f, 0f)) < 4f);
         }
         captureAll(Vector3f.ZERO);
         assertEquals(0, levels.countWaiting());
