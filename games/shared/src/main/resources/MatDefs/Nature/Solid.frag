@@ -43,6 +43,11 @@ varying vec4 shade;
     uniform float m_TopAbove;
 #endif
 
+#ifdef GLOW_BELOW
+    uniform vec4 m_GlowBelow;
+    uniform vec2 m_GlowHeight;
+#endif
+
 void main(){
     vec3 p = PBRLightingUtils_getWorldPosition();
     vec3 n = PBRLightingUtils_getWorldNormal();
@@ -99,6 +104,11 @@ void main(){
     vec3 ambient = local;
     if(g_IsFirstLightPass){
         ambient += surface.envLightContribution;
+        #ifdef GLOW_BELOW
+            // Walls and undersides see the lava, the ground next to it only its shine in the air
+            float seen = clamp(0.62 - 0.55 * surface.normal.y, 0.0, 1.0);
+            ambient += surface.albedo * m_GlowBelow.rgb * seen * surface.ao * exp(-max(p.y - m_GlowHeight.x, 0.0) / m_GlowHeight.y);
+        #endif
         #ifdef EMISSIVE_COLOR
             ambient += m_Emissive.rgb * m_Emissive.a;
         #endif

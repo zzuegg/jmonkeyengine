@@ -149,6 +149,13 @@ public class J3MOutputCapsule implements OutputCapsule {
                 } else {
                     throw new UnsupportedOperationException("Unexpected Vector4 type: " + val);
                 }
+            case Matrix3:
+                Matrix3f matrix = (Matrix3f) val;
+                StringBuilder entries = new StringBuilder();
+                for (int i = 0; i < 9; i++) {
+                    entries.append(i == 0 ? "" : " ").append(matrix.get(i / 3, i % 3));
+                }
+                return entries.toString();
 
             default:
                 return null; // parameter type not supported in J3M

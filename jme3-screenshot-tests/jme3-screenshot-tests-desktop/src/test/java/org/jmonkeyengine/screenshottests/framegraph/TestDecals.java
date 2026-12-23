@@ -44,6 +44,7 @@ import com.jme3.light.PointLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
@@ -58,6 +59,7 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
@@ -359,6 +361,13 @@ class TestDecals {
                 quad.getMesh().setBuffer(VertexBuffer.Type.Color, 4, new float[]{
                     1f, 1f, 1f, 0.3f, 1f, 1f, 1f, 0.3f, 1f, 1f, 1f, 0.3f, 1f, 1f, 1f, 0.3f});
             }
+            // The same picture as pbrMap, mirrored by the material.
+            Material moved = pbr(assets, ColorRGBA.White, 0.9f);
+            moved.setTexture("BaseColorMap", half);
+            moved.setFloat("AlphaDiscardThreshold", 0.5f);
+            moved.setBoolean("UseTextureTransforms", true);
+            moved.setParam("BaseColorMapTransform", VarType.Matrix3, new Matrix3f(-1, 0, 1, 0, 1, 0, 0, 0, 1));
+            quad(moved, -3f, 2f, false);
             // Seen from behind
             quad(pbr(assets, ColorRGBA.White, 0.9f), -1f, 2f, true);
             Material twoSided = pbr(assets, ColorRGBA.White, 0.9f);
@@ -381,6 +390,9 @@ class TestDecals {
         for (float x : new float[]{-1.7f, -0.7f}) {
             assertColor("the object at " + x, at(before, x, 0.4f), at(after, x, 0.4f), 0.002f);
         }
+        assertEquals(surface, at(before, -2.7f, 2.4f).r, 0.002f, "a hole moved by the material");
+        assertTrue(at(after, -2.7f, 2.4f).r < 0.1f * surface, "no decal in the moved hole");
+        assertColor("the moved half", at(before, -2.3f, 2.4f), at(after, -2.3f, 2.4f), 0.002f);
         assertTrue(at(after, -0.6f, 2.4f).r < 0.1f * surface, "no decal behind a hidden back face");
         assertColor("a visible back face", at(before, 1.4f, 2.4f), at(after, 1.4f, 2.4f), 0.002f);
     }

@@ -15,10 +15,12 @@ import java.util.Set;
 import org.jmonkeyengine.games.shared.monkey.Cast;
 import org.jmonkeyengine.games.shared.monkey.Fur;
 
-/** One of the monkeys, with its fur and its clips. */
+/** One of the monkeys or creatures, with its fur and its clips. */
 public final class Puppet {
 
-    private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing");
+    private static final Set<String> LOOPING = Set.of("Idle", "Walk", "Run", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "Wave", "Swing",
+            "Dizzy", "Push", "Tumble", "Flee", "Drift", "Spread",
+            "Guard", "Stuck", "Spin", "Tall");
 
     private final Spatial model;
     private final Cast.Member member;
@@ -27,11 +29,12 @@ public final class Puppet {
     private String playing = "";
     private boolean finished;
 
-    /** @param name the name of a character in the cast, such as Bandit */
+    /** @param name the name of a character in the cast or of a creature, such as Bandit or EmberImp */
     public Puppet(AssetManager assets, Camera camera, String name) {
-        member = Cast.load(assets).get(name);
+        Cast.Member monkey = Cast.load(assets).get(name);
+        member = monkey != null ? monkey : Cast.loadCreatures(assets).get(name);
         if (member == null) {
-            throw new IllegalArgumentException("No monkey named " + name);
+            throw new IllegalArgumentException("Nobody is named " + name);
         }
         model = member.loadModel(assets);
         model.setShadowMode(ShadowMode.CastAndReceive);
@@ -74,6 +77,13 @@ public final class Puppet {
         }
     }
 
+    /** Starts a clip from its beginning, even if it is playing. */
+    public void replay(String clip, float fade) {
+        states.enter(clip, fade);
+        playing = clip;
+        finished = false;
+    }
+
     /** Plays the first of these clips that the model has. */
     public void playFirst(float fade, String... wanted) {
         for (String clip : wanted) {
@@ -87,6 +97,10 @@ public final class Puppet {
     /** Plays the current clip faster or slower. Running looks right at a speed in m/s divided by 6.3. */
     public void setSpeed(float speed) {
         ((ClipNode) states.getState(playing)).setSpeed(speed * member.getClipSpeed());
+    }
+
+    public boolean isPlaying(String clip) {
+        return playing.equals(clip);
     }
 
     /** True when a clip that does not repeat has come to its end. */

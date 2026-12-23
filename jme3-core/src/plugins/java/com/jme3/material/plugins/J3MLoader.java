@@ -40,6 +40,7 @@ import com.jme3.material.TechniqueDef.LightMode;
 import com.jme3.material.TechniqueDef.ShadowMode;
 import com.jme3.material.logic.*;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.shader.*;
@@ -331,6 +332,15 @@ public class J3MLoader implements AssetLoader {
                             Float.parseFloat(split[1]),
                             Float.parseFloat(split[2]),
                             Float.parseFloat(split[3]));
+                case Matrix3:
+                    if (split.length != 9) {
+                        throw new IOException("Matrix3 value parameter must have 9 entries, row by row: " + value);
+                    }
+                    Matrix3f matrix = new Matrix3f();
+                    for (int i = 0; i < split.length; i++) {
+                        matrix.set(i / 3, i % 3, Float.parseFloat(split[i]));
+                    }
+                    return matrix;
                 case Int:
                     if (split.length != 1){
                         throw new IOException("Int value parameter must have 1 entry: " + value);

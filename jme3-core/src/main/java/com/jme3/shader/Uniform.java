@@ -153,6 +153,12 @@ public class Uniform extends ShaderVariable {
 
             multiData.clear();
 
+            // Matrices are compared with it to find out whether they have changed.
+            if (value instanceof Matrix3f) {
+                ((Matrix3f) value).zero();
+            } else if (value instanceof Matrix4f) {
+                ((Matrix4f) value).zero();
+            }
             return;
         }
 

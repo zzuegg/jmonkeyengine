@@ -43,6 +43,9 @@ MaterialDef Sun Shadow {
         Texture2D DepthTexture
 
         Boolean BackfaceShadows: true
+
+        // Color of the shade where the sun is the main light. White keeps the color of the lit surface
+        Color ShadeColor : 1.0 1.0 1.0 1.0
     }
 
     Technique {
