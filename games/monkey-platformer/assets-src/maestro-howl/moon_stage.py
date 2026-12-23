@@ -144,8 +144,8 @@ def stage(level):
     parts = drum(RADIUS, FLOOR - GROUND, cords=40)
     level.meshes("stage", props.finish(parts, 0.0, 0.8), (0, 0, GROUND))
     # steps up, for those who do not like to jump
-    for i, (y, z) in enumerate(((-RADIUS - 1.15, 0.34), (-RADIUS - 0.55, 0.68))):
-        level.meshes(f"step {i}", props.finish([(props.WOOD, [box((3.4, 0.75, z + 0.5), (0, y, z / 2 - 0.25), 0.05, 2)])], 0.0, 0.8), (0, 0, GROUND))
+    planks = [box((3.4, 0.56, z + 0.5), (0, -RADIUS - 0.45 - 0.5 * (3 - i), z / 2 - 0.25), 0.04, 2) for i, z in enumerate((0.2, 0.4, 0.6, 0.8))]
+    level.meshes("steps", props.finish([(props.WOOD, planks)], 0.0, 0.8), (0, 0, GROUND))
 
 
 def desk(level):

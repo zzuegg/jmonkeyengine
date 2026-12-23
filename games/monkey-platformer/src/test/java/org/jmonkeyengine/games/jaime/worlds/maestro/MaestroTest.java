@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
+import org.jmonkeyengine.games.jaime.save.Progress;
 import org.junit.jupiter.api.Test;
 
 class MaestroTest {
@@ -35,6 +37,19 @@ class MaestroTest {
         assertTrue(run.play("wait 2; go 0 5; wait 1", 20));
         assertTrue(run.getSession().getQuests().isComplete(Maestro.GROUP));
         assertEquals(1, run.getSession().getLanterns().size());
+    }
+
+    /** From the landing to the lantern, with the mask that Gogo gives him here. */
+    @Test
+    void newPlayersCanWinOnTheRealStage() {
+        HeadlessRun bowl = new HeadlessRun("MoonStage", new Progress());
+        assertTrue(bowl.play("go 0 18; go -2.4 15; use; wait .3; use; wait .3; use; wait .3; use; wait .3; go 0 12; go 0 6", 40), "the way to the stage");
+        assertTrue(bowl.getSession().getPlayer().getAbilities().contains(Ability.CHEST_DRUM));
+        for (int round = 1; round <= Maestro.ROUNDS; round++) {
+            assertTrue(bowl.play("duel " + round, 90), "round " + round + ", Jaime at " + bowl.getSession().getPlayer().getPosition());
+        }
+        assertTrue(bowl.play("wait 2; go -11.5 5; go 0 13; go 0 5; wait 1", 30));
+        assertEquals(1, bowl.getSession().getLanterns().size());
     }
 
     @Test
