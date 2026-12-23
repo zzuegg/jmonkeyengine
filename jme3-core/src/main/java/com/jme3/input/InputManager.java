@@ -292,6 +292,16 @@ public class InputManager implements RawInputListener {
     }
 
     /**
+     * Releases a joystick axis direction which a binding still sees as pressed.
+     */
+    private void releaseAxis(int hash) {
+        if (axisValues.containsKey(hash)) {
+            removeAxis(hash);
+            invokeActions(hash, false);
+        }
+    }
+
+    /**
      * Forgets the value of an axis. If it was pressed in the same update,
      * invokeUpdateActions() won't see it, so it is reported here.
      */
@@ -335,57 +345,24 @@ public class InputManager implements RawInputListener {
         int joyId = evt.getJoyIndex();
         int axis = evt.getAxisIndex();
         float value = evt.getValue();
-        float effectiveDeadZone = Math.max(globalAxisDeadZone, evt.getAxis().getDeadZone()); 
-        if (value < effectiveDeadZone && value > -effectiveDeadZone) {
-            int hash1 = JoyAxisTrigger.joyAxisHash(joyId, axis, true);
-            int hash2 = JoyAxisTrigger.joyAxisHash(joyId, axis, false);
+        float effectiveDeadZone = Math.max(globalAxisDeadZone, evt.getAxis().getDeadZone());
+        int positiveHash = JoyAxisTrigger.joyAxisHash(joyId, axis, false);
+        int negativeHash = JoyAxisTrigger.joyAxisHash(joyId, axis, true);
 
-            Float val1 = axisValues.get(hash1);
-            Float val2 = axisValues.get(hash2);
-
-            if (val1 != null && val1 > effectiveDeadZone) {
-                invokeActions(hash1, false);
-            }
-            if (val2 != null && val2 > effectiveDeadZone) {
-                invokeActions(hash2, false);
-            }
-
-            removeAxis(hash1);
-            removeAxis(hash2);
-
-        } else if (value < 0) {
-            int hash = JoyAxisTrigger.joyAxisHash(joyId, axis, true);
-            int otherHash = JoyAxisTrigger.joyAxisHash(joyId, axis, false);
-
-            // Clear the reverse direction's actions in case we
-            // crossed center too quickly
-            Float otherVal = axisValues.get(otherHash);
-            if (otherVal != null && otherVal > effectiveDeadZone) {
-                invokeActions(otherHash, false);
-            }
-
-            pressAxis(hash, -value);
-            removeAxis(otherHash);
-        } else {
-            int hash = JoyAxisTrigger.joyAxisHash(joyId, axis, false);
-            int otherHash = JoyAxisTrigger.joyAxisHash(joyId, axis, true);
-
-            // Clear the reverse direction's actions in case we
-            // crossed center too quickly
-            Float otherVal = axisValues.get(otherHash);
-            if (otherVal != null && otherVal > effectiveDeadZone) {
-                invokeActions(otherHash, false);
-            }
-
-            pressAxis(hash, value);
-            removeAxis(otherHash);
+        if (value == 0 || Math.abs(value) < effectiveDeadZone) {
+            releaseAxis(negativeHash);
+            releaseAxis(positiveHash);
+            return;
         }
-    }
 
-    private void pressAxis(int hash, float value) {
+        int hash = value < 0 ? negativeHash : positiveHash;
+        // Clear the reverse direction's actions in case we
+        // crossed center too quickly
+        releaseAxis(value < 0 ? positiveHash : negativeHash);
+
         // The analog listeners are called once per frame by
         // invokeUpdateActions(), for as long as the axis is held.
-        if (axisValues.put(hash, value) == null) {
+        if (axisValues.put(hash, Math.abs(value)) == null) {
             newAxes.put(hash, true);
             invokeActions(hash, true);
         }
