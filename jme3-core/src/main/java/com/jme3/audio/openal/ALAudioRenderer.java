@@ -1351,10 +1351,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             int sourceId = channels[index];
             clearChannel(index);
 
-            // Set parameters for this specific instance (force non-looping)
-            setSourceParams(sourceId, src, true);
-            attachAudioToSource(sourceId, audioData, false);
             channelSources[index] = src;
+            try {
+                // Set parameters for this specific instance (force non-looping)
+                setSourceParams(sourceId, src, true);
+                attachAudioToSource(sourceId, audioData, false);
+            } catch (RuntimeException | Error ex) {
+                clearChannel(index);
+                freeChannel(index);
+                throw ex;
+            }
 
             // play the channel
             al.alSourcePlay(sourceId);
@@ -1398,15 +1404,22 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 int sourceId = channels[index];
                 clearChannel(index);
                 src.setChannel(index);
-
-                if (audioData.isUpdateNeeded()) {
-                    updateAudioData(audioData);
-                }
-
-                // Set all source parameters and attach the audio data
                 channelSources[index] = src;
-                setSourceParams(sourceId, src, false);
-                attachAudioToSource(sourceId, audioData, src.isLooping());
+
+                try {
+                    if (audioData.isUpdateNeeded()) {
+                        updateAudioData(audioData);
+                    }
+
+                    // Set all source parameters and attach the audio data
+                    setSourceParams(sourceId, src, false);
+                    attachAudioToSource(sourceId, audioData, src.isLooping());
+                } catch (RuntimeException | Error ex) {
+                    src.setChannel(-1);
+                    clearChannel(index);
+                    freeChannel(index);
+                    throw ex;
+                }
             }
 
             // play the channel

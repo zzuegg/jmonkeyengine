@@ -48,6 +48,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.spy;
 
@@ -122,6 +123,23 @@ public class AudioRendererTest {
     public void bufferCanEndWithinASample() {
         byte[] samples = level(0.5f, 0.2f);
         node(buffer(Arrays.copyOf(samples, samples.length - 1))).play();
+
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void failedPlaybackDoesNotUseUpTheChannels() {
+        AudioBuffer unsupported = new AudioBuffer();
+        unsupported.setupFormat(5, 16, RATE);
+        unsupported.updateData(BufferUtils.createByteBuffer(10));
+        for (int i = 0; i < 100; i++) {
+            AudioNode broken = node(unsupported);
+            assertThrows(UnsupportedOperationException.class, broken::play);
+            assertEquals(-1, broken.getChannel());
+            renderer.update(0.01f);
+        }
+
+        node(buffer(level(0.5f, 0.2f))).play();
 
         assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
     }
