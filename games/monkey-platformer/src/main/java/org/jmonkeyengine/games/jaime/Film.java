@@ -1,7 +1,6 @@
 package org.jmonkeyengine.games.jaime;
 
 import com.jme3.app.SimpleApplication;
-import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.system.AppSettings;
@@ -19,14 +18,11 @@ import java.util.Queue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.function.Consumer;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
-import org.jmonkeyengine.games.jaime.input.InputFrame;
-import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 
 /**
@@ -34,109 +30,6 @@ import org.jmonkeyengine.games.jaime.player.PlayerBody;
  * Arguments: script name, seconds, width, height, frames per second, output directory.
  */
 public final class Film extends SimpleApplication {
-
-    /** Goes through a list of places and moves. Reused by every script. */
-    private final class Script implements Consumer<InputFrame> {
-        private final String[] plan;
-        private int at;
-        private float wait;
-        private int presses;
-
-        Script(String plan) {
-            this.plan = plan.trim().split("\\s*;\\s*");
-        }
-
-        @Override
-        public void accept(InputFrame in) {
-            in.clear();
-            PlayerBody body = state.getSession().getPlayer();
-            wait += Session.STEP;
-            if (at >= plan.length) {
-                return;
-            }
-            String[] w = plan[at].split("\\s+");
-            boolean done = switch (w[0]) {
-                case "wait" -> wait >= f(w, 1);
-                case "go" -> go(in, body, f(w, 1), f(w, 2), 1);
-                case "walk" -> go(in, body, f(w, 1), f(w, 2), .35f);
-                case "jump", "hop" -> {                              // jump x z: jumps towards a place until he lands
-                    in.jump = presses == 0;
-                    in.jumpHeld = w[0].equals("jump");
-                    presses++;
-                    go(in, body, f(w, 1), f(w, 2), 1);
-                    yield presses > 5 && body.isGrounded();
-                }
-                case "long" -> {
-                    in.crouchHeld = presses < 4;
-                    in.jump = presses == 1;
-                    presses++;
-                    go(in, body, f(w, 1), f(w, 2), 1);
-                    yield presses > 5 && body.isGrounded();
-                }
-                case "flip" -> {
-                    in.crouchHeld = presses < 12;
-                    in.jump = presses == 10;
-                    in.jumpHeld = true;
-                    presses++;
-                    if (presses > 14) {
-                        go(in, body, f(w, 1), f(w, 2), 1);
-                    }
-                    yield presses > 14 && body.isGrounded();
-                }
-                case "pound" -> {
-                    in.jump = presses == 0;
-                    in.jumpHeld = true;
-                    in.crouch = presses == 16;
-                    presses++;
-                    yield presses > 60 && body.getMove() == Move.GROUND;
-                }
-                case "hit" -> {
-                    in.attack = presses == 0;
-                    presses++;
-                    yield presses > 28;
-                }
-                case "vine" -> {                                     // vine x z height: jumps at a vine and climbs it
-                    if (body.getMove() == Move.CLIMB) {
-                        in.moveY = 1;
-                        yield body.getPosition().y >= f(w, 3);
-                    }
-                    in.jump = body.isGrounded() && presses++ > 3;
-                    in.jumpHeld = true;
-                    go(in, body, f(w, 1), f(w, 2), 1);
-                    yield false;
-                }
-                default -> throw new IllegalArgumentException(plan[at]);
-            };
-            if (done || wait > 12) {
-                if (!done) {
-                    System.out.println("Gave up on \"" + plan[at] + "\" at " + body.getPosition());
-                }
-                at++;
-                wait = 0;
-                presses = 0;
-            }
-        }
-
-        private float f(String[] w, int i) {
-            return Float.parseFloat(w[i]);
-        }
-
-        private boolean go(InputFrame in, PlayerBody body, float x, float z, float effort) {
-            float dx = x - body.getPosition().x;
-            float dz = z - body.getPosition().z;
-            float d = FastMath.sqrt(dx * dx + dz * dz);
-            if (d < .35f) {
-                return true;
-            }
-            float yaw = state.getCamera().getYaw();
-            float sin = FastMath.sin(yaw);
-            float cos = FastMath.cos(yaw);
-            effort = Math.min(effort, .25f + d * .5f);
-            in.moveY = (dx * sin + dz * cos) / d * effort;
-            in.moveX = (-dx * cos + dz * sin) / d * effort;
-            return false;
-        }
-    }
 
     private static final String PLAYGROUND = """
             wait .6; go 0 6; go 0 15.5; go -6 8; hit; go -10 6; go -10 12; jump -4 14; wait .3; go 4 8; jump 9.5 8; jump 14.5 8; flip 15 13;
@@ -165,7 +58,15 @@ public final class Film extends SimpleApplication {
         this.seconds = seconds;
         this.fps = fps;
         this.out = out;
-        state = new GameState(level, new Script(plan));
+        state = new GameState(level, new Script(plan, this::jaime, this::cameraYaw));
+    }
+
+    private PlayerBody jaime() {
+        return state.getSession().getPlayer();
+    }
+
+    private double cameraYaw() {
+        return state.getCamera().getYaw();
     }
 
     private static String arg(String[] a, int i, String fallback) {

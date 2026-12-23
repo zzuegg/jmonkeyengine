@@ -3,6 +3,7 @@ package org.jmonkeyengine.games.jaime.worlds;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.jaime.worlds.clockwork.CarnivalRules;
 
 /**
  * What is special about one world. Every world has its own package below this one, so that worlds can be
@@ -16,6 +17,7 @@ public class WorldRules {
     /** Finds the rules of a level by its name. */
     public static WorldRules of(String level) {
         return switch (level) {
+            case "ClockworkCarnival", "ClockworkTest" -> new CarnivalRules();
             default -> NONE;
         };
     }

@@ -285,6 +285,11 @@ public final class Session implements PlayerListener {
         return input.jumpHeld;
     }
 
+    /** What the player wants in the current step. */
+    public InputFrame getInput() {
+        return input;
+    }
+
     public float random() {
         return random.nextFloat();
     }
