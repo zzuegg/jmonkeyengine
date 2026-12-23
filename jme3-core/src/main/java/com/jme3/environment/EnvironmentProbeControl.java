@@ -96,8 +96,8 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
     private transient IBLGLEnvBakerLight baker;
     /** Where the last bake took place, because the bake moves the light probe to the origin. */
     private transient Vector3f bakePosition;
-    /** The image of the last bake, once the renderer has it. */
-    private transient Image uploadedMap;
+    /** The image of the last bake. */
+    private transient Image bakedMap;
 
     protected EnvironmentProbeControl() {
         super();
@@ -276,7 +276,7 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
         if (bakeNeeded || lost) {
             // The bake renders the scene with this control again.
             bakeNeeded = false;
-            uploadedMap = null;
+            bakedMap = null;
             // The view that is being drawn may hide geometries, but the baker needs all of its own.
             Predicate<Geometry> renderFilter = rm.getRenderFilter();
             rm.setRenderFilter(null);
@@ -286,6 +286,8 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
                 if (lost) {
                     Vector3f position = getPosition().clone();
                     setPosition(bakePosition);
+                    // As in the first bake, the probe must not light its own surroundings.
+                    setReady(false);
                     rebakeNow(rm);
                     setPosition(position);
                 } else {
@@ -305,15 +307,12 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
      * card and the display was restarted, for example after switching apps on Android.
      */
     private boolean isMapLost() {
-        if (bakePosition == null || getPrefilteredEnvMap() == null) {
+        if (bakedMap == null || getPrefilteredEnvMap() == null) {
             return false;
         }
         Image image = getPrefilteredEnvMap().getImage();
-        if (image.getId() != NativeObject.INVALID_ID) {
-            uploadedMap = image;
-            return false;
-        }
-        return image == uploadedMap && !isRequiredSavableResults();
+        // Savable results are sent to the graphics card again.
+        return image == bakedMap && image.getId() == NativeObject.INVALID_ID && image.getData(0) == null;
     }
 
     /**
@@ -391,6 +390,8 @@ public class EnvironmentProbeControl extends LightProbe implements Control {
         baker.bakeSphericalHarmonicsCoefficients();
 
         setPrefilteredMap(baker.getSpecularIBL());
+        Image image = getPrefilteredEnvMap().getImage();
+        bakedMap = image.getId() == NativeObject.INVALID_ID ? null : image;
 
         int[] mipSizes = getPrefilteredEnvMap().getImage().getMipMapSizes();
         setNbMipMaps(mipSizes != null ? mipSizes.length : 1);
