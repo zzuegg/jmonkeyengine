@@ -294,7 +294,7 @@ void main() {
         vec2 q = onFace(first, p, normal, speed);
         float facing = abs(dot(ray, normal));
         vec4 wave = waves(q, speed, levelOf(at, facing) + (int(m_Place[first].w + 0.5) == 3 ? 1.5 : 0.0));
-        vec3 bent = bend(normal, wave.rg * (0.35 + m_Size[first].w));
+        vec3 bent = bend(normal, wave.rg * (0.13 + m_Size[first].w));
         float thick = min(span[first].y, end) - max(span[first].x, 0.0);
         vec3 shift = (bent - normal) * 0.9;
         if (int(m_Place[first].w + 0.5) == 1) {
@@ -306,6 +306,12 @@ void main() {
         float other = depthAt(uv);
         vec3 there = worldAt(uv, other);
         float reach = other == 1.0 ? 1000.0 : distance(m_Eye, there);
+        if (reach - at < 1.5) {                                   // what is just below the surface is hardly moved
+            uv = mix(texCoord, uv, clamp((reach - at) / 1.5, 0.0, 1.0));
+            other = depthAt(uv);
+            there = worldAt(uv, other);
+            reach = other == 1.0 ? 1000.0 : distance(m_Eye, there);
+        }
         if (reach > at + 0.02) {                                  // or something in front of the water would smear
             color = colorAt(uv);
             scene = there;
@@ -346,7 +352,7 @@ void main() {
             vec2 speed;
             vec2 q = onFace(i, scene, way, speed);
             float c = waves(q * 1.4 + 3.1, speed * 0.4, grain + (isRiver ? 1.0 : 0.0)).b;
-            float fade = exp(-end * 0.02) * (1.0 - clamp(grain * 0.18, 0.0, 1.0));
+            float fade = exp(-end * 0.02) * (1.0 - clamp(grain * 0.18, 0.0, 1.0)) * smoothstep(0.1, 1.2, len);
             color *= 1.0 + (c * 3.4 - 0.45) * fade;
         } else if (t.x <= 0.0) {                                  // seen from inside, the surface is a mirror at a low angle
             float facing = clamp(dot(ray, m), 0.0, 1.0);
