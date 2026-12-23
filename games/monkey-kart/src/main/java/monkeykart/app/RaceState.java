@@ -20,6 +20,9 @@ import monkeykart.view.RaceView;
 /** Runs and shows one race. */
 public final class RaceState extends BaseAppState {
 
+    /** How fast carousels and gears turn on the middle level. */
+    private static final float MEDIUM_TURNING = 0.6f;
+
     private final RaceSetup setup;
     private final Records records;
     private TrackScene scene;
@@ -39,6 +42,7 @@ public final class RaceState extends BaseAppState {
     /** The trial to beat, or null. */
     private Records.Trial best;
     private GhostView ghost;
+    private boolean lapOffered;
     private boolean saved;
     private boolean newRecord;
 
@@ -51,6 +55,11 @@ public final class RaceState extends BaseAppState {
     protected void initialize(Application app) {
         Track track = (Track) app.getAssetManager().loadAsset("Tracks/" + setup.track + ".track");
         race = new Race(track, setup.seed, setup.mode != RaceSetup.Mode.TIME_TRIAL);
+        if (setup.isEasy()) {
+            race.makeEasy();
+        } else if (setup.isMedium()) {
+            race.slowTurntables(MEDIUM_TURNING);
+        }
         List<Kart> karts = new ArrayList<>();
         // Players start at the back.
         for (int i = 0; i < setup.drivers.size(); i++) {
@@ -117,6 +126,8 @@ public final class RaceState extends BaseAppState {
             scene.light();
         }
         if (paused) {
+            // The window may have changed its size.
+            updateDisplay(0f);
             return;
         }
         if (input != null && !player.finished) {
@@ -134,6 +145,11 @@ public final class RaceState extends BaseAppState {
             }
         }
         race.clearEvents();
+        if (player.finished && !lapOffered) {
+            lapOffered = true;
+            records.offerLap(setup.track, race.track(), player.bestLap);
+            records.save();
+        }
         if (recording != null) {
             updateTrial(tpf);
         }
@@ -141,14 +157,18 @@ public final class RaceState extends BaseAppState {
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
         view.update(tpf, progress);
         chase.update(tpf, view.position(player));
-        display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
-        display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
+        updateDisplay(tpf);
         if (sounds != null) {
             sounds.update(tpf);
             Camera camera = getApplication().getCamera();
             getApplication().getListener().setLocation(camera.getLocation());
             getApplication().getListener().setRotation(camera.getRotation());
         }
+    }
+
+    private void updateDisplay(float tpf) {
+        display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
+        display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
     }
 
     private void updateTrial(float tpf) {
@@ -158,7 +178,6 @@ public final class RaceState extends BaseAppState {
             }
         } else if (!saved) {
             saved = true;
-            records.offerLap(setup.track, race.track(), player.bestLap);
             if (best == null || player.finishTime < best.time) {
                 records.saveTrial(setup.track, race.track(),
                         new Records.Trial(view.driver(player), player.finishTime, recording));

@@ -24,6 +24,9 @@ final class TileView {
     private static final ColorRGBA SAFE = new ColorRGBA(0.08f, 0.85f, 0.75f, 1f);
     private static final ColorRGBA WARNING = new ColorRGBA(1f, 0.30f, 0.03f, 1f);
 
+    /** How many beats before it sinks a floor changes its color. */
+    private static final float WARNING_BEATS = 2.5f;
+
     private final Tile tile;
     private final Spatial model;
     /** Changes its glow, or null. */
@@ -178,12 +181,13 @@ final class TileView {
         float depth = 0f;
         float tremble = 0f;
         if (tile.isOn(beat)) {
-            // Two warnings on the last beat before it falls.
+            // Red long enough ahead to choose another way, and blinking on the last beat before it falls.
             boolean leaving = until < 1f;
+            boolean warned = until < WARNING_BEATS;
             float pulse = leaving ? 0.35f + 0.65f * FastMath.abs(FastMath.cos(until * FastMath.TWO_PI)) : 0.7f;
             tremble = leaving ? 0.035f * (1f - until) * FastMath.sin(beat * 90f) : 0f;
-            material.setColor("Emissive", leaving ? WARNING : SAFE);
-            material.setFloat("EmissiveIntensity", leaving ? 3f * pulse : 1.3f * pulse);
+            material.setColor("Emissive", warned ? WARNING : SAFE);
+            material.setFloat("EmissiveIntensity", warned ? 3f * pulse : 1.3f * pulse);
         } else {
             float gone = FastMath.clamp((tile.sinceBeat(beat) - 1f) / 0.7f, 0f, 1f);
             float back = FastMath.clamp(1f - until / 0.9f, 0f, 1f);
