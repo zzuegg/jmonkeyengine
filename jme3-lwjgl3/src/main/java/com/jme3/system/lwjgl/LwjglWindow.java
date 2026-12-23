@@ -256,6 +256,8 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     private boolean blitFramebufferResolveWarningIssued;
     private boolean windowStateChangedSinceLastSwap;
     private boolean windowSizeUpdatePending;
+    /** The renderer that the context was created with. */
+    private String createdRenderer;
 
     public LwjglWindow(final JmeContext.Type type) {
         if (!SUPPORTED_TYPES.contains(type)) {
@@ -316,7 +318,8 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
 
     protected void createContext(final AppSettings settings) {
         configureNvidiaThreadedOptimizations();
-        useAngle = AppSettings.ANGLE_GLES3.equals(settings.getRenderer());
+        createdRenderer = settings.getRenderer();
+        useAngle = AppSettings.ANGLE_GLES3.equals(createdRenderer);
         configureVideoDriverHints(settings);
         final boolean vulkan = isVulkan();
         if (!vulkan) {
@@ -1306,7 +1309,7 @@ public abstract class LwjglWindow extends LwjglContext implements Runnable {
     protected void restartContext() {
         if (isVulkan() != AppSettings.LWJGL_VULKAN.equals(settings.getRenderer())) {
             // The application and its scene processors keep the renderer object.
-            String current = isVulkan() ? AppSettings.LWJGL_VULKAN : AppSettings.LWJGL_OPENGL45;
+            String current = createdRenderer;
             LOGGER.log(Level.WARNING, "Changing the renderer from {0} to {1} needs a new start of the application.",
                     new Object[]{current, settings.getRenderer()});
             settings.setRenderer(current);
