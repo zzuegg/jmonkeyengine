@@ -233,6 +233,29 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void unusedStreamsDoNotKeepTheirBuffers() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            AudioNode node = node(stream(level(0.5f, 0.1f), true));
+            node.play();
+            node.stop();
+        }
+
+        // The 5 buffers of a stream are given to the next one if they are free.
+        int highest = 0;
+        for (int i = 0; i < 40 && (highest == 0 || highest > 50); i++) {
+            System.gc();
+            waitForDecoder();
+            AudioStream next = stream(level(0.5f, 0.1f), true);
+            AudioNode node = node(next);
+            node.play();
+            node.stop();
+            highest = Arrays.stream(next.getIds()).max().getAsInt();
+        }
+
+        assertTrue(highest <= 50, "highest buffer is " + highest);
+    }
+
+    @Test
     public void reverbDecayLimitIsApplied() {
         Environment environment = new Environment();
         environment.setDecayHfLimit(false);

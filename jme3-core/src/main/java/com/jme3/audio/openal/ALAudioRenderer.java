@@ -52,12 +52,17 @@ import com.jme3.util.BufferUtils;
 import com.jme3.util.NativeObjectManager;
 import com.jme3.util.TempVars;
 
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -71,6 +76,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private static final String THREAD_NAME = "jME3 Audio Decoder";
 
     private final NativeObjectManager objManager = new NativeObjectManager();
+    // The buffers of all streams, which NativeObjectManager can't manage
+    // because each stream has several.
+    private final Set<StreamBuffers> streamBuffers = new HashSet<>();
+    private final ReferenceQueue<AudioStream> unusedStreams = new ReferenceQueue<>();
     // When multiplied by STREAMING_BUFFER_COUNT, will equal 44100 * 2 * 2
     // which is exactly 1 second of audio.
     private static final int BUFFER_SIZE = 35280;
@@ -267,6 +276,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         // Delete audio buffers and filters managed by NativeObjectManager
         objManager.deleteAllObjects(this);
+
+        for (StreamBuffers buffers : streamBuffers) {
+            deleteStreamBuffers(buffers);
+            AudioStream stream = buffers.get();
+            if (stream != null) {
+                stream.resetObject();
+            }
+        }
+        streamBuffers.clear();
 
         // Delete EFX objects if they were created
         if (supportEfx) {
@@ -1238,6 +1256,19 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
 
         // Delete any unused objects (buffers, filters) that are no longer referenced.
         objManager.deleteUnused(this);
+
+        Reference<? extends AudioStream> unused;
+        while ((unused = unusedStreams.poll()) != null) {
+            if (streamBuffers.remove(unused)) {
+                deleteStreamBuffers((StreamBuffers) unused);
+            }
+        }
+    }
+
+    private void deleteStreamBuffers(StreamBuffers buffers) {
+        ib.clear();
+        ib.put(buffers.ids).flip();
+        al.alDeleteBuffers(buffers.ids.length, ib);
     }
 
     @Override
@@ -1560,9 +1591,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         ib.rewind();
         ib.get(ids);
 
-        // Streams are managed directly, not via NativeObjectManager,
-        // because their lifecycle is tied to active playback.
         as.setIds(ids);
+        streamBuffers.add(new StreamBuffers(as, ids, unusedStreams));
         as.clearUpdateNeeded();
     }
 
@@ -1616,9 +1646,23 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     ib.clear();
                     ib.put(ids).flip();
                     al.alDeleteBuffers(ids.length, ib);
+                    streamBuffers.removeIf(buffers -> buffers.ids == ids);
                     as.resetObject(); // Mark as deleted on JME side
                 }
             }
+        }
+    }
+
+    /**
+     * The OpenAL buffers of a stream, which outlive it until they are deleted.
+     */
+    private static class StreamBuffers extends WeakReference<AudioStream> {
+
+        private final int[] ids;
+
+        StreamBuffers(AudioStream stream, int[] ids, ReferenceQueue<AudioStream> unusedStreams) {
+            super(stream, unusedStreams);
+            this.ids = ids;
         }
     }
 
