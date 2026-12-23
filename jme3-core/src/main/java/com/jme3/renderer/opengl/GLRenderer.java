@@ -1845,6 +1845,10 @@ public final class GLRenderer implements Renderer {
                 break;
             }
             case ShaderStorageBufferObject: {
+                if (caps.contains(Caps.OpenGLES31)) {
+                    bindShaderStorageBlockES(shaderId, bufferBlock);
+                    break;
+                }
                 setShaderStorageBufferObject(bindingPoint, bufferObject); // rebind buffer if needed
                 if (bufferBlock.isUpdateNeeded() ) {
                     int blockIndex = bufferBlock.getLocation();
@@ -1864,6 +1868,24 @@ public final class GLRenderer implements Renderer {
         }
 
         bufferBlock.clearUpdateNeeded();
+    }
+
+    /**
+     * Binds a storage buffer where the shader expects it. OpenGL ES can't assign
+     * a block to another binding point, so the declaration in the shader counts,
+     * as in {@code layout(std430, binding = 1)}.
+     */
+    private void bindShaderStorageBlockES(int program, ShaderBufferBlock block) {
+        if (block.isUpdateNeeded() && block.getLocation() < 0) {
+            block.setLocation(getProgramResourceIndex(program, GL4.GL_SHADER_STORAGE_BLOCK, block.getName()));
+        }
+        if (block.getLocation() == NativeObject.INVALID_ID) {
+            return; // the shader doesn't use it
+        }
+        if (block.getDeclaredBinding() < 0) {
+            block.setDeclaredBinding(glext.glGetShaderStorageBlockBinding(program, block.getLocation()));
+        }
+        setShaderStorageBufferObject(block.getDeclaredBinding(), block.getBufferObject());
     }
 
     /**
