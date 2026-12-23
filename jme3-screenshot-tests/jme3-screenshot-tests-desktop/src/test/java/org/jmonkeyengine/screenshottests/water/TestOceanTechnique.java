@@ -45,6 +45,7 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -117,6 +118,7 @@ class TestOceanTechnique {
         private final Vector3f[] eyes = {new Vector3f(3f, 4f, 8f), new Vector3f(3f, -3f, 8f)};
         private final Vector3f[] directions = {new Vector3f(-0.3f, -0.6f, -1f), new Vector3f(-0.3f, 0.3f, -1f)};
         private final boolean below;
+        private final boolean reversedDepth;
         private Ocean ocean;
         private FrameBuffer output;
         private DepthReader depthReader;
@@ -125,9 +127,10 @@ class TestOceanTechnique {
         private int waterPixels;
         private int frame;
 
-        App(boolean below) {
+        App(boolean below, boolean reversedDepth) {
             super(new AppState[0]);
             this.below = below;
+            this.reversedDepth = reversedDepth;
         }
 
         @Override
@@ -181,6 +184,7 @@ class TestOceanTechnique {
                 return;
             }
             FrameGraph graph = new FrameGraph(assetManager);
+            graph.setReversedDepth(reversedDepth);
             graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
             if (frame / FRAMES == 2) {
                 depthReader = new DepthReader();
@@ -236,6 +240,9 @@ class TestOceanTechnique {
             for (int y = 0; y < HEIGHT; y += 5) {
                 for (int x = 0; x < WIDTH; x += 5) {
                     float z = depth.getFloat(16 * (y * WIDTH + x));
+                    if (reversedDepth && renderer.getCaps().contains(Caps.ReversedDepth)) {
+                        z = 1f - z;
+                    }
                     Vector3f point = cam.getWorldCoordinates(new Vector2f(x + 0.5f, y + 0.5f), z);
                     if (Math.abs(point.x) < 1f && Math.abs(point.z + 3f) < 1f
                             || point.distance(cam.getLocation()) > 30f) {
@@ -257,24 +264,38 @@ class TestOceanTechnique {
 
     @Test
     void aboveWater() throws Exception {
-        App app = compare(false);
+        checkAboveWater(false);
+    }
+
+    @Test
+    void aboveWaterWithReversedDepth() throws Exception {
+        checkAboveWater(true);
+    }
+
+    private static void checkAboveWater(boolean reversedDepth) throws Exception {
+        App app = compare(false, reversedDepth);
         assertTrue(app.waterPixels > 1000, "water in " + app.waterPixels + " places");
         assertEquals(0f, app.seaLevelError, 0.1f, "height of the surface in the depth");
     }
 
     @Test
     void belowWater() throws Exception {
-        compare(true);
+        compare(true, false);
     }
 
-    private static App compare(boolean below) throws Exception {
+    @Test
+    void belowWaterWithReversedDepth() throws Exception {
+        compare(true, true);
+    }
+
+    private static App compare(boolean below, boolean reversedDepth) throws Exception {
         AppSettings settings = new AppSettings(true);
         settings.setResolution(WIDTH, HEIGHT);
         settings.setAudioRenderer(null);
         settings.setUseInput(false);
         settings.setRenderer(System.getProperty(ScreenshotTest.RENDERER_SYSTEM_PROPERTY,
                 AppSettings.LWJGL_OPENGL45));
-        App app = new App(below);
+        App app = new App(below, reversedDepth);
         app.setSettings(settings);
         app.setShowSettings(false);
         app.setDisplayStatView(false);

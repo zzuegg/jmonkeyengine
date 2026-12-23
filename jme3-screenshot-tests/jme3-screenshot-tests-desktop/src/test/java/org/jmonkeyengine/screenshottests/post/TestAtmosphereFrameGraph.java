@@ -84,6 +84,7 @@ public class TestAtmosphereFrameGraph {
         private AtmosphereState sky;
         private FilterPostProcessor filters;
         private FrameBuffer output;
+        private boolean reversedDepth;
         private int frame;
 
         @Override
@@ -126,6 +127,7 @@ public class TestAtmosphereFrameGraph {
             } else if (frame == FRAMES) {
                 viewPort.removeProcessor(filters);
                 FrameGraph graph = new FrameGraph(assetManager);
+                graph.setReversedDepth(reversedDepth);
                 graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(atmosphere));
                 graph.setTechnique(RenderSlots.CLOUDS, new CloudsTechnique(atmosphere, parameters));
                 viewPort.setPipeline(graph);
@@ -160,7 +162,17 @@ public class TestAtmosphereFrameGraph {
 
     @Test
     public void testSamePictureAsFilters() throws Exception {
+        compareWithFilters(false);
+    }
+
+    @Test
+    public void testSamePictureWithReversedDepth() throws Exception {
+        compareWithFilters(true);
+    }
+
+    private static void compareWithFilters(boolean reversedDepth) throws Exception {
         App app = new App();
+        app.reversedDepth = reversedDepth;
         AppSettings settings = new AppSettings(true);
         settings.setResolution(WIDTH, HEIGHT);
         settings.setAudioRenderer(null);
