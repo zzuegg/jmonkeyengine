@@ -64,8 +64,10 @@ public class TestOceanWaveTextures {
 
     @Test
     public void surfaceMatchesHeightQueries() throws Exception {
-        run(app -> compare(app, 64));
-        run(app -> compare(app, 128));
+        run(app -> {
+            compare(app, 64);
+            compare(app, 128);
+        });
     }
 
     @Test
