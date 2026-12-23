@@ -40,6 +40,7 @@ import com.jme3.renderer.Caps;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.RendererException;
 import com.jme3.shader.*;
+import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.slang.SlangKey;
 
@@ -542,8 +543,17 @@ public class TechniqueDef implements Savable, Cloneable {
                 if (language == null || shaderSourceAssetName == null) {
                     continue;
                 }
-                String shaderSourceCode = (String) assetManager.loadAsset(shaderSourceAssetName);
-                shader.addSource(type, shaderSourceAssetName, shaderSourceCode, definesSourceCode, language);
+                String[] paths = SlangKey.splitPaths(shaderSourceAssetName);
+                for (int group = 0; group < paths.length; group++) {
+                    if (paths[group] != null) {
+                        ShaderSource source = new ShaderSource(type);
+                        source.setName(paths[group]);
+                        source.setSource((String) assetManager.loadAsset(paths[group]));
+                        source.setLanguage(language);
+                        source.setDefines(definesSourceCode);
+                        shader.addSource(source, group);
+                    }
+                }
             }
         }
 
@@ -569,9 +579,14 @@ public class TechniqueDef implements Savable, Cloneable {
      */
     boolean usesShaderFile(Set<String> assetNames) {
         for (String shaderName : shaderNames.values()) {
-            // The name of a Slang stage can include the function.
-            if (shaderName != null && assetNames.contains(SlangKey.getFile(shaderName))) {
-                return true;
+            if (shaderName == null) {
+                continue;
+            }
+            for (String path : SlangKey.splitPaths(shaderName)) {
+                // The name of a Slang stage can include the function.
+                if (path != null && assetNames.contains(SlangKey.getFile(path))) {
+                    return true;
+                }
             }
         }
         if (shaderNodes != null) {

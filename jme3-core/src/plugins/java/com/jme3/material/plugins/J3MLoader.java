@@ -552,14 +552,18 @@ public class J3MLoader implements AssetLoader {
         }
     }
 
+    private static boolean isShaderStage(String word) {
+        for (Shader.ShaderType type : Shader.ShaderType.values()) {
+            if (word.equals(type.name() + "Shader")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void readTechniqueStatement(Statement statement) throws IOException{
         String[] split = statement.getLine().split("[ \\{]");
-        if (split[0].equals("VertexShader") ||
-                split[0].equals("FragmentShader") ||
-                split[0].equals("GeometryShader") ||
-                split[0].equals("TessellationControlShader") ||
-                split[0].equals("TessellationEvaluationShader") ||
-                split[0].equals("ComputeShader")) {
+        if (isShaderStage(split[0])) {
             readShaderStatement(statement.getLine());
         }else if (split[0].equals("LightMode")){
             readLightMode(statement.getLine());
@@ -680,7 +684,8 @@ public class J3MLoader implements AssetLoader {
             technique.setShaderFile(technique.hashCode() + "", technique.hashCode() + "", "GLSL100", "GLSL100");
             techniqueDefs.add(technique);
         }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)
-                || shaderNames.containsKey(Shader.ShaderType.Compute)) {
+                || shaderNames.containsKey(Shader.ShaderType.Compute)
+                || shaderNames.containsKey(Shader.ShaderType.RayGeneration)) {
             if (shaderLanguages.size() > 1) {
                 for (int i = 1; i < shaderLanguages.size(); i++) {
                     cloner.clearIndex();
@@ -863,7 +868,8 @@ public class J3MLoader implements AssetLoader {
     protected void initNodesLoader() {
         if (!isUseNodes) {
             isUseNodes = shaderNames.get(Shader.ShaderType.Vertex) == null && shaderNames.get(Shader.ShaderType.Fragment) == null
-                    && shaderNames.get(Shader.ShaderType.Compute) == null;
+                    && shaderNames.get(Shader.ShaderType.Compute) == null
+                    && shaderNames.get(Shader.ShaderType.RayGeneration) == null;
             if (isUseNodes) {
                 if (nodesLoaderDelegate == null) {
                     nodesLoaderDelegate = new ShaderNodeLoaderDelegate();

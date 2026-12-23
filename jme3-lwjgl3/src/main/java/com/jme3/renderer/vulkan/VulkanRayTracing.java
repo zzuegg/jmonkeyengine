@@ -132,7 +132,7 @@ final class VulkanRayTracing {
 
     /** Waits until earlier frames and commands have stopped using the structures that will be built. */
     void beginBuilds() {
-        VulkanCommands.memoryBarrier(commands.main(),
+        commands.memoryBarrier(commands.main(),
                 VulkanCommands.ALL_SHADERS | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
@@ -143,7 +143,7 @@ final class VulkanRayTracing {
 
     /** Makes finished builds available to other builds, and their scratch memory to the next ones. */
     void finishBuilds() {
-        VulkanCommands.memoryBarrier(commands.main(),
+        commands.memoryBarrier(commands.main(),
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
@@ -154,7 +154,7 @@ final class VulkanRayTracing {
 
     /** Lets shaders trace rays in the scenes that were built. */
     void endBuilds() {
-        VulkanCommands.memoryBarrier(commands.main(),
+        commands.memoryBarrier(commands.main(),
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 VulkanCommands.ALL_SHADERS, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
@@ -285,7 +285,7 @@ final class VulkanRayTracing {
             flags |= VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
         }
         MemoryUtil.memPutInt(dst + 48, instance.getCustomId() | instance.getMask() << 24);
-        MemoryUtil.memPutInt(dst + 52, flags << 24);
+        MemoryUtil.memPutInt(dst + 52, instance.getHitGroup() | flags << 24);
         // Without a structure the instance is inactive. Flattened ones have no inverse, which isn't allowed.
         boolean active = mesh != null && isInvertible(m);
         MemoryUtil.memPutLong(dst + 56, active ? mesh.address : 0L);

@@ -173,6 +173,7 @@ public final class Shader extends NativeObject {
         String defines;
         byte[] byteCode;
         String entryPoint = "main";
+        int group;
 
         public ShaderSource(ShaderType type) {
             super();
@@ -299,6 +300,31 @@ public final class Shader extends NativeObject {
             return entryPoint;
         }
 
+        /**
+         * Sets the number by which rays find this stage. Only for ray tracing: the
+         * number of the hit group for closest-hit and any-hit shaders, or the index
+         * that shaders pass to choose a miss or callable shader.
+         *
+         * @param group the number (not negative, default is how many sources of the
+         *     same type were added to the shader before)
+         */
+        public void setGroup(int group) {
+            if (group < 0) {
+                throw new IllegalArgumentException("The group must not be negative: " + group);
+            }
+            this.group = group;
+            setUpdateNeeded();
+        }
+
+        /**
+         * Returns the number by which rays find this stage.
+         *
+         * @return the number (not negative)
+         */
+        public int getGroup() {
+            return group;
+        }
+
         @Override
         public long getUniqueId() {
             return ((long)OBJTYPE_SHADERSOURCE << 32) | (0xffffffffL & (long)id);
@@ -386,6 +412,27 @@ public final class Shader extends NativeObject {
         if (defines != null) {
             shaderSource.setDefines(defines);
         }
+        addSource(shaderSource);
+    }
+
+    private void addSource(ShaderSource shaderSource) {
+        int group = 0;
+        for (ShaderSource other : shaderSourceList) {
+            if (other.sourceType == shaderSource.sourceType) {
+                group++;
+            }
+        }
+        addSource(shaderSource, group);
+    }
+
+    /**
+     * Adds a stage of a ray tracing shader, which can have several of the same type.
+     *
+     * @param shaderSource the source (not null, alias created)
+     * @param group the number by which rays find it, see {@link ShaderSource#setGroup(int)}
+     */
+    public void addSource(ShaderSource shaderSource, int group) {
+        shaderSource.setGroup(group);
         shaderSourceList.add(shaderSource);
         setUpdateNeeded();
     }
@@ -403,8 +450,7 @@ public final class Shader extends NativeObject {
         shaderSource.setName(name);
         shaderSource.setByteCode(byteCode);
         shaderSource.setEntryPoint(entryPoint);
-        shaderSourceList.add(shaderSource);
-        setUpdateNeeded();
+        addSource(shaderSource);
     }
 
     public void addUniformBinding(UniformBinding binding){
