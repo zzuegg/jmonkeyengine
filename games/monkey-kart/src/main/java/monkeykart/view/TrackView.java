@@ -1,0 +1,518 @@
+package monkeykart.view;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedNode;
+import com.jme3.scene.shape.Box;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+import monkeykart.track.Track;
+import monkeykart.track.TrackDefinition;
+
+/** Everything of a track that can be seen: road, land, water, sky, plants and the sun. */
+public final class TrackView {
+
+    private static final float ROW = 1f;
+    private static final float SCENERY_CELL = 90f;
+
+    private final AssetManager assets;
+    private final Track track;
+    private final TrackDefinition definition;
+    private final Terrain terrain;
+    private final Node node = new Node("Track");
+    private final Node sky = new Node("Sky");
+    private final DirectionalLight sun = new DirectionalLight();
+
+    public TrackView(AssetManager assets, Track track) {
+        this.assets = assets;
+        this.track = track;
+        this.definition = track.definition();
+        this.terrain = new Terrain(track);
+
+        TrackDefinition.Theme theme = definition.theme;
+        ColorRGBA light = color(theme.sunColor);
+        sun.setDirection(new Vector3f(theme.sunDirection[0], theme.sunDirection[1], theme.sunDirection[2])
+                .normalizeLocal());
+        sun.setColor(light.mult(theme.sunBrightness));
+
+        Material ground = assets.loadMaterial(theme.groundMaterial);
+        fog(ground);
+        Node land = new Node("Land");
+        for (Mesh mesh : terrain.buildMeshes()) {
+            add(land, "Terrain", mesh, ground, ShadowMode.CastAndReceive);
+        }
+        node.attachChild(land);
+        buildRoad(ground);
+        buildMarkings();
+        buildKerbs();
+        buildBarriers();
+        buildRampsAndPads();
+        buildSky(light);
+        scatterScenery();
+        buildArch();
+    }
+
+    public Node node() {
+        return node;
+    }
+
+    /** @return the sky, which also lights the scene */
+    public Node sky() {
+        return sky;
+    }
+
+    public DirectionalLight sun() {
+        return sun;
+    }
+
+    private static ColorRGBA color(float[] c) {
+        return new ColorRGBA(c[0], c[1], c[2], 1f);
+    }
+
+    private void fog(Material material) {
+        material.setBoolean("UseFog", true);
+        material.setColor("FogColor", color(definition.theme.fogColor));
+        material.setFloat("ExpSqFog", definition.theme.fogDensity);
+    }
+
+    private Material material(String name) {
+        Material material = assets.loadMaterial("Materials/" + name + ".j3m");
+        if (material.getMaterialDef().getMaterialParam("UseFog") != null) {
+            fog(material);
+        }
+        return material;
+    }
+
+    private static Geometry add(Node parent, String name, Mesh mesh, Material material, ShadowMode shadows) {
+        Geometry geometry = new Geometry(name, mesh);
+        geometry.setMaterial(material);
+        geometry.setShadowMode(shadows);
+        parent.attachChild(geometry);
+        return geometry;
+    }
+
+    /** A place on the road without ramps. */
+    private Vector3f surface(float distance, float side, float lift, Vector3f store) {
+        track.point(distance, side, store);
+        store.y = track.roadHeight(distance, side) + lift;
+        return store;
+    }
+
+    private void buildRoad(Material ground) {
+        Node road = new Node("Road");
+        int rowsPerPiece = 60;
+        int total = Math.round(track.length() / ROW);
+        for (int start = 0; start < total; start += rowsPerPiece) {
+            MeshData data = new MeshData();
+            Vector3f position = new Vector3f();
+            Vector3f normal = new Vector3f();
+            int across = 13;
+            int previous = -1;
+            for (int i = start; i <= Math.min(start + rowsPerPiece, total); i++) {
+                float d = i * track.length() / total;
+                boolean gap = track.isGap(d);
+                boolean edgeBefore = previous < 0 && i > start && !gap;
+                boolean edgeAfter = previous >= 0 && gap;
+                if (gap && !edgeAfter) {
+                    previous = -1;
+                    continue;
+                }
+                float half = track.halfWidth(d);
+                float barrier = track.barrier(d);
+                float[] sides = {-barrier - 2.5f, -barrier - 0.6f, -barrier * 0.5f - half * 0.5f, -half - 0.7f,
+                    -half, -half * 0.5f, 0f, half * 0.5f, half, half + 0.7f, barrier * 0.5f + half * 0.5f,
+                    barrier + 0.6f, barrier + 2.5f};
+                int first = -1;
+                for (int k = 0; k < across; k++) {
+                    surface(d, sides[k], k == 0 || k == across - 1 ? -1.7f : 0f, position);
+                    track.normal(d, FastMath.clamp(sides[k], -half, half), normal);
+                    int v = data.vertex(position, normal, sides[k], d);
+                    if (k == 0) {
+                        first = v;
+                    }
+                    boolean asphalt = Math.abs(sides[k]) <= half + 0.01f;
+                    float grass = FastMath.clamp(0.4f + terrain.noise(position.x * 0.12f, position.z * 0.12f)
+                            * 1.6f, 0f, 1f) * (Math.abs(sides[k]) > half + 1f ? 1f : 0f);
+                    data.color(asphalt ? 1f : 0f, asphalt ? 0f : 1f - grass, asphalt ? 0f : grass, 0f);
+                }
+                if (previous >= 0) {
+                    for (int k = 0; k < across - 1; k++) {
+                        // Sides grow to the right, so this order faces up.
+                        data.quad(previous + k, previous + k + 1, first + k + 1, first + k);
+                    }
+                }
+                if (edgeBefore || edgeAfter) {
+                    cliff(data, d, sides, edgeAfter);
+                }
+                previous = gap ? -1 : first;
+            }
+            if (!data.isEmpty()) {
+                add(road, "Road", data.build(false), ground, ShadowMode.CastAndReceive);
+            }
+        }
+        node.attachChild(road);
+    }
+
+    /** The rock face where the road ends at a gap. */
+    private void cliff(MeshData data, float distance, float[] sides, boolean facesForward) {
+        Vector3f position = new Vector3f();
+        Vector3f normal = track.direction(distance, new Vector3f());
+        if (!facesForward) {
+            normal.negateLocal();
+        }
+        int last = -1;
+        for (float side : sides) {
+            surface(distance, side, 0f, position);
+            int top = data.vertex(position, normal, 0f, 0f);
+            data.color(0f, 0f, 0f, 1f);
+            position.y -= 11f;
+            position.addLocal(normal.mult(1.5f));
+            int bottom = data.vertex(position, normal, 0f, 0f);
+            data.color(0f, 0f, 0f, 1f);
+            if (last >= 0) {
+                if (facesForward) {
+                    data.quad(last, last + 1, bottom, top);
+                } else {
+                    data.quad(last, top, bottom, last + 1);
+                }
+            }
+            last = top;
+        }
+    }
+
+    private void buildMarkings() {
+        MeshData data = new MeshData();
+        int rows = Math.round(track.length() / ROW);
+        for (int i = 0; i < rows; i++) {
+            float d = i * track.length() / rows;
+            float next = (i + 1) * track.length() / rows;
+            if (track.isGap(d) || track.isGap(next)) {
+                continue;
+            }
+            float half = track.halfWidth(d);
+            float halfNext = track.halfWidth(next);
+            for (int s = -1; s <= 1; s += 2) {
+                stripe(data, d, next, s * (half - 0.55f), s * (halfNext - 0.55f), 0.09f);
+            }
+            if (i % 9 < 3) {
+                stripe(data, d, next, 0f, 0f, 0.08f);
+            }
+        }
+        // The chequered start line.
+        float square = 0.8f;
+        float half = track.halfWidth(0f) - 0.7f;
+        int count = (int) (2f * half / square);
+        for (int row = 0; row < 3; row++) {
+            for (int c = 0; c < count; c++) {
+                float shade = ((row + c) & 1) == 0 ? 1f : 0.03f;
+                float side = -half + (c + 0.5f) * 2f * half / count;
+                stripe(data, row * square, (row + 1) * square, side, side, half / count, shade);
+            }
+        }
+        // The starting places.
+        for (int place = 0; place < 8; place++) {
+            float front = track.gridDistance(place) + 1.6f;
+            float side = track.gridSide(place);
+            stripe(data, front, front + 0.15f, side, side, 1.2f);
+            stripe(data, front - 1.4f, front, side - 1.13f, side - 1.13f, 0.07f);
+            stripe(data, front - 1.4f, front, side + 1.13f, side + 1.13f, 0.07f);
+        }
+        add(node, "Markings", data.build(false), material("RoadMarking"), ShadowMode.Receive);
+    }
+
+    private void stripe(MeshData data, float from, float to, float sideFrom, float sideTo, float halfWidth) {
+        stripe(data, from, to, sideFrom, sideTo, halfWidth, 1f);
+    }
+
+    private void stripe(MeshData data, float from, float to, float sideFrom, float sideTo, float halfWidth,
+            float shade) {
+        Vector3f position = new Vector3f();
+        Vector3f normal = track.normal(from, sideFrom, new Vector3f());
+        int[] v = new int[4];
+        float[][] corners = {{from, sideFrom - halfWidth}, {from, sideFrom + halfWidth},
+            {to, sideTo + halfWidth}, {to, sideTo - halfWidth}};
+        for (int k = 0; k < 4; k++) {
+            surface(corners[k][0], corners[k][1], 0.012f, position);
+            v[k] = data.vertex(position, normal, 0f, 0f);
+            data.color(shade, shade, shade, 1f);
+        }
+        data.quad(v[0], v[1], v[2], v[3]);
+    }
+
+    /** Raised stripes along the bends. */
+    private void buildKerbs() {
+        MeshData data = new MeshData();
+        float[][] profile = {{-0.05f, 0f}, {0.12f, 0.075f}, {0.78f, 0.075f}, {0.95f, -0.02f}};
+        int rows = Math.round(track.length() / ROW);
+        Vector3f position = new Vector3f();
+        Vector3f direction = new Vector3f();
+        Vector3f normal = new Vector3f();
+        for (int s = -1; s <= 1; s += 2) {
+            int[] previous = null;
+            for (int i = 0; i <= rows; i++) {
+                float d = i * track.length() / rows;
+                float bend = Math.max(Math.abs(track.curvature(d)),
+                        Math.max(Math.abs(track.curvature(d - 8f)), Math.abs(track.curvature(d + 8f))));
+                if (bend < 0.009f || track.isGap(d)) {
+                    previous = null;
+                    continue;
+                }
+                track.direction(d, direction);
+                int[] row = new int[profile.length * 2];
+                float half = track.halfWidth(d);
+                for (int k = 0; k < profile.length - 1; k++) {
+                    float rise = profile[k + 1][1] - profile[k][1];
+                    float run = profile[k + 1][0] - profile[k][0];
+                    normal.set(direction.z * rise * s, run, -direction.x * rise * s).normalizeLocal();
+                    for (int e = 0; e < 2; e++) {
+                        float[] corner = profile[k + e];
+                        surface(d, s * (half + corner[0]), corner[1], position);
+                        row[2 * k + e] = data.vertex(position, normal, corner[0], d * 0.25f);
+                    }
+                }
+                if (previous != null) {
+                    for (int k = 0; k < profile.length - 1; k++) {
+                        int a = previous[2 * k];
+                        int b = previous[2 * k + 1];
+                        int c = row[2 * k + 1];
+                        int e = row[2 * k];
+                        if (s > 0) {
+                            data.quad(a, b, c, e);
+                        } else {
+                            data.quad(a, e, c, b);
+                        }
+                    }
+                }
+                previous = row;
+            }
+        }
+        if (!data.isEmpty()) {
+            add(node, "Kerbs", data.build(true), material("Kerb"), ShadowMode.Receive);
+        }
+    }
+
+    private void buildBarriers() {
+        Node barriers = new Node("Barriers");
+        Material bamboo = material("Fence");
+        int posts = Math.round(track.length() / 3.2f);
+        int perPiece = 20;
+        for (int start = 0; start < posts; start += perPiece) {
+            MeshData data = new MeshData();
+            Vector3f a = new Vector3f();
+            Vector3f b = new Vector3f();
+            for (int i = start; i < Math.min(start + perPiece, posts); i++) {
+                float d = i * track.length() / posts;
+                float next = (i + 1) * track.length() / posts;
+                if (track.isOpenEdge(d)) {
+                    continue;
+                }
+                for (int s = -1; s <= 1; s += 2) {
+                    float side = s * (track.barrier(d) + 0.15f);
+                    float sideNext = s * (track.barrier(next) + 0.15f);
+                    surface(d, side, -0.7f, a);
+                    surface(d, side, 1.25f, b);
+                    data.tube(a, b, 0.13f, 10, 0.5f);
+                    if (track.isOpenEdge(next)) {
+                        continue;
+                    }
+                    for (int rail = 0; rail < 2; rail++) {
+                        float height = 0.45f + 0.5f * rail;
+                        surface(d, side - s * 0.16f, height, a);
+                        surface(next, sideNext - s * 0.16f, height, b);
+                        Vector3f overlap = b.subtract(a).normalizeLocal().multLocal(0.22f);
+                        data.tube(a.subtract(overlap), b.add(overlap), 0.10f, 10, 0.45f);
+                    }
+                }
+            }
+            if (!data.isEmpty()) {
+                add(barriers, "Barrier", data.build(true), bamboo, ShadowMode.CastAndReceive);
+            }
+        }
+        node.attachChild(barriers);
+    }
+
+    private void buildRampsAndPads() {
+        for (TrackDefinition.Ramp ramp : definition.ramps) {
+            MeshData data = new MeshData();
+            float start = ramp.at * track.length();
+            float centre = ramp.side * track.halfWidth(start);
+            float half = ramp.width / 2f;
+            int steps = 14;
+            Vector3f position = new Vector3f();
+            Vector3f normal = new Vector3f();
+            int[] last = null;
+            for (int i = 0; i <= steps; i++) {
+                float t = i / (float) steps;
+                float d = start + t * ramp.length;
+                float height = Track.rampProfile(ramp, t) + 0.01f;
+                track.normal(Math.min(d, start + ramp.length - 0.5f), centre, normal);
+                int[] row = new int[6];
+                for (int k = 0; k < 2; k++) {
+                    float side = centre + (k == 0 ? -half : half);
+                    surface(d, side, height, position);
+                    row[k] = data.vertex(position, normal, side * 0.25f, t * ramp.length * 0.25f);
+                }
+                Vector3f right = track.direction(d, new Vector3f());
+                right.set(-right.z, 0f, right.x);
+                for (int k = 0; k < 2; k++) {
+                    float side = centre + (k == 0 ? -half : half);
+                    Vector3f out = k == 0 ? right.negate() : right;
+                    surface(d, side, height, position);
+                    row[2 + 2 * k] = data.vertex(position, out, t * ramp.length * 0.25f, height * 0.25f);
+                    surface(d, side, -0.1f, position);
+                    row[3 + 2 * k] = data.vertex(position, out, t * ramp.length * 0.25f, 0f);
+                }
+                if (last != null) {
+                    data.quad(last[0], last[1], row[1], row[0]);
+                    data.quad(last[2], row[2], row[3], last[3]);
+                    data.quad(last[4], last[5], row[5], row[4]);
+                }
+                last = row;
+            }
+            // The face at the high end.
+            float end = start + ramp.length;
+            track.direction(end, normal);
+            int[] v = new int[4];
+            for (int k = 0; k < 4; k++) {
+                float side = centre + (k == 0 || k == 3 ? -half : half);
+                surface(end, side, k < 2 ? ramp.height : -0.1f, position);
+                v[k] = data.vertex(position, normal, side * 0.25f, k < 2 ? 0.5f : 0f);
+            }
+            data.quad(v[0], v[1], v[2], v[3]);
+            add(node, "Ramp", data.build(true), material("Ramp"), ShadowMode.CastAndReceive);
+        }
+
+        Material glowing = material("BoostPad");
+        for (TrackDefinition.Pad pad : definition.boostPads) {
+            MeshData data = new MeshData();
+            float start = pad.at * track.length();
+            float centre = pad.side * track.halfWidth(start);
+            Vector3f position = new Vector3f();
+            Vector3f normal = new Vector3f();
+            int steps = Math.max(2, Math.round(pad.length));
+            for (int i = 0; i <= steps; i++) {
+                float t = i / (float) steps;
+                float d = start + t * pad.length;
+                track.normal(d, centre, normal);
+                for (int k = 0; k < 2; k++) {
+                    surface(d, centre + (k - 0.5f) * pad.width, 0.025f, position);
+                    data.vertex(position, normal, k, t * pad.length / 7f);
+                }
+                if (i > 0) {
+                    int row = 2 * i;
+                    data.quad(row - 2, row - 1, row + 1, row);
+                }
+            }
+            Geometry geometry = add(node, "BoostPad", data.build(false), glowing, ShadowMode.Off);
+            geometry.setQueueBucket(Bucket.Transparent);
+        }
+    }
+
+    private void buildSky(ColorRGBA light) {
+        TrackDefinition.Theme theme = definition.theme;
+        Vector3f toSun = sun.getDirection().negate();
+        Material material = assets.loadMaterial(theme.skyMaterial);
+        material.setVector3("SunDirection", toSun);
+        material.setColor("SunColor", light);
+        Geometry dome = new Geometry("Sky", new Box(10f, 10f, 10f));
+        dome.setMaterial(material);
+        dome.setQueueBucket(Bucket.Sky);
+        sky.setCullHint(Spatial.CullHint.Never);
+        dome.setShadowMode(ShadowMode.Off);
+        sky.attachChild(dome);
+
+        if (theme.waterMaterial != null) {
+            Material water = assets.loadMaterial(theme.waterMaterial);
+            water.setVector3("SunDirection", toSun);
+            water.setColor("SunColor", light);
+            water.setColor("FogColor", color(theme.fogColor));
+            water.setFloat("FogDensity", theme.fogDensity);
+            Geometry geometry = add(node, "Water", terrain.buildWater(), water, ShadowMode.Off);
+            geometry.setQueueBucket(Bucket.Transparent);
+        }
+    }
+
+    private void buildArch() {
+        Spatial arch = new Models(assets).load("Models/Scenery/Arch.glb");
+        arch.setLocalTranslation(surface(1f, 0f, 0f, new Vector3f()));
+        Vector3f direction = track.direction(0f, new Vector3f()).negateLocal();
+        arch.setLocalRotation(new Quaternion().lookAt(direction, Vector3f.UNIT_Y));
+        arch.setLocalScale(2f * (track.barrier(0f) + 1f) / 22.6f, 1f, 1f);
+        arch.setShadowMode(ShadowMode.CastAndReceive);
+        fogAll(arch);
+        node.attachChild(arch);
+    }
+
+    private void fogAll(Spatial model) {
+        model.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                Material material = ((Geometry) spatial).getMaterial();
+                if (material.getMaterialDef().getMaterialParam("UseFog") != null) {
+                    fog(material);
+                }
+            }
+        });
+    }
+
+    /** Places copies of the plants and rocks beside the road, drawn together per area. */
+    private void scatterScenery() {
+        Node scenery = new Node("Scenery");
+        Models models = new Models(assets);
+        Vector3f position = new Vector3f();
+        Vector3f normal = new Vector3f();
+        for (TrackDefinition.Scenery kind : definition.scenery) {
+            Spatial model = models.load(kind.model);
+            fogAll(model);
+            Random random = new Random(kind.seed);
+            Map<Long, InstancedNode> cells = new HashMap<>();
+            int placed = 0;
+            for (int attempt = 0; attempt < kind.count * 6 && placed < kind.count; attempt++) {
+                float distance = random.nextFloat() * track.length();
+                float range = kind.maxDistance - kind.minDistance;
+                float away = kind.minDistance + range * FastMath.pow(random.nextFloat(), 1.6f);
+                float side = (random.nextBoolean() ? 1f : -1f) * (track.barrier(distance) + away);
+                float scale = kind.minScale + random.nextFloat() * (kind.maxScale - kind.minScale);
+                float turn = random.nextFloat() * FastMath.TWO_PI;
+                track.point(distance, side, position);
+                position.y = terrain.height(position.x, position.z);
+                terrain.normal(position.x, position.z, normal);
+                if (terrain.roadDistance(position.x, position.z) < kind.minDistance * 0.85f
+                        || position.y < definition.theme.waterHeight + 0.7f || normal.y < 0.8f) {
+                    continue;
+                }
+                long cell = (long) Math.floor(position.x / SCENERY_CELL) * 100000L
+                        + (long) Math.floor(position.z / SCENERY_CELL);
+                InstancedNode group = cells.computeIfAbsent(cell, key -> new InstancedNode("Scenery"));
+                Spatial copy = model.clone(false);
+                copy.setLocalTranslation(position);
+                copy.setLocalScale(scale);
+                copy.setLocalRotation(new Quaternion().fromAngles(0f, turn, 0f));
+                group.attachChild(copy);
+                placed++;
+            }
+            for (InstancedNode group : cells.values()) {
+                group.setShadowMode(kind.castShadow ? ShadowMode.CastAndReceive : ShadowMode.Receive);
+                group.depthFirstTraversal(spatial -> {
+                    if (spatial instanceof Geometry) {
+                        ((Geometry) spatial).getMaterial().setBoolean("UseInstancing", true);
+                    }
+                });
+                group.instance();
+                scenery.attachChild(group);
+            }
+        }
+        node.attachChild(scenery);
+    }
+}

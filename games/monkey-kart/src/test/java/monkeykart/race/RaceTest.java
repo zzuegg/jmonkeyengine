@@ -124,8 +124,10 @@ class RaceTest {
     void longDriftEarnsABoost() {
         Race race = running(1);
         Kart kart = race.karts().get(0);
+        // On the left edge of the long straight, for room to drift to the right.
+        kart.placeAt(race.track(), race.track().length() - 40f, -7.5f);
         kart.input.throttle = 1f;
-        run(race, 2.5f);
+        run(race, 2.2f);
         kart.input.steer = 1f;
         kart.input.drift = true;
         run(race, 0.1f);
@@ -133,7 +135,8 @@ class RaceTest {
         // Counter-steering keeps the drift on the straight long enough.
         kart.input.steer = -1f;
         run(race, 1.6f);
-        assertTrue(kart.driftLevel() >= 1);
+        assertTrue(kart.driftLevel() >= 1, "after " + kart.driftTime + " s, " + kart.place.side
+                + " m from the middle, direction " + kart.driftDirection + ", speed " + kart.speed());
         kart.input.drift = false;
         run(race, 0.05f);
         assertTrue(kart.boostTime > 0f);

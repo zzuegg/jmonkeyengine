@@ -1,0 +1,349 @@
+package monkeykart.app;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.font.BitmapFont;
+import com.jme3.font.BitmapText;
+import com.jme3.material.Material;
+import com.jme3.material.RenderState.BlendMode;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer.Type;
+import com.jme3.scene.Spatial.CullHint;
+import com.jme3.ui.Picture;
+import com.jme3.util.BufferUtils;
+import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import monkeykart.race.ItemType;
+import monkeykart.race.Kart;
+import monkeykart.race.Race;
+import monkeykart.race.RaceEvent;
+import monkeykart.track.Track;
+import monkeykart.view.Driver;
+
+/** Place, laps, time, item and map on top of the race. Laid out on a page 720 units high. */
+final class RaceDisplay {
+
+    private static final float PAGE_HEIGHT = 720f;
+    private static final float MARGIN = 28f;
+    private static final float MAP_SIZE = 190f;
+    private static final ColorRGBA GOLD = new ColorRGBA(1f, 0.82f, 0.25f, 1f);
+    private static final ColorRGBA CREAM = new ColorRGBA(1f, 0.96f, 0.86f, 1f);
+    private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
+
+    private final AssetManager assets;
+    private final Race race;
+    private final Kart player;
+    private final List<Driver> drivers;
+    private final Node node = new Node("Race display");
+    private final BitmapFont font;
+    private final BitmapFont largeFont;
+    private final BitmapText place;
+    private final BitmapText placeEnding;
+    private final BitmapText lap;
+    private final BitmapText time;
+    private final BitmapText message;
+    private final BitmapText count;
+    private final Node slot = new Node("Item");
+    private final Picture icon;
+    private final Map<ItemType, Material> icons = new HashMap<>();
+    private final Node map = new Node("Map");
+    private final List<Picture> dots = new ArrayList<>();
+    private final Node results = new Node("Results");
+    private float width = 1280f;
+    private float mapScale;
+    private float mapX;
+    private float mapZ;
+    private float messageTime;
+    private float countAge = 10f;
+    private float placePop;
+    private int shownPlace;
+    private float iconPop;
+    private float finishAge = -1f;
+    private float clock;
+
+    /** @param drivers the driver of each kart, by the kart's index */
+    RaceDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers) {
+        this.assets = assets;
+        this.race = race;
+        this.player = player;
+        this.drivers = drivers;
+        node.setQueueBucket(Bucket.Gui);
+        node.setCullHint(CullHint.Never);
+        font = assets.loadFont("Interface/Fonts/Lilita48.fnt");
+        largeFont = assets.loadFont("Interface/Fonts/Lilita120.fnt");
+        place = text(largeFont, 120f, GOLD);
+        placeEnding = text(font, 48f, GOLD);
+        lap = text(font, 38f, CREAM);
+        time = text(font, 30f, CREAM);
+        message = text(font, 72f, GOLD);
+        count = text(largeFont, 170f, GOLD);
+
+        slot.attachChild(picture("Interface/Race/Slot.png", 124f, 124f));
+        icon = new Picture("Icon");
+        icon.setWidth(84f);
+        icon.setHeight(84f);
+        slot.attachChild(icon);
+        for (ItemType type : ItemType.values()) {
+            Picture loaded = picture("Interface/Items/" + type.name() + ".png", 84f, 84f);
+            icons.put(type, loaded.getMaterial());
+        }
+        icon.setMaterial(icons.get(ItemType.COCONUT));
+        node.attachChild(slot);
+        buildMap();
+        node.attachChild(results);
+    }
+
+    Node node() {
+        return node;
+    }
+
+    private BitmapText text(BitmapFont face, float size, ColorRGBA color) {
+        BitmapText text = new BitmapText(face);
+        text.setSize(size);
+        text.setColor(color);
+        node.attachChild(text);
+        return text;
+    }
+
+    private Picture picture(String file, float w, float h) {
+        Picture picture = new Picture(file);
+        picture.setImage(assets, file, true);
+        picture.setWidth(w);
+        picture.setHeight(h);
+        return picture;
+    }
+
+    private void buildMap() {
+        Track track = race.track();
+        Vector3f point = new Vector3f();
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float minZ = Float.MAX_VALUE;
+        float maxZ = -Float.MAX_VALUE;
+        int steps = 200;
+        for (int i = 0; i < steps; i++) {
+            track.point(i * track.length() / steps, 0f, point);
+            minX = Math.min(minX, point.x);
+            maxX = Math.max(maxX, point.x);
+            minZ = Math.min(minZ, point.z);
+            maxZ = Math.max(maxZ, point.z);
+        }
+        mapScale = MAP_SIZE / Math.max(maxX - minX, maxZ - minZ);
+        mapX = (minX + maxX) / 2f;
+        mapZ = (minZ + maxZ) / 2f;
+        mapLine(track, steps, 5.5f, new ColorRGBA(0.15f, 0.08f, 0.04f, 0.9f), 0f);
+        mapLine(track, steps, 3f, CREAM, 1f);
+        for (Kart kart : race.karts()) {
+            float size = kart == player ? 24f : 17f;
+            Picture dot = picture("Interface/Race/Dot.png", size, size);
+            dot.getMaterial().setColor("Color", drivers.get(kart.index).paint());
+            dots.add(dot);
+            map.attachChild(dot);
+        }
+        node.attachChild(map);
+    }
+
+    /** The map looks from above with +Z up, so +X is on the left. */
+    private void mapLine(Track track, int steps, float halfWidth, ColorRGBA color, float layer) {
+        FloatBuffer positions = BufferUtils.createFloatBuffer((steps + 1) * 6);
+        ShortBuffer indices = BufferUtils.createShortBuffer(steps * 6);
+        Vector3f point = new Vector3f();
+        Vector3f direction = new Vector3f();
+        for (int i = 0; i <= steps; i++) {
+            float d = i % steps * track.length() / steps;
+            track.point(d, 0f, point);
+            track.direction(d, direction);
+            float x = -(point.x - mapX) * mapScale;
+            float y = (point.z - mapZ) * mapScale;
+            for (int side = -1; side <= 1; side += 2) {
+                positions.put(x + side * direction.z * halfWidth).put(y + side * direction.x * halfWidth).put(layer);
+            }
+            if (i < steps) {
+                int a = i * 2;
+                indices.put((short) a).put((short) (a + 1)).put((short) (a + 3));
+                indices.put((short) a).put((short) (a + 3)).put((short) (a + 2));
+            }
+        }
+        positions.flip();
+        indices.flip();
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(Type.Position, 3, positions);
+        mesh.setBuffer(Type.Index, 3, indices);
+        mesh.updateBound();
+        Geometry line = new Geometry("Map line", mesh);
+        Material material = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setColor("Color", color);
+        material.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
+        material.getAdditionalRenderState().setFaceCullMode(com.jme3.material.RenderState.FaceCullMode.Off);
+        line.setMaterial(material);
+        map.attachChild(line);
+    }
+
+    void handle(RaceEvent event) {
+        switch (event.type) {
+            case COUNTDOWN:
+                count.setText(String.valueOf((int) event.value));
+                countAge = 0f;
+                break;
+            case GO:
+                count.setText("GO!");
+                countAge = 0f;
+                break;
+            case LAP:
+                if (event.kart == player && event.value == race.track().definition().laps) {
+                    show("FINAL LAP!");
+                }
+                break;
+            case FINISH:
+                if (event.kart == player) {
+                    show("FINISH!");
+                    finishAge = 0f;
+                }
+                break;
+            case ITEM_READY:
+                if (event.kart == player) {
+                    iconPop = 1f;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void show(String words) {
+        message.setText(words);
+        messageTime = 2.4f;
+    }
+
+    static String formatTime(float seconds) {
+        int hundredths = Math.max(0, (int) (seconds * 100f));
+        return String.format("%d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
+    }
+
+    /** @param screenWidth the size of the window in pixels */
+    void update(float tpf, float screenWidth, float screenHeight) {
+        clock += tpf;
+        float scale = screenHeight / PAGE_HEIGHT;
+        node.setLocalScale(scale, scale, 1f);
+        width = screenWidth / scale;
+
+        if (player.rank != shownPlace) {
+            shownPlace = player.rank;
+            placePop = 1f;
+            place.setText(String.valueOf(shownPlace));
+            placeEnding.setText(ORDINALS[Math.min(shownPlace, 4) - 1]);
+        }
+        placePop = Math.max(0f, placePop - tpf * 4f);
+        float grow = 1f + 0.35f * placePop;
+        place.setLocalScale(grow);
+        place.setLocalTranslation(MARGIN, 128f * grow, 0f);
+        placeEnding.setLocalTranslation(MARGIN - 8f + place.getLineWidth() * grow, 74f, 0f);
+
+        int laps = race.track().definition().laps;
+        lap.setText("LAP " + Math.max(1, Math.min(player.lap, laps)) + "/" + laps);
+        lap.setLocalTranslation(width - MARGIN - lap.getLineWidth(), PAGE_HEIGHT - 20f, 0f);
+        time.setText(formatTime(player.finished ? player.finishTime : race.clock()));
+        time.setLocalTranslation(width - MARGIN - time.getLineWidth(), PAGE_HEIGHT - 66f, 0f);
+
+        updateItem(tpf);
+        updateMap();
+
+        messageTime -= tpf;
+        message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
+        center(message, 520f, 1f);
+        message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));
+
+        countAge += tpf;
+        count.setCullHint(countAge < 0.95f ? CullHint.Never : CullHint.Always);
+        center(count, 470f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
+        count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
+
+        if (finishAge >= 0f) {
+            finishAge += tpf;
+            if (finishAge > 2.6f) {
+                updateResults();
+            }
+        }
+    }
+
+    private void center(BitmapText text, float y, float scale) {
+        text.setLocalScale(scale);
+        text.setLocalTranslation((width - text.getLineWidth() * scale) / 2f,
+                y + (scale - 1f) * text.getLineHeight() / 2f, 2f);
+    }
+
+    private void updateItem(float tpf) {
+        slot.setLocalTranslation(MARGIN, PAGE_HEIGHT - 124f - 20f, 0f);
+        ItemType shown = player.item;
+        if (shown != null && player.itemRoll > 0f) {
+            ItemType[] all = ItemType.values();
+            shown = all[(int) (clock * 14f) % all.length];
+        }
+        icon.setCullHint(shown == null ? CullHint.Always : CullHint.Never);
+        if (shown != null) {
+            icon.setMaterial(icons.get(shown));
+        }
+        iconPop = Math.max(0f, iconPop - tpf * 4f);
+        float size = 84f * (1f + 0.3f * iconPop);
+        icon.setWidth(size);
+        icon.setHeight(size);
+        icon.setPosition(62f - size / 2f, 62f - size / 2f);
+        icon.setLocalTranslation(62f - size / 2f, 62f - size / 2f, 1f);
+    }
+
+    private void updateMap() {
+        map.setLocalTranslation(width - MARGIN - MAP_SIZE / 2f - 8f, 40f + MAP_SIZE / 2f, 0f);
+        for (Kart kart : race.karts()) {
+            Picture dot = dots.get(kart.index);
+            float size = kart == player ? 24f : 17f;
+            dot.setLocalTranslation(-(kart.position.x - mapX) * mapScale - size / 2f,
+                    (kart.position.z - mapZ) * mapScale - size / 2f, kart == player ? 4f : 3f);
+        }
+    }
+
+    private void updateResults() {
+        results.detachAllChildren();
+        float w = 560f;
+        float row = 46f;
+        float h = race.karts().size() * row + 130f;
+        float x = (width - w) / 2f;
+        float y = (PAGE_HEIGHT - h) / 2f;
+        Picture panel = picture("Interface/Race/Panel.png", w, h);
+        panel.setLocalTranslation(x, y, 5f);
+        results.attachChild(panel);
+        resultText("RESULTS", 46f, GOLD, x + 36f, y + h - 18f);
+        for (Kart kart : race.standings()) {
+            float line = y + h - 78f - (kart.rank - 1) * row;
+            ColorRGBA color = kart == player ? GOLD : CREAM;
+            resultText(kart.rank + ".", 34f, color, x + 40f, line);
+            resultText(drivers.get(kart.index).label, 34f, color, x + 92f, line);
+            BitmapText end = resultText(kart.finished ? formatTime(kart.finishTime) : "...", 34f, color, 0f, line);
+            end.setLocalTranslation(x + w - 40f - end.getLineWidth(), line, 6f);
+        }
+        resultText("Enter / Start: race again", 24f, CREAM, x + 40f, y + 44f);
+    }
+
+    private BitmapText resultText(String words, float size, ColorRGBA color, float x, float y) {
+        BitmapText text = new BitmapText(font);
+        text.setSize(size);
+        text.setColor(color);
+        text.setText(words);
+        text.setLocalTranslation(x, y, 6f);
+        results.attachChild(text);
+        return text;
+    }
+
+    /** @return whether the results are showing */
+    boolean isDone() {
+        return finishAge > 2.6f;
+    }
+}

@@ -1,0 +1,11 @@
+Material Kerb : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : .7
+        UseVertexColor : false
+        BaseColorMap : Repeat Textures/Props/Kerb.jpg
+        NormalMap : Repeat Textures/Props/KerbNormal.jpg
+        NormalType : 1.0
+    }
+}

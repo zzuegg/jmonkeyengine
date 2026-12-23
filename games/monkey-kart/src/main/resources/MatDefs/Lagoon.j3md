@@ -1,0 +1,31 @@
+MaterialDef Lagoon {
+
+    // Water for lakes and shores. The vertex colour's red channel is the depth: 0 at the shore, 1 at
+    // a depth of 8 metres.
+    MaterialParameters {
+        Texture2D Ripples -LINEAR
+        Texture2D SkyMap -LINEAR
+        Vector3 SunDirection
+        Color SunColor : 1.0 0.95 0.85 1.0
+        Color ShallowColor : 0.10 0.55 0.50 1.0
+        Color DeepColor : 0.004 0.085 0.16 1.0
+        Color FogColor : 0.6 0.75 0.9 1.0
+        Float FogDensity : 0.002
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Lagoon.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Lagoon.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            Time
+        }
+
+        RenderState {
+            Blend Alpha
+        }
+    }
+}

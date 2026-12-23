@@ -149,6 +149,8 @@ public final class Race {
         for (Kart kart : karts) {
             kart.step(this, STEP);
             stepItem(kart);
+            // One press uses one item, however many steps a frame takes.
+            kart.input.useItem = false;
             countLaps(kart);
         }
         collideKarts();

@@ -271,7 +271,7 @@ public final class Kart {
 
         if (grounded) {
             // Tyres push the motion back towards where the kart points. Most of the energy is kept.
-            float hold = (driftDirection != 0 ? 3.4f : 9.5f) * grip;
+            float hold = (driftDirection != 0 ? 4.6f : 9.5f) * grip;
             float before = slip * slip;
             slip *= FastMath.exp(-hold * dt);
             if (ahead > 1f) {

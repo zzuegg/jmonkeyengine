@@ -3,11 +3,10 @@
   "laps": 3,
   "rescueHeight": -4.2,
   "theme": {
-    "roadMaterial": "Materials/Road.j3m",
-    "shoulderMaterial": "Materials/Sand.j3m",
-    "terrainMaterial": "Materials/JungleTerrain.j3m",
-    "barrierMaterial": "Materials/Barrier.j3m",
-    "music": "Sounds/Music/LagoonLoop.ogg"
+    "music": "Sounds/Music/LagoonLoop.ogg",
+    "waterHeight": -1.4,
+    "hillHeight": 26,
+    "terrainSeed": 11
   },
   "road": [
     {"x": 0,    "y": 0,    "z": -40,  "width": 17, "shoulder": 5},
@@ -48,8 +47,9 @@
     {"at": 0.74, "count": 5}
   ],
   "scenery": [
-    {"model": "Models/Scenery/Palm.j3o", "count": 170, "minDistance": 3.5, "maxDistance": 50, "minScale": 0.8, "maxScale": 1.35, "seed": 3},
-    {"model": "Models/Scenery/Bush.j3o", "count": 260, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.5, "seed": 5},
-    {"model": "Models/Scenery/Rock.j3o", "count": 70, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 1.8, "seed": 7}
+    {"model": "Models/Scenery/Tree.glb", "count": 90, "minDistance": 9, "maxDistance": 75, "minScale": 0.8, "maxScale": 1.5, "seed": 9},
+    {"model": "Models/Scenery/Palm.glb", "count": 170, "minDistance": 3.5, "maxDistance": 50, "minScale": 0.8, "maxScale": 1.35, "seed": 3},
+    {"model": "Models/Scenery/Bush.glb", "count": 260, "minDistance": 1.6, "maxDistance": 34, "minScale": 0.7, "maxScale": 1.5, "seed": 5},
+    {"model": "Models/Scenery/Rock.glb", "count": 70, "minDistance": 2.5, "maxDistance": 45, "minScale": 0.5, "maxScale": 1.8, "seed": 7}
   ]
 }

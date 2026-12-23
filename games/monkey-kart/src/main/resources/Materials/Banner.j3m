@@ -1,0 +1,7 @@
+Material Banner : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColorMap : Textures/Props/Banner.jpg
+        Metallic : 0.0
+        Roughness : 0.7
+    }
+}
