@@ -39,6 +39,7 @@ import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState.BlendMode;
+import com.jme3.material.RenderState.FaceCullMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
@@ -229,6 +230,12 @@ public class ScenarioPbrFeatures {
             aliased.setTexture("NormalMap", brickNormals);
             aliased.setBoolean("UseSpecularAA", false);
             aliased.setBoolean("HorizonFade", true);
+
+            // The camera sees the inner sides.
+            Material inside = addSmooth(0);
+            inside.setBoolean("TwoSidedLighting", true);
+            inside.setTexture("NormalMap", brickNormals);
+            inside.getAdditionalRenderState().setFaceCullMode(FaceCullMode.Front);
 
             addSkinned().setTexture("NormalMap", brickNormals);
             addMorphed(2, 2).setTexture("BaseColorMap", monkey);
