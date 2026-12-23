@@ -4,68 +4,105 @@ import com.jme3.asset.AssetManager;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
-import org.jmonkeyengine.games.jaime.entity.CrabPuppet;
+import com.jme3.scene.Spatial.CullHint;
+import org.jmonkeyengine.games.jaime.entity.Puppet;
 
-/** What Big Pinch looks like: for now a coconut crab, pulled up to his size. */
+/** What Big Pinch looks like, and the shell that he leaves behind. */
 final class PinchView {
 
-    private static final Vector3f BIG = new Vector3f(5.6f, 4.3f, 5.6f);
-    private static final float SMALL = 1.9f;
+    /** How long the clip Slam takes until the claw hits the ground. */
+    private static final float SLAM_HITS = .8f;
+    private static final float SPIN_TURN = .7f;                // seconds for one turn in the clip Spin
 
-    private final CrabPuppet puppet;
-    private final Node body;
-    private final Spatial shell;
-    private final Spatial claw;
+    private final Puppet puppet;
+    private final Spatial model;
+    private final Spatial[] worn = new Spatial[3];
+    private final Node empty;
+    private float walked;
 
-    PinchView(AssetManager assets, Node node) {
-        puppet = new CrabPuppet(assets);
-        body = puppet.getModel();
-        claw = body.getChild("ClawR");
-        shell = assets.loadModel("Models/Shell/Shell.gltf");
-        ((Node) shell).getChild("Solid").removeFromParent();
-        shell.setLocalScale(4.85f, 6.4f, 4.85f);
-        shell.setShadowMode(ShadowMode.CastAndReceive);
-        node.attachChild(body);
-        node.attachChild(shell);
+    PinchView(AssetManager assets, Camera camera, Node node) {
+        puppet = new Puppet(assets, camera, "BigPinch");
+        model = puppet.getModel();
+        for (int i = 0; i < worn.length; i++) {
+            worn[i] = ((Node) model).getChild("Shell" + i);
+        }
+        empty = new Node("Empty shell");
+        Node other = (Node) puppet.getMember().loadModel(assets);
+        empty.attachChild(other.getChild("Shell2"));
+        empty.setShadowMode(ShadowMode.CastAndReceive);
+        node.attachChild(model);
+        node.attachChild(empty);
     }
 
-    void show(BigPinch pinch, float yaw, float walked, float t) {
+    void show(BigPinch pinch, float yaw, float walkedNow, float tpf) {
         BigPinch.Act act = pinch.getAct();
         float at = pinch.getActTime();
-        boolean naked = act == BigPinch.Act.POP || act == BigPinch.Act.FLEE || act == BigPinch.Act.BEATEN;
-        CrabPuppet.Mood mood = switch (act) {
-            case WAIT, DIZZY, BEATEN -> CrabPuppet.Mood.TIRED;
-            case SPIN_UP, AIM, FLEE, CRACK -> CrabPuppet.Mood.RUSHING;
-            default -> CrabPuppet.Mood.ANGRY;
-        };
-        puppet.show(mood, walked * (naked ? .8f : .3f), t);
-        float lean = act == BigPinch.Act.DIZZY ? .10f * FastMath.sin(at * 5) : act == BigPinch.Act.CRACK ? .15f * FastMath.sin(at * 25) : 0;
-        float down = act == BigPinch.Act.CROUCH ? .75f + .05f * FastMath.sin(at * 40) : 1;
-        boolean high = act == BigPinch.Act.STAND || act == BigPinch.Act.CROUCH || act == BigPinch.Act.HOP;
-        body.setLocalRotation(new Quaternion().fromAngles(lean, yaw, 0));
-        body.setLocalScale(naked ? new Vector3f(SMALL, SMALL, SMALL) : new Vector3f(BIG.x, BIG.y * down, BIG.z));
-        body.setLocalTranslation(0, high ? BigPinch.BELLY * down : 0, 0);
-        float swing = switch (act) {
-            case AIM -> -1.5f * Math.min(1, at / .4f);
-            case SLAM -> -1.5f + 2 * Math.min(1, at / BigPinch.SLAM_TIME);
-            case STUCK -> .5f + .05f * FastMath.sin(at * 30);
-            case STAND -> -1.2f + 1.7f * Math.max(0, 1 - at * 3);
-            default -> Float.NaN;
-        };
-        boolean slams = !Float.isNaN(swing);
-        if (slams) {
-            claw.setLocalRotation(new Quaternion().fromAngles(swing, -.25f, 0));
+        float speed = tpf > 0 ? (walkedNow - walked) / tpf : 0;
+        walked = walkedNow;
+        switch (act) {
+            case WAIT -> puppet.play("Idle", .3f);
+            case STAND -> {
+                if (pinch.getSwing() >= 0) {
+                    puppet.play("Slam", .1f);
+                } else {
+                    walk(speed, "Guard");
+                }
+            }
+            case STEP, BOWL, SPIN_UP, CROUCH, HOP -> walk(speed, "Guard");
+            case AIM -> {
+                if (at > BigPinch.AIM_TIME + BigPinch.SLAM_TIME - SLAM_HITS) {
+                    puppet.play("Slam", .15f);
+                } else {
+                    walk(speed, "Guard");
+                }
+            }
+            case SLAM -> puppet.play("Slam", .1f);
+            case STUCK -> {
+                if (puppet.isFinished() || at > .7f) {
+                    puppet.play("Stuck", .1f);
+                }
+            }
+            case SPIN -> {
+                puppet.play("Spin", .15f);
+                puppet.setSpeed(1.6f * SPIN_TURN);
+            }
+            case DIZZY -> puppet.play("Dizzy", .15f);
+            case CRACK -> puppet.play("Hurt", .08f);
+            case POP -> puppet.play("LoseShell", .1f);
+            case FLEE -> {
+                puppet.play("Flee", .2f);
+                puppet.setSpeed(speed > .5f ? Math.min(3, speed / 1.4f) : .5f);
+            }
+            case BEATEN -> puppet.play("Beaten", .1f);
         }
-        claw.setLocalScale(slams ? 1.5f : 1);
+        boolean naked = act == BigPinch.Act.POP || act == BigPinch.Act.FLEE || act == BigPinch.Act.BEATEN;
+        for (int i = 0; i < worn.length; i++) {
+            worn[i].setCullHint(!naked && i == Math.min(pinch.getRound(), 3) - 1 ? CullHint.Inherit : CullHint.Always);
+        }
+        empty.setCullHint(naked ? CullHint.Inherit : CullHint.Always);
+        // the clip turns him while he spins
+        model.setLocalRotation(new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y));
+        float down = act == BigPinch.Act.CROUCH ? .8f + .03f * FastMath.sin(at * 40) : 1;
+        model.setLocalScale(1, down, 1);
+        boolean high = act == BigPinch.Act.STAND || act == BigPinch.Act.CROUCH || act == BigPinch.Act.HOP;
+        model.setLocalTranslation(0, high ? BigPinch.BELLY * down : 0, 0);
+    }
+
+    private void walk(float speed, String otherwise) {
+        if (Math.abs(speed) > .3f) {
+            puppet.play("Walk", .2f);
+            puppet.setSpeed(Math.min(3, speed / 1.9f));
+        } else {
+            puppet.play(otherwise, .2f);
+        }
     }
 
     /** @param at relative to him */
-    void showShell(BigPinch pinch, Vector3f at, float yaw) {
-        boolean empty = pinch.getAct() == BigPinch.Act.FLEE || pinch.getAct() == BigPinch.Act.BEATEN;
-        shell.setCullHint(empty ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
-        shell.setLocalTranslation(at);
+    void showShell(Vector3f at) {
+        empty.setLocalTranslation(at);
     }
 }

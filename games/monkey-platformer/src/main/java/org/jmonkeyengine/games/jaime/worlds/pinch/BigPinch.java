@@ -36,13 +36,20 @@ public final class BigPinch extends Entity {
 
     static final int ROUNDS = 4;
     /** Half the width of the shell. */
-    static final float WIDE = 2.05f;
+    static final float WIDE = 2.02f;
+    static final float HIGH = 2.34f;
+    /** The shell alone lies this much lower than on his back. */
+    static final float RAISED = .7f;
     /** How high he holds his belly in the third round. */
     static final float BELLY = .78f;
     static final float AIM_TIME = 1;
     static final float SLAM_TIME = .3f;
-    static final float SLAM_REACH = 4.1f;
-    private static final float SLAM_WIDE = 1.9f;
+    static final float SLAM_REACH = 2.7f;
+    /** The claw hits the ground to the right of where he looks. */
+    private static final float SLAM_ANGLE = .40f;
+    private static final float SLAM_WIDE = 1.7f;
+    /** From lifting the claw to the ground, as long as in the clip Slam. */
+    private static final float SWING_TIME = .8f;
     private static final float CHASE_TIME = 3;
     private static final float HOP_TIME = .8f;
     private static final float HOP_HEIGHT = 2.6f;
@@ -65,7 +72,7 @@ public final class BigPinch extends Entity {
     private final float arena;
     private final List<Level.Marker> rocks = new ArrayList<>();
     private final List<Volley> volleys = new ArrayList<>();
-    private final CollisionMesh dome = new CollisionMesh(dome(WIDE, 2.75f, 0));
+    private final CollisionMesh dome = new CollisionMesh(dome(WIDE, HIGH, 0));
     private final PinchView view;
 
     private final Vector3f position;
@@ -84,6 +91,7 @@ public final class BigPinch extends Entity {
     private int round = 1;
     private int turn;                                           // counts what he did in this round
     private int tickles;
+    private float swing = -1;                                   // time since he lifted the claw in the third round
     private float chased;                                       // how long he ran before he lifted the claw
     private int bounces;
     private boolean slept;
@@ -104,14 +112,14 @@ public final class BigPinch extends Entity {
         session.getQuests().add(GROUP, false);
         dome.moveTo(position, Quaternion.IDENTITY, 0);
         session.getLevel().getWorld().add(dome);
-        view = new PinchView(session.getAssets(), node);
+        view = new PinchView(session.getAssets(), session.getCamera(), node);
         node.setLocalTranslation(home);
     }
 
     /** A dome of rings, wound counterclockwise seen from outside. */
     private static float[] dome(float wide, float high, float low) {
-        float[][] rings = {{0, low}, {wide, low}, {wide, low + .3f * (high - low)}, {.80f * wide, low + .72f * (high - low)},
-            {.55f * wide, low + .93f * (high - low)}, {0, high}};
+        float[][] rings = {{0, low}, {wide, low}, {wide, low + .55f * (high - low)}, {.82f * wide, low + .82f * (high - low)},
+            {.5f * wide, low + .98f * (high - low)}, {0, high}};
         int parts = 20;
         float[] out = new float[(rings.length - 2) * parts * 18];
         int at = 0;
@@ -276,14 +284,14 @@ public final class BigPinch extends Entity {
     /** Rushes up to him sideways, and lifts the claw over the place where he is. */
     private void aim(Session session, PlayerBody player, float dt) {
         Vector3f p = player.getPosition();
-        look(p, 5, dt);
+        lookWithClaw(p, 5, dt);
         float distance = flat(position, p);
-        if (distance > SLAM_REACH + .4f && time < .3f && chased < CHASE_TIME) {
+        if (distance > SLAM_REACH + .7f && time < .3f && chased < CHASE_TIME) {
             chased += dt;
             walk(p.subtract(position), 7, dt);
             time = Math.min(time, .2f);
         } else if (time < AIM_TIME * .7f) {
-            target.set(FastMath.sin(yaw), 0, FastMath.cos(yaw)).multLocal(SLAM_REACH).addLocal(position);
+            placeClaw();
             if ((int) (time * 10) != (int) ((time - dt) * 10)) {
                 session.getEffects().ring(target.add(0, .06f, 0), SLAM_WIDE, .25f, WARNING);
             }
@@ -292,7 +300,22 @@ public final class BigPinch extends Entity {
         }
     }
 
+    private void lookWithClaw(Vector3f p, float rate, float dt) {
+        float to = FastMath.atan2(p.x - position.x, p.z - position.z) + SLAM_ANGLE;
+        turn(to, rate, dt);
+    }
+
+    private void placeClaw() {
+        float a = yaw - SLAM_ANGLE;
+        target.set(FastMath.sin(a), 0, FastMath.cos(a)).multLocal(SLAM_REACH).addLocal(position);
+    }
+
     private void slam(Session session, PlayerBody player) {
+        hitGround(session, player);
+        set(Act.STUCK);
+    }
+
+    private void hitGround(Session session, PlayerBody player) {
         session.getSounds().pitch(Sounds.Id.POUND_HIT, target, .7f);
         session.getEffects().ring(target.add(0, .06f, 0), 4, SAND);
         session.getEffects().dust(target, 24, 3, SAND);
@@ -300,7 +323,6 @@ public final class BigPinch extends Entity {
         if (flat(target, p) < SLAM_WIDE && p.y < home.y + 1) {
             player.hurt(position);
         }
-        set(Act.STUCK);
     }
 
     private void spin(Session session, PlayerBody player, float dt) {
@@ -361,22 +383,30 @@ public final class BigPinch extends Entity {
             return;
         }
         if (unseen) {
+            swing = -1;
             yaw += dt * .9f * FastMath.sin(time * 1.3f);        // where did he go?
             if (time > 7) {
                 set(Act.CROUCH);
             }
             return;
         }
-        look(p, 5, dt);
-        if (flat(position, p) < 6 && session.isPlaying()) {
-            if (time > .9f) {
-                target.set(p);
-                session.getSounds().pitch(Sounds.Id.POUND_HIT, p, 1.1f);
-                session.getEffects().ring(p.add(0, .06f, 0), 1.6f, SAND);
-                if (p.y < home.y + 1.2f) {
-                    player.hurt(position);
-                }
+        if (swing >= 0) {
+            swing += dt;
+            if (swing < SWING_TIME * .6f) {
+                lookWithClaw(p, 4, dt);
+                placeClaw();
+            }
+            if (swing > SWING_TIME) {
+                hitGround(session, player);
+                swing = -1;
                 time = 0;
+            }
+            return;
+        }
+        look(p, 5, dt);
+        if (flat(position, p) < SLAM_REACH + 1.5f && session.isPlaying()) {
+            if (time > .5f) {
+                swing = 0;
             }
         } else {
             sidle(dt);
@@ -619,7 +649,7 @@ public final class BigPinch extends Entity {
             if (distance > WIDE + .5f || into < 1) {
                 continue;
             }
-            if (act == Act.STUCK && d.x * FastMath.sin(yaw) + d.z * FastMath.cos(yaw) > -.2f) {
+            if (act == Act.STUCK) {
                 s.push(d, 6);
                 crack(session);
                 return;
@@ -652,13 +682,18 @@ public final class BigPinch extends Entity {
         boolean high = act == Act.STAND || act == Act.CROUCH;
         dome.setEnabled(act != Act.SPIN && act != Act.HOP && act != Act.POP && !(act == Act.CRACK && time < .6f));
         // in the last round it is the empty shell
-        dome.moveTo(high ? shell.add(0, BELLY, 0) : shell, Quaternion.IDENTITY, dt);
+        float height = act == Act.FLEE || act == Act.BEATEN ? -RAISED : high ? BELLY : 0;
+        dome.moveTo(shell.add(0, height, 0), Quaternion.IDENTITY, dt);
     }
 
     // --- walking ---------------------------------------------------------------------------------------
 
     private void look(Vector3f p, float rate, float dt) {
-        float diff = FastMath.normalize(FastMath.atan2(p.x - position.x, p.z - position.z) - yaw, -FastMath.PI, FastMath.PI);
+        turn(FastMath.atan2(p.x - position.x, p.z - position.z), rate, dt);
+    }
+
+    private void turn(float to, float rate, float dt) {
+        float diff = FastMath.normalize(to - yaw, -FastMath.PI, FastMath.PI);
         yaw += FastMath.clamp(diff, -rate * dt, rate * dt);
     }
 
@@ -701,12 +736,17 @@ public final class BigPinch extends Entity {
     public void show(Session session, float alpha, float tpf) {
         node.setLocalTranslation(new Vector3f().interpolateLocal(previous, position, alpha));
         float turned = previousYaw + FastMath.normalize(yaw - previousYaw, -FastMath.PI, FastMath.PI) * alpha;
-        view.show(this, turned, walked, session.getTime());
-        view.showShell(this, new Vector3f().interpolateLocal(shellBefore, shell, alpha).subtractLocal(node.getLocalTranslation()), turned);
+        view.show(this, turned, walked, tpf);
+        view.showShell(new Vector3f().interpolateLocal(shellBefore, shell, alpha).subtractLocal(node.getLocalTranslation()).subtractLocal(0, RAISED, 0));
     }
 
     Act getAct() {
         return act;
+    }
+
+    /** Time since he lifted the claw in the third round, or less than 0. */
+    float getSwing() {
+        return swing;
     }
 
     float getActTime() {
