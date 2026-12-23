@@ -65,7 +65,8 @@ public struct VertexTransform {
 #endif
 #ifdef SKINNED_INSTANCING
     // x = first joint of the current pose, y = first joint of the previous pose,
-    // z = 1 if both are baked poses: a list of samples of baked clips
+    // z = 0 if these are poses, 1 for lists of samples of baked clips, 2 for
+    // lists of poses to blend
     float4 inInstanceSkin;
 #endif
 #ifdef INSTANCING
@@ -220,28 +221,40 @@ public struct VertexTransform {
 
 #ifdef SKINNED_INSTANCING
     float3x4 blendJoints(int firstJoint) {
+        if (inInstanceSkin.z == 0.0) {
+            return blendPose(firstJoint, 1.0);
+        }
+        // A list of poses. Each row has two: xy = first joints, zw = weights
+        float3x4 list = readJoint(firstJoint);
+        if (inInstanceSkin.z == 2.0) {
+            return blendPose(list[0].x, list[0].z) + blendPose(list[0].y, list[0].w);
+        }
 #if defined(BAKED_JOINTS) || defined(BAKED_JOINTS_MAP)
-        if (inInstanceSkin.z != 0.0) {
-            // The running clip and the one that fades out, two samples each:
-            // xy = first joints, zw = weights
-            float3x4 list = readJoint(firstJoint);
-            return blendSample(list[0].x, list[0].z) + blendSample(list[0].y, list[0].w)
-                    + blendSample(list[1].x, list[1].z) + blendSample(list[1].y, list[1].w);
-        }
+        // Two samples of the running clip, then two of the one that fades out.
+        return blendBakedPose(list[0].x, list[0].z) + blendBakedPose(list[0].y, list[0].w)
+                + blendBakedPose(list[1].x, list[1].z) + blendBakedPose(list[1].y, list[1].w);
+#else
+        return float3x4(0.0);
 #endif
-        int4 joints = int4(inHWBoneIndex) + firstJoint;
-        float3x4 result = readJoint(joints.x) * inHWBoneWeight.x;
-        // Many vertices follow one or two joints only.
-        if (inHWBoneWeight.y != 0.0) {
-            result += readJoint(joints.y) * inHWBoneWeight.y;
+    }
+
+    float3x4 blendPose(float firstJoint, float poseWeight) {
+        float3x4 result = float3x4(0.0);
+        if (poseWeight != 0.0) {
+            int4 joints = int4(inHWBoneIndex) + int(firstJoint);
+            result = readJoint(joints.x) * inHWBoneWeight.x;
+            // Many vertices follow one or two joints only.
+            if (inHWBoneWeight.y != 0.0) {
+                result += readJoint(joints.y) * inHWBoneWeight.y;
+            }
+            if (inHWBoneWeight.z != 0.0) {
+                result += readJoint(joints.z) * inHWBoneWeight.z;
+            }
+            if (inHWBoneWeight.w != 0.0) {
+                result += readJoint(joints.w) * inHWBoneWeight.w;
+            }
         }
-        if (inHWBoneWeight.z != 0.0) {
-            result += readJoint(joints.z) * inHWBoneWeight.z;
-        }
-        if (inHWBoneWeight.w != 0.0) {
-            result += readJoint(joints.w) * inHWBoneWeight.w;
-        }
-        return result;
+        return result * poseWeight;
     }
 
     static float3x4 readJoint(int joint) {
@@ -253,9 +266,9 @@ public struct VertexTransform {
     }
 
 #if defined(BAKED_JOINTS) || defined(BAKED_JOINTS_MAP)
-    float3x4 blendSample(float firstJoint, float sampleWeight) {
+    float3x4 blendBakedPose(float firstJoint, float poseWeight) {
         float3x4 result = float3x4(0.0);
-        if (sampleWeight != 0.0) {
+        if (poseWeight != 0.0) {
             int4 joints = int4(inHWBoneIndex) + int(firstJoint);
             result = readBakedJoint(joints.x) * inHWBoneWeight.x;
             if (inHWBoneWeight.y != 0.0) {
@@ -268,7 +281,7 @@ public struct VertexTransform {
                 result += readBakedJoint(joints.w) * inHWBoneWeight.w;
             }
         }
-        return result * sampleWeight;
+        return result * poseWeight;
     }
 
     static float3x4 readBakedJoint(int joint) {

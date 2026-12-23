@@ -46,6 +46,7 @@ import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
@@ -111,11 +112,17 @@ import java.util.logging.Logger;
  *
  * <p>The animation of a character still costs time on the CPU. For characters
  * that are far away, {@link #setBakedClips(Spatial, BakedClips)} avoids nearly
- * all of it.
+ * all of it. {@link #setLevels(Camera, CrowdLevel...)} does this by distance,
+ * and can also update the joints in every second or fourth frame only.
  */
 public class CrowdNode extends GeometryGroupNode {
 
     private static final Logger logger = Logger.getLogger(CrowdNode.class.getName());
+    /**
+     * How much closer than the start of its level a character has to be before
+     * it returns to the level before.
+     */
+    private static final float LEVEL_HYSTERESIS = 0.1f;
 
     /**
      * How the shaders read the joint matrices.
@@ -156,12 +163,111 @@ public class CrowdNode extends GeometryGroupNode {
          */
         final List<CrowdMember> bakedMembers = new ArrayList<>();
         /**
+         * Spreads the updates of the characters over the frames.
+         */
+        final int phase;
+        CrowdLevel level;
+        /**
+         * The number of frames from the latest update of the joints to the next.
+         */
+        int interval = 1;
+        /**
+         * The number of frames since the latest update of the joints.
+         */
+        int age = 0;
+        private boolean jointsUpdated = true;
+        /**
+         * True if the next pose must not be blended with the one before.
+         */
+        boolean isRestarted = true;
+        /**
+         * True if the baked clips should be used as soon as the joints are shown
+         * without delay.
+         */
+        boolean isBakedNext = false;
+        /**
          * The result of {@link #hasMatchingClips()}, or null if unknown.
          */
         private Boolean isMatching;
 
-        Character(Spatial spatial) {
+        Character(Spatial spatial, int phase) {
             this.spatial = spatial;
+            this.phase = phase;
+        }
+
+        /**
+         * @return the interval that the level asks for
+         */
+        private int getTargetInterval() {
+            return level == null || isBakedNext ? 1 : level.getUpdateInterval();
+        }
+
+        /**
+         * Takes over the joints or blends their last two poses.
+         *
+         * <p>The poses are shown one interval late, except for the last frame.
+         * If the interval changes, the motion catches up or falls back. It does
+         * so with at most twice and at least half its speed, because one update
+         * at most doubles or halves the interval.
+         */
+        void updatePoses(int frame) {
+            if (isBaked()) {
+                for (CrowdMember member : members) {
+                    member.updatePose();
+                }
+                return;
+            }
+            boolean isUpdated = age + 1 >= interval;
+            if (isUpdated) {
+                age = 0;
+                int targetInterval = getTargetInterval();
+                if (targetInterval < interval) {
+                    interval /= 2;
+                } else if (targetInterval > interval && !isRestarted
+                        && (frame + phase) % (interval * 2) == 0) {
+                    interval *= 2;
+                }
+                isRestarted = false;
+            } else {
+                age++;
+            }
+            boolean isBlended = interval > 1;
+            for (CrowdMember member : members) {
+                member.setBlended(isBlended);
+                if (isBlended) {
+                    member.blendPoses(isUpdated, (age + 1f) / interval);
+                } else {
+                    member.updatePose();
+                }
+            }
+            setJointsUpdated(age + 1 >= interval);
+        }
+
+        /**
+         * Selects whether the controls move the joints in the next frame.
+         */
+        private void setJointsUpdated(boolean isUpdated) {
+            if (jointsUpdated == isUpdated) {
+                return;
+            }
+            jointsUpdated = isUpdated;
+            if (composer != null) {
+                composer.setClipsApplied(isUpdated);
+            }
+            for (CrowdMember member : members) {
+                member.skinning.setArmatureUpdated(isUpdated);
+            }
+        }
+
+        /**
+         * Shows the joints without delay again, from the next frame on.
+         */
+        void resetInterval() {
+            if (interval > 1) {
+                interval = 1;
+                age = 0;
+                setJointsUpdated(true);
+            }
         }
 
         boolean isBaked() {
@@ -231,6 +337,8 @@ public class CrowdNode extends GeometryGroupNode {
 
         void stopBaked() {
             composer.setClipsApplied(true);
+            interval = 1;
+            age = 0;
             follower.applyToJoints();
             for (CrowdMember member : bakedMembers) {
                 member.stopBaked();
@@ -269,6 +377,13 @@ public class CrowdNode extends GeometryGroupNode {
     private PaletteAccess paletteAccess = PaletteAccess.Auto;
     private boolean posesNeedUpdate = false;
     private float lastTpf;
+    /**
+     * Counts updates of the poses, to spread the work.
+     */
+    private int frame = 0;
+    private int nextPhase = 0;
+    private Camera levelCamera;
+    private CrowdLevel[] levels = new CrowdLevel[0];
     /**
      * Until the first rendering tells what the renderer supports, use what works
      * everywhere. The crowd may cast shadows before a camera sees it.
@@ -355,7 +470,7 @@ public class CrowdNode extends GeometryGroupNode {
         }
 
         Map<Geometry, SkinningControl> geometries = new IdentityHashMap<>();
-        Character entry = new Character(character);
+        Character entry = new Character(character, nextPhase++);
         String problem = collect(character, null, geometries, entry.geometries);
         if (problem == null && geometries.isEmpty()) {
             problem = "it has no geometry that can be instanced";
@@ -401,6 +516,7 @@ public class CrowdNode extends GeometryGroupNode {
         }
         members.addAll(entry.members);
         palette.setUpdateNeeded();
+        entry.composer = BakedClips.findComposer(entry.spatial);
         characters.put(entry.spatial, entry);
     }
 
@@ -428,6 +544,7 @@ public class CrowdNode extends GeometryGroupNode {
         if (entry.isBaked()) {
             entry.stopBaked();
         }
+        entry.resetInterval();
         characters.remove(entry.spatial);
         for (Geometry geometry : entry.geometries) {
             if (partMap.containsKey(geometry)) {
@@ -515,7 +632,7 @@ public class CrowdNode extends GeometryGroupNode {
      * Registers a character again after its scene graph changed.
      */
     private void rebuild(Character entry) {
-        Character updated = new Character(entry.spatial);
+        Character updated = new Character(entry.spatial, entry.phase);
         Map<Geometry, SkinningControl> geometries = new IdentityHashMap<>();
         String problem = collect(entry.spatial, null, geometries, updated.geometries);
         unregister(entry);
@@ -523,7 +640,6 @@ public class CrowdNode extends GeometryGroupNode {
             register(updated, geometries);
             // Baked clips continue in this update.
             updated.clips = entry.clips;
-            updated.composer = entry.composer;
             updated.follower = entry.follower;
         } else {
             logger.log(Level.WARNING, "{0} is no longer instanced because {1}.",
@@ -577,8 +693,7 @@ public class CrowdNode extends GeometryGroupNode {
             return true;
         }
 
-        AnimComposer composer = BakedClips.findComposer(character);
-        if (composer == null) {
+        if (entry.composer == null) {
             throw new IllegalArgumentException(character + " has no AnimComposer");
         }
         boolean isMatching = false;
@@ -595,9 +710,8 @@ public class CrowdNode extends GeometryGroupNode {
         }
         addBakedClips(clips);
         entry.clips = clips;
-        entry.composer = composer;
         entry.isMatching = null;
-        entry.follower = new ClipFollower(composer, clips);
+        entry.follower = new ClipFollower(entry.composer, clips);
         return true;
     }
 
@@ -650,20 +764,102 @@ public class CrowdNode extends GeometryGroupNode {
     /**
      * Switches between baked clips and joints, after the controls of the
      * characters were updated.
+     *
+     * @return true if the baked clips are used now or as soon as the joints are
+     * shown without delay
      */
-    private void updateBakedClips(Character entry, float tpf) {
+    private boolean updateBakedClips(Character entry, float tpf) {
         if (entry.follower == null) {
-            return;
+            return false;
         }
         boolean isPossible = entry.follower.update(tpf) && entry.hasMatchingClips();
-        if (isPossible && !entry.isBaked()) {
+        boolean isWanted = isPossible && (entry.level == null || entry.level.isBakedClips());
+        if (isWanted && !entry.isBaked() && entry.interval == 1) {
             entry.startBaked(bakedJoints.get(entry.clips));
-        } else if (!isPossible && entry.isBaked()) {
+        } else if (!isWanted && entry.isBaked()) {
             entry.stopBaked();
         }
         for (CrowdMember member : entry.bakedMembers) {
-            member.updateBakedAttachments();
+            member.updateAttachments();
         }
+        return isWanted;
+    }
+
+    /**
+     * Saves time for characters that are far from a camera. For example, this
+     * updates the joints in every frame up to a distance of 20, in every second
+     * frame up to 50, and plays baked clips beyond:
+     *
+     * <pre>
+     * crowd.setLevels(cam, new CrowdLevel(0f, 1, false),
+     *         new CrowdLevel(20f, 2, false), new CrowdLevel(50f, 4, true));
+     * </pre>
+     *
+     * <p>The motion stays smooth, also when a character changes its level. It
+     * does so step by step within a few frames, and returns to a nearer level
+     * only once it is clearly inside, so that it doesn't switch back and forth.
+     * Without levels, each character is updated in every frame, and plays its
+     * baked clips at any distance.
+     *
+     * <p>Between two updates, the {@link AnimComposer} of a character keeps track
+     * of the time only. Don't use long intervals where other controls move the
+     * joints relative to the pose from the composer. The levels are cloned with
+     * the crowd, but not saved.
+     *
+     * @param camera the camera to measure the distance from (alias created), or
+     * null if there are no levels
+     * @param levels the levels, ordered by distance. The first one is also used
+     * for smaller distances. None turns levels off.
+     */
+    public void setLevels(Camera camera, CrowdLevel... levels) {
+        if (camera == null && levels.length > 0) {
+            throw new IllegalArgumentException("Levels need a camera");
+        }
+        for (int i = 1; i < levels.length; i++) {
+            if (levels[i].getStartDistance() <= levels[i - 1].getStartDistance()) {
+                throw new IllegalArgumentException("The levels must be ordered by distance");
+            }
+        }
+        this.levelCamera = camera;
+        this.levels = levels.clone();
+        for (Character character : characters.values()) {
+            character.level = null;
+        }
+    }
+
+    /**
+     * @return a new array with the levels in use, empty if there are none
+     */
+    public CrowdLevel[] getLevels() {
+        return levels.clone();
+    }
+
+    private void updateLevel(Character entry) {
+        if (levels.length == 0) {
+            return;
+        }
+        float distance = levelCamera.getLocation().distance(entry.spatial.getWorldTranslation());
+        CrowdLevel level = levels[0];
+        for (int i = 1; i < levels.length && distance >= levels[i].getStartDistance(); i++) {
+            level = levels[i];
+        }
+        if (entry.level != null && level.getStartDistance() < entry.level.getStartDistance()
+                && distance > entry.level.getStartDistance() * (1f - LEVEL_HYSTERESIS)) {
+            return;
+        }
+        entry.level = level;
+    }
+
+    /**
+     * Tells how often the joints of a character are updated at the moment.
+     *
+     * @param character the character to look up
+     * @return the number of frames from one update to the next, 0 while baked
+     * clips are played or if the crowd doesn't draw the character
+     */
+    public int getUpdateInterval(Spatial character) {
+        Character entry = characters.get(character);
+        return entry == null || entry.isBaked() ? 0 : entry.interval;
     }
 
     /**
@@ -696,7 +892,10 @@ public class CrowdNode extends GeometryGroupNode {
         addPendingCharacters();
         Character entry = characters.get(character);
         if (entry != null) {
+            entry.resetInterval();
+            entry.isRestarted = true;
             for (CrowdMember member : entry.members) {
+                member.setBlended(false);
                 member.resetMotion();
             }
         }
@@ -955,8 +1154,10 @@ public class CrowdNode extends GeometryGroupNode {
         if (posesNeedUpdate) {
             // All controls are done now, so the armatures have their final pose.
             posesNeedUpdate = false;
+            frame++;
             for (Character character : characters.values()) {
-                updateBakedClips(character, lastTpf);
+                updateLevel(character);
+                character.isBakedNext = updateBakedClips(character, lastTpf);
             }
             if (palette.isSparse()) {
                 float[] old = palette.clear();
@@ -964,8 +1165,8 @@ public class CrowdNode extends GeometryGroupNode {
                     member.relocate(old);
                 }
             }
-            for (CrowdMember member : members.getArray()) {
-                member.updatePose();
+            for (Character character : characters.values()) {
+                character.updatePoses(frame);
             }
             palette.setUpdateNeeded();
         }
