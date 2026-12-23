@@ -41,6 +41,10 @@ struct Varyings {
 #ifdef TRANSMISSION
     float scale;
 #endif
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    // 1 if a negative scale turns the order of the vertices around
+    nointerpolation int isMirrored;
+#endif
 };
 
 struct VertexOutput {
@@ -71,9 +75,15 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #ifdef USE_VERTEX_COLORS_AS_SUN_INTENSITY
     output.varyings.sunIntensity = input.inColor.r;
 #endif
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+    float3 origin = transform.toWorld(float3(0.0));
+    float3 axisX = transform.toWorld(float3(1.0, 0.0, 0.0)) - origin;
+    float3 axisY = transform.toWorld(float3(0.0, 1.0, 0.0)) - origin;
+    float3 axisZ = transform.toWorld(float3(0.0, 0.0, 1.0)) - origin;
+    output.varyings.isMirrored = dot(cross(axisX, axisY), axisZ) < 0.0 ? 1 : 0;
+#endif
 #ifdef TRANSMISSION
-    output.varyings.scale = distance(transform.toWorld(float3(1.0)), transform.toWorld(float3(0.0)))
-            / sqrt(3.0);
+    output.varyings.scale = length(axisX + axisY + axisZ) / sqrt(3.0);
 #endif
     return output;
 }
@@ -94,7 +104,11 @@ float3 debugColor(PbrSurface surface, float alpha, float3 color) {
 }
 
 [shader("fragment")]
-float4 fragmentMain(Varyings input) : SV_Target {
+float4 fragmentMain(Varyings input
+#if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
+        , bool isFrontFace : SV_IsFrontFace
+#endif
+        ) : SV_Target {
     SurfaceInput point;
     point.position = input.position;
     point.normal = input.normal;
@@ -111,11 +125,7 @@ float4 fragmentMain(Varyings input) : SV_Target {
     point.scale = input.scale;
 #endif
 #if defined(TRANSMISSION) || defined(DIFFUSE_TRANSMISSION)
-    // The order of the vertices does not tell, as it turns around if an object
-    // is mirrored.
-    float3 faceNormal = cross(ddx(input.position), ddy(input.position));
-    float cameraSide = dot(faceNormal, g_CameraPosition - input.position);
-    point.isFrontFace = cameraSide * dot(faceNormal, input.normal) >= 0.0;
+    point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
 
     PbrSurface surface;

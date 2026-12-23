@@ -37,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -104,8 +105,19 @@ record Engine(String version, String renderer) {
         Path libs = module.resolve("build/libs");
         if (Files.isDirectory(libs)) {
             try (Stream<Path> jars = Files.list(libs)) {
-                List<String> own = jars.map(Path::toString).filter(jar -> jar.contains("-natives-"))
-                        .collect(Collectors.toList());
+                String properties = Files.readString(module.resolve(version));
+                List<String> own = new ArrayList<>();
+                for (Path path : jars.collect(Collectors.toList())) {
+                    if (path.toString().contains("-natives-")) {
+                        try (JarFile jar = new JarFile(path.toFile())) {
+                            String packed = jar.getManifest().getMainAttributes().getValue("Slang-Version");
+                            // Older ones do not tell.
+                            if (packed == null || properties.contains("version=" + packed)) {
+                                own.add(path.toString());
+                            }
+                        }
+                    }
+                }
                 if (!own.isEmpty()) {
                     return own;
                 }
