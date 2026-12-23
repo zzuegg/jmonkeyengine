@@ -51,9 +51,10 @@ public class RenderContext {
     }
 
     /**
-     * Number of texture units that JME supports.
+     * Number of texture units that JME supports. OpenGL 3 and OpenGL ES 3 guarantee at least this
+     * many for all shader stages together, but only 16 for each stage.
      */
-    public static final int maxTextureUnits = 16;
+    public static final int maxTextureUnits = 32;
 
     /**
      * Number of buffer object units that JME supports.
