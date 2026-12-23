@@ -72,7 +72,7 @@ public final class Bandit extends Entity {
                 puppet.play("Run", .15f);
                 speed = 6.9f;
                 walker.turn(dx, dz, 7, dt);
-                if (distance < .75f && Math.abs(dy) < 1) {
+                if (distance < .75f && Math.abs(dy) < 1 && session.isPlaying()) {
                     loot = session.stealMangoes(LOOT);
                     session.getSounds().pitch(Sounds.Id.HURT, position, 1.5f);
                     puppet.playFirst(.08f, "Ability_Snatch_Grab", "PunchR");
@@ -156,6 +156,15 @@ public final class Bandit extends Entity {
         if (mood != Mood.CAUGHT && loot > 0 && walker.position.distance(from) < radius) {
             caught(session);                                   // so frightened that it drops everything
         }
+    }
+
+    @Override
+    public boolean hit(Session session, Vector3f push) {
+        if (mood == Mood.CAUGHT) {
+            return false;
+        }
+        caught(session);
+        return true;
     }
 
     private void caught(Session session) {

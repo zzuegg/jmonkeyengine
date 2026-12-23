@@ -7,6 +7,7 @@ import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.jaime.worlds.caldera.CalderaRules;
 import org.jmonkeyengine.games.jaime.worlds.mangocove.MangoCoveRules;
 
 /**
@@ -21,6 +22,8 @@ public class WorldRules {
     /** Finds the rules of a level by its name. */
     public static WorldRules of(String level) {
         return switch (level) {
+            case "EmberCaldera" -> new CalderaRules(false);
+            case "ember-test" -> new CalderaRules(true);
             case "MangoCove" -> new MangoCoveRules();
             default -> NONE;
         };

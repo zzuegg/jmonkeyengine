@@ -131,6 +131,9 @@ class SessionTest {
         assertTrue(until(120, in -> { }, crab::isRemoved), "crab at " + crab.getMiddle() + ", shell at " + shell.getPosition());
         run(5);
         assertEquals(shells + 2, session.getEntities().stream().filter(Shell.class::isInstance).count());
+        run(60);
+        session.getEntities().stream().filter(Shell.class::isInstance).forEach(s ->
+                assertTrue(s.getMiddle().y > -.1f, "lies on the ground: " + s.getMiddle()));
     }
 
     @Test
