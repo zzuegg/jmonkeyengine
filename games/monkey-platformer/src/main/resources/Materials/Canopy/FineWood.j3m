@@ -1,0 +1,8 @@
+Material FineWood : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        ColorMap : Repeat Textures/Nature/Planks_Color.png
+        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png
+        Tiling : 2.5
+        TintVariation : 0.22
+    }
+}

@@ -31,6 +31,7 @@
  */
 package org.jmonkeyengine.screenshottests.framegraph;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.anim.AnimComposer;
@@ -49,9 +50,12 @@ import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
@@ -79,6 +83,8 @@ import java.util.Random;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Deferred lighting must look like forward lighting. Both are rendered here and compared
@@ -156,6 +162,19 @@ class TestDeferredLighting {
         assertTrue(hasSkinning(jaime));
         place(root, (Node) jaime, 1.7f, 0f, 1.2f);
 
+        // Goes into the G-buffer if Slang fills it.
+        Geometry moved = pbr(assets, ball(), ColorRGBA.White, 0f, 0.4f);
+        moved.getMaterial().setTexture("BaseColorMap", monkey);
+        moved.getMaterial().setBoolean("UseTextureTransforms", true);
+        moved.getMaterial().setParam("BaseColorMapTransform", VarType.Matrix3,
+                new Matrix3f(0f, -3f, 0f, 2f, 0f, 0.3f, 0f, 0f, 1f));
+        moved.getMaterial().setFloat("AlphaDiscardThreshold", 0.5f);
+        moved.getMaterial().setBoolean("IgnoreAlpha", true);
+        place(root, moved, 4f, 0.45f, 2f);
+        Acceptance acceptance = new Acceptance();
+        acceptance.update(app.getViewPort(), app.getRenderManager());
+        assertEquals(app.getRenderer().getCaps().contains(Caps.Slang), acceptance.accepts(moved));
+
         // An object with the older light model, and objects that a G-buffer cannot hold.
         Geometry phong = ball();
         Material lighting = new Material(assets, "Common/MatDefs/Light/Lighting.j3md");
@@ -226,6 +245,13 @@ class TestDeferredLighting {
         overview(app);
     }
 
+    private static class Acceptance extends GBufferObjects {
+        @Override
+        protected boolean accepts(Geometry geometry) {
+            return super.accepts(geometry);
+        }
+    }
+
     private static boolean hasSkinning(Spatial spatial) {
         boolean[] found = new boolean[1];
         spatial.depthFirstTraversal(s -> found[0] |= s.getControl(SkinningControl.class) != null);
@@ -283,8 +309,10 @@ class TestDeferredLighting {
         });
     }
 
-    @Test
-    void looksLikeForwardLighting() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void looksLikeForwardLighting(boolean slang) throws Exception {
+        String language = slang ? "" : "glsl-";
         List<String> names = List.of("overview", "close", "orthographic", "distant", "many-lights", "smooth-highlights");
         List<Consumer<SimpleApplication>> views = List.of(
                 app -> smoothHighlights(app.getRootNode(), false),
@@ -324,18 +352,23 @@ class TestDeferredLighting {
         StringBuilder problems = new StringBuilder();
         HdrRenderer.Frame[] forward = new HdrRenderer.Frame[1];
         int[] next = new int[1];
-        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            if (!slang) {
+                app.getRenderer().getCaps().remove(Caps.Slang);
+            }
+            setUp(app);
+        }, steps, frame -> {
             String name = names.get(next[0] / VARIANTS);
             int variant = next[0]++ % VARIANTS;
             if (variant == 0) {
                 forward[0] = frame;
-                frame.saveUnchecked("lighting-" + name + "-forward", 0.6f);
+                frame.saveUnchecked("lighting-" + language + name + "-forward", 0.6f);
                 return;
             }
             if (variant == 1) {
-                frame.saveUnchecked("lighting-" + name + "-deferred", 0.6f);
+                frame.saveUnchecked("lighting-" + language + name + "-deferred", 0.6f);
             }
-            compare(name + "-" + variant, forward[0], frame, name.startsWith("smooth") ? 0.03 : 0.005, problems);
+            compare(language + name + "-" + variant, forward[0], frame, name.startsWith("smooth") ? 0.03 : 0.005, problems);
         });
         assertTrue(next[0] == names.size() * VARIANTS);
         assertTrue(problems.length() == 0, problems.toString());

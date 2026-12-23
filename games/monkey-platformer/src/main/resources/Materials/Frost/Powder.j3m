@@ -1,0 +1,7 @@
+Material Powder : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.84 0.90 0.97 1.0
+        Roughness : 0.85
+        TintVariation : 0.04
+    }
+}

@@ -7,6 +7,9 @@ MaterialDef Sun Shadow Mask {
         Texture2D Normals -LINEAR
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        // The light of the sun that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
 
         Matrix4 ClipToView
         Matrix4 ViewToWorld
@@ -29,6 +32,7 @@ MaterialDef Sun Shadow Mask {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             PREVIOUS_MASK : PreviousMask
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 }

@@ -5,7 +5,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
-import com.jme3.scene.shape.Sphere;
+import com.jme3.scene.Spatial;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -42,30 +42,19 @@ final class SnowMonkey extends Entity {
         facing = FastMath.atan2(to.x, to.z);                    // he looks at whoever made him
         body.stick(at);
         head.discard(session);
-        ColorRGBA snow = new ColorRGBA(.93f, .96f, 1, 1);
-        ColorRGBA dark = new ColorRGBA(.12f, .1f, .12f, 1);
-        ColorRGBA face = new ColorRGBA(.72f, .80f, .90f, 1);
-        looks.attachChild(part(session, headSize, snow, 0, 0, 0));
-        looks.attachChild(part(session, headSize * .72f, face, 0, -.1f * headSize, headSize * .42f));
-        for (int side = -1; side <= 1; side += 2) {
-            looks.attachChild(part(session, headSize * .38f, snow, side * headSize * .95f, headSize * .15f, 0));
-            looks.attachChild(part(session, headSize * .13f, dark, side * headSize * .33f, headSize * .18f, headSize * 1.0f));
-        }
-        for (Node arm : new Node[] {armLeft, armRight}) {
-            for (int i = 0; i < 4; i++) {
-                arm.attachChild(part(session, .17f + (i == 3 ? .08f : 0), snow, 0, .05f + i * .25f, 0));
-            }
-            node.attachChild(arm);
+        Node model = Shapes.model(session.getAssets(), "SnowMonkey");
+        Spatial face = model.getChild("Head");
+        face.setLocalScale(headSize);
+        looks.attachChild(face);
+        Spatial arm = model.getChild("Arm");
+        arm.removeFromParent();
+        for (Node side : new Node[] {armLeft, armRight}) {
+            side.attachChild(arm.clone(false));
+            node.attachChild(side);
         }
         node.attachChild(looks);
         session.getSounds().play(Sounds.Id.CHECKPOINT, at);
         session.getEffects().sparks(at.add(0, body.getRadius(), 0), 30, 5, new ColorRGBA(.7f, .9f, 1, 1));
-    }
-
-    private static com.jme3.scene.Geometry part(Session session, float size, ColorRGBA color, float x, float y, float z) {
-        com.jme3.scene.Geometry g = Shapes.of(session, "Snow", new Sphere(16, 20, size), color);
-        g.setLocalTranslation(x, y, z);
-        return g;
     }
 
     boolean isInReach(PlayerBody player) {

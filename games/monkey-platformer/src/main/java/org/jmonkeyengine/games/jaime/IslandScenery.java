@@ -16,7 +16,7 @@ import org.jmonkeyengine.games.shared.world.GrassField;
 final class IslandScenery {
 
     /** The kinds of ground whose first layer is grass. */
-    private static final Set<String> MEADOWS = Set.of("Nature/Ground", "Temple/Ground");
+    private static final Set<String> MEADOWS = Set.of("Nature/Ground", "Temple/Ground", "Monastery/Ground");
     private static final String GRASS = "Nature/Grass";
 
     private IslandScenery() {

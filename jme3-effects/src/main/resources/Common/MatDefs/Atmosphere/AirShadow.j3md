@@ -23,6 +23,9 @@ MaterialDef Air Shadow {
         Texture2D CloudColor -LINEAR
         Texture2D CloudDistance -LINEAR
         Float UnitsPerKilometer
+        // The light that gets through the clouds, see SunLightMap.glsllib
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
     }
 
     Technique {
@@ -39,6 +42,7 @@ MaterialDef Air Shadow {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             RESOLVE_DEPTH_MS : NumSamplesDepth
             CLOUDS : CloudColor
+            SUN_LIGHT_MAP : SunLightMap
         }
     }
 }

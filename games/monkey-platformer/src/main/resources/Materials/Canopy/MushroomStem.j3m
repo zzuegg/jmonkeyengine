@@ -1,0 +1,6 @@
+Material MushroomStem : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.80 0.72 0.58 1.0
+        Roughness : 0.8
+    }
+}

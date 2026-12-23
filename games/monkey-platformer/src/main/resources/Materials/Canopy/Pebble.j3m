@@ -1,0 +1,7 @@
+Material Pebble : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.36 0.31 0.25 1.0
+        Roughness : 0.8
+        TintVariation : 0.4
+    }
+}

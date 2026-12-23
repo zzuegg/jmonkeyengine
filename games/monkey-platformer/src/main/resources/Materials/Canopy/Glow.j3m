@@ -1,0 +1,7 @@
+Material Glow : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.3 0.9 0.7 1.0
+        Roughness : 0.4
+        Emissive : 0.25 1.0 0.72 1.6
+    }
+}
