@@ -1570,6 +1570,11 @@ public final class PlayerBody {
         hoverLift = HOVER_LIFT;
         hoverDone = false;
         launched = false;
+        if (shot && horizontalSpeed() > RUN_SPEED) {              // or he slides off the other side of where he lands
+            float share = RUN_SPEED / horizontalSpeed();
+            velocity.x *= share;
+            velocity.z *= share;
+        }
         switch (move) {
             case WINGS -> {
                 chain = 0;
