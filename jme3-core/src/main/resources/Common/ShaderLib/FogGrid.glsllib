@@ -1,0 +1,117 @@
+#ifndef __FOG_GRID_LIB__
+#define __FOG_GRID_LIB__
+
+/*
+ * Reads fog and the light in it from a grid in front of the camera, see FogGrid.java.
+ * The material definition needs these parameters, which FogGrid.bind() sets:
+ *
+ *   Texture2D FogGrid
+ *   Vector4Array FogGridData
+ *
+ * The slices of the grid lie side by side in the texture. A texel holds what is between
+ * the camera and the end of its slice: the light that comes from there in rgb, and how
+ * much of the light from behind gets through in a.
+ */
+
+/*
+ * 0: columns, rows, slices, slices per row of the texture
+ * 1: perspective: 1 / scale of the distance, 1 / growth of the slices, 0, 0
+ *    parallel projection: slices per world unit / slices, distance of the first one, 0, 1
+ */
+uniform vec4 m_FogGridData[2];
+
+/** Returns the position in the grid along the view direction, from 0 to 1, for a distance along the view direction. */
+float FogGrid_getSlice(float distance, vec4 mapping) {
+    if (mapping.w > 0.5) {
+        return (distance - mapping.y) * mapping.x;
+    }
+    return log(max(distance, 0.0) * mapping.x + 1.0) * mapping.y;
+}
+
+/** The opposite of FogGrid_getSlice(). */
+float FogGrid_getDistance(float slice, vec4 mapping) {
+    if (mapping.w > 0.5) {
+        return slice / mapping.x + mapping.y;
+    }
+    return (exp(slice / mapping.y) - 1.0) / mapping.x;
+}
+
+/** Returns the texel at which a slice starts in the texture. */
+vec2 FogGrid_getTile(float slice) {
+    float row = floor((slice + 0.5) / m_FogGridData[0].w);
+    return vec2(slice - row * m_FogGridData[0].w, row) * m_FogGridData[0].xy;
+}
+
+/** Returns the inverse size of the texture. */
+vec2 FogGrid_getTexelSize() {
+    return 1.0 / (m_FogGridData[0].xy * vec2(m_FogGridData[0].w, ceil(m_FogGridData[0].z / m_FogGridData[0].w - 0.01)));
+}
+
+/** Reads one slice, with linear filtering. */
+vec4 FogGrid_read(sampler2D grid, vec2 cell, float slice) {
+    cell = clamp(cell, vec2(0.5), m_FogGridData[0].xy - 0.5);
+    return texture2D(grid, (FogGrid_getTile(slice) + cell) * FogGrid_getTexelSize());
+}
+
+/** Reads one slice with a wider filter, which hides the cells. */
+vec4 FogGrid_readSmooth(sampler2D grid, vec2 cell, float slice) {
+    // Four reads between the texels have the weights of a cubic B-spline.
+    vec2 center = floor(cell - 0.5) + 0.5;
+    vec2 f = cell - center;
+    vec2 g = 1.0 - f;
+    vec2 w0 = g * g * g / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 w1 = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f);
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+    vec2 low = w0 + w1;
+    vec2 high = w2 + w3;
+    vec2 a = center - 1.0 + w1 / low;
+    vec2 b = center + 1.0 + w3 / high;
+    return low.y * (low.x * FogGrid_read(grid, a, slice) + high.x * FogGrid_read(grid, vec2(b.x, a.y), slice))
+            + high.y * (low.x * FogGrid_read(grid, vec2(a.x, b.y), slice) + high.x * FogGrid_read(grid, b, slice));
+}
+
+/**
+ * Combines the fog at the start and at the end of a slice. Exact if the fog and its light
+ * are the same in the whole slice.
+ *
+ * @param part the position in the slice, from 0 to 1
+ */
+vec4 FogGrid_mix(vec4 start, vec4 end, float part) {
+    float through = clamp(end.a / max(start.a, 1e-6), 1e-6, 1.0);
+    float partThrough = pow(through, part);
+    float amount = through > 0.999 ? part : (1.0 - partThrough) / (1.0 - through);
+    return vec4(mix(start.rgb, end.rgb, amount), start.a * partThrough);
+}
+
+/**
+ * Returns the light that the fog in front of a point sends to the camera in rgb, and how
+ * much of the light of the point gets through in a.
+ *
+ * @param uv the position in the view, from 0 to 1
+ * @param distance the distance of the point along the view direction
+ */
+vec4 FogGrid_get(sampler2D grid, vec2 uv, float distance, bool smoothCells) {
+    float w = clamp(FogGrid_getSlice(distance, m_FogGridData[1]), 0.0, 1.0) * m_FogGridData[0].z;
+    float slice = min(floor(w), m_FogGridData[0].z - 1.0);
+    float start = FogGrid_getDistance(slice / m_FogGridData[0].z, m_FogGridData[1]);
+    float end = FogGrid_getDistance((slice + 1.0) / m_FogGridData[0].z, m_FogGridData[1]);
+    float part = clamp((distance - start) / (end - start), 0.0, 1.0);
+    vec2 cell = uv * m_FogGridData[0].xy;
+    vec4 before = vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 behind;
+    if (smoothCells) {
+        if (slice > 0.5) {
+            before = FogGrid_readSmooth(grid, cell, slice - 1.0);
+        }
+        behind = FogGrid_readSmooth(grid, cell, slice);
+    } else {
+        if (slice > 0.5) {
+            before = FogGrid_read(grid, cell, slice - 1.0);
+        }
+        behind = FogGrid_read(grid, cell, slice);
+    }
+    return FogGrid_mix(before, behind, part);
+}
+
+#endif
