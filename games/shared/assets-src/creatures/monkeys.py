@@ -11,7 +11,7 @@ from sdf import *
 from shapes import Monkey, Part, lock, mix, rgb, smoothstep, spline
 
 sin, cos, pi = np.sin, np.cos, np.pi
-MATERIALS.update({"Lacquer": (.30, 0, None, 1), "Candy": (.30, 0, None, 1), "Harlequin": (.30, 0, None, 1)})
+MATERIALS.update({"Lacquer": (.30, 0, None, 1), "Candy": (.30, 0, None, 1), "Harlequin": (.30, 0, None, 1), "Leaf": (.55, 0, None, 1), "Cork": (.9, 0, "skin", 14)})
 PAINTED = {"Candy": "candy_color.png", "Harlequin": "harlequin_color.png"}
 UNUSED = ("Kart_", "Climb", "Swim", "IdleScratch", "Ride", "Carry", "Throw")
 
@@ -248,3 +248,148 @@ class Acrobat(Monkey):
 
 def acrobat(out):
     return write(Acrobat(), out)
+
+
+class Howler(Monkey):
+    """The tenor of the treetops: stout and hoarse, a pouch at the throat, a laurel wreath, and corks in his own ears."""
+    name, title, size = "Howler", "Howler", 1.06
+    fur, fur_tip, fur_belly = "#8a3a1c", "#c8682c", "#c9793a"
+    skin_color, lid_color, hand_color, foot_color, accent_color = "#5b4340", "#6d4d48", "#4a3634", "#4a3634", "#c8682c"
+    pouch_color = "#c4685e"
+    iris, iris_size, pupil_size = ("#e0a32c", "#7a4310"), .92, .85
+    eye, eye_r = (.060, .972, .128), .043
+    fur_length, head_fur_length = .021, .018
+    proportions = dict(leg=.80, torso=.98, shoulders=1.36, hips=1.12, depth=1.12, arm=1.16, hand=1.18, foot=1.12, head=1.10, neck=.85, head_forward=.030)
+    chest, belly, pelvis = (1.10, 1.02, 1.10), (1.18, 1.05, 1.18), (1.05, 1, 1.05)
+    arm_r, leg_r = (1.25, 1.18, 1.22, 1.15), (1.10, 1.08, 1.08, 1.05)
+    tail_r = (.040, .034, .030, .032, .020)
+    skull, jowl = (.160, .150, .158), (.090, .078, .090)
+    muzzle, muzzle_at, mouth_w, mouth_y, mouth_curve, mouth_z = (1.02, 1.18, 1.10), (0, -.004, .006), .080, .848, -3.0, .100
+    ear_scale = (.74, .78, .9)
+    brow_y, brow_width = -.004, 1.55
+    hair_lift = .45
+
+    def __init__(self):
+        super().__init__()
+        self.build_pouch()
+
+    def hair_rings(self):
+        return [(20, 7, .040, .026), (45, 11, .044, .028), (70, 13, .044, .028)]
+
+    def hair_sweep(self, d, tilt):
+        return V(.5 * d[0], .15, -.9)
+
+    def extra_locks(self):
+        """A beard like a ruff, all around the jaw."""
+        out = []
+        for ring_, (n, length, drop) in enumerate(((8, .080, .0), (7, .092, -.020))):
+            for i in range(n):
+                a = np.radians(80 + 78 * i / (n - 1))    # 90 is to the side, 180 below the chin
+                b = V(.142 * sin(a), .885 + .085 * cos(a) + drop, .040 - .030 * ring_)
+                out.append(both(lock(b, b + V(sin(a), cos(a), .16 - .3 * ring_) * length, .027, (0, 0, .012))))
+        return out
+
+    def brow_ridge(self):
+        x, y, _ = self.eye
+        return both(ellipsoid((x - .004, y + .050 + self.brow_y, .138), (.062, .022, .036), rot(z=8)))
+
+    def dress(self):
+        self.covered, self.covering = [], []
+        S, K = V(0, .955, .0), V(*self.skull)
+        leaves = []
+        for row in (0, 1):
+            for i in range(9):
+                a = np.radians(24 + 17.0 * i + 8 * row)
+                th = np.radians(56 + 5 * row - 8 * cos(a))
+                d = V(sin(th) * sin(a), cos(th), sin(th) * cos(a))
+                r = rot(y=float(np.degrees(a))) @ rot(x=-38 + 22 * row) @ rot(z=62 - 34 * row)
+                leaves.append((S + d * (K + .030), r))
+        leaf = lambda c, r: ellipsoid(c + r @ V(0, .010, 0), (.0155, .037, .0055), r)
+        wreath = both(smooth(.004, *[leaf(c, r) for c, r in leaves]))
+        berries = both(union(*[sphere(c + r @ V(.012, -.014, .010), .0095) for c, r in leaves[1:8:2]]))
+        turn_ = rot(*self.ear_turn)
+        ear = V(*self.ear_at()) + V(.041 * self.ear_scale[0] + .002, .008, .010)
+        n = turn_ @ V(0, 0, 1)
+        cork = cylinder(ear - n * .004, ear + n * .046, .019, .025, .005)
+        self.covering = [self.at_head(wreath)]
+
+        def green(p, n):
+            q = self.to_head(p)
+            return mix(np.tile(rgb("#4d7f2c"), (len(p), 1)), rgb("#9cbf48"), .5 + .5 * sin(q[:, 1] * 70 + q[:, 2] * 40))
+
+        def corky(p, n):
+            q = p * 260
+            return mix(np.tile(rgb("#d0a06a"), (len(p), 1)), rgb("#8a5f38"), smoothstep(.45, .9, sin(q[:, 0] + 2 * sin(q[:, 1])) * sin(q[:, 1] * 1.3 + q[:, 2])))
+        self.clothes = [Part("Wreath", "Leaf", self.at_head(wreath), self.on("head"), green, .0030, 4200),
+                        Part("Berries", "Lacquer", self.at_head(berries), self.on("head"), self.flat("#c3262b"), .0028, 700),
+                        Part("Cork", "Cork", self.at_head(cork), self.on("ear_L"), corky, .0028, 500, True)]
+
+    def build_pouch(self):
+        """The bare skin of the throat. It hangs on a joint that other monkeys use for a scarf, and grows with it."""
+        at = self.J["head"] * (0, 1, 0) + V(0, -.012, self.rig.trunk((0, .70, .062))[2] + .012)
+        self.rig.pos["scarf1_L"] = self.J["scarf1_L"] = self.root_ = at
+        self.pouch = smooth(.02, ellipsoid(at + (0, -.022, .044), (.066, .054, .052)), ellipsoid(at + (0, .012, .010), (.058, .040, .040)))
+        inside = lambda p: smoothstep(-.006, .030, p[:, 2] - at[2])[:, None]
+        weights = lambda p: self.on("scarf1_L")(p) * inside(p) + self.on("neck")(p) * (1 - inside(p))
+
+        def paint(p, n):
+            q = p - at
+            veins = smoothstep(.82, 1, sin(q[:, 0] * 85 + 3 * sin(q[:, 1] * 60)))
+            return mix(mix(np.tile(rgb(self.pouch_color), (len(p), 1)), rgb("#b04a44"), veins * .45), rgb(self.skin_color), smoothstep(.010, -.012, q[:, 2]))
+        self.clothes.append(Part("Pouch", "Skin", self.pouch, weights, paint, .0032, 2200, shade=.82))
+        self.covering.append(self.pouch)
+
+    def posture(self):
+        return each(aSo=9, sp=5, np=-4)
+
+    # --- movement ---------------------------------------------------------------------------------
+
+    FULL = 2.9
+
+    def swell(self, name, times):
+        t, end = times, times[-1]
+        u = t / end
+        full = self.FULL
+        size = {"Idle": .80 + .12 * sin(4 * pi * u), "Inhale": .74 + (full - .74) * smoothstep(.16, .86, t),
+                "Howl": full - .10 + .09 * cos(8 * pi * u), "Stunned": .72 + .05 * sin(4 * pi * u),
+                "Hurt": .74 + .8 * np.exp(-9 * t) * sin(np.minimum(t * 14, pi)),
+                "Beaten": .74 + 2.7 * smoothstep(0, .42, t) * smoothstep(1.28, .55, t)}.get(name)
+        return {"scarf1_L": np.full(len(t), .74) if size is None else size}
+
+    def finish(self, name, times, rot):
+        rot[:, INDEX["scarf1_L"]] = quat((1, 0, 0), {"Howl": 28, "Inhale": 8}.get(name, 0))   # below the open mouth
+        return {}
+
+    def clips(self):
+        def idle(u, t):
+            """Conducts an orchestra that only he hears."""
+            a, b = sin(2 * pi * u), sin(4 * pi * u)
+            p = dict(stand, **each(hy=-.035 + .006 * b, hx=.016 * a, hr=-2.5 * a, sp=-2 - 2 * b, sr=3 * a, np=-6 + 3 * b, nw=12 * a, nr=4 * a, aSo=30, aSe=44, fS=.55, lSx=.040, lSw=20, lid=max(.38, blink(t, 1.0, 2.3)), low=.2, brow=.15, ba=6, jaw=3 + 3 * max(0, b), tph=u, twa=10, twp=5, tc=3))
+            p.update(aRs=48 + 16 * b, aRo=26 + 12 * a, aRe=86 - 14 * b, fR=.75, aLs=-20, aLo=36, aLe=84, fL=.8)
+            return p
+        breath = dict(stand, **each(hy=-.030, hp=-7, hz=-.02, sp=-20, np=-22, aSs=-34, aSo=56, aSe=70, fS=.9, shS=14, lSx=.05, lSw=22, lid=.55, low=.6, brow=.9, ba=-8, jaw=12, ear=10, tp=-14, tc=-3))
+        gather = dict(stand, **each(hy=-.075, hp=12, sp=18, np=6, aSs=16, aSo=24, aSe=40, fS=.4, lSx=.05, lSw=22, lid=.3, low=.2, brow=.3, ba=8, jaw=4))
+        full = dict(breath, **each(sp=-24, np=-26, shS=20, lid=.75, jaw=2))
+        inhale = keys((0, stand), (.16, gather), (.50, breath), (.80, full), (.92, dict(full, sp=-27, hy=-.024)), (1.0, full))
+
+        def howl(u, t):
+            """Leans into it; everything shakes."""
+            s, c = sin(2 * pi * u * 4), cos(2 * pi * u * 4)
+            return dict(stand, **each(hy=-.085 + .004 * s, hz=.02, hp=10, sp=8 + 1.5 * c, sr=1.0 * s, np=-34 + 2 * s, nr=2.0 * c, nw=1.5 * s, aSs=-46 + 3 * s, aSo=48 + 3 * c, aSe=26, fS=.05, shS=10, lSx=.075, lSw=26, lSk=22, lid=.92, low=.9, brow=1.1, ba=-12, jaw=40 + 3 * c, ear=-18 + 4 * s, tp=-34 + 3 * s, tc=-9, twa=4, tph=u))
+
+        def stunned(u, t):
+            """Sits on his bottom and sees stars."""
+            a = 2 * pi * u
+            return dict(stand, **each(hy=-.235, hz=-.05, hp=-6, sp=16 + 4 * cos(a), sr=7 * sin(a), np=8 + 10 * cos(a - .5), nr=15 * sin(a - .5), aSs=24, aSo=20, aSe=30, fS=.3, shS=-2, lSz=.20, lSy=.012, lSp=-34, lSk=20, lSx=.05, lSw=24, low=.35, brow=.9, ba=-14, jaw=14 + 3 * sin(2 * a), ear=14,
+                                      ep=16 * sin(2 * a), ew=22 * cos(2 * a), tph=u, twa=5, tp=16, tc=-6))
+        hit = dict(stand, **each(hy=-.050, hz=-.03, hp=-10, sp=-18, np=-20, aSs=40, aSo=66, aSe=50, fS=.05, lid=1.0, low=1, brow=.0, ba=14, jaw=24, ear=16))
+        puffed = dict(tuck, **each(hy=.20, hp=-20, sp=-14, np=-26, aSs=10, aSo=96, aSe=6, fS=0, lid=-.1, low=0, brow=1.4, ba=-12, jaw=4, lSk=30))
+        zoom = lambda y, turn_, roll, x: dict(puffed, hy=y, hx=x, hw=turn_, hr=roll, jaw=30)
+        flat = dict(stand, **each(air=1, hy=-.335, hz=.02, hp=84, sp=4, np=-20, nr=16, aSs=168, aSo=34, aSe=16, fS=.2, lSp=62, lSx=.05, lid=1, low=1, brow=.1, ba=-10, jaw=12, tp=20, tc=-6))
+        beaten = keys((0, dict(stand, **each(lid=0, jaw=10))), (.10, hit), (.42, puffed), (.55, dict(puffed, hy=.24)), (.72, zoom(.42, 160, 24, .10)), (.90, zoom(.34, 340, -26, -.10)), (1.08, zoom(.24, 560, 18, .06)), (1.26, dict(flat, hy=-.02, hw=720)), (1.40, dict(flat, hy=-.345, hw=720)), (1.50, dict(flat, hy=-.315, hw=720)), (1.60, dict(flat, hw=720)), (2.0, dict(flat, hw=720)))
+        return {"Idle": loop(3.0, idle), "Inhale": inhale, "Howl": loop(.6, howl), "Stunned": loop(1.6, stunned),
+                "Hurt": keys((0, dict(stand, **each(lid=.8))), (.09, hit), (.30, dict(hit, sp=-6, hz=0, np=-4)), (.5, stand)), "Beaten": beaten}
+
+
+def howler(out):
+    return write(Howler(), out)
