@@ -1804,6 +1804,10 @@ public final class GLRenderer implements Renderer {
                 break;
             }
             case ShaderStorageBufferObject: {
+                if (caps.contains(Caps.OpenGLES31)) {
+                    bindShaderStorageBlockES(shader, bufferBlock);
+                    break;
+                }
                 setShaderStorageBufferObject(bindingPoint, bufferObject); // rebind buffer if needed
                 if (bufferBlock.isUpdateNeeded() ) {
                     int blockIndex = bufferBlock.getLocation();
@@ -1823,6 +1827,49 @@ public final class GLRenderer implements Renderer {
         }
 
         bufferBlock.clearUpdateNeeded();
+    }
+
+    /**
+     * Binds a storage buffer where the shader expects it. OpenGL ES can't assign
+     * a block to another binding point, so the declaration in the shader counts,
+     * as in {@code layout(std430, binding = 1)}.
+     */
+    private void bindShaderStorageBlockES(Shader shader, ShaderBufferBlock block) {
+        int program = shader.getId();
+        if (block.isUpdateNeeded() && block.getLocation() < 0) {
+            block.setLocation(getProgramResourceIndex(program, GL4.GL_SHADER_STORAGE_BLOCK, block.getName()));
+        }
+        if (block.getLocation() == NativeObject.INVALID_ID) {
+            return; // the shader doesn't use it
+        }
+        if (block.getDeclaredBinding() < 0) {
+            int binding = glext.glGetShaderStorageBlockBinding(program, block.getLocation());
+            checkDeclaredBinding(shader, block, binding);
+            block.setDeclaredBinding(binding);
+        }
+        int bindingPoint = block.getDeclaredBinding();
+        if (bindingPoint < context.boundSsbo.length) {
+            setShaderStorageBufferObject(bindingPoint, block.getBufferObject());
+        } else {
+            // The context doesn't remember what is bound there.
+            bindShaderStorageBufferBase(bindingPoint, block.getBufferObject().getId());
+        }
+    }
+
+    /**
+     * Two blocks at one binding point would silently read the same buffer. That
+     * happens when a shader written for OpenGL doesn't declare bindings.
+     */
+    private void checkDeclaredBinding(Shader shader, ShaderBufferBlock block, int binding) {
+        ListMap<String, ShaderBufferBlock> blocks = shader.getBufferBlockMap();
+        for (int i = 0; i < blocks.size(); i++) {
+            ShaderBufferBlock other = blocks.getValue(i);
+            if (other != block && other.getDeclaredBinding() == binding) {
+                throw new RendererException("The storage blocks " + other.getName() + " and "
+                        + block.getName() + " have the same binding " + binding + " in " + shader
+                        + ". OpenGL ES needs a different one for each, as in layout(std430, binding = 1).");
+            }
+        }
     }
 
     protected void updateShaderUniforms(Shader shader) {

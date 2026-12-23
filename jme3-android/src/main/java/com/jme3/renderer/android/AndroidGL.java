@@ -709,12 +709,20 @@ public class AndroidGL implements GL, GL2, GLES_30, GLExt, GLFbo {
 
     @Override
     public int glGetProgramResourceIndex(int program, int programInterface, String name) {
-        throw new UnsupportedOperationException("Shader storage buffer objects require OpenGL ES 3.1");
+        return GLES31.glGetProgramResourceIndex(program, programInterface, name);
+    }
+
+    @Override
+    public int glGetShaderStorageBlockBinding(int program, int storageBlockIndex) {
+        int[] binding = new int[1];
+        GLES31.glGetProgramResourceiv(program, GLES31.GL_SHADER_STORAGE_BLOCK, storageBlockIndex,
+                1, new int[]{GLES31.GL_BUFFER_BINDING}, 0, 1, null, 0, binding, 0);
+        return binding[0];
     }
 
     @Override
     public void glShaderStorageBlockBinding(int program, int storageBlockIndex, int storageBlockBinding) {
-        throw new UnsupportedOperationException("Shader storage buffer objects require OpenGL ES 3.1");
+        throw new UnsupportedOperationException("OpenGL ES can't change the binding of storage blocks");
     }
 
     @Override
