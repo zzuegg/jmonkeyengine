@@ -47,6 +47,8 @@ def screenshotReferenceDirectory = findProperty('screenshot.referenceDir')
 // Must match ScreenshotTest.REFERENCE_RUN_COMPLETE_MARKER, which DesktopReferenceImagesTest pins.
 def screenshotReferenceRunMarker = 'reference-run-complete.txt'
 
+def rendererSuffixes = ['ANGLE_GLES3': '_angle', 'LWJGL-Vulkan': '_vulkan']
+
 def configureScreenshotTest = { Test task, String renderer ->
     task.testClassesDirs = sourceSets.test.output.classesDirs
     task.classpath = sourceSets.test.runtimeClasspath
@@ -75,7 +77,10 @@ def configureScreenshotTest = { Test task, String renderer ->
         if (isGenerateRun) {
             new File(screenshotReferenceDirectory, screenshotReferenceRunMarker).delete()
             new File(screenshotReferenceDirectory).listFiles()
-                    ?.findAll { it.name.endsWith('.png') && it.name.endsWith('_angle.png') == (renderer != null) }
+                    ?.findAll { file ->
+                        def suffix = rendererSuffixes.values().find { file.name.endsWith(it + '.png') }
+                        file.name.endsWith('.png') && suffix == rendererSuffixes[renderer]
+                    }
                     ?.each { it.delete() }
         }
     }
@@ -102,6 +107,11 @@ tasks.register("screenshotTest", Test) {
 // the ANGLE binaries used here have no X11 EGL platform support.
 tasks.register("screenshotTestAngle", Test) {
     configureScreenshotTest(it, "ANGLE_GLES3")
+}
+
+// Runs the same screenshot tests with the Vulkan renderer.
+tasks.register("screenshotTestVulkan", Test) {
+    configureScreenshotTest(it, "LWJGL-Vulkan")
 }
 
 
