@@ -24,7 +24,6 @@ public final class Sounds {
         SKID("skid", .4f), VINE("vine", .6f), MENU("menu", .5f), CHIME("chime", .6f),
         GEYSER("geyser", .7f), SIZZLE("sizzle", .7f), WIND("wind", .6f),
         GONG("gong", 1), RUSH("rush", .9f), SPIT("spit", .7f), JELLY("jelly", .7f),
-        GONG("gong", 1), RUSH("rush", .9f), SPIT("spit", .7f), JELLY("jelly", .7f),
         HOOT("hoot", .8f), HOWL("howl", 1), CHEER("cheer", .7f), GUST("gust", .7f), BLEAT("bleat", .6f);
 
         final String file;
