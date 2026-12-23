@@ -552,15 +552,18 @@ final class VulkanPipelines {
     static final class RayPipeline {
         final long handle;
         private final VulkanBuffer table;
+        /** Where the table starts, which has to be aligned. */
+        private final long address;
         /** The size of the first part of the table, which is only for the ray generation shader. */
         private final int generationSize;
         private final int stride;
         private final int[] starts = new int[3];
         private final int[] counts = new int[3];
 
-        private RayPipeline(long handle, VulkanBuffer table, int generationSize, int stride) {
+        private RayPipeline(long handle, VulkanBuffer table, long address, int generationSize, int stride) {
             this.handle = handle;
             this.table = table;
+            this.address = address;
             this.generationSize = generationSize;
             this.stride = stride;
         }
@@ -568,11 +571,11 @@ final class VulkanPipelines {
         void trace(VkCommandBuffer commands, int width, int height, int depth) {
             try (MemoryStack stack = stackPush()) {
                 VkStridedDeviceAddressRegionKHR generation = VkStridedDeviceAddressRegionKHR.calloc(stack)
-                        .deviceAddress(table.deviceAddress()).stride(generationSize).size(generationSize);
+                        .deviceAddress(address).stride(generationSize).size(generationSize);
                 VkStridedDeviceAddressRegionKHR[] regions = new VkStridedDeviceAddressRegionKHR[3];
                 for (int i = 0; i < regions.length; i++) {
                     regions[i] = VkStridedDeviceAddressRegionKHR.calloc(stack)
-                            .deviceAddress(table.deviceAddress() + starts[i]).stride(stride)
+                            .deviceAddress(address + starts[i]).stride(stride)
                             .size(counts[i] * (long) stride);
                 }
                 vkCmdTraceRaysKHR(commands, generation, regions[MISS], regions[HIT], regions[CALLABLE],
@@ -675,16 +678,20 @@ final class VulkanPipelines {
             try {
                 VulkanDevice.check(vkGetRayTracingShaderGroupHandlesKHR(device.device, lp.get(0), 0, places.size(),
                         handles), "read the shader groups of a pipeline");
-                VulkanBuffer table = new VulkanBuffer(device, size, VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR
+                // The memory of a buffer can have a smaller alignment than the table needs.
+                int space = size + device.shaderGroupBaseAlignment;
+                VulkanBuffer table = new VulkanBuffer(device, space, VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR
                         | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VulkanBuffer.Memory.Upload);
-                MemoryUtil.memSet(table.address, 0, size);
+                MemoryUtil.memSet(table.address, 0, space);
+                int shift = (int) (-table.deviceAddress() & device.shaderGroupBaseAlignment - 1);
                 for (int i = 0; i < places.size(); i++) {
                     int[] place = places.get(i);
                     int offset = place[0] < 0 ? 0 : starts[place[0]] + place[1] * stride;
                     MemoryUtil.memCopy(MemoryUtil.memAddress(handles) + i * (long) handleSize,
-                            table.address + offset, handleSize);
+                            table.address + shift + offset, handleSize);
                 }
-                RayPipeline result = new RayPipeline(lp.get(0), table, generationSize, stride);
+                RayPipeline result = new RayPipeline(lp.get(0), table, table.deviceAddress() + shift,
+                        generationSize, stride);
                 System.arraycopy(starts, 0, result.starts, 0, starts.length);
                 System.arraycopy(counts, 0, result.counts, 0, counts.length);
                 return result;
