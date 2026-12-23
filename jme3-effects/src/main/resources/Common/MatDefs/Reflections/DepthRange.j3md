@@ -1,0 +1,19 @@
+MaterialDef Depth Range {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Source
+        // Set for the first level, whose source is the depth buffer
+        Vector4 DepthToDistance
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/DepthRange.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            FROM_DEPTH : DepthToDistance
+        }
+    }
+}
