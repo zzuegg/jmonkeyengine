@@ -854,11 +854,13 @@ public final class Race {
         Kart best = null;
         float shortest = Float.MAX_VALUE;
         for (Kart other : karts) {
-            float distance = kart.position.distance(other.position);
+            float gap = track.ahead(kart.place.distance, other.place.distance);
+            // Two parts of a track can lie close to each other.
+            float distance = Math.max(Math.abs(gap), kart.position.distance(other.position));
             if (other == kart || other.finished || other.rescueTime > 0f || other.gummed != null || distance > GUM_REACH) {
                 continue;
             }
-            if (track.ahead(kart.place.distance, other.place.distance) < 0f) {
+            if (gap < 0f) {
                 distance += GUM_REACH;
             }
             if (distance < shortest) {
@@ -1068,7 +1070,8 @@ public final class Race {
         float turned = FastMath.normalize(p.path[b + 3] - p.path[a + 3], -FastMath.PI, FastMath.PI);
         p.yaw = FastMath.normalize(p.path[a + 3] + turned * (at - (int) at) + FastMath.PI, -FastMath.PI, FastMath.PI);
         track.locate(p.position, p.place.distance, p.place);
-        track.changeRoad(p.position, p.place, openRoads);
+        // Also onto a bridge that was closed in the meantime.
+        track.changeRoad(p.position, p.place, ~0);
     }
 
     private void stepParrot(Projectile p) {

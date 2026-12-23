@@ -32,6 +32,8 @@ public final class ComputerDriver {
     private int decidedRoad;
     private boolean takesRoad;
     private float reversing;
+    /** The kart that should get the parcel, or null. */
+    private Kart prey;
 
     ComputerDriver(Race race, Kart kart, float skill, long seed) {
         this.race = race;
@@ -89,8 +91,8 @@ public final class ComputerDriver {
         float room = Math.max(0.5f, track.barrier(ahead) - 2.2f - look * look * Math.abs(bend) / 4f);
         side = FastMath.clamp(side, -room, room);
         side = aimForTurntable(track, side, look);
-        side = avoid(track, side, half);
         side = playWithParcel(track, side, half);
+        side = avoid(track, side, half);
         side = staySafeOnTurntable(track, side, look);
         side = aimForRamp(track, side);
         side = aimForTiles(track, side);
@@ -280,7 +282,7 @@ public final class ComputerDriver {
         }
         for (Kart other : race.karts()) {
             float gap = track.ahead(kart.place.distance, other.place.distance);
-            if (other != kart && gap > 0.5f && gap < 7f && sameRoad(track, other.place.distance)
+            if (other != kart && other != prey && gap > 0.5f && gap < 7f && sameRoad(track, other.place.distance)
                     && other.speed() < kart.speed() + 0.5f
                     && Math.abs(other.place.side - kart.place.side) < 1.7f) {
                 float away = kart.place.side >= other.place.side ? 1f : -1f;
@@ -292,6 +294,7 @@ public final class ComputerDriver {
 
     /** Whoever has the parcel wants to touch somebody, and everybody else wants to be far away at the end. */
     private float playWithParcel(Track track, float side, float half) {
+        prey = null;
         Parcel parcel = race.parcel();
         if (parcel == null || !parcel.isDelivered()) {
             return side;
@@ -310,23 +313,38 @@ public final class ComputerDriver {
             }
             return side;
         }
-        Kart nearest = null;
         float shortest = 22f;
         for (Kart other : race.karts()) {
             float gap = track.ahead(kart.place.distance, other.place.distance);
-            if (other != kart && !other.finished && Math.abs(gap) < shortest && sameRoad(track, other.place.distance)) {
+            if (other != kart && !other.finished && other.rescueTime <= 0f && Math.abs(gap) < shortest
+                    && sameRoad(track, other.place.distance)) {
                 shortest = Math.abs(gap);
-                nearest = other;
+                prey = other;
             }
         }
-        if (nearest == null) {
+        if (prey == null) {
             return side;
         }
-        if (track.ahead(kart.place.distance, nearest.place.distance) < -1.5f && parcel.fuse < 4f + 4f * skill) {
+        if (track.ahead(kart.place.distance, prey.place.distance) < -1.5f && parcel.fuse < 4f + 4f * skill
+                && canWait(track)) {
             // Waits for whoever is behind.
             kart.input.throttle = 0f;
         }
-        return FastMath.clamp(nearest.place.side, -room, room);
+        return FastMath.clamp(prey.place.side, -room, room);
+    }
+
+    /** @return whether nothing lies ahead that needs speed */
+    private boolean canWait(Track track) {
+        float distance = kart.place.distance;
+        if (kart.speed() < 12f || !kart.grounded || isOnGears(track, distance + 20f)) {
+            return false;
+        }
+        for (float d = 0f; d < 50f; d += 4f) {
+            if (track.isGap(distance + d) || track.isOpenEdge(distance + d)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @return whether something is where the driver wants to be, or on the way there */

@@ -45,6 +45,7 @@ final class RaceDisplay {
     private static final ColorRGBA CLOSED_ROAD = new ColorRGBA().setAsSrgb(0.45f, 0.38f, 0.34f, 0.8f);
     private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
     private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
+    private static final String TOUCH = "TOUCH SOMEONE!";
     private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
 
     private final AssetManager assets;
@@ -286,12 +287,16 @@ final class RaceDisplay {
                 break;
             case PARCEL_TAKEN:
                 if (event.kart == player) {
-                    show("TOUCH SOMEONE!");
+                    show(TOUCH);
                 }
+                break;
+            case PARCEL_BURST:
+                nextMessages.remove(TOUCH);
                 break;
             case PARCEL_GIVEN:
                 if (event.kart == player) {
                     messageTime = 0f;
+                    nextMessages.remove(TOUCH);
                     show("PASSED ON!");
                 }
                 break;
