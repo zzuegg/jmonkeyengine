@@ -33,6 +33,24 @@ client.send(0, position);  // the extra channel: old positions never replace new
 float ping = UdpNetwork.getStats(client).getRoundTripTime();
 ```
 
+## Finding and joining games
+
+`GameDirectory` in `com.jme3.network.discovery` lets players host, list and join games in the local network and on the
+internet, also behind home routers. [The guide](../docs/networking.md#find-and-join-games) shows how to use it.
+
+How joining over the internet works:
+
+1. The host publishes a signed description (Nostr event of kind 30078) and repeats it every 30 seconds. Lists drop it
+   after 80. The key is new for each game.
+2. A player asks STUN servers for the own public address and sends it to the host, through the relays and encrypted for
+   the host's key (NIP-44, ephemeral kind 25178). For a private game, the player also proves to know the code.
+3. The host answers with its addresses and the key of its server, and sends small packets to the player. They make the
+   host's router let the player in.
+4. The player tries all addresses at once and only accepts a server with that key.
+
+A private game is listed under a word that is computed from its code, and its description is encrypted. Relays don't
+learn which game it is.
+
 ## Keeping objects in sync
 
 The package `com.jme3.network.sync` sends the state of moving objects to all clients. It works with `Network` and

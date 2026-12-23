@@ -48,6 +48,7 @@ import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
+import java.util.List;
 
 /**
  * How the view shows the scene: its lighting, the grid, and light for scenes
@@ -123,13 +124,7 @@ final class SceneLook {
         boolean wanted = studio && document.getLights().isEmpty();
         if (wanted != studioShown) {
             studioShown = wanted;
-            for (Light light : new Light[]{studioSun, studioAmbient}) {
-                if (wanted) {
-                    document.getStage().addLight(light);
-                } else {
-                    document.getStage().removeLight(light);
-                }
-            }
+            document.setStudioLights(wanted ? List.of(studioSun, studioAmbient) : List.of());
         }
         if (modern) {
             updateShadows(false);

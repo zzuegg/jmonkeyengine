@@ -1,0 +1,9 @@
+dependencies {
+    api project(':jme3-core')
+    api project(':jme3-terrain')
+
+    implementation libs.recast4j.recast
+    implementation libs.recast4j.detour
+
+    testRuntimeOnly project(':jme3-desktop')
+}

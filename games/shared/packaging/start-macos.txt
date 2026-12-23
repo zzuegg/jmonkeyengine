@@ -1,0 +1,4 @@
+Unpack the archive. The game is not signed, so macOS blocks it after a download. To allow it, open a terminal
+in the unpacked folder and enter this once:
+    xattr -cr "@TITLE@.app"
+Then open "@TITLE@".

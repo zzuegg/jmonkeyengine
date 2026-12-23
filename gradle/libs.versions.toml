@@ -13,6 +13,7 @@ libjglios = "0.11"
 saferalloc = "0.0.12"
 native-bootstrap = "0.1.6"
 nifty = "1.4.3"
+recast4j = "1.5.11" # the last one for Java 11
 spotbugs = "4.9.8"
 jmeAndroidNatives = "3.10.0-xt16kb-alloc"
 jme3-testdata = "2026-10-31-3"
@@ -85,6 +86,10 @@ nifty                  = { module = "com.github.nifty-gui:nifty",               
 nifty-default-controls = { module = "com.github.nifty-gui:nifty-default-controls", version.ref = "nifty" }
 nifty-examples         = { module = "com.github.nifty-gui:nifty-examples",         version.ref = "nifty" }
 nifty-style-black      = { module = "com.github.nifty-gui:nifty-style-black",      version.ref = "nifty" }
+
+recast4j-detour = { module = "org.recast4j:detour", version.ref = "recast4j" }
+recast4j-detour-crowd = { module = "org.recast4j:detour-crowd", version.ref = "recast4j" }
+recast4j-recast = { module = "org.recast4j:recast", version.ref = "recast4j" }
 
 spotbugs-gradle-plugin = "com.github.spotbugs.snom:spotbugs-gradle-plugin:6.5.13"
 vecmath = "javax.vecmath:vecmath:1.5.2"

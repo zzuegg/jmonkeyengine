@@ -5,6 +5,7 @@
 //        serves as a random number.
 //  [1].w and [2].w the X and Z components of the normal of the ground
 //  [3].w the scale
+// VisibilityBuffer places plants with a copy of this in Common/ShaderLib/Visibility.slang. Change both.
 
 uniform vec4 m_VegetationCamera;
 uniform vec4 m_VegetationLod;

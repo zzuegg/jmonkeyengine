@@ -81,6 +81,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
 | `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
+| `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
@@ -150,6 +151,30 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
 what is in the picture. Light probes fill in the rest, so they should look like the surroundings.
+
+### Rooms that reflect themselves
+
+A light probe is a picture of the surroundings. Normally an object uses the closest probes for all of its surface, so a
+floor through several rooms reflects the wrong things. With `LocalReflections` each pixel uses the probe of its room, and
+the reflections are where they belong:
+
+<!-- given: FrameGraph graph, Node rootNode -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, new LocalReflections());
+
+// The space between the walls: center, and half of the size
+BoundingBox room = new BoundingBox(new Vector3f(0f, 1.5f, 0f), 3f, 1.5f, 4f);
+rootNode.addLight(LocalReflections.createRoomProbe(renderManager, assetManager, room, rootNode));
+```
+
+Do this for each room when the scene is complete, and add one more probe with a large area for everything outside. End
+the areas at the inner sides of the walls. Reflections fade over 0.3 units outside of an area, so doors look right.
+Change that with `setBlendDistance`. If an area lies in another one, the inner one counts. 32 probes can be in use at
+once, those near the camera first (`setMaxProbes`).
+
+Only objects that `DeferredLighting` lights itself use this. All others, and transparent ones, use the closest probes as
+before. `jme3test.light.TestLocalReflections` shows three rooms.
 
 ### Bounced light
 
