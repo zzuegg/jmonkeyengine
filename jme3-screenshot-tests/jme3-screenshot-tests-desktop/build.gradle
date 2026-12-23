@@ -131,6 +131,23 @@ tasks.register("screenshotTestAndroidGl", Test) {
     // First, because it replaces a class of jme3-lwjgl3.
     classpath = files(sourceSets.androidGl.output, classpath,
             project(':jme3-android').sourceSets.main.output.classesDirs)
+
+    // -Pscreenshot.slangRecord=<file> lists the Slang programs that the tests use, and
+    // -Pscreenshot.precompiledSlang=<folder> runs without the compiler, like a phone, with
+    // the output of :jme3-slang:precompileShaders.
+    def record = findProperty('screenshot.slangRecord')
+    if (record != null) {
+        systemProperty 'jme3.slang.record', record
+        maxParallelForks = 1
+    }
+    def precompiled = findProperty('screenshot.precompiledSlang')
+    if (precompiled != null) {
+        systemProperty 'jme.screenshot.precompiledSlang', 'true'
+        def compiler = project(':jme3-slang')
+        classpath = files(precompiled) + classpath.filter {
+            !it.toPath().startsWith(compiler.projectDir.toPath())
+        }
+    }
 }
 
 // Runs the same screenshot tests with the Vulkan renderer.

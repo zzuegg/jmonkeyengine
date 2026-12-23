@@ -114,7 +114,8 @@ abstract class MaterialFeatures extends BaseAppState {
     static void selectLanguage(Application app, boolean useSlang) {
         if (!useSlang) {
             app.getRenderer().getCaps().remove(Caps.Slang);
-        } else if (!app.getRenderer().getCaps().contains(Caps.Slang)) {
+        } else if (!app.getRenderer().getCaps().contains(Caps.Slang)
+                && !Boolean.getBoolean("jme.screenshot.precompiledSlang")) {
             throw new IllegalStateException("This renderer cannot use Slang.");
         }
     }

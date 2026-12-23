@@ -173,7 +173,9 @@ class TestDeferredLighting {
         place(root, moved, 4f, 0.45f, 2f);
         Acceptance acceptance = new Acceptance();
         acceptance.update(app.getViewPort(), app.getRenderManager());
-        assertEquals(app.getRenderer().getCaps().contains(Caps.Slang), acceptance.accepts(moved));
+        boolean slang = app.getRenderer().getCaps().contains(Caps.Slang)
+                || Boolean.getBoolean("jme.screenshot.precompiledSlang");
+        assertEquals(slang, acceptance.accepts(moved));
 
         // Objects that a G-buffer cannot hold.
         Geometry phong = ball();
