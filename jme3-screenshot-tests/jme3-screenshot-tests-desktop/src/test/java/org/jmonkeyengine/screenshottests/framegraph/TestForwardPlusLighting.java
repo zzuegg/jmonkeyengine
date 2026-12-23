@@ -62,6 +62,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Texture;
+import com.jme3.texture.TextureArray;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -99,6 +100,45 @@ class TestForwardPlusLighting {
     private static void makeTransparent(Geometry geometry) {
         geometry.getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
         geometry.setQueueBucket(Bucket.Transparent);
+    }
+
+    /** Adds a slope for each terrain material with lighting. */
+    private static void addTerrain(AssetManager assets, Node root) {
+        String[] names = {"TerrainLighting", "PBRTerrain", "AdvancedPBRTerrain"};
+        for (int i = 0; i < names.length; i++) {
+            Material material = new Material(assets, "Common/MatDefs/Terrain/" + names[i] + ".j3md");
+            Texture rock = loadRepeated(assets, "Textures/Terrain/Rock2/rock.jpg");
+            Texture bricks = loadRepeated(assets, "Textures/Terrain/BrickWall/BrickWall.jpg");
+            Texture normals = loadRepeated(assets, "Textures/Terrain/BrickWall/BrickWall_normal.jpg");
+            material.setTexture("AlphaMap", assets.loadTexture("Textures/Terrain/splat/alphamap.png"));
+            if (names[i].equals("AdvancedPBRTerrain")) {
+                material.setTexture("AlbedoTextureArray", new TextureArray(
+                        List.of(rock.getImage(), bricks.getImage())));
+                material.setInt("AlbedoMap_0", 0);
+                material.setInt("AlbedoMap_1", 1);
+            } else {
+                boolean isPbr = names[i].equals("PBRTerrain");
+                material.setTexture(isPbr ? "AlbedoMap_0" : "DiffuseMap", rock);
+                material.setTexture(isPbr ? "AlbedoMap_1" : "DiffuseMap_1", bricks);
+                material.setTexture("NormalMap_1", normals);
+            }
+            if (names[i].equals("TerrainLighting")) {
+                material.setFloat("Shininess", 20f);
+                material.setFloat("DiffuseMap_0_scale", 1f);
+                material.setFloat("DiffuseMap_1_scale", 1f);
+            }
+            Geometry slope = new Geometry(names[i], new Box(1f, 0.05f, 0.8f));
+            MikktspaceTangentGenerator.generate(slope);
+            slope.setMaterial(material);
+            slope.rotate(0.9f, 0f, 0f);
+            TestDeferredLighting.place(root, slope, i * 2.3f - 2.3f, 2.8f, -1f);
+        }
+    }
+
+    private static Texture loadRepeated(AssetManager assets, String name) {
+        Texture texture = assets.loadTexture(name);
+        texture.setWrap(Texture.WrapMode.Repeat);
+        return texture;
     }
 
     private void setUp(SimpleApplication app) {
@@ -152,6 +192,8 @@ class TestForwardPlusLighting {
         makeTransparent(foil);
         TestDeferredLighting.place(root, foil, 1.8f, 1f, 4f);
         TestDeferredLighting.smoothHighlights(root, false);
+
+        addTerrain(assets, root);
 
         // Shares no lights with the rest.
         Node other = new Node("Other scene");
