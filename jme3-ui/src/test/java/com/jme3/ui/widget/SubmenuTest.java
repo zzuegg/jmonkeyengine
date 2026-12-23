@@ -211,7 +211,7 @@ public class SubmenuTest {
     public void testJumpOverTheSecondMenu() {
         menu.close();
         Menu third = new Menu().add("One", () -> { }).add("Two", () -> { }).add("Three", () -> { });
-        Menu second = new Menu().addMenu("More", third);
+        Menu second = new Menu().addMenu("More", third).add("A", () -> { }).add("B", () -> { });
         menu = new Menu().addMenu("First", second).add("Below the first one", () -> { });
         menu.openAt(panel.getRoot().getElements().get(0), 20, 60);
         panel.update(2);
