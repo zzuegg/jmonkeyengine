@@ -41,6 +41,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.texture.Image.Format;
 import java.util.ArrayList;
@@ -50,7 +51,8 @@ import java.util.List;
 /**
  * Divides the view into boxes and finds the lights that reach each of them, so that a
  * pixel only computes the lights of its own box. The lists go to shaders in textures,
- * which works on all hardware that can render floating point colors.
+ * which works on all hardware that can render floating point colors. Shaders read them
+ * with {@code Common/ShaderLib/ClusteredLights.glsllib} and {@code Lights.slang}.
  */
 final class LightClusters {
 
@@ -59,16 +61,17 @@ final class LightClusters {
     static final int SLICES = 24;
     private static final int LIGHTS_PER_ROW = 256;
     private static final int INDICES_PER_ROW = 2048;
+    /** The index texture starts with the first index and the number of lights of each cluster. */
+    private static final int GRID_SIZE = COLUMNS * ROWS * SLICES * 2;
     /** Fills a texture of 2048x2048, which all hardware supports. */
-    private static final int MAX_PAIRS = INDICES_PER_ROW * 2048;
+    private static final int MAX_PAIRS = INDICES_PER_ROW * 2048 - GRID_SIZE;
     /** Lights that reach more clusters than this are not worth listing in each. */
     private static final int MAX_CLUSTERS_PER_LIGHT = COLUMNS * ROWS * SLICES / 2;
     /** The first slice reaches at least this far, as a part of the far distance. */
     private static final float FIRST_SLICE = 1f / 2000f;
 
-    private final DataTexture lightTexture = new DataTexture(Format.RGBA32F, 4, LIGHTS_PER_ROW * 3);
-    private final DataTexture clusterTexture = new DataTexture(Format.RG32F, 2, COLUMNS * ROWS);
-    private final DataTexture indexTexture = new DataTexture(Format.R32F, 1, INDICES_PER_ROW);
+    final DataTexture lightTexture = new DataTexture(Format.RGBA32F, 4, LIGHTS_PER_ROW * 3);
+    final DataTexture indexTexture = new DataTexture(Format.R32F, 1, INDICES_PER_ROW);
 
     private final List<Light> local = new ArrayList<>();
     private final int[] counts = new int[COLUMNS * ROWS * SLICES];
@@ -82,8 +85,24 @@ final class LightClusters {
     private final Vector3f center = new Vector3f();
     private final Vector3f viewCenter = new Vector3f();
     private final Matrix4f viewToWorld = new Matrix4f();
+    /** From the space of the camera to columns and rows times w, the distance, and w. */
+    final Matrix4f viewToCluster = new Matrix4f();
+    /** The scale and offset of slices, the number of global lights, and 1 for linear slices. */
+    final Vector4f info = new Vector4f();
     private final Vector2f depthScale = new Vector2f();
     private boolean linear;
+    /** The smallest and largest x of each column in each slice, relative to the camera. */
+    private final float[] columnBounds = new float[COLUMNS * SLICES * 2];
+    private final float[] rowBounds = new float[ROWS * SLICES * 2];
+    /** The smallest and largest distance of each slice. */
+    private final float[] sliceBounds = new float[SLICES * 2];
+
+    /** The spotlight whose clusters are searched, or null. */
+    private SpotLight cone;
+    private final Vector3f conePosition = new Vector3f();
+    private final Vector3f coneDirection = new Vector3f();
+    private float coneSin;
+    private float coneCos;
 
     /**
      * Assigns lights to clusters and fills the textures.
@@ -95,6 +114,7 @@ final class LightClusters {
     void update(Camera camera, List<Light> lights, Light[] shadowLights) {
         camera.getViewMatrix().invert(viewToWorld);
         updateSlices(camera);
+        updateBounds(camera);
         local.clear();
         lightCount = 0;
         pairCount = 0;
@@ -102,7 +122,7 @@ final class LightClusters {
         for (int i = 0; i < lights.size(); i++) {
             Light light = lights.get(i);
             if (getRange(light) > 0f) {
-                int size = visitClusters(camera, getBounds(light), false);
+                int size = visitClusters(camera, getBounds(camera, light), false);
                 if (size > MAX_CLUSTERS_PER_LIGHT) {
                     addLight(light, shadowLights);
                 } else if (size > 0) {
@@ -116,45 +136,49 @@ final class LightClusters {
         globalCount = lightCount;
         for (int i = 0; i < local.size(); i++) {
             Light light = local.get(i);
-            float radius = getBounds(light);
+            float radius = getBounds(camera, light);
             visitClusters(camera, radius, true);
             addLight(light, shadowLights);
         }
 
-        int start = 0;
-        clusterTexture.reserve(counts.length * 2);
-        indexTexture.reserve(pairCount);
+        int start = GRID_SIZE;
+        indexTexture.reserve(GRID_SIZE + pairCount);
         for (int i = 0; i < counts.length; i++) {
             starts[i] = start;
-            clusterTexture.data[i * 2] = start;
-            clusterTexture.data[i * 2 + 1] = counts[i];
+            indexTexture.data[i * 2] = start;
+            indexTexture.data[i * 2 + 1] = counts[i];
             start += counts[i];
         }
         for (int i = 0; i < pairCount; i++) {
             indexTexture.data[starts[pairs[i * 2]]++] = pairs[i * 2 + 1];
         }
         lightTexture.upload(lightCount * 12);
-        clusterTexture.upload(counts.length * 2);
-        indexTexture.upload(pairCount);
+        indexTexture.upload(GRID_SIZE + pairCount);
+
+        Matrix4f p = camera.getProjectionMatrix();
+        float x = 0.5f * COLUMNS;
+        float y = 0.5f * ROWS;
+        viewToCluster.set(
+                x * (p.m00 + p.m30), x * (p.m01 + p.m31), x * (p.m02 + p.m32), x * (p.m03 + p.m33),
+                y * (p.m10 + p.m30), y * (p.m11 + p.m31), y * (p.m12 + p.m32), y * (p.m13 + p.m33),
+                0f, 0f, -1f, 0f,
+                p.m30, p.m31, p.m32, p.m33);
+        info.set(depthScale.x, depthScale.y, globalCount, linear ? 1f : 0f);
     }
 
     /**
      * Sets the material parameters of the last update.
      */
     void apply(Material material) {
-        material.setTexture("LightTexture", lightTexture.texture);
-        material.setTexture("ClusterTexture", clusterTexture.texture);
-        material.setTexture("LightIndexTexture", indexTexture.texture);
-        material.setInt("GlobalLightCount", globalCount);
-        material.setVector3("ClusterCount", new Vector3f(COLUMNS, ROWS, SLICES));
-        material.setVector2("ClusterDepth", depthScale);
-        material.setBoolean("LinearClusters", linear);
+        material.setTexture("ClusterLights", lightTexture.texture);
+        material.setTexture("ClusterIndices", indexTexture.texture);
+        material.setMatrix4("ClusterMatrix", viewToCluster);
+        material.setVector4("ClusterInfo", info);
         material.setParam("ViewToWorld", viewToWorld.toRotationMatrix());
     }
 
     void dispose() {
         lightTexture.dispose();
-        clusterTexture.dispose();
         indexTexture.dispose();
     }
 
@@ -180,7 +204,7 @@ final class LightClusters {
         int cluster = column + COLUMNS * (row + ROWS * slice);
         int[] result = new int[counts[cluster]];
         for (int i = 0; i < result.length; i++) {
-            result[i] = (int) indexTexture.data[(int) clusterTexture.data[cluster * 2] + i];
+            result[i] = (int) indexTexture.data[(int) indexTexture.data[cluster * 2] + i];
         }
         return result;
     }
@@ -225,8 +249,9 @@ final class LightClusters {
      * Sets the center to that of a sphere around the volume a light reaches, and returns
      * its radius.
      */
-    private float getBounds(Light light) {
+    private float getBounds(Camera camera, Light light) {
         float range = getRange(light);
+        cone = null;
         if (light instanceof PointLight) {
             center.set(((PointLight) light).getPosition());
             return range;
@@ -240,6 +265,11 @@ final class LightClusters {
         // The direction does not have to be normalized.
         float length = spot.getDirection().length();
         float cos = FastMath.cos(angle);
+        cone = spot;
+        camera.getViewMatrix().mult(spot.getPosition(), conePosition);
+        camera.getViewMatrix().multNormal(spot.getDirection(), coneDirection).normalizeLocal();
+        coneSin = FastMath.sin(angle);
+        coneCos = cos;
         if (angle > FastMath.QUARTER_PI) {
             center.scaleAdd(cos * range / length, spot.getDirection(), center);
             return FastMath.sin(angle) * range;
@@ -289,14 +319,76 @@ final class LightClusters {
                 firstRow = toCell(bottom, ROWS);
                 lastRow = toCell(top, ROWS);
             }
-            visited += (lastRow - firstRow + 1) * (lastColumn - firstColumn + 1);
-            for (int row = firstRow; add && row <= lastRow; row++) {
+            // A little more, because of rounding.
+            float range = r * r * 1.001f;
+            for (int row = firstRow; row <= lastRow; row++) {
+                float y = getGap(rowBounds, row + ROWS * slice, viewCenter.y);
                 for (int column = firstColumn; column <= lastColumn; column++) {
-                    addPair(column + COLUMNS * (row + ROWS * slice), lightCount);
+                    float x = getGap(columnBounds, column + COLUMNS * slice, viewCenter.x);
+                    if (x * x + y * y > range || cone != null && !coneTouches(column, row, slice)) {
+                        continue;
+                    }
+                    visited++;
+                    if (add) {
+                        addPair(column + COLUMNS * (row + ROWS * slice), lightCount);
+                    }
                 }
             }
         }
         return visited;
+    }
+
+    /** Finds the box around each cluster, relative to the camera. */
+    private void updateBounds(Camera camera) {
+        Matrix4f p = camera.getProjectionMatrix();
+        for (int slice = 0; slice < SLICES; slice++) {
+            float start = getSliceStart(slice);
+            float end = slice == SLICES - 1 ? camera.getFrustumFar() : getSliceStart(slice + 1);
+            sliceBounds[slice * 2] = start;
+            sliceBounds[slice * 2 + 1] = end;
+            for (int column = 0; column < COLUMNS; column++) {
+                setBounds(columnBounds, column + COLUMNS * slice, column * 2f / COLUMNS - 1f,
+                        (column + 1) * 2f / COLUMNS - 1f, start, end, p.m00, p.m02, p.m03, p);
+            }
+            for (int row = 0; row < ROWS; row++) {
+                setBounds(rowBounds, row + ROWS * slice, row * 2f / ROWS - 1f,
+                        (row + 1) * 2f / ROWS - 1f, start, end, p.m11, p.m12, p.m13, p);
+            }
+        }
+    }
+
+    /** Reverses {@link #clipX} or {@link #clipY} for the four corners of a cell. */
+    private static void setBounds(float[] bounds, int index, float clip0, float clip1, float start, float end,
+            float scale, float shear, float offset, Matrix4f p) {
+        float w0 = p.m33 - p.m32 * start;
+        float w1 = p.m33 - p.m32 * end;
+        float a = (clip0 * w0 + shear * start - offset) / scale;
+        float b = (clip1 * w0 + shear * start - offset) / scale;
+        float c = (clip0 * w1 + shear * end - offset) / scale;
+        float d = (clip1 * w1 + shear * end - offset) / scale;
+        bounds[index * 2] = Math.min(Math.min(a, b), Math.min(c, d));
+        bounds[index * 2 + 1] = Math.max(Math.max(a, b), Math.max(c, d));
+    }
+
+    /** Returns the distance of a value to a range, or 0 inside of it. */
+    private static float getGap(float[] bounds, int index, float value) {
+        return Math.max(0f, Math.max(bounds[index * 2] - value, value - bounds[index * 2 + 1]));
+    }
+
+    /** Tests the cone of a spotlight against a sphere around a cluster. */
+    private boolean coneTouches(int column, int row, int slice) {
+        int i = (column + COLUMNS * slice) * 2;
+        int j = (row + ROWS * slice) * 2;
+        float halfX = (columnBounds[i + 1] - columnBounds[i]) * 0.5f;
+        float halfY = (rowBounds[j + 1] - rowBounds[j]) * 0.5f;
+        float halfZ = (sliceBounds[slice * 2 + 1] - sliceBounds[slice * 2]) * 0.5f;
+        float x = columnBounds[i] + halfX - conePosition.x;
+        float y = rowBounds[j] + halfY - conePosition.y;
+        float z = -sliceBounds[slice * 2] - halfZ - conePosition.z;
+        float radius = FastMath.sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ) * 1.001f;
+        float along = x * coneDirection.x + y * coneDirection.y + z * coneDirection.z;
+        float aside = FastMath.sqrt(Math.max(0f, x * x + y * y + z * z - along * along));
+        return along >= -radius && aside * coneCos - along * coneSin <= radius;
     }
 
     private static float clipX(Matrix4f p, float x, float distance) {

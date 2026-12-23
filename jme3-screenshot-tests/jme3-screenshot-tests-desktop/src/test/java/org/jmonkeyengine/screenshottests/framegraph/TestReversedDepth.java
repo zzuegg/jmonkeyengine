@@ -42,9 +42,11 @@ import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Plane;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FogFilter;
+import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
@@ -55,6 +57,7 @@ import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
@@ -287,6 +290,33 @@ class TestReversedDepth {
         }
     }
 
+    /** Reflections are drawn with a near plane that lies on the surface that reflects. */
+    @Test
+    void positionsAreRightBehindATiltedNearPlane() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (boolean reversed : new boolean[]{false, true}) {
+            steps.add(app -> {
+                graph.setReversedDepth(reversed);
+                placeWall(app, 20f, false);
+                Vector3f normal = new Vector3f(0.4f, 0.2f, -1f).normalizeLocal();
+                Plane plane = new Plane(normal, normal.dot(new Vector3f(0f, 0f, -5f)));
+                app.getCamera().setClipPlane(plane, Plane.Side.Positive);
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::wall, steps);
+        double scale = Math.tan(Math.toRadians(22.5)) * 20 / 9;
+        for (int i = 0; i < 2; i++) {
+            for (int x = WIDTH / 2 + 10; x < WIDTH; x += 40) {
+                for (int y = 5; y < HEIGHT; y += 40) {
+                    String name = (i == 0 ? "ordinary " : "reversed ") + x + ", " + y;
+                    assertEquals(((x + 0.5) / WIDTH * 2 - 1) * 16 * scale, frames.get(i).get(x, y, 0), 1e-2, name);
+                    assertEquals(((y + 0.5) / HEIGHT * 2 - 1) * 9 * scale, frames.get(i).get(x, y, 1), 1e-2, name);
+                    assertEquals(-20, frames.get(i).get(x, y, 2), 1e-2, name);
+                }
+            }
+        }
+    }
+
     // --------------------------------------------------------------------- nearby
 
     private void scene(SimpleApplication app) {
@@ -345,7 +375,8 @@ class TestReversedDepth {
     @Test
     void looksTheSameNearby() throws Exception {
         List<String> names = List.of("forward", "deferred", "parallel", "fog filter", "low resolution",
-                "without shadows", "shadows");
+                "without shadows", "shadows",
+                "sun shadows", "without occlusion", "ambient occlusion");
         List<Consumer<SimpleApplication>> changes = List.of(
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting()),
                 app -> graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting()),
@@ -372,6 +403,21 @@ class TestReversedDepth {
                     shadows.setShadowZExtend(13f);
                     shadows.setShadowZFadeLength(3f);
                     graph.setTechnique(RenderSlots.EFFECTS, new ProcessorTechnique(shadows));
+                },
+                app -> {
+                    graph.setTechnique(RenderSlots.EFFECTS, null);
+                    CascadedSunShadows shadows = new CascadedSunShadows(
+                            (DirectionalLight) app.getRootNode().getLocalLightList().get(0));
+                    graph.setTechnique(RenderSlots.SHADOWS, shadows);
+                },
+                app -> {
+                    // There is no ambient light here, but this darkens the whole image.
+                    graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
+                },
+                app -> {
+                    GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
+                    occlusion.setTemporal(false);
+                    graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
                 });
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (Consumer<SimpleApplication> change : changes) {
@@ -385,8 +431,14 @@ class TestReversedDepth {
         for (int i = 0; i < names.size(); i++) {
             compare(names.get(i), frames.get(2 * i), frames.get(2 * i + 1));
         }
-        int shadows = countDifferent(frames.get(10), frames.get(12));
-        assertTrue(shadows > 2000, "Only " + shadows + " values are in shadow");
+        checkVisible(frames, names, "without shadows", "shadows");
+        checkVisible(frames, names, "without shadows", "sun shadows");
+        checkVisible(frames, names, "without occlusion", "ambient occlusion");
+    }
+
+    private static void checkVisible(List<Frame> frames, List<String> names, String without, String with) {
+        int changed = countDifferent(frames.get(2 * names.indexOf(without)), frames.get(2 * names.indexOf(with)));
+        assertTrue(changed > 2000, with + " only change " + changed + " values");
     }
 
     /** Frames that depend on the ones before, with a moving camera and a moving object. */

@@ -1,0 +1,45 @@
+MaterialDef Occlusion Trace {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Distance0
+        Texture2D Distance1
+        Texture2D Distance2
+        Texture2D Depth
+        // Derived from the depth buffer if not set.
+        Texture2D Normals
+        Matrix3 WorldToView
+        Vector2 PixelsPerUnit
+        Float NoiseIndex
+        Int Slices
+        Int Steps
+        Boolean BentNormals
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionTrace.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            NORMALS : Normals
+            SLICES : Slices
+            STEPS : Steps
+            BENT_NORMALS : BentNormals
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

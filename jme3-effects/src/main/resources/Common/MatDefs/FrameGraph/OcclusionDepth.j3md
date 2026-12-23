@@ -1,0 +1,34 @@
+MaterialDef Occlusion Depth {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Boolean FromDepth
+        Boolean HalfPrecision
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionDepth.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            FROM_DEPTH : FromDepth
+            HALF_PRECISION : HalfPrecision
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

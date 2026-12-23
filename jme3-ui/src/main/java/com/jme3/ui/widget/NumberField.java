@@ -54,7 +54,6 @@ public class NumberField extends ValueElement<Double> {
     private boolean typing;
     private boolean dragging;
     private double dragValue;
-    private double dragStart;
 
     /**
      * Creates a number field.
@@ -79,8 +78,8 @@ public class NumberField extends ValueElement<Double> {
             }
             e.consume();
             dragging = !typing;
-            dragStart = getValue();
-            dragValue = dragStart;
+            dragValue = getValue();
+            finishEdit();
             setState("dragging", dragging);
         });
         on(EventType.DRAG, this::drag);
@@ -88,7 +87,7 @@ public class NumberField extends ValueElement<Double> {
         on(EventType.POINTER_CANCEL, e -> {
             if (dragging) {
                 letGo();
-                edit(dragStart);
+                revert();
             }
         });
         on(EventType.KEY_DOWN, this::key);
@@ -192,7 +191,7 @@ public class NumberField extends ValueElement<Double> {
             return;
         }
         typing = true;
-        field.setValue(format(getValue()));
+        field.setValue(isMixed() ? "" : format(getValue()));
         field.setShown(true);
         shown.setShown(false);
         // The field can only get the focus once its style is known.
@@ -209,7 +208,7 @@ public class NumberField extends ValueElement<Double> {
         field.setShown(false);
         shown.setShown(true);
         // The number has more digits than the text, which must not get lost by looking at it.
-        if (keep && !field.getValue().equals(format(getValue()))) {
+        if (keep && !field.getValue().equals(isMixed() ? "" : format(getValue()))) {
             try {
                 edit(Double.parseDouble(field.getValue().trim().replace(',', '.')));
             } catch (NumberFormatException ex) {
@@ -244,6 +243,6 @@ public class NumberField extends ValueElement<Double> {
 
     @Override
     protected void onValueChanged() {
-        shown.setText(format(getValue()));
+        shown.setText(isMixed() ? MIXED : format(getValue()));
     }
 }

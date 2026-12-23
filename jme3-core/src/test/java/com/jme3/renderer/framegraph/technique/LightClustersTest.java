@@ -149,7 +149,7 @@ class LightClustersTest {
         }
         assertTrue(reached > 1000, "only " + reached + " points are lit");
         // The lists should not hold many more lights than needed.
-        assertTrue(listed < reached * 12, listed + " lights are listed for " + reached);
+        assertTrue(listed < reached * 2, listed + " lights are listed for " + reached);
     }
 
     @Test

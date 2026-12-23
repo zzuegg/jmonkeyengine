@@ -45,8 +45,10 @@ import com.jme3.post.technique.MipBloom;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
+import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
@@ -143,7 +145,10 @@ public class TestDeferredLighting extends SimpleApplication implements ActionLis
     @Override
     public void onAction(String name, boolean isPressed, float tpf) {
         if (isPressed) {
-            if (graph.getTechnique(RenderSlots.LIGHTING) instanceof DeferredLighting) {
+            RenderTechnique current = graph.getTechnique(RenderSlots.LIGHTING);
+            if (current instanceof DeferredLighting) {
+                graph.setTechnique(RenderSlots.LIGHTING, new ForwardPlusLighting(), new ForwardLighting());
+            } else if (current instanceof ForwardPlusLighting) {
                 graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
             } else {
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());

@@ -6,7 +6,10 @@ import com.jme3.math.Vector3f;
 public final class RaceEvent {
     public enum Type {
         COUNTDOWN, GO, HOP, LAND, DRIFT_LEVEL, BOOST, WALL_HIT, KART_HIT, SPIN_OUT, SHIELD_BROKEN,
-        BOX_TAKEN, ITEM_READY, ITEM_USED, BOUNCE, FELL, RESCUED, LAP, FINISH, SLOWED
+        BOX_TAKEN, ITEM_READY, ITEM_USED, BOUNCE, FELL, RESCUED, LAP, FINISH, SLOWED,
+        MANGO_TAKEN, CLOSE_CALL, ABILITY_READY, ABILITY_USED, ABILITY_ENDED, ABILITY_REFUSED, GADGET_USED, ROBBED,
+        /** The leader began a lap, which changes some tracks. */
+        STAGE
     }
 
     public final Type type;
@@ -18,7 +21,7 @@ public final class RaceEvent {
     /** Depends on the type: a strength, a level or a count. */
     public final float value;
 
-    RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value) {
+    public RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value) {
         this.type = type;
         this.kart = kart;
         this.item = item;

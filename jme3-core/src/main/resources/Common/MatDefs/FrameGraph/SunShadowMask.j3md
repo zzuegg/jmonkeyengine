@@ -1,0 +1,34 @@
+MaterialDef Sun Shadow Mask {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+
+        Texture2D Depth -LINEAR
+        Texture2D Normals -LINEAR
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+
+        Matrix4 ViewToWorld
+        // In world units, 0 for none
+        Float ContactShadowLength
+
+        // The channel to write. The others are copied from the previous mask, if there is one.
+        Int Channel
+        Texture2D PreviousMask -LINEAR
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/SunShadowMask.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            PREVIOUS_MASK : PreviousMask
+        }
+    }
+}

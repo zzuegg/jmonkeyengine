@@ -59,6 +59,91 @@ MaterialDef PBR Lighting {
         // Parallax/height map
         Texture2D ParallaxMap -LINEAR
 
+        // The parameters from here to Dispersion follow the material
+        // extensions of glTF 2.0 and need a renderer with Slang shaders. The
+        // GLSL shaders ignore them.
+
+        // Reflections of parts that are not metallic. The index of refraction is
+        // 1.5 if it is not set.
+        Float Ior
+        Float SpecularFactor
+        // alpha: factor
+        Texture2D SpecularFactorMap -LINEAR
+        Color SpecularColor
+        Texture2D SpecularColorMap
+
+        // A transparent coat, as on cars. Setting Clearcoat turns it on.
+        Float Clearcoat
+        // red: strength
+        Texture2D ClearcoatMap -LINEAR
+        Float ClearcoatRoughness
+        // green: roughness
+        Texture2D ClearcoatRoughnessMap -LINEAR
+        Texture2D ClearcoatNormalMap -LINEAR
+        Float ClearcoatNormalScale : 1.0
+
+        // Fibers, as of velvet. Setting SheenColor turns them on.
+        Color SheenColor
+        Texture2D SheenColorMap
+        Float SheenRoughness
+        // alpha: roughness
+        Texture2D SheenRoughnessMap -LINEAR
+
+        // Long highlights, as on brushed metal, for meshes with tangents.
+        // Setting AnisotropyStrength turns them on.
+        Float AnisotropyStrength
+        // From the tangent to the bitangent, in radians
+        Float AnisotropyRotation
+        // red, green: direction, blue: strength
+        Texture2D AnisotropyMap -LINEAR
+
+        // The colors of a thin film, as of soap bubbles. Setting Iridescence
+        // turns them on.
+        Float Iridescence
+        // red: strength
+        Texture2D IridescenceMap -LINEAR
+        Float IridescenceIor : 1.3
+        // In nanometers. The film has the maximum if there is no map.
+        Float IridescenceThicknessMin : 100.0
+        Float IridescenceThicknessMax : 400.0
+        // green: thickness
+        Texture2D IridescenceThicknessMap -LINEAR
+
+        // Light that shines through thin objects such as leaves. Setting
+        // DiffuseTransmission turns it on.
+        Float DiffuseTransmission
+        // alpha: strength
+        Texture2D DiffuseTransmissionMap -LINEAR
+        Color DiffuseTransmissionColor : 1.0 1.0 1.0 1.0
+        Texture2D DiffuseTransmissionColorMap
+
+        // Reflections back to the light, as of traffic signs. Setting
+        // Retroreflection turns them on.
+        Float Retroreflection
+        // red: strength
+        Texture2D RetroreflectionMap -LINEAR
+
+        // Glass and other clear things, best in the bucket Transparent with the
+        // blend mode PremultAlpha. Setting Transmission turns it on.
+        Float Transmission
+        // red: strength
+        Texture2D TransmissionMap -LINEAR
+        // How thick the object is, in the units of its mesh. Light is only bent
+        // and colored by objects that are thicker than 0.
+        Float Thickness
+        // green: factor
+        Texture2D ThicknessMap -LINEAR
+        // The color of white light after the distance, which is in world units
+        Color AttenuationColor : 1.0 1.0 1.0 1.0
+        Float AttenuationDistance
+        Float Dispersion
+        // Lets glass bend and blur what is behind it. Needs a frame graph, which
+        // sets the other three. Without one, glass is blended.
+        Boolean UseOpaqueColorMap
+        Texture2D OpaqueColorMap
+        Texture2D OpaqueDepthMap
+        Vector3 OpaqueSceneInfo
+
         // Specular-AA
         Boolean UseSpecularAA : true
         // screen space variance,Use the slider to set the strength of the geometric specular anti-aliasing effect between 0 and 1. Higher values produce a blurrier result with less aliasing.
@@ -156,6 +241,12 @@ MaterialDef PBR Lighting {
         // Only affects the minimum probe brightness when a sunlight exposure input is enabled.
         Boolean BrightenIndoorShadows
 
+        // Set by ForwardPlusLighting, see ClusteredLights.glsllib
+        Texture2D ClusterLights -LINEAR
+        Texture2D ClusterIndices -LINEAR
+        Matrix4 ClusterMatrix
+        Vector4 ClusterInfo
+
          // debug the final value of the selected layer as a color output            
         Int DebugValuesMode
             // Layers:
@@ -168,6 +259,18 @@ MaterialDef PBR Lighting {
             //   6 - exposure
             //   7 - alpha
             //   8 - geometryNormals
+
+        // Set by VisibilityBuffer.
+        ShaderStorageBufferObject VisibilityGeometry
+        ShaderStorageBufferObject VisibilityInstances
+        ShaderStorageBufferObject VisibilityMeshlets
+        ShaderStorageBufferObject VisibilityTriangles
+        ShaderStorageBufferObject VisibilityTiles
+        Texture2D VisibilityTexture
+        Int VisibilityMaterial
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -223,6 +326,36 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+            IOR : isSet(Ior)
+            SPECULAR_FACTOR : isSet(SpecularFactor)
+            SPECULAR_FACTOR_MAP : SpecularFactorMap
+            SPECULAR_COLOR : SpecularColor
+            SPECULAR_COLOR_MAP : SpecularColorMap
+            CLEARCOAT : isSet(Clearcoat)
+            CLEARCOAT_MAP : ClearcoatMap
+            CLEARCOAT_ROUGHNESS_MAP : ClearcoatRoughnessMap
+            CLEARCOAT_NORMAL_MAP : ClearcoatNormalMap
+            SHEEN : SheenColor
+            SHEEN_COLOR_MAP : SheenColorMap
+            SHEEN_ROUGHNESS_MAP : SheenRoughnessMap
+            ANISOTROPY : isSet(AnisotropyStrength)
+            ANISOTROPY_MAP : AnisotropyMap
+            IRIDESCENCE : isSet(Iridescence)
+            IRIDESCENCE_MAP : IridescenceMap
+            IRIDESCENCE_THICKNESS_MAP : IridescenceThicknessMap
+            DIFFUSE_TRANSMISSION : isSet(DiffuseTransmission)
+            DIFFUSE_TRANSMISSION_MAP : DiffuseTransmissionMap
+            DIFFUSE_TRANSMISSION_COLOR_MAP : DiffuseTransmissionColorMap
+            RETROREFLECTION : isSet(Retroreflection)
+            RETROREFLECTION_MAP : RetroreflectionMap
+            TRANSMISSION : isSet(Transmission)
+            TRANSMISSION_MAP : TransmissionMap
+            THICKNESS_MAP : ThicknessMap
+            DISPERSION : isSet(Dispersion)
+            USE_OPAQUE_COLOR_MAP : UseOpaqueColorMap
+            CLUSTERED_LIGHTS : ClusterLights
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -288,6 +421,9 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+            CLUSTERED_LIGHTS : ClusterLights
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -351,6 +487,58 @@ MaterialDef PBR Lighting {
             FORWARD_ONLY_EXPOSURE : StaticSunIntensity
             FORWARD_ONLY_HORIZON_FADE : HorizonFade
             FORWARD_ONLY_DEBUG : DebugValuesMode
+            FORWARD_ONLY_IOR : isSet(Ior)
+            FORWARD_ONLY_SPECULAR : isSet(SpecularFactor)
+            FORWARD_ONLY_SPECULAR_MAP : SpecularFactorMap
+            FORWARD_ONLY_SPECULAR_COLOR : SpecularColor
+            FORWARD_ONLY_SPECULAR_COLOR_MAP : SpecularColorMap
+            FORWARD_ONLY_CLEARCOAT : isSet(Clearcoat)
+            FORWARD_ONLY_SHEEN : SheenColor
+            FORWARD_ONLY_ANISOTROPY : isSet(AnisotropyStrength)
+            FORWARD_ONLY_IRIDESCENCE : isSet(Iridescence)
+            FORWARD_ONLY_DIFFUSE_TRANSMISSION : isSet(DiffuseTransmission)
+            FORWARD_ONLY_RETROREFLECTION : isSet(Retroreflection)
+            FORWARD_ONLY_TRANSMISSION : isSet(Transmission)
+        }
+    }
+
+    // Fills the G-buffer for objects that VisibilityBuffer has drawn.
+    Technique VisibilityGBuffer {
+
+        VertexShader   Slang : Common/MatDefs/Light/PBRVisibility.slang
+        FragmentShader Slang : Common/MatDefs/Light/PBRVisibility.slang
+
+        Defines {
+            BASECOLORMAP : BaseColorMap
+            NORMALMAP : NormalMap
+            NORMALSCALE : NormalScale
+            METALLICMAP : MetallicMap
+            ROUGHNESSMAP : RoughnessMap
+            EMISSIVEMAP : EmissiveMap
+            EMISSIVE : Emissive
+            SPECGLOSSPIPELINE : UseSpecGloss
+            PARALLAXMAP : ParallaxMap
+            NORMALMAP_PARALLAX : PackedNormalParallax
+            STEEP_PARALLAX : SteepParallax
+            LIGHTMAP : LightMap
+            USE_PACKED_MR: MetallicRoughnessMap
+            USE_PACKED_SG: SpecularGlossinessMap
+            SPECULARMAP : SpecularMap
+            SPECULAR_AA : UseSpecularAA
+            SPECULAR_AA_SCREEN_SPACE_VARIANCE : SpecularAASigma
+            SPECULAR_AA_THRESHOLD : SpecularAAKappa
+            GLOSSINESSMAP : GlossinessMap
+            NORMAL_TYPE: NormalType
+            VERTEX_COLOR : UseVertexColor
+            AO_MAP: LightMapAsAOMap
+            AO_PACKED_IN_MR_MAP : AoPackedInMRMap
+            AO_STRENGTH : AoStrength
+            HSV_OFFSET : HSVOffset
+            EXPLICIT_GRADIENTS : VisibilityTexture
+
+            // Materials that use one of these are drawn with the technique GBuffer.
+            RASTER_ONLY_ALPHA : AlphaDiscardThreshold
+            RASTER_ONLY_TEXCOORD : SeparateTexCoord
         }
     }
 

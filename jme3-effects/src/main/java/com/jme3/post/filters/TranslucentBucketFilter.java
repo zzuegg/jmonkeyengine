@@ -189,10 +189,14 @@ public final class TranslucentBucketFilter extends Filter implements ParticleDep
                 enabledSoftParticles = enabled;
 
                 emitter.getMaterial().selectTechnique("SoftParticles", renderManager);
-                if( processor.getNumSamples()>1){
-                    emitter.getMaterial().setInt("NumSamplesDepth", processor.getNumSamples());
+                // Some renderers resolve the depth, so it can have fewer samples than the processor.
+                int numSamples = depthTexture.getImage().getMultiSamples();
+                if (numSamples > 1) {
+                    emitter.getMaterial().setInt("NumSamplesDepth", numSamples);
+                } else {
+                    emitter.getMaterial().clearParam("NumSamplesDepth");
                 }
-                emitter.getMaterial().setTexture("DepthTexture", processor.getDepthTexture());               
+                emitter.getMaterial().setTexture("DepthTexture", depthTexture);
                 emitter.setQueueBucket(RenderQueue.Bucket.Translucent);
 
                 if (logger.isLoggable(Level.FINE)) {

@@ -49,7 +49,7 @@ import java.util.function.Function;
 public class Menu extends Popup {
 
     /** Follows an action while it is shown. */
-    private static final class ActionText extends Label {
+    static final class ActionText extends Label {
         private final UiAction action;
         private final Function<UiAction, String> text;
         private final Runnable follower = this::follow;
@@ -100,6 +100,8 @@ public class Menu extends Popup {
         UiElement mark = new UiElement("mark");
         if (action.isCheckable()) {
             mark.add(new Icon("check"));
+        } else if (action.getIcon() != null) {
+            mark.add(new Icon(action.getIcon()).addClass("symbol"));
         }
         UiElement item = item(mark, text);
         if (action.getShortcut() != null) {

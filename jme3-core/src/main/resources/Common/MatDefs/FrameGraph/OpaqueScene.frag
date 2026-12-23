@@ -5,6 +5,7 @@
 uniform sampler2D m_Texture;
 uniform sampler2D m_Depth;
 uniform float m_MaxDistance;
+uniform mat4 g_ProjectionMatrix;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outDistance;
@@ -20,7 +21,8 @@ void main() {
     vec4 color = texelFetch(m_Texture, pixel, 0);
     outColor = any(isnan(color)) ? vec4(0.0, 0.0, 0.0, 1.0) : clamp(color, 0.0, 60000.0);
 
-    float distance = Depth_toDistance(texelFetch(m_Depth, pixel, 0).r);
+    vec2 screenCoord = (vec2(pixel) + 0.5) / vec2(size);
+    float distance = -Depth_toViewPosition(texelFetch(m_Depth, pixel, 0).r, screenCoord, g_ProjectionMatrix).z;
     // Rounding can make this negative or infinite if the far plane is very far away.
     if (!(distance > 0.0)) {
         distance = m_MaxDistance;

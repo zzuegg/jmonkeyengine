@@ -125,7 +125,7 @@ def grounds(out):
         k = clumps[int(y), int(x)]
         light = (.35 + .75 * t) * (.65 + .7 * k) * source.uniform(.8, 1.2)
         d = np.clip((dry[int(y), int(x)] - .45) * 2.2, 0, 1) * source.uniform(.4, 1)
-        c = (np.array([72, 124, 32]) * (1 - d) + np.array([150, 150, 58]) * d) * light
+        c = (np.array([92, 150, 40]) * (1 - d) + np.array([172, 172, 70]) * d) * light
         c = tuple(int(v) for v in np.clip(c, 0, 255))
         ex, ey = x + math.cos(a) * length, y + math.sin(a) * length
         z = int(255 * min(1, t * .75 + .25 * k))
@@ -145,7 +145,7 @@ def grounds(out):
     rough = spectrum(4, 300, 1.15)
     layers = spectrum(2, 60, 1.0, stretch=(6, 1))
     height = np.clip(tilt * .35 + rough * .45 + layers * .25 - .35 * smooth(.10, 0, edge), 0, 1)
-    colour = mix((.20, .185, .165), (.52, .475, .41), np.clip(height * 1.1 + (rough - .5) * .5, 0, 1))
+    colour = mix((.33, .305, .27), (.68, .63, .55), np.clip(height * 1.1 + (rough - .5) * .5, 0, 1))
     moss = smooth(.55, .75, spectrum(3, 30, 1.0)) * smooth(.35, .6, height)
     colour = mix(colour, (.20, .26, .09), moss * .55)
     ground(out, "Rock", colour, height, .88 - .1 * rough, 5.0)
@@ -325,6 +325,24 @@ def interface(out):
     write("Dot", (64, 64), lambda d, w, h: (
         d.ellipse((8, 8, w - 8, h - 8), fill=(38, 20, 10, 255)),
         d.ellipse((44, 44, w - 44, h - 44), fill=(255, 255, 255, 255))))
+    def paper_lantern(body, ribs, metal):
+        def draw(d, w, h):
+            dark = (38, 20, 10, 255)
+            m = w / 2
+            d.line((m, 10, m, 70), fill=dark, width=40)
+            d.ellipse((24, 84, w - 24, h - 60), fill=dark)
+            d.ellipse((52, 112, w - 52, h - 88), fill=body)
+            for k in (.33, .66):
+                x = (m - 52) * k
+                d.ellipse((m - x, 112, m + x, h - 88), outline=ribs, width=10)
+            for y in (60, h - 116):
+                d.rounded_rectangle((m - 92, y, m + 92, y + 76), 24, fill=dark)
+                d.rounded_rectangle((m - 70, y + 20, m + 70, y + 56), 14, fill=metal)
+            for x in (-34, 0, 34):
+                d.line((m + x, h - 44, m + x, h - 8), fill=dark, width=14)
+        return draw
+    write("LanternEmpty", (112, 144), paper_lantern((40, 62, 60, 215), (64, 90, 84, 255), (150, 118, 48, 255)))
+    write("LanternFull", (112, 144), paper_lantern((255, 158, 36, 255), (255, 214, 110, 255), (255, 214, 84, 255)))
     write("Bar", (512, 64), lambda d, w, h: d.rounded_rectangle((0, 0, w, h), 128, fill=(255, 255, 255, 255)))
 
 

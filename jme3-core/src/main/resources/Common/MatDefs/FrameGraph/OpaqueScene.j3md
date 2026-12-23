@@ -12,6 +12,7 @@ MaterialDef Opaque Scene {
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OpaqueScene.frag
 
         WorldParameters {
+            ProjectionMatrix
             DepthToDistance
         }
 

@@ -1,0 +1,84 @@
+#ifndef __OCCLUSION_LIB__
+#define __OCCLUSION_LIB__
+#import "Common/ShaderLib/Depth.glsllib"
+
+/*
+ * Shared by the passes of GroundTruthAmbientOcclusion.
+ *
+ * Distances are measured along the view direction, and 0 stands for pixels without a
+ * surface. They start at the camera, or with a parallel projection at the near plane,
+ * because the camera can be anywhere then, even behind the scene. View space has its origin
+ * at the same place. A small texture holds one of the four pixels below each of its texels, not
+ * an average, so every distance belongs to an exact position. m_TexelOffset selects
+ * the pixel. It changes every frame, so that over time all of them are used.
+ */
+
+uniform mat4 g_ProjectionMatrix;
+#ifdef ORTHOGRAPHIC
+    uniform float m_DepthRange;
+    // How exact distances are. They have the same precision everywhere.
+    uniform float m_DepthError;
+#endif
+// Turns texture coordinates into view space positions at a distance of 1.
+uniform vec4 m_ViewScaleOffset;
+uniform vec2 m_TexelOffset;
+uniform float m_Radius;
+// The height of a pixel of the scene at a distance of 1.
+uniform float m_PixelSize;
+
+/** Returns the distance of a value of the depth buffer, or 0 for the background. */
+float Occlusion_distance(float depth, vec2 uv) {
+    if (Depth_isBackground(depth)) {
+        return 0.0;
+    }
+    #ifdef ORTHOGRAPHIC
+        return max((Depth_isReversed() ? 1.0 - depth : depth) * m_DepthRange, 1e-6);
+    #else
+        return max(-Depth_toViewPosition(depth, uv, g_ProjectionMatrix).z, 1e-6);
+    #endif
+}
+
+/** Like Occlusion_distance, for a depth that belongs to a surface even if rounding made it as far as the background. */
+float Occlusion_surfaceDistance(float depth, vec2 uv) {
+    return Occlusion_distance(Depth_isReversed() ? clamp(depth, 1e-12, 1.0) : clamp(depth, 0.0, 0.99999994), uv);
+}
+
+vec3 Occlusion_position(vec2 uv, float distance) {
+    vec2 position = uv * m_ViewScaleOffset.xy + m_ViewScaleOffset.zw;
+    #ifndef ORTHOGRAPHIC
+        position *= distance;
+    #endif
+    return vec3(position, -distance);
+}
+
+/** Returns the texel of the next larger texture that a texel was taken from. */
+ivec2 Occlusion_source(ivec2 texel, ivec2 sourceSize) {
+    return min(texel * 2 + ivec2(m_TexelOffset), sourceSize - 1);
+}
+
+/**
+ * Prepares visibility for being stored. Some hardware rounds down, which would make open
+ * surfaces a bit darker with every pass.
+ */
+float Occlusion_round(float visibility) {
+    return min(visibility + 1e-4, 1.0);
+}
+
+/** Returns how far from a flat surface a sample can be to still count as part of it. */
+float Occlusion_tolerance(float distance) {
+    // A few pixels, so that the sides of a corner stay apart even if the radius is large.
+    #ifdef ORTHOGRAPHIC
+        return min(0.1 * m_Radius, 3.0 * m_PixelSize) + m_DepthError;
+    #else
+        return min(0.1 * m_Radius, 3.0 * m_PixelSize * distance) + 0.003 * distance;
+    #endif
+}
+
+/** Weighs a sample by how far it is from where it should be. Never 0, so the best of many bad samples wins. */
+float Occlusion_depthWeight(float difference, float tolerance) {
+    float x = difference / tolerance;
+    x *= x;
+    return 1.0 / (1.0 + x * x);
+}
+
+#endif

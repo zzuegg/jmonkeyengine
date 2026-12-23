@@ -143,6 +143,25 @@ public final class FrameGraphBuilder {
     }
 
     /**
+     * Tests whether any pass that was added so far reads a texture. This tells a
+     * technique whether the ones before it have used its results. Every pass counts, even one
+     * that the graph skips later because nothing uses its own results.
+     *
+     * @param texture the texture (not null)
+     * @return true if a pass samples it
+     */
+    public boolean isRead(FrameTexture texture) {
+        for (FramePass pass : passes) {
+            for (FramePass.Access access : pass.accesses) {
+                if (access.texture == texture && access.usage == FramePass.Usage.SAMPLED) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Adds a pass. Passes run in the order they are added.
      *
      * @param name a name for error messages, profilers and debuggers (not null)
