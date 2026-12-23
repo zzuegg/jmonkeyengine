@@ -68,7 +68,7 @@ public class MipMapImageRaster extends ImageRaster {
             for (int i = 0; i < nbMipMap; i++) {
                 width[i] = Math.max(1, image.getWidth() >> i);
                 height[i] = Math.max(1, image.getHeight() >> i);
-                if (i > 0) {
+                if (i > image.getFirstLevel()) {
                     offsets[i] = image.getMipMapSizes()[i - 1] + offsets[i - 1];
                 }
             }
@@ -92,6 +92,10 @@ public class MipMapImageRaster extends ImageRaster {
     public void setMipLevel(int mipLevel) {
         if (mipLevel >= image.getMipMapSizes().length || mipLevel < 0) {
             throw new IllegalArgumentException("Mip level must be between 0 and " + image.getMipMapSizes().length);
+        }
+        if (mipLevel < image.getFirstLevel()) {
+            throw new IllegalStateException("Mipmap level #" + mipLevel + " is not in memory. "
+                                          + "Use Image.loadAllLevels() before reading a streamed texture.");
         }
         this.mipLevel = mipLevel;
     }

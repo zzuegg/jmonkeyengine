@@ -64,6 +64,11 @@ public class WorldRules {
         return false;
     }
 
+    /** Where Jaime wakes up, or null for the last torch that he lit. */
+    public Vector3f getWakePlace() {
+        return null;
+    }
+
     /** True while Jaime holds something of this world above his head. */
     public boolean isCarrying() {
         return false;

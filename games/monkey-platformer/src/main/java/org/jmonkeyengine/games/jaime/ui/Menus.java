@@ -107,6 +107,15 @@ public final class Menus {
         open("shaded", flow::resume, resume, panel("Pause", buttons), keys());
     }
 
+    /** Asks what to do after the game could not be saved. */
+    public void unsaved() {
+        Button again = button("Try again", flow::title).asPrimary();
+        open("shaded", this::pause, again, panel("Not saved!",
+                new Label("The file can't be written. Is the disk full?").css("align-self: center"),
+                new UiElement().addClass("buttons").css("align-self: center").add(again, button("Keep playing", flow::resume),
+                        button("Leave without saving", flow::showTitle))), keys());
+    }
+
     private void options(Runnable back) {
         Options o = flow.getOptions();
         Runnable done = () -> {

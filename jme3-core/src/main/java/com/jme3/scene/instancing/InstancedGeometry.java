@@ -40,9 +40,11 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
+import com.jme3.math.FastMath;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Camera.FrustumIntersect;
 import com.jme3.scene.Geometry;
@@ -74,6 +76,9 @@ public class InstancedGeometry extends Geometry {
     // Keep track of both transformInstanceData and globalInstanceData
     // that is used by renderer.
     private VertexBuffer[] allInstanceData;
+
+    // The geometries in the instance data, in the same order.
+    private Geometry[] visibleGeometries = new Geometry[1];
 
     private int firstUnusedIndex = 0;
     private int numVisibleInstances = 0;
@@ -249,6 +254,17 @@ public class InstancedGeometry extends Geometry {
     }
 
     /**
+     * Returns the geometry behind an instance that is drawn.
+     *
+     * @param index the index of the instance, as the shader sees it in
+     *     <code>gl_InstanceID</code> (&ge;0, &lt;{@link #getNumVisibleInstances()})
+     * @return the geometry
+     */
+    public Geometry getVisibleInstance(int index) {
+        return visibleGeometries[index];
+    }
+
+    /**
      * @return The number of instances are in this {@link InstancedGeometry}
      */
     public int getNumInstances() {
@@ -292,6 +308,9 @@ public class InstancedGeometry extends Geometry {
         fb.position(0);
 
         int numCulledGeometries = 0;
+        if (visibleGeometries.length < firstUnusedIndex) {
+            visibleGeometries = new Geometry[geometries.length];
+        }
         TempVars vars = TempVars.get();
         {
             float[] temp = vars.matrixWrite;
@@ -321,6 +340,7 @@ public class InstancedGeometry extends Geometry {
                     }
                 }
 
+                visibleGeometries[i - numCulledGeometries] = geom;
                 Matrix4f worldMatrix = geom.getWorldMatrix();
                 updateInstance(worldMatrix, temp, 0, vars.tempMat3, vars.quat1);
                 fb.put(temp);
@@ -331,6 +351,8 @@ public class InstancedGeometry extends Geometry {
         fb.flip();
 
         numVisibleInstances = firstUnusedIndex - numCulledGeometries;
+        // Removed objects must not stay in memory.
+        Arrays.fill(visibleGeometries, numVisibleInstances, visibleGeometries.length, null);
         if (fb.limit() / INSTANCE_SIZE != numVisibleInstances) {
             throw new AssertionError();
         }
@@ -411,6 +433,37 @@ public class InstancedGeometry extends Geometry {
         return geometries;
     }
 
+    /**
+     * Returns how much the largest instance is scaled, for example to choose the detail
+     * that all instances need.
+     *
+     * @return the largest scale of all instances and axes, or 0 if there are no instances
+     */
+    public float getMaxInstanceScale() {
+        float result = 0f;
+        for (int i = 0; i < firstUnusedIndex; i++) {
+            if (geometries[i] != null) {
+                Vector3f scale = geometries[i].getWorldScale();
+                result = Math.max(result, Math.max(Math.abs(scale.x),
+                        Math.max(Math.abs(scale.y), Math.abs(scale.z))));
+            }
+        }
+        if (firstUnusedIndex == 0 && transformInstanceData != null
+                && transformInstanceData.getData() instanceof FloatBuffer) {
+            // The application writes the matrices itself.
+            FloatBuffer data = (FloatBuffer) transformInstanceData.getData();
+            for (int i = 0; i + INSTANCE_SIZE <= data.limit(); i += INSTANCE_SIZE) {
+                for (int column = i; column < i + 12; column += 4) {
+                    float x = data.get(column);
+                    float y = data.get(column + 1);
+                    float z = data.get(column + 2);
+                    result = Math.max(result, FastMath.sqrt(x * x + y * y + z * z));
+                }
+            }
+        }
+        return result;
+    }
+
     public VertexBuffer[] getAllInstanceData() {
         return allInstanceData;
     }
@@ -448,6 +501,7 @@ public class InstancedGeometry extends Geometry {
         this.transformInstanceData = cloner.clone(transformInstanceData);
         this.allInstanceData = cloner.clone(allInstanceData);
         this.geometries = cloner.clone(geometries);
+        this.visibleGeometries = cloner.clone(visibleGeometries);
     }
 
     @Override

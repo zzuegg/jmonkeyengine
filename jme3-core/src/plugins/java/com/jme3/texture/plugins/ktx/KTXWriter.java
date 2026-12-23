@@ -98,6 +98,7 @@ public class KTXWriter {
      * @param fileName the name of the file to write
      */
     public void write(Image image, Class<? extends Texture> textureType, String fileName) {
+        image.loadAllLevels();
 
         FileOutputStream outs = null;
         try {

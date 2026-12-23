@@ -79,7 +79,8 @@ final class LightField implements FogBankFilter.Source {
     public float glow(float x, float z) {
         float glow = 0;
         for (Light l : lights) {
-            float s = share(l, x, z, .3f, 1.7f);
+            // the halo of a large light is not larger, only its hole in the fog
+            float s = share(l, x, z, .3f, l.reach > 20 ? 1 : 1.7f) * Math.min(1, 14 / Math.max(1, l.reach));
             glow = Math.max(glow, s * s);
         }
         return glow;

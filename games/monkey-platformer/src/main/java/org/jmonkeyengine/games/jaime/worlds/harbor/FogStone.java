@@ -18,7 +18,7 @@ import org.jmonkeyengine.games.jaime.world.Level;
 /** Fog so thick that it carries a monkey. It exists only in the fog: any light melts it. */
 final class FogStone extends Entity {
 
-    private static final ColorRGBA SHINE = new ColorRGBA(.16f, .24f, .36f, 1);
+    private static final ColorRGBA SHINE = new ColorRGBA(.07f, .11f, .19f, 1);
 
     private final LightField field;
     private final Vector3f at;

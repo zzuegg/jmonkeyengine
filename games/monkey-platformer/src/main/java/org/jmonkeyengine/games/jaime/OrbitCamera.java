@@ -92,7 +92,7 @@ public final class OrbitCamera {
         focus.y += excess * (1 - (float) Math.exp((dy < -.4f || !settled ? -9 : -5) * tpf));
 
         float speed = body.horizontalSpeed();
-        if (flying && handled > .8f) {
+        if (follows && flying && handled > .8f) {
             float diff = FastMath.normalize(body.getFacing() - yaw, -FastMath.PI, FastMath.PI);
             yaw += diff * (1 - (float) Math.exp(-3 * tpf));
             pitch += (.22f - body.getFlyPitch() * .55f - pitch) * (1 - (float) Math.exp(-2.5f * tpf));

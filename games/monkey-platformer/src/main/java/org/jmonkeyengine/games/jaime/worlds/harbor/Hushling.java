@@ -47,9 +47,9 @@ final class Hushling extends Entity {
 
     private static Node model(AssetManager assets) {
         Node n = new Node("Hushling");
-        part(assets, n, 0, 0, 0, .42f, .46f, new ColorRGBA(.35f, .42f, .55f, 1), new ColorRGBA(.20f, .28f, .42f, 1));
-        part(assets, n, 0, -.34f, -.16f, .28f, .26f, new ColorRGBA(.35f, .42f, .55f, 1), new ColorRGBA(.16f, .23f, .36f, 1));
-        part(assets, n, 0, -.54f, -.34f, .15f, .14f, new ColorRGBA(.35f, .42f, .55f, 1), new ColorRGBA(.12f, .18f, .29f, 1));
+        part(assets, n, 0, 0, 0, .42f, .46f, new ColorRGBA(.35f, .42f, .55f, 1), new ColorRGBA(.12f, .18f, .29f, 1));
+        part(assets, n, 0, -.34f, -.16f, .28f, .26f, new ColorRGBA(.35f, .42f, .55f, 1), new ColorRGBA(.09f, .14f, .24f, 1));
+        part(assets, n, 0, -.54f, -.34f, .15f, .14f, new ColorRGBA(.35f, .42f, .55f, 1), new ColorRGBA(.06f, .10f, .18f, 1));
         for (int side = -1; side <= 1; side += 2) {
             part(assets, n, side * .16f, .06f, .36f, .07f, .10f, new ColorRGBA(.01f, .01f, .03f, 1), ColorRGBA.Black);
         }

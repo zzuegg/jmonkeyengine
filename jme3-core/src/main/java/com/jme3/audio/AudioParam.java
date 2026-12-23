@@ -46,5 +46,7 @@ public enum AudioParam {
     MaxDistance,
     DryFilter,
     ReverbFilter,
-    ReverbEnabled;
+    ReverbEnabled,
+    /** Moves a sound that is playing or paused to its time offset. */
+    TimeOffset;
 }

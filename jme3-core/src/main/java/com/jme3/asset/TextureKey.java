@@ -58,6 +58,7 @@ public class TextureKey extends AssetKey<Texture> {
 
     private boolean generateMips;
     private boolean flipY;
+    private boolean streamed;
     private int anisotropy;
     private Texture.Type textureTypeHint = Texture.Type.TwoDimensional;
 
@@ -132,6 +133,31 @@ public class TextureKey extends AssetKey<Texture> {
     }
 
     /**
+     * @return true if only the small mipmap levels are loaded at first
+     * @see #setStreamed(boolean)
+     */
+    public boolean isStreamed() {
+        return streamed;
+    }
+
+    /**
+     * Loads only the small mipmap levels at first. Attach a
+     * {@link com.jme3.texture.TextureStreamer} to load the larger levels when the
+     * texture is close enough to see them.
+     *
+     * <p>This works for KTX2 files with mipmaps, if the renderer supports it. Other
+     * textures are loaded completely.
+     *
+     * <p>Don't use it for textures whose pixels the application reads or changes. See
+     * {@link com.jme3.texture.Image#getFirstLevel()}.
+     *
+     * @param streamed true to load the small levels first (default=false)
+     */
+    public void setStreamed(boolean streamed) {
+        this.streamed = streamed;
+    }
+
+    /**
      * The type of texture expected to be returned.
      *
      * @return type of texture expected to be returned.
@@ -167,6 +193,9 @@ public class TextureKey extends AssetKey<Texture> {
         if (this.flipY != other.flipY) {
             return false;
         }
+        if (this.streamed != other.streamed) {
+            return false;
+        }
         if (this.anisotropy != other.anisotropy) {
             return false;
         }
@@ -182,6 +211,7 @@ public class TextureKey extends AssetKey<Texture> {
         hash = 17 * hash + (super.hashCode());
         hash = 17 * hash + (this.generateMips ? 1 : 0);
         hash = 17 * hash + (this.flipY ? 1 : 0);
+        hash = 17 * hash + (this.streamed ? 1 : 0);
         hash = 17 * hash + this.anisotropy;
         hash = 17 * hash + (this.textureTypeHint != null ? this.textureTypeHint.hashCode() : 0);
         return hash;
@@ -193,6 +223,7 @@ public class TextureKey extends AssetKey<Texture> {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(flipY, "flip_y", false);
         oc.write(generateMips, "generate_mips", false);
+        oc.write(streamed, "streamed", false);
         oc.write(anisotropy, "anisotropy", 0);
         oc.write(textureTypeHint, "tex_type", Type.TwoDimensional);
 
@@ -206,6 +237,7 @@ public class TextureKey extends AssetKey<Texture> {
         InputCapsule ic = im.getCapsule(this);
         flipY = ic.readBoolean("flip_y", false);
         generateMips = ic.readBoolean("generate_mips", false);
+        streamed = ic.readBoolean("streamed", false);
         anisotropy = ic.readInt("anisotropy", 0);
         boolean asCube = ic.readBoolean("as_cubemap", false);
 

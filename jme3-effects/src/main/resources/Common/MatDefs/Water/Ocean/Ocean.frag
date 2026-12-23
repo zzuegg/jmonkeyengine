@@ -1,5 +1,9 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/MultiSample.glsllib"
+#ifdef ATMOSPHERE
+    #import "Common/MatDefs/Atmosphere/AerialPerspective.glsllib"
+    uniform float m_PlanetRadius;
+#endif
 
 // Shades the ocean from the results of the surface pass, over the scene
 // rendered so far. Light follows the conventions of the engine's other
@@ -18,6 +22,19 @@ uniform sampler2D m_ReflectionMap;
 uniform sampler2D m_ReflectionDepth;
 uniform mat4 m_ReflectionViewProjection;
 uniform mat4 m_ReflectionInverse;
+#endif
+
+#ifdef SHADOWS
+const int SHADOW_CASCADES = 3;
+const int SHADOW_STEPS = 12;
+uniform sampler2DShadow m_ShadowMap;
+uniform sampler2D m_SeaShadowMap;
+uniform float m_ShadowMapSize;
+uniform vec3 m_ShadowOrigin;
+uniform vec3 m_ShadowAcross;
+uniform vec3 m_ShadowUp;
+uniform vec2 m_ShadowDepth;
+uniform vec4 m_ShadowCascades[SHADOW_CASCADES];
 #endif
 
 uniform int m_CascadeCount;
@@ -83,6 +100,24 @@ vec3 ambientSky() {
     return textureLod(m_SkyMap, vec3(0.0, 1.0, 0.0), log2(m_SkyMapSize) - 1.0).rgb;
 }
 
+// Color of something after a stretch of air
+vec3 throughAir(vec3 color, vec2 uv, float d) {
+    #ifdef ATMOSPHERE
+        vec4 air = AerialPerspective_sample(uv, d);
+        color = color * air.a + air.rgb;
+    #endif
+    return color;
+}
+
+// The scene as it looks without the air that was added to it
+vec3 withoutAir(vec3 color, vec2 uv, float d) {
+    #ifdef ATMOSPHERE
+        vec4 air = AerialPerspective_sample(uv, d);
+        color = max(color - air.rgb, vec3(0.0)) / max(air.a, 0.05);
+    #endif
+    return color;
+}
+
 // (1 - exp(-rate * d)) / rate, also for a rate near zero
 vec3 integrate(vec3 rate, float d) {
     vec3 x = rate * d;
@@ -100,9 +135,111 @@ float sunVisible() {
     return smoothstep(-0.05, 0.05, m_SunDirection.y);
 }
 
+#ifdef SHADOWS
+float shadowTap(int cascade, vec2 uv, float depth) {
+    return textureLod(m_ShadowMap, vec3((uv.x + float(cascade)) / float(SHADOW_CASCADES), uv.y, depth), 0.0);
+}
+#endif
+
+// Share of the sunlight that reaches a point at the surface. Objects in the way
+// block it with a soft edge if smoothly is set.
+float sunlit(vec3 point, bool smoothly) {
+    float light = 1.0;
+    #ifdef SHADOWS
+        vec3 p = point - m_ShadowOrigin;
+        vec2 seen = vec2(dot(p, m_ShadowAcross), dot(p, m_ShadowUp));
+        float depth = min(dot(p, m_SunDirection) * m_ShadowDepth.x + m_ShadowDepth.y, 0.9999);
+        float remaining = 1.0;
+        light = 0.0;
+        for (int i = 0; i < SHADOW_CASCADES && remaining > 0.0; i++) {
+            vec2 uv = seen * m_ShadowCascades[i].xy + m_ShadowCascades[i].zw;
+            vec2 off = abs(uv * 2.0 - 1.0);
+            // Each map fades into the next one, and the last one into sunlight.
+            float share = remaining * (1.0 - smoothstep(0.8, 0.97, max(off.x, off.y)));
+            if (share > 0.0) {
+                float found;
+                if (smoothly) {
+                    vec4 around = vec4(0.4, 1.2, -0.4, -1.2) / m_ShadowMapSize;
+                    found = 0.25 * (shadowTap(i, uv + around.xy, depth) + shadowTap(i, uv + around.yz, depth)
+                            + shadowTap(i, uv + around.zw, depth) + shadowTap(i, uv + around.wx, depth));
+                } else {
+                    found = shadowTap(i, uv, depth);
+                }
+                light += share * found;
+                remaining -= share;
+            }
+        }
+        light += remaining;
+    #endif
+    return light;
+}
+
+#ifdef SHADOWS
+// Where the sunlight that gets to a point in the water passes through the calm
+// sea, as seen from the sun
+vec2 entryToward(vec3 point) {
+    float depth = max(m_GridOrigin.y - point.y, 0.0);
+    vec3 sun = sunInWater();
+    vec3 p = point + sun * (depth / max(sun.y, 0.3)) - m_ShadowOrigin;
+    return vec2(dot(p, m_ShadowAcross), dot(p, m_ShadowUp));
+}
+
+// Share of sunlight that gets through the calm sea around a place
+float sunlitArea(vec2 entry, float width) {
+    float light = 0.0;
+    float remaining = 1.0;
+    for (int i = 0; i < SHADOW_CASCADES && remaining > 0.0; i++) {
+        vec4 cascade = m_ShadowCascades[i];
+        vec2 uv = entry * cascade.xy + cascade.zw;
+        float blur = width * cascade.x;
+        // Blurring must not mix in the map next to this one.
+        vec2 off = abs(uv * 2.0 - 1.0) + 2.0 * blur;
+        float share = remaining * (1.0 - smoothstep(0.7, 0.95, max(off.x, off.y)));
+        if (share > 0.0) {
+            float lod = max(log2(blur * m_ShadowMapSize), 0.0);
+            light += share * textureLod(m_SeaShadowMap,
+                    vec2((uv.x + float(i)) / float(SHADOW_CASCADES), uv.y), lod).r;
+            remaining -= share;
+        }
+    }
+    return light + remaining;
+}
+#endif
+
+// Share of the sunlight that reaches a point below the surface
+float sunlitBelow(vec3 point) {
+    #ifdef SHADOWS
+        return sunlitArea(entryToward(point), 0.0);
+    #else
+        return 1.0;
+    #endif
+}
+
+// Share of the sunlight that reaches the water along a stretch of the view ray,
+// weighted by how much of it gets to the eye
+float sunlitAlong(vec3 start, vec3 direction, float d) {
+    float light = 1.0;
+    #ifdef SHADOWS
+        vec3 extinction = m_Absorption + m_Scattering;
+        float rate = min(extinction.x, min(extinction.y, extinction.z)) * (1.0 - min(direction.y, 0.0));
+        float used = 1.0 - exp(-rate * d);
+        light = 0.0;
+        vec2 from = entryToward(start);
+        for (int i = 1; i <= SHADOW_STEPS; i++) {
+            float share = min(float(i) / float(SHADOW_STEPS) * used, 0.99);
+            vec2 to = entryToward(start - direction * log(1.0 - share) / rate);
+            light += sunlitArea(0.5 * (from + to), distance(from, to));
+            from = to;
+        }
+        light /= float(SHADOW_STEPS);
+    #endif
+    return light;
+}
+
 // Light that the water scatters toward the eye over a stretch of the view ray.
 // startDepth is the depth below the surface where the stretch starts.
-vec3 scatteredLight(float startDepth, vec3 direction, float d) {
+// lit is the share of the sunlight that reaches this water.
+vec3 scatteredLight(float startDepth, vec3 direction, float d, float lit) {
     vec3 extinction = m_Absorption + m_Scattering;
     vec3 sun = sunInWater();
     float toward = max(dot(direction, sun), 0.0);
@@ -110,7 +247,7 @@ vec3 scatteredLight(float startDepth, vec3 direction, float d) {
     float phase = 0.25 + 1.5 * pow(toward, 12.0);
 
     float sunPath = 1.0 / max(sun.y, 0.3);
-    vec3 sunLight = m_SunColor.rgb * sunVisible() * phase * exp(-extinction * startDepth * sunPath)
+    vec3 sunLight = m_SunColor.rgb * sunVisible() * lit * phase * exp(-extinction * startDepth * sunPath)
             * integrate(extinction * max(1.0 - direction.y * sunPath, 0.02), d);
     float skyPath = 1.2;
     vec3 skyLight = ambientSky() * 0.5 * exp(-extinction * startDepth * skyPath)
@@ -167,7 +304,7 @@ float caustics(vec3 point, float pixelSize) {
     float area = abs((1.0 - bend * alongX.x) * (1.0 - bend * alongZ.y) - bend * bend * alongX.y * alongZ.x);
     float light = min(1.15 / (area + 0.15), 5.0);
     float shallow = clamp(depth * 4.0, 0.0, 1.0);
-    return mix(1.0, light, m_CausticsStrength * shallow * sunVisible());
+    return mix(1.0, light, m_CausticsStrength * shallow * sunVisible() * sunlitBelow(point));
 }
 
 // Reflection of the sun by waves that are too small to see. The slopes of a sea
@@ -187,7 +324,11 @@ vec3 sunGlitter(vec3 normal, vec3 toEye, float variance) {
 }
 
 vec3 reflection(vec3 position, vec3 direction, float deviation) {
-    vec3 color = sky(direction, 1.5 * deviation);
+    // Light can't come from below the horizon. At a flat angle, the waves that
+    // are seen face the eye and reflect what is higher up.
+    float spread = 1.5 * deviation;
+    direction = normalize(vec3(direction.x, sqrt(direction.y * direction.y + spread * spread), direction.z));
+    vec3 color = sky(direction, spread);
     #ifdef REFLECT_OBJECTS
         // Look up how far away the reflected object is, then aim at it.
         float reach = 10.0;
@@ -212,13 +353,15 @@ vec3 reflection(vec3 position, vec3 direction, float deviation) {
         vec2 border = smoothstep(vec2(0.0), vec2(0.05), uv) * smoothstep(vec2(0.0), vec2(0.05), 1.0 - uv);
         float height = float(textureSize(m_ReflectionMap, 0).y);
         float lod = max(log2(deviation * height), 0.0);
-        color = mix(color, textureLod(m_ReflectionMap, uv, min(lod, 5.0)).rgb, hit * border.x * border.y);
+        // The mirrored scene has no air in it.
+        vec3 object = throughAir(textureLod(m_ReflectionMap, uv, min(lod, 5.0)).rgb, texCoord, reach);
+        color = mix(color, object, hit * border.x * border.y);
     #endif
     return color;
 }
 
-vec3 foamColor(vec3 normal) {
-    vec3 light = m_SunColor.rgb * sunVisible() * max(dot(normal, m_SunDirection), 0.0) + ambientSky();
+vec3 foamColor(vec3 normal, float lit) {
+    vec3 light = m_SunColor.rgb * sunVisible() * lit * max(dot(normal, m_SunDirection), 0.0) + ambientSky();
     return FOAM_ALBEDO * light;
 }
 
@@ -240,6 +383,8 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
     float variance = abs(surface.z);
     float deviation = sqrt(variance);
     float cosView = max(dot(normal, -direction), 0.001);
+
+    float lit = sunlit(position, true);
 
     // Below the surface
     vec3 bent = refract(direction, normal, 1.0 / WATER_IOR);
@@ -263,15 +408,16 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
         // Ripples on the surface blur what is below. So does looking at a flat angle.
         float pixel = bentBehind * length(m_RayUp) / float(textureSize(m_Surface, 0).y);
         float blur = pixel / max(-direction.y, 0.05) + 0.25 * deviation * thickness;
-        below = throughWater(getColor(m_Texture, uv).rgb, bottomDepth, thickness) * caustics(bottom, blur);
+        vec3 ground = withoutAir(getColor(m_Texture, uv).rgb, uv, bentBehind);
+        below = throughWater(ground, bottomDepth, thickness) * caustics(bottom, blur);
     }
-    below += scatteredLight(0.0, bent, thickness);
+    below += scatteredLight(0.0, bent, thickness, sunlitAlong(position, bent, thickness));
 
     // Sunlight shining through thin wave crests
     float crest = clamp((position.y - m_GridOrigin.y) / max(m_WaveHeight, 0.01) + 0.2, 0.0, 1.0);
     float against = max(dot(direction, m_SunDirection), 0.0);
     vec3 tint = m_Scattering / (m_Absorption + m_Scattering);
-    below += tint * m_SunColor.rgb * sunVisible() * crest * crest * (0.05 + 0.6 * pow(against, 4.0));
+    below += tint * m_SunColor.rgb * sunVisible() * lit * crest * crest * (0.05 + 0.6 * pow(against, 4.0));
 
     // Above the surface
     vec3 mirrored = reflect(direction, normal);
@@ -279,7 +425,7 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
     vec3 above = reflection(position, normalize(mirrored), deviation);
 
     float fresnel = roughFresnel(cosView, deviation);
-    vec3 color = mix(below, above, fresnel) + sunGlitter(normal, -direction, variance);
+    vec3 color = mix(below, above, fresnel) + sunGlitter(normal, -direction, variance) * lit;
 
     // Foam from breaking waves and along the shore
     float foam = surface.w;
@@ -291,11 +437,28 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
         float pattern = texture2D(m_FoamMap, position.xz * m_FoamScale).r;
         foam = max(foam, shore * smoothstep(0.6 - 0.6 * shore, 1.1 - 0.6 * shore, pattern));
     }
-    color = mix(color, foamColor(normal), foam);
+    color = mix(color, foamColor(normal, lit), foam);
 
     // The sea fades into the sky at the horizon.
-    float haze = 1.0 - exp(-hit / m_HazeDistance);
-    color = mix(color, sky(normalize(vec3(direction.x, max(direction.y, 0.01), direction.z)), 0.02), haze);
+    #ifdef ATMOSPHERE
+        // The sea is flat, but the sky belongs to a round planet. Look at the
+        // sea where the planet's surface is in the same direction, which is
+        // farther away, or not there at all beyond the horizon.
+        float height = max(m_EyePosition.y - m_GridOrigin.y, 0.0) + m_WaveHeight;
+        float halfway = height / hit * (m_PlanetRadius + height);
+        float horizon = height * (2.0 * m_PlanetRadius + height);
+        float inside = halfway * halfway / horizon;
+        float d = horizon / (halfway + sqrt(max(halfway * halfway - horizon, 0.0)));
+        color = throughAir(color, texCoord, d);
+        if (inside < 1.5) {
+            float edge = clamp(fwidth(inside), 1e-4, 0.4);
+            vec3 beyond = behind < INFINITE ? sky(direction, 0.02) : sceneColor;
+            color = mix(beyond, color, smoothstep(1.0 - edge, 1.0 + edge, inside));
+        }
+    #else
+        float haze = 1.0 - exp(-hit / m_HazeDistance);
+        color = mix(color, sky(normalize(vec3(direction.x, max(direction.y, 0.01), direction.z)), 0.02), haze);
+    #endif
 
     // No hard edge where the water ends on a beach
     return mix(sceneColor, color, clamp((behind - hit) * 8.0, 0.0, 1.0));
@@ -310,7 +473,7 @@ vec3 seaFromBelow(vec3 direction, float hit, vec4 surface) {
     }
     vec3 mirrored = reflect(direction, normal);
     mirrored.y = -abs(mirrored.y);
-    vec3 inside = scatteredLight(0.0, mirrored, 1e4);
+    vec3 inside = scatteredLight(0.0, mirrored, 1e4, sunlitAlong(position, mirrored, 1e4));
     vec3 bent = refract(direction, normal, WATER_IOR);
     if (dot(bent, bent) < 0.5) {
         return inside;
@@ -326,8 +489,9 @@ vec3 seaFromBelow(vec3 direction, float hit, vec4 surface) {
     float a2 = abs(surface.z);
     float cosSun = max(dot(bent, m_SunDirection), 0.0);
     float denominator = cosSun * cosSun * (a2 - 1.0) + 1.0;
-    outside += m_SunColor.rgb * sunVisible() * a2 / (denominator * denominator);
-    outside = mix(outside, foamColor(vec3(0.0, 1.0, 0.0)) * 0.3, surface.w);
+    float lit = sunlit(position, true);
+    outside += m_SunColor.rgb * sunVisible() * lit * a2 / (denominator * denominator);
+    outside = mix(outside, foamColor(vec3(0.0, 1.0, 0.0), lit) * 0.3, surface.w);
     return mix(outside, inside, fresnel);
 }
 
@@ -382,7 +546,8 @@ void main() {
         } else {
             color = vec3(0.0);
         }
-        color += scatteredLight(startDepth, direction, min(end, 1e4));
+        color += scatteredLight(startDepth, direction, min(end, 1e4),
+                sunlitAlong(m_EyePosition, direction, min(end, 1e4)));
     }
     gl_FragColor = vec4(color, 1.0);
 }

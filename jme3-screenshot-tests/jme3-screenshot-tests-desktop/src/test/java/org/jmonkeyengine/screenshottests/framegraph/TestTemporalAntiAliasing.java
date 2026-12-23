@@ -1,0 +1,298 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.jmonkeyengine.screenshottests.framegraph;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Matrix4f;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.post.technique.TemporalAntiAliasing;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Sphere;
+import com.jme3.util.SkyFactory;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Compares temporal anti-aliasing with the average of many frames that see the scene from
+ * different points inside the pixels, which is the picture it should reach.
+ */
+@Tag("integration")
+class TestTemporalAntiAliasing {
+
+    private static final int WIDTH = 480;
+    private static final int HEIGHT = 270;
+    private static final int REFERENCE_FRAMES = 64;
+
+    private FrameGraph graph;
+    private Node turning;
+    private Geometry flying;
+
+    /** Moves the scene inside the pixels, on a regular grid. */
+    static class Shift extends RenderTechnique {
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+        }
+
+        @Override
+        protected void updateCamera(Camera camera, int width, int height, long frame) {
+            float x = ((frame % 8) + 0.5f) / 8f - 0.5f;
+            float y = ((frame / 8 % 8) + 0.5f) / 8f - 0.5f;
+            Matrix4f shift = new Matrix4f();
+            shift.m03 = x * 2f / width;
+            shift.m13 = y * 2f / height;
+            camera.setProjectionMatrix(shift.mult(camera.getProjectionMatrix()));
+        }
+    }
+
+    private void setUp(SimpleApplication app) {
+        Node root = app.getRootNode();
+        root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White.mult(2f)));
+        root.addLight(new AmbientLight(ColorRGBA.White.mult(0.4f)));
+        root.addLight(((Node) app.getAssetManager().loadModel("Scenes/defaultProbe.j3o")).getLocalLightList().get(0));
+        root.attachChild(SkyFactory.createSky(app.getAssetManager(), "Textures/Sky/Path.hdr", SkyFactory.EnvMapType.EquirectMap));
+        add(root, material(app, ColorRGBA.Gray), new Box(8f, 0.1f, 8f), 0f, -0.1f, 0f);
+        // Thin wires, thinner than a pixel in the distance.
+        Material dark = material(app, ColorRGBA.DarkGray);
+        for (int i = 0; i < 16; i++) {
+            add(root, dark, new Box(0.012f, 1f, 0.012f), i * 0.4f - 3f, 1f, -3f);
+        }
+        add(root, dark, new Box(3.2f, 0.012f, 0.012f), 0f, 1.5f, -3f);
+        turning = new Node("Turning");
+        turning.setLocalTranslation(-1.5f, 0.8f, 0f);
+        root.attachChild(turning);
+        Material brick = material(app, ColorRGBA.White);
+        brick.setTexture("BaseColorMap", app.getAssetManager().loadTexture("Textures/Terrain/BrickWall/BrickWall.jpg"));
+        add(turning, brick, new Box(0.6f, 0.6f, 0.6f), 0f, 0f, 0f);
+        Geometry metal = add(root, material(app, ColorRGBA.Orange), new Sphere(32, 48, 0.6f), 1.6f, 0.6f, 0f);
+        metal.getMaterial().setFloat("Metallic", 1f);
+        metal.getMaterial().setFloat("Roughness", 0.15f);
+        flying = add(root, material(app, ColorRGBA.Red), new Box(0.3f, 0.3f, 0.3f), 0f, 2f, 1f);
+        app.getCamera().setLocation(new Vector3f(0f, 1.6f, 5f));
+        app.getCamera().lookAt(new Vector3f(0f, 0.9f, 0f), Vector3f.UNIT_Y);
+        graph = new FrameGraph(app.getAssetManager());
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+        app.getViewPort().setPipeline(graph);
+    }
+
+    private static Material material(SimpleApplication app, ColorRGBA color) {
+        Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", color);
+        material.setFloat("Metallic", 0f);
+        material.setFloat("Roughness", 0.5f);
+        return material;
+    }
+
+    private static Geometry add(Node parent, Material material, Mesh mesh, float x, float y, float z) {
+        Geometry geometry = new Geometry("Object", mesh);
+        geometry.setMaterial(material);
+        geometry.setLocalTranslation(x, y, z);
+        parent.attachChild(geometry);
+        return geometry;
+    }
+
+    /** The scene at a point in time. */
+    private void move(SimpleApplication app, int time, boolean cameraMoves) {
+        turning.setLocalRotation(new Quaternion().fromAngles(0.3f, time * 0.03f, 0f));
+        flying.setLocalTranslation(time * 0.12f - 3f, 2f, 1f);
+        if (cameraMoves) {
+            app.getCamera().setLocation(new Vector3f(FastMath.sin(time * 0.04f) * 0.8f, 1.6f, 5f - time * 0.01f));
+            app.getCamera().lookAt(new Vector3f(0f, 0.9f, 0f), Vector3f.UNIT_Y);
+        }
+    }
+
+    private static double display(float value) {
+        return Math.pow(value / (1.0 + value), 1 / 2.2);
+    }
+
+    /** Returns the root mean square difference, as seen on a display. */
+    private static double difference(HdrRenderer.Frame a, HdrRenderer.Frame b) {
+        double sum = 0;
+        for (int i = 0; i < a.rgba.length; i++) {
+            if (i % 4 != 3) {
+                double d = display(a.rgba[i]) - display(b.rgba[i]);
+                sum += d * d;
+            }
+        }
+        return Math.sqrt(sum / (a.width * a.height * 3));
+    }
+
+    private void run(String name, int time, boolean moves, double allowed, double allowedFlicker) throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < REFERENCE_FRAMES; i++) {
+            int shift = i;
+            steps.add(app -> {
+                move(app, time, true);
+                if (shift == 0) {
+                    graph.setTechnique(RenderSlots.ANTI_ALIASING, new Shift());
+                }
+            });
+        }
+        steps.add(app -> graph.setTechnique(RenderSlots.ANTI_ALIASING, null));
+        for (int i = time - 40; i <= time; i++) {
+            int now = i;
+            steps.add(app -> {
+                move(app, moves ? now : time, true);
+                if (now == time - 40) {
+                    graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+                }
+            });
+        }
+        HdrRenderer.Frame reference = new HdrRenderer.Frame(WIDTH, HEIGHT);
+        HdrRenderer.Frame[] kept = new HdrRenderer.Frame[3];
+        double[] flicker = new double[1];
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+            int step = next[0]++;
+            if (step < REFERENCE_FRAMES) {
+                for (int i = 0; i < frame.rgba.length; i++) {
+                    // Averages what is seen on a display, so that single bright pixels do not dominate.
+                    reference.rgba[i] += frame.rgba[i] / (1f + frame.rgba[i]) / REFERENCE_FRAMES;
+                }
+            } else if (step == REFERENCE_FRAMES) {
+                kept[0] = frame;
+            } else {
+                if (step > REFERENCE_FRAMES + 32) {
+                    flicker[0] = Math.max(flicker[0], difference(kept[1], frame));
+                }
+                kept[1] = frame;
+            }
+        });
+        for (int i = 0; i < reference.rgba.length; i++) {
+            reference.rgba[i] = reference.rgba[i] / Math.max(1e-6f, 1f - reference.rgba[i]);
+        }
+        reference.save("taa-" + name + "-reference", 0.7f);
+        kept[0].save("taa-" + name + "-off", 0.7f);
+        kept[1].save("taa-" + name + "-on", 0.7f);
+        double off = difference(reference, kept[0]);
+        double on = difference(reference, kept[1]);
+        System.out.printf("%s: difference from the reference %.4f without and %.4f with anti-aliasing, "
+                + "difference between frames %.4f%n", name, off, on, flicker[0]);
+        assertTrue(on < off * allowed, name + ": " + on + " instead of " + off);
+        assertTrue(flicker[0] < allowedFlicker, name + " flickers: " + flicker[0]);
+    }
+
+    /**
+     * Moves the camera slowly, and measures how much each pixel jumps back and forth.
+     */
+    @Test
+    void shimmering() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int run = 0; run < 2; run++) {
+            for (int i = 0; i < 30; i++) {
+                int now = i;
+                RenderTechnique technique = run == 0 ? null : new TemporalAntiAliasing();
+                steps.add(app -> {
+                    app.getCamera().setLocation(new Vector3f(now * 0.004f, 1.6f + now * 0.002f, 5f));
+                    if (now == 0) {
+                        graph.setTechnique(RenderSlots.ANTI_ALIASING, technique);
+                    }
+                });
+            }
+        }
+        double[] jumps = new double[2];
+        HdrRenderer.Frame[] last = new HdrRenderer.Frame[2];
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+            int step = next[0]++;
+            if (step % 30 >= 20) {
+                double sum = 0;
+                for (int i = 0; i < frame.rgba.length; i++) {
+                    if (i % 4 != 3) {
+                        double d = display(last[0].rgba[i]) - 2 * display(last[1].rgba[i]) + display(frame.rgba[i]);
+                        sum += d * d;
+                    }
+                }
+                jumps[step / 30] += Math.sqrt(sum / (WIDTH * HEIGHT * 3)) / 10;
+            }
+            last[0] = last[1];
+            last[1] = frame;
+        });
+        System.out.printf("shimmering: %.4f without and %.4f with anti-aliasing%n", jumps[0], jumps[1]);
+        assertTrue(jumps[1] < jumps[0] * 0.35, "shimmering: " + jumps[1] + " instead of " + jumps[0]);
+    }
+
+    /**
+     * Moves the camera slowly past a lamp that is thousands of times brighter than what
+     * is around it.
+     */
+    @Test
+    void veryBrightEdges() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            int now = i;
+            steps.add(app -> app.getCamera().setLocation(new Vector3f(now * 0.0015f, 0f, 5f)));
+        }
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            app.getViewPort().setBackgroundColor(new ColorRGBA(0.5f, 0.5f, 0.5f, 1f));
+            Material lamp = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            lamp.setColor("Color", new ColorRGBA(5000f, 5000f, 5000f, 1f));
+            add(app.getRootNode(), lamp, new Sphere(16, 16, 0.7f), 0f, 0f, 0f);
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+            app.getViewPort().setPipeline(graph);
+        }, steps, frame -> {
+            for (float value : frame.rgba) {
+                assertTrue(value >= 0f && value < 6000f, "Wrong value " + value);
+            }
+        });
+    }
+
+    @Test
+    void standingStill() throws Exception {
+        run("still", 20, false, 0.4, 0.003);
+    }
+
+    @Test
+    void moving() throws Exception {
+        run("moving", 40, true, 1.05, 1.0);
+    }
+}

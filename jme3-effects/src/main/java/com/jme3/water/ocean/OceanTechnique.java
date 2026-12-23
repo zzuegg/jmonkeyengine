@@ -150,7 +150,7 @@ public class OceanTechnique extends RenderTechnique {
         FrameTexture distance = builder.createTexture("OceanDistance",
                 TextureDesc.screen(OceanRenderer.DISTANCE_FORMAT).withLinearFilter(false));
         FrameTexture surfaceDepth = builder.createTexture("OceanSurfaceDepth",
-                TextureDesc.screen(builder.getDepthFormat()));
+                TextureDesc.screen(OceanRenderer.DEPTH_FORMAT));
         builder.addPass("Ocean surface")
                 .write(surface, ColorRGBA.BlackNoAlpha)
                 .write(distance, ColorRGBA.BlackNoAlpha)

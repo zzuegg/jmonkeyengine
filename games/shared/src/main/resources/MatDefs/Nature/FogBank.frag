@@ -20,10 +20,10 @@ uniform vec2 m_Drift;
 
 varying vec2 texCoord;
 
-// Two layers of noise that drift against each other. The height shifts them, so that the fog has no vertical stripes.
+// Two layers of noise that drift against each other. The height shifts them, so that the fog hangs in banks and not in curtains.
 float wisps(vec3 p){
-    float a = texture2D(m_Noise, p.xz * 0.021 + p.y * vec2(0.013, 0.017) + m_Drift).r;
-    float b = texture2D(m_Noise, p.zx * 0.057 - p.y * vec2(0.031, 0.023) - m_Drift * 1.7).r;
+    float a = texture2D(m_Noise, p.xz * 0.021 + p.y * vec2(0.047, 0.061) + m_Drift).r;
+    float b = texture2D(m_Noise, p.zx * 0.057 - p.y * vec2(0.118, 0.087) - m_Drift * 1.7).r;
     return a * 0.65 + b * 0.35;
 }
 
@@ -64,14 +64,17 @@ void main(){
         before = after;
 
         vec4 map = texture2D(m_Map, (p.xz - m_MapArea.xy) * m_MapArea.zw);
-        float noise = wisps(p);
+        // far away the wisps are finer than the steps, so only their average is left
+        float noise = mix(wisps(p), 0.4, smoothstep(25.0, 90.0, near + before));
         float height = 1.0 - smoothstep(m_Layer.y - m_Layer.z, over, p.y + (noise - 0.5) * m_Layer.z * 1.6);
         // the noise eats into the edges of the holes
         float gone = smoothstep(0.12, 0.88, map.r + (noise - 0.5) * 0.5 * (1.0 - abs(map.r * 2.0 - 1.0)));
-        float thick = m_Density * (1.0 + 2.5 * m_Closing) * (0.45 + 1.1 * noise);
+        // thin around the eye, so that whoever it follows stays visible; sleep brings the fog closer
+        float away = smoothstep(mix(4.0, 2.0, m_Closing), mix(16.0, 9.0, m_Closing), near + before);
+        float thick = m_Density * (1.0 + 0.8 * m_Closing) * (0.15 + 0.85 * away) * (0.15 + 1.7 * noise);
         float density = height * (thick * (1.0 - gone) + m_Haze);
         float stays = exp(-density * stepSize);
-        vec3 color = mix(m_DeepColor.rgb, m_FogColor.rgb, clamp(noise * 0.75 + 0.35 * (p.y - m_Layer.x) / (over - m_Layer.x), 0.0, 1.0));
+        vec3 color = mix(m_DeepColor.rgb, m_FogColor.rgb, clamp(noise * noise * 1.5 + 0.18 * (p.y - m_Layer.x) / (over - m_Layer.x) - 0.08, 0.0, 1.0));
         color += m_GlowColor.rgb * map.g;
         light += through * (1.0 - stays) * color;
         through *= stays;

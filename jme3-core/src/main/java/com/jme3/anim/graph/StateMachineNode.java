@@ -39,6 +39,7 @@ import com.jme3.math.FastMath;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Set;
 
 /**
@@ -358,6 +359,8 @@ public class StateMachineNode extends PoseNode {
         if (validPoses > 1 && lastTpf > 0f) {
             snapshotMotion.set(lastPose);
             snapshotMotion.subtract(earlierPose);
+            // Colors may jump, and must not continue beyond their range.
+            Arrays.fill(snapshotMotion.propertyWeights, 0f);
             snapshotTpf = lastTpf;
         }
     }

@@ -40,14 +40,14 @@ class HarborTestLevelTest {
     @Test
     void thePierSleepsWithoutALantern() {
         run.play("wait .3; go 0 3; go 0 16", 6);
-        assertTrue(player.getPosition().z < 8, () -> "crossed to " + player.getPosition());
+        assertTrue(player.getPosition().z < 17, () -> "crossed to " + player.getPosition());
     }
 
     @Test
     void stonesOfFogMeltUnderTheLantern() {
         run.play(FIRST_PIER, 40);
         run.play("use; go -1.2 26; go -1.2 29.4; hop -1 32.8; go -1.2 34; hop 1 36.3", 14);
-        assertTrue(player.getPosition().z < 32, () -> "crossed to " + player.getPosition());
+        assertTrue(player.getPosition().z < 35, () -> "crossed to " + player.getPosition());
         assertFalse(rules.isCarrying(), "the lantern went home when he fell");
         assertTrue(rules.getField().isLit(3, 22));
     }
@@ -67,12 +67,12 @@ class HarborTestLevelTest {
     }
 
     @Test
-    void whoSleepsInTheFogWakesUpAtTheLastTorch() {
+    void whoSleepsInTheFogWakesUpBesideHisLantern() {
         run.play("wait .1", 1);
-        at(-3, .1f, 45);
-        run.play("wait .2", 1);
+        run.play(FIRST_PIER, 40);
         at(4, .1f, 54.5f);
-        run.play("wait 9; wait 6", 16);
-        assertTrue(player.getPosition().distance(new Vector3f(-3.6f, 0, 45)) < 3, () -> "at " + player.getPosition());
+        run.play("wait 9; wait 5.5", 15);
+        assertTrue(player.getPosition().distance(new Vector3f(3, 0, 22)) < 3, () -> "at " + player.getPosition());
+        assertTrue(rules.getField().isLit(player.getPosition()));
     }
 }

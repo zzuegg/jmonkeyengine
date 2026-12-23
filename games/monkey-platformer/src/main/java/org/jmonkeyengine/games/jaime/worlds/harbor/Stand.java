@@ -1,5 +1,6 @@
 package org.jmonkeyengine.games.jaime.worlds.harbor;
 
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -11,11 +12,14 @@ final class Stand extends Entity {
     private static final float NEAR = 1.7f;
 
     final Vector3f top;
+    /** Where he wakes up: beside the stand, on the side that the marker faces. */
+    final Vector3f wake;
     final float reach;
     private HarborLantern lantern;
 
     Stand(Level.Marker marker) {
         top = marker.position().add(0, marker.number("height", 1.25f), 0);
+        wake = marker.position().add(FastMath.sin(marker.yaw()) * 1.4f, .1f, FastMath.cos(marker.yaw()) * 1.4f);
         reach = marker.number("radius", 9);
         node.setLocalTranslation(marker.position());
     }

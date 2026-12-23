@@ -209,4 +209,33 @@ public interface AudioSource {
      */
     public boolean isPositional();
 
+    /**
+     * Returns how important this sound is when more sounds are playing than can
+     * be heard at once. Among equal priorities, the louder ones are heard.
+     *
+     * @return the priority (higher is more important, default=0)
+     */
+    public default int getPriority() {
+        return 0;
+    }
+
+    /**
+     * Returns the group that controls this sound together with others.
+     *
+     * @return the group, or null
+     */
+    public default AudioGroup getGroup() {
+        return null;
+    }
+
+    /**
+     * Returns how much the sound is blocked by what is between it and the
+     * listener. Only used for positional sounds.
+     *
+     * @return from 0 (not at all) to 1 (as if it was behind thick walls)
+     */
+    public default float getOcclusion() {
+        return 0f;
+    }
+
 }

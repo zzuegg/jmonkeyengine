@@ -34,6 +34,7 @@ public final class HarborRules extends WorldRules {
     private final List<Stand> stands = new ArrayList<>();
     private final List<Stand> lit = new ArrayList<>();
     private HarborLantern held;
+    private Stand last;
     private FogBankFilter fog;
     private float sleepiness;
     private float yawn;
@@ -55,13 +56,14 @@ public final class HarborRules extends WorldRules {
     @Override
     public void light(DaylightState daylight) {
         // a blue hour that never ends, so that every flame shows
-        daylight.setSun(new Vector3f(.45f, -.55f, .5f), new ColorRGBA(.50f, .66f, 1.05f, 1));
+        daylight.setSun(new Vector3f(.45f, -.55f, .5f), new ColorRGBA(.26f, .36f, .62f, 1));
         daylight.setSkyColors(new ColorRGBA(.018f, .035f, .11f, 1), new ColorRGBA(.13f, .17f, .30f, 1), new ColorRGBA(.05f, .07f, .12f, 1));
         daylight.setClouds(new ColorRGBA(.20f, .25f, .40f, 1), new ColorRGBA(.06f, .08f, .16f, 1), .5f);
-        daylight.setExposure(.35f);
+        daylight.setExposure(.3f);
         fog = new FogBankFilter(-70, -40, 180, 256);
         fog.setLayer(-6, 6, 3.5f);
-        fog.setColors(new ColorRGBA(.105f, .15f, .25f, 1), new ColorRGBA(.012f, .022f, .055f, 1), new ColorRGBA(.46f, .19f, .045f, 1));
+        fog.setColors(new ColorRGBA(.115f, .165f, .27f, 1), new ColorRGBA(.004f, .010f, .034f, 1), new ColorRGBA(.40f, .16f, .035f, 1));
+        fog.setDensity(.23f, .003f);
         fog.setSteps(daylight.getQuality() == Quality.HIGH ? 28 : daylight.getQuality() == Quality.MEDIUM ? 20 : 12);
         fog.update(field);
         daylight.setAir(fog);
@@ -90,6 +92,8 @@ public final class HarborRules extends WorldRules {
         for (Stand s : lit) {
             session.add(new HarborLantern(session, field, s));
         }
+        last = lit.isEmpty() ? null : lit.get(0);
+        session.getEffects().setDaylight(.22f);
         field.step(0);
     }
 
@@ -129,6 +133,7 @@ public final class HarborRules extends WorldRules {
                 if (s != null) {
                     held.place(session, s);
                     held = null;
+                    last = s;
                 }
             }
         } else if (in.interact && player.isGrounded() && session.isPlaying()) {
@@ -137,6 +142,7 @@ public final class HarborRules extends WorldRules {
                 in.interact = false;
                 held = s.getLantern();
                 held.pickUp(session);
+                last = s;
             }
         }
     }
@@ -150,6 +156,12 @@ public final class HarborRules extends WorldRules {
             }
         }
         return best;
+    }
+
+    /** Beside the lantern that he touched last. It is there again when he wakes, so he never wakes in the dark. */
+    @Override
+    public Vector3f getWakePlace() {
+        return last == null ? null : last.wake;
     }
 
     @Override

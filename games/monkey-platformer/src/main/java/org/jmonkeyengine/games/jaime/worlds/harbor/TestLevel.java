@@ -21,7 +21,7 @@ final class TestLevel {
     private static final ColorRGBA STONE = new ColorRGBA(.34f, .35f, .37f, 1);
     private static final ColorRGBA WOOD = new ColorRGBA(.34f, .22f, .13f, 1);
     private static final ColorRGBA HOUSE = new ColorRGBA(.42f, .40f, .38f, 1);
-    private static final ColorRGBA FOG = new ColorRGBA(.50f, .58f, .70f, 1);
+    private static final ColorRGBA FOG = new ColorRGBA(.36f, .44f, .58f, 1);
 
     private final AssetManager assets;
     private final Node root = new Node("Harbor test");
@@ -39,7 +39,6 @@ final class TestLevel {
         pier(0, 6, 18);
         // 2. A second stand. With the lantern in his hands the stones of fog melt, so it has to stay behind.
         quay(-5, 18, 5, 30);
-        marker("checkpoint", -3.6f, 0, 20);
         stand(3, 22, 7.5f, false);
         for (int i = 0; i < 3; i++) {
             fogStone(i % 2 == 0 ? -1 : 1, 0, 32.8f + i * 3.5f);
@@ -48,7 +47,6 @@ final class TestLevel {
         marker("hushling", -6, 1.4f, 40);
         // 3. The next lantern is carried over timber to the lighthouse.
         quay(-5, 43, 5, 55);
-        marker("checkpoint", -3.6f, 0, 45);
         stand(3, 47, 6, true);
         pier(-1, 55, 69);
         quay(-6, 69, 6, 81);
