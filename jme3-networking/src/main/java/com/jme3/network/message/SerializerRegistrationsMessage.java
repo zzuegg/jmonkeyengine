@@ -249,8 +249,10 @@ public class SerializerRegistrationsMessage extends AbstractMessage {
                 if( serializerClassName == null ) {
                     serializer = fieldSerializer;
                 } else {
-                    Class serializerType = Class.forName(serializerClassName);
-                    serializer = (Serializer) serializerType.getDeclaredConstructor().newInstance();
+                    // Look before running any of its code: the name comes from the server.
+                    Class<? extends Serializer> serializerType = Class.forName(serializerClassName, false,
+                            getClass().getClassLoader()).asSubclass(Serializer.class);
+                    serializer = serializerType.getDeclaredConstructor().newInstance();
                 }
                 SerializerRegistration result = Serializer.registerClassForId(id, type, serializer);
                 log.log(Level.FINE, "   result:{0}", result);                

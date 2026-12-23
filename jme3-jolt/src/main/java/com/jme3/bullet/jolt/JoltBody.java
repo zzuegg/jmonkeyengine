@@ -345,8 +345,8 @@ public final class JoltBody {
         double dz = location.z - position.zz();
         double limit = JoltWorld.MAX_LINEAR_VELOCITY * duration;
         if (dx * dx + dy * dy + dz * dz >= limit * limit) {
+            stopMove();
             teleport();
-            moving = false;
             return;
         }
         world.bodies.moveKinematic(id, new RVec3(location.x, location.y, location.z),
@@ -818,7 +818,10 @@ public final class JoltBody {
                 EActivation.Activate);
         world.markActive(this);
         if (value) {
-            // A kinematic body only moves when it is told to.
+            // A kinematic body only moves when it is told to. As in Bullet, it
+            // is at rest when it becomes dynamic again.
+            linearVelocity.zero();
+            angularVelocity.zero();
             world.bodies.setLinearAndAngularVelocity(id, 0f, 0f, 0f, 0f, 0f, 0f);
         } else {
             moving = false;

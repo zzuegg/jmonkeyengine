@@ -32,10 +32,13 @@
 package com.jme3.renderer.framegraph;
 
 import com.jme3.light.LightList;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.shader.VarType;
 import com.jme3.texture.FrameBuffer;
+import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -135,6 +138,18 @@ public final class FramePass {
         }
     }
 
+    private static final class SceneBinding {
+        final MatParamOverride override;
+        /** Null if the value does not come from the graph. */
+        final FrameTexture texture;
+        boolean active;
+
+        SceneBinding(MatParamOverride override, FrameTexture texture) {
+            this.override = override;
+            this.texture = texture;
+        }
+    }
+
     final String name;
     final String owner;
     private final FrameGraph graph;
@@ -145,9 +160,11 @@ public final class FramePass {
 
     private Material material;
     private Function<PassContext, LightList> lights;
+    private PassExecutor preparation;
     private FrameGraph.BoundTextures boundTextures;
     private final List<TextureBinding> textureBindings = new ArrayList<>(4);
     private final List<ParamBinding> paramBindings = new ArrayList<>(4);
+    private final List<SceneBinding> sceneBindings = new ArrayList<>(0);
 
     // Assigned by the compiler.
     boolean rendersToOutput;
@@ -281,6 +298,9 @@ public final class FramePass {
         disableDepth(material);
         return execute(context -> {
             applyBindings(context);
+            if (preparation != null) {
+                preparation.execute(context);
+            }
             if (lights == null) {
                 context.drawFullscreen(material);
             } else {
@@ -325,9 +345,61 @@ public final class FramePass {
     }
 
     /**
+     * Updates the material given to {@link #fullscreen(Material)} with values that are
+     * different in every frame.
+     *
+     * @param preparation called right before the material is drawn (not null)
+     * @return this pass
+     */
+    public FramePass prepare(PassExecutor preparation) {
+        this.preparation = Objects.requireNonNull(preparation, "preparation");
+        return this;
+    }
+
+    /**
+     * Lets the objects of the scene that this pass draws read a texture. It is set on
+     * all of them whose material definition has the parameter, and does not change the
+     * others, whose shaders stay as they are. The value is gone when the pass ends.
+     * If the application itself forces a value for the parameter with
+     * {@link com.jme3.renderer.RenderManager#addForcedMatParam}, that value is used.
+     *
+     * @param param the name of a material parameter of the type Texture2D (not null)
+     * @param texture the texture to read (not null)
+     * @return this pass
+     */
+    public FramePass sceneTexture(String param, FrameTexture texture) {
+        read(texture);
+        return addSceneBinding(new MatParamOverride(VarType.Texture2D, param, null), texture);
+    }
+
+    /**
+     * Sets a material parameter on the objects of the scene that this pass draws, like
+     * {@link #sceneTexture(String, FrameTexture)}.
+     *
+     * @param param the name of the material parameter (not null)
+     * @param type the type of the parameter in the material definitions. Parameters of
+     *     another type are not changed. (not null)
+     * @param value the value. Later changes to a mutable value are picked up. (not
+     *     null, alias created)
+     * @return this pass
+     */
+    public FramePass sceneParam(String param, VarType type, Object value) {
+        return addSceneBinding(new MatParamOverride(type, param, Objects.requireNonNull(value, param)), null);
+    }
+
+    private FramePass addSceneBinding(MatParamOverride override, FrameTexture texture) {
+        for (SceneBinding other : sceneBindings) {
+            if (other.override.getName().equals(override.getName())) {
+                throw error("sets the parameter '" + override.getName() + "' of the scene twice");
+            }
+        }
+        sceneBindings.add(new SceneBinding(override, texture));
+        return this;
+    }
+
+    /**
      * Provides lights to the material given to {@link #fullscreen(Material)}, for a
-     * technique with a light mode. Can also be used to update the material right
-     * before it is drawn.
+     * technique with a light mode.
      *
      * @param lights called each time this pass runs. Rendering may remove lights from
      *     the list it returns. (not null)
@@ -381,6 +453,50 @@ public final class FramePass {
             ParamBinding binding = paramBindings.get(i);
             material.setParam(binding.param, binding.value);
         }
+    }
+
+    /**
+     * Forces the parameters for the scene. Call {@link #removeSceneBindings} afterwards.
+     */
+    void applySceneBindings(PassContext context) {
+        SafeArrayList<MatParamOverride> forced = context.renderManager.getForcedMatParams();
+        int count = forced.size();
+        for (int i = 0; i < sceneBindings.size(); i++) {
+            SceneBinding binding = sceneBindings.get(i);
+            // The application has the last word.
+            if (binding.active || isForced(forced, count, binding.override.getName())) {
+                continue;
+            }
+            if (binding.texture != null) {
+                binding.override.setValue(context.getTexture(binding.texture));
+            }
+            context.renderManager.addForcedMatParam(binding.override);
+            binding.active = true;
+        }
+    }
+
+    void removeSceneBindings(PassContext context) {
+        SafeArrayList<MatParamOverride> forced = context.renderManager.getForcedMatParams();
+        for (int i = 0; i < sceneBindings.size(); i++) {
+            SceneBinding binding = sceneBindings.get(i);
+            // By identity, because the application may force an equal parameter.
+            for (int j = forced.size() - 1; binding.active && j >= 0; j--) {
+                if (forced.get(j) == binding.override) {
+                    forced.remove(j);
+                    break;
+                }
+            }
+            binding.active = false;
+        }
+    }
+
+    private static boolean isForced(SafeArrayList<MatParamOverride> forced, int count, String param) {
+        for (int i = 0; i < count; i++) {
+            if (forced.get(i).isEnabled() && forced.get(i).getName().equals(param)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Usage targetUsage(FrameTexture texture) {

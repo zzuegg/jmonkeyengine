@@ -45,6 +45,7 @@ import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -70,8 +71,11 @@ public class DefaultClient implements Client
         
     private final ThreadLocal<ByteBuffer> dataBuffer = new ThreadLocal<>();
     
-    private int id = -1;
-    private boolean isRunning = false;
+    /** How long to wait for the server before registering again, in milliseconds. */
+    private static final int REGISTRATION_INTERVAL = 500;
+
+    private volatile int id = -1;
+    private volatile boolean isRunning = false;
     private final CountDownLatch connecting = new CountDownLatch(1);
     private String gameName;
     private int version;
@@ -209,7 +213,36 @@ public class DefaultClient implements Client
                 continue;
             send(ch, reg, false);
         }
-    }    
+
+        if( channels.get(CH_UNRELIABLE) != null ) {
+            startRegistrationThread(tempId);
+        }
+    }
+
+    /**
+     *  UDP packets get lost, and without its registration over UDP this client
+     *  would wait for the server forever.  So repeat it until the server answers.
+     */
+    private void startRegistrationThread( long tempId )
+    {
+        Thread thread = new Thread("Client-registration") {
+            @Override
+            public void run() {
+                try {
+                    while( !connecting.await(REGISTRATION_INTERVAL, TimeUnit.MILLISECONDS) && isRunning ) {
+                        ClientRegistrationMessage reg = new ClientRegistrationMessage();
+                        reg.setId(tempId);
+                        reg.setReliable(false);
+                        DefaultClient.this.send(CH_UNRELIABLE, reg, false);
+                    }
+                } catch( InterruptedException | IllegalStateException e ) {
+                    log.log( Level.FINE, "Stopped registering.", e );
+                }
+            }
+        };
+        thread.setDaemon(true);
+        thread.start();
+    }
 
     @Override
     public boolean isStarted() {

@@ -36,7 +36,9 @@ import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.TransformTrack;
+import com.jme3.anim.property.AnimatedProperty;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.Transform;
 import com.jme3.scene.Geometry;
@@ -48,8 +50,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Assigns a place in a {@link Pose} to each joint, animated spatial and morph
- * target of a model. The joints come first, in the order of the armature, so
+ * Assigns a place in a {@link Pose} to each joint, animated spatial, morph
+ * target and animated property of a model. The joints come first, in the order of the armature, so
  * the index of a joint is its id.
  */
 public final class PoseLayout {
@@ -65,11 +67,17 @@ public final class PoseLayout {
     private final Transform transform = new Transform();
     final float[] restTransforms;
     final float[] restMorphWeights;
+    private final List<PropertySlot> slots = new ArrayList<>();
+    private final int[] propertyOffsets;
+    private final float[] propertyScratch;
+    final float[] restPropertyValues;
 
     /**
-     * Creates a layout. The current transforms of animated spatials and the
-     * current weights of morph targets become the rest pose. Joints rest in
-     * their initial pose.
+     * Creates a layout. The current transforms of animated spatials, the
+     * current weights of morph targets and the current values of animated
+     * properties become the rest pose. Joints rest in their initial pose. A
+     * property without a value, such as a material parameter that isn't set,
+     * rests at the first keyframe.
      *
      * @param armature the armature of the model, or null if it has none
      * @param clips the animations that will be played (not null)
@@ -110,6 +118,8 @@ public final class PoseLayout {
                         morphIndices.put(geometry, geometryList.size());
                         geometryList.add(geometry);
                     }
+                } else if (track instanceof PropertyTrack) {
+                    PropertySlot.addSlots((PropertyTrack) track, slots);
                 }
             }
         }
@@ -145,6 +155,17 @@ public final class PoseLayout {
         for (int i = 0; i < morphScratch.length; ++i) {
             System.arraycopy(morphScratch[i], 0, restMorphWeights, morphOffsets[i], morphScratch[i].length);
         }
+
+        propertyOffsets = new int[slots.size() + 1];
+        int largest = 0;
+        for (int i = 0; i < slots.size(); ++i) {
+            int size = slots.get(i).getComponentCount();
+            propertyOffsets[i + 1] = propertyOffsets[i] + size;
+            largest = Math.max(largest, size);
+        }
+        propertyScratch = new float[largest];
+        restPropertyValues = new float[propertyOffsets[slots.size()]];
+        copyRestProperties();
     }
 
     private static int[] sortParentsFirst(int[] parents) {
@@ -255,7 +276,69 @@ public final class PoseLayout {
     }
 
     /**
-     * Sets the local transforms and morph weights of the model.
+     * Returns the number of animated properties, such as material parameters.
+     *
+     * @return the count (&ge;0)
+     */
+    public int getPropertyCount() {
+        return slots.size();
+    }
+
+    /**
+     * Returns an animated property.
+     *
+     * @param index the index in this layout
+     * @return the pre-existing instance (not null)
+     */
+    public AnimatedProperty getProperty(int index) {
+        return slots.get(index).getProperty();
+    }
+
+    /**
+     * Finds the index of an animated property.
+     *
+     * @param property the property, or one that changes the same thing. If it
+     * changes several things, use the results of
+     * {@link AnimatedProperty#split()}.
+     * @return the index, or -1 if the property isn't in this layout
+     */
+    public int indexOfProperty(AnimatedProperty property) {
+        PropertySlot slot = PropertySlot.find(slots, property);
+        return slot == null ? -1 : slots.indexOf(slot);
+    }
+
+    List<PropertySlot> getPropertySlots() {
+        return slots;
+    }
+
+    /**
+     * Notices what the game has changed since the last update.
+     */
+    void updateRestProperties() {
+        for (PropertySlot slot : slots) {
+            slot.updateRest();
+        }
+        copyRestProperties();
+    }
+
+    private void copyRestProperties() {
+        for (int i = 0; i < slots.size(); ++i) {
+            float[] rest = slots.get(i).getRest();
+            System.arraycopy(rest, 0, restPropertyValues, propertyOffsets[i], rest.length);
+        }
+    }
+
+    /**
+     * Returns where the value of a property starts. The offset after the last
+     * property is the number of all components.
+     */
+    int getPropertyOffset(int index) {
+        return propertyOffsets[index];
+    }
+
+    /**
+     * Sets the local transforms and morph weights of the model, and those
+     * properties that the pose animates.
      *
      * @param pose the desired pose, with this layout (not null, unaffected)
      */
@@ -267,6 +350,14 @@ public final class PoseLayout {
             float[] weights = morphScratch[i];
             System.arraycopy(pose.morphWeights, morphOffsets[i], weights, 0, weights.length);
             morphGeometries[i].setMorphState(weights);
+        }
+        for (int i = 0; i < slots.size(); ++i) {
+            if (pose.propertyWeights[i] > 0f) {
+                pose.getPropertyValue(i, propertyScratch);
+                slots.get(i).apply(propertyScratch);
+            } else {
+                slots.get(i).restore();
+            }
         }
     }
 }
