@@ -43,7 +43,8 @@ import java.util.stream.IntStream;
 import org.recast4j.detour.MeshData;
 
 /**
- * Builds a navigation mesh for a level that doesn't change.
+ * Builds a navigation mesh for a level that doesn't change. {@link NavigationState} is for worlds that
+ * do.
  *
  * <pre>
  * NavMeshBuilder builder = new NavMeshBuilder(new NavMeshSettings());

@@ -79,7 +79,15 @@ final class SceneSource implements NavMeshSource {
      * @param scene the scene to copy (not null, unaffected)
      */
     SceneSource(Spatial scene) {
-        add(scene, NavArea.get(scene), new IdentityHashMap<>());
+        this(scene, new IdentityHashMap<>());
+    }
+
+    /**
+     * @param scene the scene to copy (not null, unaffected)
+     * @param meshes the meshes that were copied already (not null, modified)
+     */
+    SceneSource(Spatial scene, Map<Mesh, LocalMesh> meshes) {
+        add(scene, NavArea.get(scene), meshes);
 
         boolean endless = false;
         BoundingBox all = null;
@@ -199,7 +207,7 @@ final class SceneSource implements NavMeshSource {
     /**
      * The triangles of a mesh, shared by all geometries that use it.
      */
-    private static final class LocalMesh {
+    static final class LocalMesh {
         private static final LocalMesh EMPTY = new LocalMesh(new float[0], new int[0]);
 
         final float[] positions;

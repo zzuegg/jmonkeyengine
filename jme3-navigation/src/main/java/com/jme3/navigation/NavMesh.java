@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.recast4j.detour.ClosestPointOnPolyResult;
@@ -690,6 +691,24 @@ public class NavMesh implements Savable {
                 consumer.accept(data);
             }
         }
+    }
+
+    /**
+     * Calls a function with the position of each tile of the ground, counted in tiles.
+     */
+    void forEachTilePosition(BiConsumer<Integer, Integer> consumer) {
+        read(query -> {
+            forEachTile(data -> consumer.accept(data.header.x, data.header.y));
+            return null;
+        });
+    }
+
+    /**
+     * Returns whether a tile can be set without exceeding the maximum number of tiles.
+     */
+    boolean hasSpace(int x, int z) {
+        return read(query -> mesh.getTileCount() < mesh.getMaxTiles()
+                || mesh.getTileRefAt(x, z, 0) != 0L);
     }
 
     /**

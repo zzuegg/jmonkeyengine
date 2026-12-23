@@ -127,6 +127,40 @@ Links can also be added and removed later, with `NavMesh.addLink` and `NavMesh.r
 `Waypoint.getLink()` tells which corners of a path start a link. `setTwoWay(false)` is for a
 jump that can't be done back. In a `NavMeshView`, closed and unconnected links are red.
 
+## Worlds that change
+
+`NavigationState` keeps the navigation mesh up to date while the game runs. Background threads build only the tiles that
+changed, so it takes some frames until a change can be seen:
+
+<!-- given: Node level, Spatial door, Vector3f start, Vector3f goal -->
+```java
+NavigationState navigation = new NavigationState(new NavMeshSettings());
+navigation.addScene(level);      // doesn't move
+navigation.addObstacle(door);    // may move, turn, grow or shrink at any time
+stateManager.attach(navigation);
+navigation.finishUpdates();      // waits, for example behind a loading screen
+
+NavPath path = navigation.getNavMesh().findPath(start, goal);
+```
+
+Keep obstacles out of the scenes that you add, or else their first place stays blocked. For example, give them a node of
+their own. `addScene` can be called at any time to add another part of the level, or to read one again that you have
+changed, and `removeScene` takes it out.
+
+An endless `StreamingTerrain` needs a range. The navigation mesh then follows the camera, or the players:
+
+<!-- given: NavigationState navigation, com.jme3.terrain.streaming.StreamingTerrain terrain, Spatial player, BoundingBox crater -->
+```java
+navigation.addScene(terrain);
+navigation.setRange(200f);
+navigation.addCenter(player);
+
+navigation.invalidate(crater);   // after the terrain was edited there
+```
+
+To start with a navigation mesh that you saved, name what it was built from: `new NavigationState(navMesh, level)`.
+Then only changes are built.
+
 ## More questions to ask
 
 <!-- given: NavMesh navMesh, Vector3f position, Vector3f target -->
