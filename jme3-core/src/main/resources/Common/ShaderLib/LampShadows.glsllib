@@ -1,0 +1,254 @@
+#ifndef __LAMP_SHADOWS_LIB__
+#define __LAMP_SHADOWS_LIB__
+
+/*
+ * The shadows of point and spot lights, rendered by LampShadows.java. Works with the
+ * lights of ClusteredLights.glsllib, which has to be imported before:
+ *
+ *     int shadowMap;
+ *     ClusteredLights_read(index, light0, light1, light2, shadowMap);
+ *     #ifdef LAMP_SHADOWS
+ *         float light = LampShadows_getLight(shadowMap, position - light1.xyz, normal, 0.0);
+ *     #endif
+ *
+ * The technique needs the define LAMP_SHADOWS : LampShadowMap, and the material
+ * definition this parameter:
+ *
+ *     Texture2D LampShadowMap -LINEAR
+ *
+ * It is free of noise, and needs no derivatives. LampShadows.slang is the same in Slang.
+ * Change both together.
+ */
+
+#ifndef GL_ES
+    #extension GL_ARB_texture_gather : enable
+#endif
+
+uniform sampler2D m_LampShadowMap;
+
+// These must match LampShadowMap.java.
+const int LAMP_SHADOW_UNITS = 64;
+const float LAMP_SHADOW_DEPTH = 65535.0 / 65536.0;
+// Each column is an axis of the cube.
+const mat3 LAMP_SHADOW_CUBE = mat3(21.0, -6.0, 22.0, 14.0, 27.0, -6.0, -18.0, 14.0, 21.0) / 31.0;
+const vec3 LAMP_SHADOW_CONE_SIDE = vec3(0.381966, 0.618034, 1.0);
+
+/** A point on a surface, as seen from the light through one face of its map. */
+struct LampShadows_Receiver {
+    ivec2 tile;       // the first texel of the face
+    int size;         // of the face in texels
+    vec2 center;      // the texel of the point
+    float texelSize;  // for a distance of 1
+    float depthScale; // from depths to 1 / distance, relative to that of the point
+    vec2 slope;       // how 1 / distance changes on the surface, relative to that of the point
+    float bias;
+};
+
+/**
+ * Reads 1 / distance of 2x2 texels, relative to that of the receiver, in the order of
+ * textureGather: (0, 1), (1, 1), (1, 0), (0, 0).
+ */
+vec4 LampShadows_fetch(LampShadows_Receiver receiver, ivec2 texel) {
+    ivec2 first = clamp(texel, ivec2(0), ivec2(receiver.size - 2)) + receiver.tile;
+    vec4 depths;
+    #if (defined(GL_ES) && __VERSION__ >= 310) || (!defined(GL_ES) && (__VERSION__ >= 400 || defined(GL_ARB_texture_gather)))
+        depths = textureGather(m_LampShadowMap, (vec2(first) + 1.0) / vec2(textureSize(m_LampShadowMap, 0)));
+    #else
+        depths = vec4(texelFetch(m_LampShadowMap, first + ivec2(0, 1), 0).r,
+                texelFetch(m_LampShadowMap, first + ivec2(1, 1), 0).r,
+                texelFetch(m_LampShadowMap, first + ivec2(1, 0), 0).r,
+                texelFetch(m_LampShadowMap, first, 0).r);
+    #endif
+    return (1.0 - depths * LAMP_SHADOW_DEPTH) * receiver.depthScale;
+}
+
+/**
+ * Returns 1 / distance of the surface at 2x2 texels, relative to the receiver. It changes
+ * evenly on a flat surface. Comparing with it allows wide filters without shadows of the
+ * surface on itself.
+ */
+vec4 LampShadows_getPlane(LampShadows_Receiver receiver, vec4 x, vec4 y) {
+    // Another surface can meet this one, such as a wall on the ground. The part of it next
+    // to the way to the light is no shadow, even if the smallest filter reaches it.
+    vec4 change = max(receiver.slope.x * x + receiver.slope.y * y, sqrt(x * x + y * y));
+    return 1.0 + change * receiver.texelSize + receiver.bias;
+}
+
+/**
+ * Looks for surfaces between the receiver and the light.
+ *
+ * @return the sum of their 1 / distance, how many there are, how many texels were read
+ */
+vec3 LampShadows_findBlockers(LampShadows_Receiver receiver, float reach, int steps) {
+    vec2 found = vec2(0.0);
+    for (int i = 0; i < steps; i++) {
+        float angle = float(i) * 2.39996323;
+        vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / float(steps)) * reach;
+        vec2 texel = floor(receiver.center + offset - 0.5);
+        vec4 values = LampShadows_fetch(receiver, ivec2(texel));
+        vec2 first = texel + 0.5 - receiver.center;
+        vec4 blocks = step(LampShadows_getPlane(receiver, first.x + vec4(0.0, 1.0, 1.0, 0.0),
+                first.y + vec4(1.0, 1.0, 0.0, 0.0)), values);
+        found += vec2(dot(blocks, values), dot(blocks, vec4(1.0)));
+    }
+    return vec3(found, float(steps * 4));
+}
+
+/**
+ * Averages the light over a disk. Reads every texel of it with weights that fall to zero
+ * at the edge, so the result changes smoothly and has neither steps nor noise.
+ */
+float LampShadows_filter(LampShadows_Receiver receiver, float reach) {
+    vec2 start = floor(receiver.center - reach);
+    int blocks = int(ceil(reach + 0.5));
+    vec2 sum = vec2(0.0);
+    for (int y = 0; y < blocks; y++) {
+        for (int x = 0; x < blocks; x++) {
+            vec2 texel = start + vec2(x, y) * 2.0;
+            vec2 first = texel + 0.5 - receiver.center;
+            vec4 dx = first.x + vec4(0.0, 1.0, 1.0, 0.0);
+            vec4 dy = first.y + vec4(1.0, 1.0, 0.0, 0.0);
+            vec4 weights = max(1.0 - (dx * dx + dy * dy) / (reach * reach), 0.0);
+            vec4 lit = 1.0 - step(LampShadows_getPlane(receiver, dx, dy),
+                    LampShadows_fetch(receiver, ivec2(texel)));
+            sum += vec2(dot(weights, lit), dot(weights, vec4(1.0)));
+        }
+    }
+    return sum.x / sum.y;
+}
+
+/**
+ * Averages the light over a large disk, with reads that are spread evenly. In every
+ * direction they are less than a texel or two apart, so that edges have no steps.
+ */
+float LampShadows_filterWide(LampShadows_Receiver receiver, float reach) {
+    vec2 sum = vec2(0.0);
+    for (int i = 0; i < 48; i++) {
+        float angle = float(i) * 2.39996323;
+        float distance = (float(i) + 0.5) / 48.0;
+        vec2 position = receiver.center + vec2(cos(angle), sin(angle)) * sqrt(distance) * reach - 0.5;
+        vec2 texel = floor(position);
+        vec2 part = position - texel;
+        vec2 first = texel + 0.5 - receiver.center;
+        vec4 lit = 1.0 - step(LampShadows_getPlane(receiver, first.x + vec4(0.0, 1.0, 1.0, 0.0),
+                first.y + vec4(1.0, 1.0, 0.0, 0.0)), LampShadows_fetch(receiver, ivec2(texel)));
+        vec2 rows = mix(lit.wx, lit.zy, part.x);
+        float weight = 1.0 - distance;
+        sum += vec2(mix(rows.x, rows.y, part.y) * weight, weight);
+    }
+    return sum.x / sum.y;
+}
+
+/**
+ * Returns how much of a light reaches a surface, from 0 to 1.
+ *
+ * @param shadowMap the number from ClusteredLights_read()
+ * @param fromLight the position relative to the light, with the axes of the world
+ * @param normal the normal of the mesh in the world, without a normal map
+ * @param error how far the position can be wrong, in world units
+ */
+float LampShadows_getLight(int shadowMap, vec3 fromLight, vec3 normal, float error) {
+    if (shadowMap == 0) {
+        return 1.0;
+    }
+    // The position and near distance, the tiles of two faces each and the size, the
+    // direction of a cone and the radius of the lamp.
+    vec4 data0;
+    vec4 data1;
+    vec4 data2;
+    ClusteredLights_readRaw(shadowMap - 1, data0, data1, data2);
+
+    int face = 0;
+    float tangent = length(data2.xyz);
+    vec3 position;
+    vec3 faceNormal;
+    if (tangent > 0.0) {
+        vec3 direction = data2.xyz / tangent;
+        vec3 right = cross(direction, LAMP_SHADOW_CONE_SIDE);
+        right = normalize(dot(right, right) < 1e-6 ? cross(direction, vec3(1.0, 0.0, 0.0)) : right);
+        mat3 axes = mat3(right, cross(right, direction), direction);
+        position = fromLight * axes;
+        if (max(abs(position.x), abs(position.y)) > position.z * tangent * 1.05) {
+            // The cone does not reach this point.
+            return 1.0;
+        }
+        faceNormal = normal * axes;
+    } else {
+        tangent = 1.0;
+        vec3 p = fromLight * LAMP_SHADOW_CUBE;
+        vec3 n = normal * LAMP_SHADOW_CUBE;
+        vec3 size = abs(p);
+        float side;
+        if (size.x >= size.y && size.x >= size.z) {
+            side = p.x < 0.0 ? -1.0 : 1.0;
+            position = p.yzx;
+            faceNormal = n.yzx;
+        } else if (size.y >= size.z) {
+            face = 2;
+            side = p.y < 0.0 ? -1.0 : 1.0;
+            position = p.zxy;
+            faceNormal = n.zxy;
+        } else {
+            face = 4;
+            side = p.z < 0.0 ? -1.0 : 1.0;
+            position = p;
+            faceNormal = n;
+        }
+        face += side < 0.0 ? 1 : 0;
+        position.xz *= vec2(-side, side);
+        faceNormal.xz *= vec2(-side, side);
+    }
+    if (position.z <= data0.w) {
+        return 1.0;
+    }
+
+    LampShadows_Receiver receiver;
+    int tiles = int(data1[face / 2]);
+    int tile = face % 2 == 0 ? tiles % 4096 : tiles / 4096;
+    receiver.size = int(data1.w);
+    receiver.tile = ivec2(tile % LAMP_SHADOW_UNITS, tile / LAMP_SHADOW_UNITS)
+            * (textureSize(m_LampShadowMap, 0).x / LAMP_SHADOW_UNITS);
+    // What the filter can reach outside of the face.
+    float border = max(11.0, float(receiver.size) / 32.0);
+    float inner = float(receiver.size) - 2.0 * border;
+    receiver.texelSize = 2.0 * tangent / inner;
+    receiver.center = position.xy / (position.z * receiver.texelSize) + float(receiver.size) * 0.5;
+    receiver.depthScale = position.z / data0.w;
+
+    float facing = dot(faceNormal, position);
+    float least = 1e-3 * position.z;
+    receiver.slope = faceNormal.xy * position.z / (facing < 0.0 ? min(facing, -least) : max(facing, least));
+    float slope = length(receiver.slope);
+    receiver.slope *= min(1.0, 40.0 / max(slope, 1e-6));
+    slope = min(slope, 40.0);
+    vec3 coordinates = abs(data0.xyz);
+    error += max(max(coordinates.x, coordinates.y), coordinates.z) * 6e-7;
+    receiver.bias = receiver.texelSize * (0.1 + 0.15 * slope)
+            + (error / position.z + 2e-4) * (1.0 + min(slope, 8.0)) + receiver.depthScale * 2.4e-7;
+
+    // The filter gets wider before the resolution changes, so that this can't be seen.
+    float coarseness = 1.0 / fract(data1.w);
+    float smallest = 2.5 * min(coarseness, 2.2);
+    float largest = clamp(0.06 / receiver.texelSize, smallest * 1.15, border - 1.5);
+    if (data2.w == 0.0) {
+        return LampShadows_filter(receiver, smallest);
+    }
+    // The edges of a shadow get wider with the distance to its object. The factor makes up
+    // for the weights of the filter, which are lower at its edge.
+    float softness = 1.22 * data2.w / (position.z * receiver.texelSize);
+    float search = clamp(softness * 3.5, smallest * 1.15, largest);
+    vec3 close = LampShadows_findBlockers(receiver, smallest, 4);
+    vec3 wide = LampShadows_findBlockers(receiver, search, 16);
+    if (close.y + wide.y == 0.0) {
+        return 1.0;
+    }
+    if (close.y == close.z && wide.y == wide.z) {
+        return 0.0;
+    }
+    vec3 blockers = close.y > 0.0 ? close : wide;
+    // What the search can't see must not be in the filter, because it would end abruptly.
+    float radius = clamp(softness * (blockers.x / blockers.y - 1.0), smallest, search / 1.15);
+    return radius > 6.0 ? LampShadows_filterWide(receiver, radius) : LampShadows_filter(receiver, radius);
+}
+
+#endif

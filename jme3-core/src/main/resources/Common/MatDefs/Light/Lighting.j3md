@@ -146,6 +146,8 @@ MaterialDef Phong Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // Set by LampShadows, see LampShadows.glsllib
+        Texture2D LampShadowMap -LINEAR
 
         // Shadows of the sun, set by the frame graph
         Texture2D SunShadowMap -LINEAR
@@ -194,6 +196,7 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
         }
     }
 
@@ -250,6 +253,7 @@ MaterialDef Phong Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
 
         }
     }

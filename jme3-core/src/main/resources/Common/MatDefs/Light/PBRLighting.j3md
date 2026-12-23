@@ -246,6 +246,8 @@ MaterialDef PBR Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // Set by LampShadows, see LampShadows.glsllib
+        Texture2D LampShadowMap -LINEAR
 
          // debug the final value of the selected layer as a color output            
         Int DebugValuesMode
@@ -356,6 +358,7 @@ MaterialDef PBR Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
         }
     }
 
@@ -424,6 +427,7 @@ MaterialDef PBR Lighting {
             CLUSTERED_LIGHTS : ClusterLights
 
             SUN_SHADOWS : SunShadowMap
+            LAMP_SHADOWS : LampShadowMap
         }
     }
 

@@ -46,6 +46,7 @@ import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
+import com.jme3.renderer.framegraph.LampShadowMaps;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -155,23 +156,31 @@ public class DeferredLighting extends RenderTechnique {
         if (shadowMask != null) {
             pass.texture("ShadowMask", shadowMask);
         }
-        pass.lights(context -> prepareLights(context, objects, shadowLights));
+        LampShadowMaps lampShadows = builder.find(FrameKeys.LAMP_SHADOWS);
+        if (lampShadows != null) {
+            lampShadows.bind(pass);
+        }
+        pass.lights(context -> prepareLights(context, objects, shadowLights, lampShadows));
 
         FramePass forward = builder.addPass("Forward objects").modify(color).modify(depth)
-                .execute(context -> forwardLights.render(context,
+                .execute(context -> forwardLights.render(context, lampShadows,
                         c -> c.renderQueue(Bucket.Opaque, objects.negate())));
         builder.publish(FrameKeys.CLUSTERED_LIGHTS, forwardLights);
         SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
         if (shadows != null) {
             shadows.bindToScene(forward);
         }
+        if (lampShadows != null) {
+            lampShadows.bindToScene(forward);
+        }
         builder.publish(FrameKeys.SCENE_COLOR, color);
     }
 
-    private LightList prepareLights(PassContext context, GBufferObjects objects, Light[] shadowLights) {
+    private LightList prepareLights(PassContext context, GBufferObjects objects, Light[] shadowLights,
+            LampShadowMaps lampShadows) {
         List<Light> lights = objects.getLights();
         Camera camera = context.getCamera();
-        clusters.update(camera, lights, shadowLights);
+        clusters.update(camera, lights, shadowLights, lampShadows);
         clusters.apply(material);
 
         // Ambient light and probes use the same code as in forward lighting.

@@ -136,6 +136,12 @@ public final class FrameKeys {
      */
     public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);
 
+    /**
+     * The shadow maps of point and spot lights.
+     */
+    public static final FrameKey<LampShadowMaps> LAMP_SHADOWS =
+            FrameKey.of("LampShadows", LampShadowMaps.class);
+
     private FrameKeys() {
     }
 }
