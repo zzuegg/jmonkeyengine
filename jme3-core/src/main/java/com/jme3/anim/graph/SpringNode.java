@@ -75,6 +75,7 @@ public class SpringNode extends IkNode {
     private Vector3f acceleration = new Vector3f();
     private List<Collider> colliders = new ArrayList<>();
 
+    private transient AnimationContext context;
     private transient Bone[] bones;
     private transient boolean restarted;
     private transient Vector3f previousOrigin = new Vector3f();
@@ -185,7 +186,12 @@ public class SpringNode extends IkNode {
      * @param radius the radius in units of the armature
      */
     public void addCollider(String jointName, Vector3f start, Vector3f end, float radius) {
-        colliders.add(new Collider(jointName, start.clone(), end.clone(), radius));
+        Collider collider = new Collider(jointName, start.clone(), end.clone(), radius);
+        if (context != null) {
+            collider.joint = findJoint(context, jointName);
+            restarted = true; // The shape has no previous position yet.
+        }
+        colliders.add(collider);
     }
 
     /**
@@ -203,6 +209,7 @@ public class SpringNode extends IkNode {
     @Override
     protected void bind(AnimationContext context) {
         super.bind(context);
+        this.context = context;
         PoseLayout layout = context.getLayout();
         ModelPose rest = new ModelPose().use(new Pose(layout));
         boolean[] swinging = new boolean[layout.getTargetCount()];
@@ -270,8 +277,10 @@ public class SpringNode extends IkNode {
         previousOrigin.set(origin);
         for (Collider collider : colliders) {
             modelPose.getTransform(collider.joint, tmpTransform);
-            toWorld(tmpTransform.transformVector(collider.start, collider.worldStart), collider.worldStart);
-            toWorld(tmpTransform.transformVector(collider.end, collider.worldEnd), collider.worldEnd);
+            collider.previousStart.set(collider.animatedStart);
+            collider.previousEnd.set(collider.animatedEnd);
+            toWorld(tmpTransform.transformVector(collider.start, collider.animatedStart), collider.animatedStart);
+            toWorld(tmpTransform.transformVector(collider.end, collider.animatedEnd), collider.animatedEnd);
         }
 
         for (Bone bone : bones) {
@@ -291,11 +300,21 @@ public class SpringNode extends IkNode {
                 bone.bodyVelocity.set(0f, 0f, 0f);
             }
         }
+        for (Collider collider : colliders) {
+            collider.previousStart.set(restarted ? collider.animatedStart : collider.previousStart);
+            collider.previousEnd.set(restarted ? collider.animatedEnd : collider.previousEnd);
+        }
+        if (restarted) {
+            tpf = 0f; // Start at the pose of the animation.
+        }
         restarted = false;
 
         // Small steps of a similar size give similar results at any frame rate.
         int steps = Math.max(1, Math.round(tpf / STEP));
         for (int i = 1; i <= steps; ++i) {
+            for (Collider collider : colliders) {
+                collider.moveTo((float) i / steps);
+            }
             for (Bone bone : bones) {
                 simulate(bone, (float) i / steps, tpf / steps);
             }
@@ -345,6 +364,8 @@ public class SpringNode extends IkNode {
         }
         if (!(animated.length() > 1e-6f)) {
             bone.position.set(start);
+            bone.previousTarget.set(start);
+            bone.velocity.set(bone.bodyVelocity);
             return;
         }
         Vector3f target = start.add(animated);
@@ -465,6 +486,7 @@ public class SpringNode extends IkNode {
             colliders.add(new Collider(c.jointName, c.start.clone(), c.end.clone(), c.radius));
         }
         bones = null;
+        context = null;
         previousOrigin = new Vector3f();
         modelPose = new ModelPose();
         tmpTransform = new Transform();
@@ -559,6 +581,16 @@ public class SpringNode extends IkNode {
         private Vector3f end;
         private float radius;
         private transient int joint;
+        /**
+         * the ends in the world, in this update and the one before
+         */
+        private final transient Vector3f animatedStart = new Vector3f();
+        private final transient Vector3f animatedEnd = new Vector3f();
+        private final transient Vector3f previousStart = new Vector3f();
+        private final transient Vector3f previousEnd = new Vector3f();
+        /**
+         * the ends in the current step
+         */
         private final transient Vector3f worldStart = new Vector3f();
         private final transient Vector3f worldEnd = new Vector3f();
 
@@ -573,6 +605,11 @@ public class SpringNode extends IkNode {
             this.start = start;
             this.end = end;
             this.radius = radius;
+        }
+
+        private void moveTo(float time) {
+            worldStart.set(previousStart).interpolateLocal(animatedStart, time);
+            worldEnd.set(previousEnd).interpolateLocal(animatedEnd, time);
         }
 
         @Override

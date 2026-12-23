@@ -555,6 +555,50 @@ public class InverseKinematicsTest {
     }
 
     @Test
+    public void testSpringIgnoresAnimationSpeed() {
+        Vector3f[] ends = new Vector3f[3];
+        float[] speeds = {1f, 0.1f, 20f};
+        for (int i = 0; i < speeds.length; ++i) {
+            model = createCharacter();
+            play(new SpringNode(rest(), "tail0")).setSpeed(speeds[i]);
+            model.updateLogicalState(0.01f);
+            run(model, 0.3f, 30, 2f);
+            ends[i] = model.worldToLocal(position("tail4"), null);
+        }
+        assertClose(ends[0], ends[1], 1e-4f);
+        assertClose(ends[0], ends[2], 1e-4f);
+        assertTrue(ends[0].x < -0.01f);
+    }
+
+    @Test
+    public void testSpringRestartsAfterLongPause() {
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setAcceleration(new Vector3f(0f, -50f, 0f));
+        play(node);
+        model.updateLogicalState(0.02f);
+        run(model, 1f, 50, 0f);
+        assertTrue(position("tail4").y < 0.95f);
+        model.updateLogicalState(1000f);
+        assertClose(new Vector3f(0f, 1f, -0.9f), position("tail4"), 1e-3f);
+    }
+
+    @Test
+    public void testMovingColliderDoesNotPushSpring() {
+        // The collider is close to the tail, on the side it moves away from.
+        SpringNode node = new SpringNode(rest(), "tail0");
+        node.setDrag(0f);
+        node.setDamping(1f);
+        play(node);
+        model.updateLogicalState(0.02f);
+        assertThrows(IllegalArgumentException.class,
+                () -> node.addCollider("missing", Vector3f.ZERO, Vector3f.ZERO, 0.1f));
+        node.addCollider("neck", new Vector3f(-0.12f, -0.5f, -0.5f), new Vector3f(-0.12f, -0.5f, -0.5f), 0.1f);
+        run(model, 0.5f, 30, 6f);
+        run(model, 3f, 30, 6f);
+        assertClose(new Vector3f(0f, 1f, -0.9f), model.worldToLocal(position("tail4"), null), 1e-2f);
+    }
+
+    @Test
     public void testSpringStaysOutOfCollider() {
         SpringNode node = new SpringNode(rest(), "tail0");
         node.setAcceleration(new Vector3f(0f, -60f, 0f));

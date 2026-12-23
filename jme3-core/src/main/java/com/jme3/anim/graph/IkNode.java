@@ -224,11 +224,11 @@ public abstract class IkNode extends PoseNode {
         if (!started || fadeTime <= 0f) {
             currentWeight = target;
         } else {
-            float step = tpf / fadeTime;
+            float step = context.getFrameTime() / fadeTime;
             currentWeight += Math.max(-step, Math.min(step, target - currentWeight));
         }
         started = true;
-        elapsed += tpf;
+        elapsed += context.getFrameTime();
     }
 
     @Override
