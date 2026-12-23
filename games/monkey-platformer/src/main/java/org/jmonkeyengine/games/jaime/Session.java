@@ -163,6 +163,7 @@ public final class Session implements PlayerListener {
     /** Runs as many steps as the time needs, and then shows the moment in between. */
     public void update(float tpf, java.util.function.Consumer<InputFrame> source, float cameraYaw) {
         accumulator = Math.min(accumulator + tpf, .1f);
+        this.cameraYaw = cameraYaw;
         while (accumulator >= STEP) {
             accumulator -= STEP;
             source.accept(input);
@@ -419,6 +420,11 @@ public final class Session implements PlayerListener {
     /** What the player wants in the current step. */
     public InputFrame getInput() {
         return input;
+    }
+
+    /** Where the camera looks; 0 is +Z. */
+    public float getCameraYaw() {
+        return cameraYaw;
     }
 
     public boolean isJumpHeld() {
