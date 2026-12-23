@@ -77,7 +77,7 @@ class TestTemporalAntiAliasing {
     private Geometry flying;
 
     /** Moves the scene inside the pixels, on a regular grid. */
-    private static class Shift extends RenderTechnique {
+    static class Shift extends RenderTechnique {
         @Override
         protected void build(FrameGraphBuilder builder) {
         }
@@ -267,6 +267,6 @@ class TestTemporalAntiAliasing {
 
     @Test
     void moving() throws Exception {
-        run("moving", 40, true, 0.75, 1.0);
+        run("moving", 40, true, 1.05, 1.0);
     }
 }

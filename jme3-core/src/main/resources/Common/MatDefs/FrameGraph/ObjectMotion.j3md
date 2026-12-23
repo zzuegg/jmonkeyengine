@@ -6,8 +6,9 @@ MaterialDef Object Motion {
         Vector2 InverseResolution
         Matrix4 CurrentMatrix
         Matrix4 PreviousMatrix
-        // The previous matrices of the bones of all objects, three texels each
-        Texture2D PreviousBones -LINEAR
+        // The previous matrices of all bones and instances, three texels each
+        Texture2D PreviousMatrices -LINEAR
+        Int FirstPreviousInstance
         Int FirstPreviousBone
 
         Int NumberOfBones
