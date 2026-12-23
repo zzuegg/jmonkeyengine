@@ -1,0 +1,38 @@
+MaterialDef Quill {
+
+    // A quill with a glowing tip. Vertex color: g is 1 at the tip, b a random tint.
+    MaterialParameters {
+        // 1 is hot, 0 is cold
+        Float Glow : 1.0
+        Boolean UseVertexColor : true
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/Frost/Quill.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Frost/Quill.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+}

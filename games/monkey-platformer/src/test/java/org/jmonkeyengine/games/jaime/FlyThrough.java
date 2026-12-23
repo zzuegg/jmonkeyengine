@@ -66,6 +66,21 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("tower", new float[] {10, 17, 14}, new float[] {0, 15, 0}),
         new Sight("dial", new float[] {-1, 52, 14}, new float[] {0, 0, 0}),
     };
+    private static final Sight[] FROSTCAP = {
+        new Sight("springs", new float[] {-60, 62, 125}, new float[] {0, 8, 5}),
+        new Sight("landing", new float[] {3, 4.4f, 92}, new float[] {-4, 5, 60}),
+        new Sight("meadow", new float[] {4, 9.5f, 70}, new float[] {-2, 5, 40}),
+        new Sight("steam", new float[] {-31, 11.5f, 52}, new float[] {-50, 8, 36}),
+        new Sight("gate", new float[] {20, 8, 48}, new float[] {33, 7, 46}),
+        new Sight("grotto", new float[] {37, 8, 43}, new float[] {56, 8, 47}),
+        new Sight("lake", new float[] {-9, 11, 7}, new float[] {3, 6.5f, -25}),
+        new Sight("court", new float[] {30, 14, 21}, new float[] {40, 11, 12}),
+        new Sight("camp", new float[] {38, 19, 6}, new float[] {52, 15, -6}),
+        new Sight("friend", new float[] {-34, 18, 2}, new float[] {-48, 16, -16}),
+        new Sight("horn", new float[] {-4, 37, -57}, new float[] {5, 34.5f, -66}),
+        new Sight("trays", new float[] {-2, 37, -60}, new float[] {-20, 31, -78}),
+        new Sight("track", new float[] {-68, 20, -2}, new float[] {-72, 12, 28}),
+    };
     private static final Sight[] CITY = {
         new Sight("city", new float[] {-34, 26, -62}, new float[] {0, 6, 0}),
         new Sight("arrival", new float[] {0, 3, -38}, new float[] {0, 3.5f, 0}),
@@ -175,6 +190,7 @@ public final class FlyThrough extends SimpleApplication {
         List<String> names = Arrays.asList(args).subList(Math.min(args.length, 4), args.length);
         Sight[] all = switch (LEVEL) {
             case "MangoCove" -> COVE;
+            case "FrostcapSprings" -> FROSTCAP;
             case "CanopyCity" -> CITY;
             case "CloudMonastery" -> MONASTERY;
             case "MoonStage" -> STAGE;

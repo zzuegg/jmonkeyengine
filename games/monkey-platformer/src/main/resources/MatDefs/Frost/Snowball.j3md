@@ -1,0 +1,66 @@
+MaterialDef Snowball {
+
+    // Packed snow on a ball of radius 1 that is scaled to its size. The snow keeps its grain however big the ball is, and
+    // shows how it was rolled up: layers around its sides, and a few pebbles and twigs. So one sees it turn.
+    MaterialParameters {
+        Texture2D SnowColor
+        Texture2D SnowSurface -LINEAR
+        // The radius in metres
+        Float Radius : 1.0
+        // Somebody behind it who should be seen through a window in it, and how much of it is left out there
+        Vector3 Behind
+        Float Hidden : 0.0
+    }
+
+    Technique {
+        LightMode SinglePassAndImageBased
+
+        VertexShader GLSL300 GLSL150 : MatDefs/Frost/Snowball.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/Frost/Snowball.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+            WorldNormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+    }
+
+    Technique PreShadow {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+
+        ForcedRenderState {
+            FaceCull Off
+            DepthTest On
+            DepthWrite On
+            PolyOffset 5 3
+            ColorWrite Off
+        }
+    }
+
+    Technique PreNormalPass {
+        VertexShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/SSAO/normal.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+            NormalMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+    }
+}

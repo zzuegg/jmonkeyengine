@@ -1,0 +1,6 @@
+Material Snout : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.62 0.33 0.20 1.0
+        Roughness : 0.7
+    }
+}
