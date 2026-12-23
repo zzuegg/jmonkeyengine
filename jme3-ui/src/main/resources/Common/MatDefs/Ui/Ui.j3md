@@ -2,7 +2,7 @@ MaterialDef Ui {
 
     MaterialParameters {
         // Distance fields of glyphs: shape in rgb, true distance in alpha
-        Texture2D Atlas (LINEAR)
+        Texture2D Atlas -LINEAR
         // Pictures
         Texture2D Image
 

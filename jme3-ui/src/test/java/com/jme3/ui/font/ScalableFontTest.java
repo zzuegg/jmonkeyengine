@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.system.JmeSystem;
+import com.jme3.ui.UiContext;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture2D;
 import java.nio.ByteBuffer;
@@ -60,6 +61,7 @@ public class ScalableFontTest {
     @BeforeEach
     void createAssetManager() {
         assetManager = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
+        UiContext.registerLoaders(assetManager);
     }
 
     @Test

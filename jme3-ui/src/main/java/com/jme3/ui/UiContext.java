@@ -36,6 +36,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.TextureKey;
 import com.jme3.texture.Texture;
 import com.jme3.ui.font.UiFont;
+import com.jme3.ui.font.plugins.TrueTypeLoader;
 import com.jme3.ui.style.ComputedStyle;
 import com.jme3.ui.style.StyleResolver;
 import com.jme3.ui.style.StyleSheet;
@@ -79,10 +80,21 @@ public class UiContext {
      */
     public UiContext(AssetManager assetManager, boolean defaultStyle) {
         this.assetManager = assetManager;
-        assetManager.registerLoader(StyleSheet.Loader.class, "jss");
+        registerLoaders(assetManager);
         if (defaultStyle) {
             addStyleSheet(DEFAULT_STYLE);
         }
+    }
+
+    /**
+     * Teaches an asset manager to load style sheets and fonts. Contexts do this
+     * for their own asset manager.
+     *
+     * @param assetManager the asset manager
+     */
+    public static void registerLoaders(AssetManager assetManager) {
+        assetManager.registerLoader(StyleSheet.Loader.class, "jss");
+        assetManager.registerLoader(TrueTypeLoader.class, "ttf");
     }
 
     /**
