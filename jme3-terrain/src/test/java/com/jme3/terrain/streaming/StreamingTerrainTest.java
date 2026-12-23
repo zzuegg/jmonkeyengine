@@ -41,6 +41,7 @@ import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
@@ -118,6 +119,13 @@ public class StreamingTerrainTest extends BaseAWTTest {
         return result;
     }
 
+    private static TileStreamer getStreamer(StreamingTerrain terrain)
+            throws ReflectiveOperationException {
+        java.lang.reflect.Field field = StreamingTerrain.class.getDeclaredField("streamer");
+        field.setAccessible(true);
+        return (TileStreamer) field.get(terrain);
+    }
+
     /**
      * Verifies that the visible patches cover each spot once, and that they meet without gaps.
      */
@@ -190,8 +198,6 @@ public class StreamingTerrainTest extends BaseAWTTest {
                 = createTerrain(new NoiseTileSource(TILE_SIZE, 5, 1, 400f, 50f));
         terrain.setExecutor(tasks::add);
 
-        java.lang.reflect.Field field = StreamingTerrain.class.getDeclaredField("streamer");
-        field.setAccessible(true);
         float[] previous = null;
         int numMixed = 0;
         for (int frame = 0; frame < 600; frame++) {
@@ -202,7 +208,7 @@ public class StreamingTerrainTest extends BaseAWTTest {
                 tasks.remove(random.nextInt(tasks.size())).run();
             }
 
-            TileStreamer streamer = (TileStreamer) field.get(terrain);
+            TileStreamer streamer = getStreamer(terrain);
             if (frame % 5 == 0) {
                 assertSeamless(terrain, streamer);
             }
@@ -221,6 +227,106 @@ public class StreamingTerrainTest extends BaseAWTTest {
             previous = radii;
         }
         Assertions.assertTrue(numMixed > 100, "The test never had to wait for tiles.");
+    }
+
+    /**
+     * With too few tiles, the ones near the camera must replace those farther away.
+     */
+    @Test
+    public void testFewTiles() throws ReflectiveOperationException {
+        StreamingTerrain terrain
+                = createTerrain(new NoiseTileSource(TILE_SIZE, 5, 1, 400f, 50f));
+        terrain.setMaxTiles(60);
+        updateUntilLoaded(terrain);
+        for (int frame = 0; frame < 600; frame++) {
+            camera.setLocation(camera.getLocation().add(2.5f, 0f, 1f));
+            updateOnce(terrain);
+            if (frame % 5 == 0) {
+                assertSeamless(terrain, getStreamer(terrain));
+            }
+        }
+        updateUntilLoaded(terrain);
+
+        TileStreamer streamer = getStreamer(terrain);
+        assertSeamless(terrain, streamer);
+        Assertions.assertEquals(6f * streamer.getPatchWidth(4), streamer.getRadius(4), 1f);
+        Assertions.assertTrue(streamer.getRadius(0) > 0f, "no detail near the camera");
+        Assertions.assertTrue(streamer.getRadius(0) < 6f * PATCH_SIZE, "too many tiles");
+
+        // While the camera rests, no tile may be loaded over and over.
+        List<Runnable> tasks = new ArrayList<>();
+        terrain.setExecutor(task -> {
+            tasks.add(task);
+            task.run();
+        });
+        updateUntilLoaded(terrain);
+        tasks.clear();
+        for (int frame = 0; frame < 20; frame++) {
+            updateOnce(terrain);
+        }
+        Assertions.assertEquals(0, tasks.size());
+    }
+
+    @Test
+    public void testSmallTextureLimit() throws ReflectiveOperationException {
+        StreamingTerrain terrain
+                = createTerrain(new NoiseTileSource(TILE_SIZE, 5, 1, 400f, 50f));
+        // room for 8 x 8 tiles
+        renderManager.getRenderer().getLimits().put(Limits.TextureSize, 8 * (TILE_SIZE + 3) + 1);
+        java.util.logging.Logger logger
+                = java.util.logging.Logger.getLogger(StreamingTerrain.class.getName());
+        logger.setLevel(java.util.logging.Level.OFF);
+        try {
+            updateUntilLoaded(terrain);
+        } finally {
+            logger.setLevel(null);
+        }
+        Assertions.assertEquals(64, getStreamer(terrain).getMaxTiles());
+        assertSeamless(terrain, getStreamer(terrain));
+    }
+
+    @Test
+    public void testUpdateWithoutTime() {
+        StreamingTerrain terrain = createTerrain(createHeightMapSource());
+        updateUntilLoaded(terrain);
+        int numPatches = getPatches(terrain).size();
+        for (int i = 0; i < 3; i++) {
+            terrain.updateLogicalState(0f);
+        }
+        Assertions.assertEquals(numPatches, getPatches(terrain).size());
+        updateOnce(terrain);
+        Assertions.assertEquals(numPatches, getPatches(terrain).size());
+    }
+
+    @Test
+    public void testRemoveCameraWhileLoading() {
+        StreamingTerrain terrain = createTerrain(createHeightMapSource());
+        for (int i = 0; i < 2; i++) {
+            terrain.updateLogicalState(1f / 60f);
+            terrain.updateGeometricState();
+        }
+        terrain.setCamera(null);
+        terrain.setLocalTranslation(1f, 2f, 3f);
+        terrain.updateLogicalState(1f / 60f);
+        terrain.updateGeometricState();
+
+        terrain.setCamera(camera);
+        updateUntilLoaded(terrain);
+    }
+
+    @Test
+    public void testFarEdge() {
+        StreamingTerrain terrain = createTerrain(createHeightMapSource());
+        camera.setLocation(new Vector3f(100f, 50f, 100f));
+        updateUntilLoaded(terrain);
+        for (Vector2f edge : new Vector2f[]{new Vector2f(128f, 90f), new Vector2f(90f, 128f),
+            new Vector2f(128f, 128f)}) {
+            terrain.setHeight(edge, 12f);
+            Assertions.assertEquals(12f, terrain.getHeight(edge), 1e-3f);
+            Assertions.assertEquals(12f, terrain.getHeightmapHeight(edge), 1e-3f);
+            Assertions.assertNotNull(terrain.getNormal(edge));
+        }
+        Assertions.assertTrue(Float.isNaN(terrain.getHeight(new Vector2f(128.1f, 90f))));
     }
 
     @Test

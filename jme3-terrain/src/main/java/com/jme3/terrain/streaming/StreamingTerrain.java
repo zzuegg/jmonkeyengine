@@ -51,6 +51,7 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -82,6 +83,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Terrain of any size, up to endless worlds. Only the surroundings of the camera are kept in
@@ -115,11 +118,14 @@ import java.util.concurrent.TimeUnit;
  */
 public class StreamingTerrain extends Node implements Terrain {
 
+    private static final Logger logger = Logger.getLogger(StreamingTerrain.class.getName());
     private static final int DEFAULT_PATCH_SIZE = 64;
     private static final int MAX_LOADS = Math.max(2,
             Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
     /** The render origin moves in steps of this many tiles of level 0. */
     private static final int ORIGIN_STEP = 4;
+    /** What most desktop GPUs support. The actual limit is known once the terrain is rendered. */
+    private static final int DEFAULT_MAX_ATLAS_SIZE = 16384;
 
     private static Executor defaultExecutor;
 
@@ -146,6 +152,7 @@ public class StreamingTerrain extends Node implements Terrain {
     private double originX;
     private double originZ;
     private int uploadsLeft;
+    private int maxAtlasSize = DEFAULT_MAX_ATLAS_SIZE;
     private boolean uploadPending;
 
     // shader parameters
@@ -274,10 +281,17 @@ public class StreamingTerrain extends Node implements Terrain {
     private void createStreamer() {
         int tilesInMemory = maxTiles > 0 ? maxTiles
                 : TileStreamer.suggestMaxTiles(source, patchSize, lodDistance);
+        int stride = source.getTileSize() + 3;
+        int maxColumns = Math.max(1, maxAtlasSize / stride);
+        if (tilesInMemory > maxColumns * maxColumns) {
+            logger.log(Level.WARNING, "{0} tiles don''t fit into a texture of {1} x {1}. The"
+                    + " detail near the camera is reduced.",
+                    new Object[]{tilesInMemory, maxAtlasSize});
+            tilesInMemory = maxColumns * maxColumns;
+        }
         streamer = new TileStreamer(source, patchSize, lodDistance, tilesInMemory, MAX_LOADS,
                 executor != null ? executor : getDefaultExecutor(), edits);
 
-        int stride = source.getTileSize() + 3;
         atlasColumns = (int) Math.ceil(Math.sqrt(tilesInMemory));
         int atlasRows = (tilesInMemory + atlasColumns - 1) / atlasColumns;
         Image atlasImage = new Image(Image.Format.Luminance32F, atlasColumns * stride,
@@ -343,6 +357,10 @@ public class StreamingTerrain extends Node implements Terrain {
      */
     public void setCamera(Camera camera) {
         this.camera = camera;
+        if (camera == null && uploadPending) {
+            uploadPending = false;
+            setBoundRefresh();
+        }
     }
 
     /**
@@ -451,7 +469,8 @@ public class StreamingTerrain extends Node implements Terrain {
 
     /**
      * Returns whether everything around the camera is shown with full detail, for instance to
-     * decide when to hide a loading screen.
+     * decide when to hide a loading screen. If the number of tiles is limited, this means as
+     * much detail as they allow.
      *
      * @return true if nothing is waiting to be loaded
      */
@@ -692,6 +711,17 @@ public class StreamingTerrain extends Node implements Terrain {
      * Copies new and modified tiles to the GPU.
      */
     private void uploadTiles(Renderer renderer) {
+        Integer limit = renderer.getLimits().get(Limits.TextureSize);
+        if (limit != null && limit > 0) {
+            maxAtlasSize = limit;
+            if (Math.max(atlas.getImage().getWidth(), atlas.getImage().getHeight()) > limit
+                    && atlasColumns > 1) {
+                // Nothing has been drawn yet, so start again with fewer tiles.
+                streamer = null;
+                return;
+            }
+        }
+
         // After the context was lost, everything has to be copied again.
         boolean uploadAll = atlas.getImage().isUpdateNeeded();
         for (Tile tile : streamer.getTiles()) {
@@ -729,6 +759,12 @@ public class StreamingTerrain extends Node implements Terrain {
         return (worldZ - getWorldTranslation().z) / getWorldScale().z;
     }
 
+    private int getTileIndex(float coordinate, double tileWidth) {
+        int index = (int) Math.floor(coordinate / tileWidth);
+        // The far edge of a bounded terrain belongs to its last tile.
+        return coordinate == source.getWorldSize() / 2 && coordinate > 0f ? index - 1 : index;
+    }
+
     /**
      * Finds the finest tile in memory at a local position.
      */
@@ -737,7 +773,7 @@ public class StreamingTerrain extends Node implements Terrain {
             for (int level = 0; level < source.getNumLevels(); level++) {
                 double width = (double) source.getTileSize() * (1L << level);
                 Tile tile = streamer.getTile(
-                        level, (int) Math.floor(x / width), (int) Math.floor(z / width));
+                        level, getTileIndex(x, width), getTileIndex(z, width));
                 if (tile != null) {
                     return tile;
                 }

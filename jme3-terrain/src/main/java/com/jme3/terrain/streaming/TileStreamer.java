@@ -84,6 +84,8 @@ final class TileStreamer {
 
     private final float[] fullRadius;
     private final float[] radius;
+    /** The distance to the nearest tile of each level that can't be drawn yet. */
+    private final float[] missingDistance;
     private double centerX;
     private double centerZ;
     private float altitude;
@@ -133,6 +135,7 @@ final class TileStreamer {
         this.morphStart = 0.5f + (1f + MARGIN) * FastMath.sqrt(2f) / lodDistance + MARGIN;
         this.fullRadius = new float[numLevels];
         this.radius = new float[numLevels];
+        this.missingDistance = new float[numLevels];
         for (int level = 0; level < numLevels; level++) {
             fullRadius[level] = lodDistance * getPatchWidth(level);
         }
@@ -215,7 +218,8 @@ final class TileStreamer {
     }
 
     /**
-     * Returns whether all tiles are ready and every level reaches as far as it should.
+     * Returns whether every level reaches as far as it should, or as far as it can with the
+     * number of tiles that may be kept.
      */
     boolean isComplete() {
         return complete;
@@ -269,28 +273,55 @@ final class TileStreamer {
         receiveTiles();
 
         numRequests = 0;
-        complete = true;
         for (int level = numLevels - 1; level >= 0; level--) {
-            float allowed = Math.min(fullRadius[level], findMissingTiles(level));
+            missingDistance[level] = findMissingTiles(level);
+        }
+        // This may discard tiles that were still in use, so the reach of a level comes later.
+        requestTiles();
+
+        boolean everythingReached = true;
+        boolean growing = false;
+        for (int level = numLevels - 1; level >= 0; level--) {
+            float allowed = Math.min(fullRadius[level], missingDistance[level]);
             if (level < numLevels - 1) {
                 allowed = Math.min(allowed, getMorphStart(level + 1)
                         - FastMath.sqrt(2f) * getPatchWidth(level + 1));
                 allowed = Math.max(allowed, 0f);
             }
-            if (!settling) {
-                allowed = Math.min(allowed, radius[level] + maxGrowth * fullRadius[level]);
+            // The coarsest level of a bounded terrain doesn't blend, and has no full size.
+            if (!settling && fullRadius[level] < Float.POSITIVE_INFINITY) {
+                float limit = radius[level] + maxGrowth * fullRadius[level];
+                if (allowed > limit) {
+                    allowed = limit;
+                    growing = true;
+                }
             }
             // The morph of the next level leaves room for the full radius, up to rounding.
             if (allowed < (1f - MARGIN) * fullRadius[level]) {
-                complete = false;
+                everythingReached = false;
             }
             radius[level] = allowed;
         }
+
+        complete = everythingReached || (!growing && isIdle());
         if (complete) {
             settling = false;
         }
+    }
 
-        requestTiles();
+    /**
+     * Returns whether no tile is on its way.
+     */
+    private boolean isIdle() {
+        if (numLoading > 0) {
+            return false;
+        }
+        for (Tile tile : tiles.values()) {
+            if (tile.lastNeeded == updateCount && tile.state != Tile.State.READY) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void receiveTiles() {
@@ -402,13 +433,19 @@ final class TileStreamer {
 
     private void requestTiles() {
         for (int i = 0; i < numRequests && numLoading < maxLoads; i++) {
-            int slot = findFreeSlot();
+            int slot = findFreeSlot(requestUrgency[i]);
             if (slot < 0) {
                 return;
             }
             Tile recycled = slots[slot];
             if (recycled != null) {
                 tiles.remove(recycled.key);
+                if (recycled.lastNeeded == updateCount) {
+                    TileKey key = recycled.key;
+                    double width = (double) tileSize * (1L << key.level);
+                    missingDistance[key.level] = Math.min(missingDistance[key.level],
+                            getDistance(key.x * width, key.z * width, width));
+                }
             }
             Tile tile = new Tile(new TileKey(requests[i]), slot, tileSize, patchSize, recycled);
             tile.lastNeeded = updateCount;
@@ -420,20 +457,33 @@ final class TileStreamer {
         }
     }
 
-    private int findFreeSlot() {
+    /**
+     * Finds an unused slot, or one whose tile is needed less than the new one.
+     *
+     * @return the index of the slot, or -1 for none
+     */
+    private int findFreeSlot(float urgency) {
         int oldest = -1;
         long oldestUpdate = updateCount;
+        int leastUrgent = -1;
+        float leastUrgency = urgency;
         for (int i = 0; i < maxTiles; i++) {
             Tile tile = slots[i];
             if (tile == null) {
                 return i;
             }
-            if (tile.state != Tile.State.LOADING && tile.lastNeeded < oldestUpdate) {
+            if (tile.state == Tile.State.LOADING) {
+                continue;
+            }
+            if (tile.lastNeeded < oldestUpdate) {
                 oldest = i;
                 oldestUpdate = tile.lastNeeded;
+            } else if (tile.lastNeeded == updateCount && tile.urgency > leastUrgency) {
+                leastUrgent = i;
+                leastUrgency = tile.urgency;
             }
         }
-        return oldest;
+        return oldest >= 0 ? oldest : leastUrgent;
     }
 
     private void load(Tile tile) {
