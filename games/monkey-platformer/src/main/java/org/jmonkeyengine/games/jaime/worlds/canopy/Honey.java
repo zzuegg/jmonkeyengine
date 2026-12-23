@@ -23,6 +23,7 @@ final class Honey extends Entity {
     private final Vector3f safe = new Vector3f();
     private boolean known;
     private float stuck;
+    private final Vector3f held = new Vector3f();              // where he sticks
 
     Honey(Level.Marker m) {
         at = m.position();
@@ -30,8 +31,8 @@ final class Honey extends Entity {
         halfZ = m.number("z", 1);
     }
 
-    @Override
-    public void step(Session session, float dt) {
+    /** One simulation step before Jaime moves, so that he can't jump out. */
+    void run(Session session, float dt) {
         PlayerBody player = session.getPlayer();
         Vector3f p = player.getPosition();
         boolean over = Math.abs(p.x - at.x) < halfX && Math.abs(p.z - at.z) < halfZ;
@@ -40,8 +41,9 @@ final class Honey extends Entity {
             known = false;
             return;
         }
-        if (over && p.y < at.y + .03f && p.y > at.y - .4f) {
+        if (stuck > 0 || over && p.y < at.y + .03f && p.y > at.y - .4f) {
             if (stuck == 0) {
+                held.set(p);
                 session.getSounds().pitch(Sounds.Id.SPLASH, at, .5f);
             }
             stuck += dt;
@@ -63,10 +65,21 @@ final class Honey extends Entity {
             return;
         }
         stuck = 0;
-        if (!over && player.isGrounded() && player.getGround().getVelocity().lengthSquared() == 0
+        // a step away from the edge, so that he does not fall back in at once
+        boolean away = Math.abs(p.x - at.x) > halfX + .35f || Math.abs(p.z - at.z) > halfZ + .35f;
+        if (away && player.isGrounded() && player.getGround().getVelocity().lengthSquared() == 0
                 && Math.abs(p.x - at.x) < halfX + 5 && Math.abs(p.z - at.z) < halfZ + 5) {
             safe.set(p);
             known = true;
+        }
+    }
+
+    /** Holds him even if he had pressed the jump button before he landed. */
+    @Override
+    public void step(Session session, float dt) {
+        if (stuck > 0 && session.isPlaying()) {
+            session.getPlayer().getPosition().set(held);
+            session.getPlayer().getVelocity().set(0, 0, 0);
         }
     }
 
