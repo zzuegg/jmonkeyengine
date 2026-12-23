@@ -1,0 +1,30 @@
+MaterialDef Ocean Wave Assembly {
+
+    MaterialParameters {
+        Texture2D SourceA -LINEAR
+        Texture2D SourceB -LINEAR
+        // The moments of the previous update
+        TextureArray History -LINEAR
+        Int Size
+        Int Cascade
+        // The foam of the previous update is multiplied by this
+        Float FoamRemaining
+        // Foam forms where the surface is compressed below this fraction
+        Float FoamThreshold
+        Float FoamGain
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Water/Ocean/OceanAssemble.frag
+
+        WorldParameters {
+        }
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
