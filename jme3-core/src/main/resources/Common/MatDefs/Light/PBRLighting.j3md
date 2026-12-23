@@ -353,7 +353,7 @@ MaterialDef PBR Lighting {
     // Draws which layers of decals the object does not receive.
     Technique DecalMask {
 
-        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.vert
         FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/Decal/DecalMask.frag
 
         WorldParameters {
@@ -368,19 +368,14 @@ MaterialDef PBR Lighting {
             EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             BASECOLORMAP : BaseColorMap
             DISCARD_ALPHA : AlphaDiscardThreshold
+            VERTEX_COLOR : UseVertexColor
+            BASE_COLOR : BaseColor
             NUM_BONES : NumberOfBones
             INSTANCING : UseInstancing
             JOINT_PALETTE : JointPalette
             JOINT_PALETTE_MAP : JointPaletteMap
             NUM_MORPH_TARGETS : NumberOfMorphTargets
             NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers
-        }
-
-        ForcedRenderState {
-            FaceCull Off
-            DepthTest On
-            DepthWrite Off
-            PolyOffset -1 -1
         }
     }
 

@@ -58,6 +58,9 @@ import com.jme3.texture.Texture2D;
  * <ul>
  *   <li>Shadows that are not made by a later filter do not darken decals.</li>
  *   <li>Decals that change the roughness but not the color have no effect.</li>
+ *   <li>All decals get the lights of all visible decals, also a decal that is attached to a node
+ *       without some of them. Of the light probes, only the three that reach the most decals are
+ *       used.</li>
  *   <li>Decals are drawn over transparent objects in front of them.</li>
  * </ul>
  */
@@ -187,7 +190,7 @@ public class DecalFilter extends Filter {
         renderer.clearBuffers(true, false, false);
         if (decalRenderer.getBatchCount() > 0) {
             LightList lights = decalRenderer.prepareLighting(queue);
-            DecalRenderer.withoutSceneFilter(renderManager, () -> renderManager.renderGeometry(fullscreen, lights));
+            DecalRenderer.withoutSceneState(renderManager, () -> renderManager.renderGeometry(fullscreen, lights));
         }
         renderer.setBackgroundColor(background);
     }

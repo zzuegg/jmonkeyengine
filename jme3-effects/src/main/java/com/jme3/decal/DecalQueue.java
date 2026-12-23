@@ -31,14 +31,16 @@
  */
 package com.jme3.decal;
 
+import com.jme3.bounding.BoundingBox;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
-import com.jme3.material.Material;
+import com.jme3.light.LightProbe;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
+import com.jme3.util.TempVars;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -55,13 +57,12 @@ import java.util.WeakHashMap;
 final class DecalQueue {
 
     private static final Map<ViewPort, DecalQueue> QUEUES = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<Material, Long> MATERIAL_IDS = new WeakHashMap<>();
-    private static long nextMaterialId;
+    private static final int MAX_PROBES = 3;
     private static final Comparator<Decal> DRAW_ORDER = (a, b) -> {
         int result = Integer.compare(a.getSortOrder(), b.getSortOrder());
         if (result == 0) {
             // Not by what is visible, which would swap overlapping decals as the camera moves.
-            result = Long.compare(a.materialId, b.materialId);
+            result = a.materialOrder.compareTo(b.materialOrder);
         }
         return result != 0 ? result : Long.compare(a.sequence, b.sequence);
     };
@@ -69,6 +70,7 @@ final class DecalQueue {
     private final List<Decal> decals = new ArrayList<>();
     private final List<Geometry> excluded = new ArrayList<>();
     private final Set<Light> lights = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<LightProbe> probes = new ArrayList<>();
 
     /** False while the effect is disabled. The scene is still drawn then, but nothing empties the queue. */
     private boolean collecting;
@@ -95,18 +97,6 @@ final class DecalQueue {
         return QUEUES.get(viewPort);
     }
 
-    /** Returns a number that belongs to a material as long as it exists. */
-    static long getId(Material material) {
-        synchronized (MATERIAL_IDS) {
-            Long id = MATERIAL_IDS.get(material);
-            if (id == null) {
-                id = nextMaterialId++;
-                MATERIAL_IDS.put(material, id);
-            }
-            return id;
-        }
-    }
-
     /** Call before the scene is culled. */
     void begin() {
         clear();
@@ -117,6 +107,7 @@ final class DecalQueue {
         decals.clear();
         excluded.clear();
         lights.clear();
+        probes.clear();
     }
 
     void add(Decal decal) {
@@ -152,10 +143,15 @@ final class DecalQueue {
         return excluded;
     }
 
-    /** Collects the lights that light the decals. */
+    /**
+     * Collects the lights that light the decals. All decals are lit together, so this has the
+     * lights of all of them. Shaders use up to three light probes. If there are more, these are
+     * the ones that reach the most decals.
+     */
     void getLights(LightList result) {
         result.clear();
         lights.clear();
+        probes.clear();
         LightList previous = null;
         for (int i = 0; i < decals.size(); i++) {
             LightList list = decals.get(i).getWorldLightList();
@@ -165,11 +161,41 @@ final class DecalQueue {
             previous = list;
             for (int k = 0; k < list.size(); k++) {
                 Light light = list.get(k);
-                if (light.isEnabled() && lights.add(light)) {
+                if (!light.isEnabled() || !lights.add(light)) {
+                    continue;
+                }
+                if (!(light instanceof LightProbe)) {
                     result.add(light);
+                } else if (((LightProbe) light).isReady()) {
+                    probes.add((LightProbe) light);
                 }
             }
         }
+        if (probes.size() > MAX_PROBES) {
+            Map<LightProbe, Integer> reached = new IdentityHashMap<>();
+            for (LightProbe probe : probes) {
+                reached.put(probe, countReached(probe));
+            }
+            probes.sort((a, b) -> Integer.compare(reached.get(b), reached.get(a)));
+        }
+        for (int i = 0; i < probes.size() && i < MAX_PROBES; i++) {
+            result.add(probes.get(i));
+        }
+    }
+
+    private int countReached(LightProbe probe) {
+        int count = 0;
+        TempVars vars = TempVars.get();
+        try {
+            for (int i = 0; i < decals.size(); i++) {
+                if (probe.intersectsBox((BoundingBox) decals.get(i).getWorldBound(), vars)) {
+                    count++;
+                }
+            }
+        } finally {
+            vars.release();
+        }
+        return count;
     }
 
     private static boolean isSame(LightList a, LightList b) {

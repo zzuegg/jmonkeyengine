@@ -42,6 +42,7 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
@@ -53,6 +54,7 @@ import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
@@ -87,7 +89,10 @@ class TestDecals {
 
     /** The ways to draw decals. */
     enum Path {
-        DEFERRED, FORWARD, FILTER, FILTER_MSAA;
+        DEFERRED, FORWARD,
+        /** Something fills the G-buffer, but the lighting does not use it. */
+        FORWARD_WITH_G_BUFFER,
+        FILTER, FILTER_MSAA;
 
         void apply(SimpleApplication app, boolean decals) {
             AssetManager assets = app.getAssetManager();
@@ -104,8 +109,10 @@ class TestDecals {
                 return;
             }
             FrameGraph graph = new FrameGraph(assets);
-            if (this == DEFERRED) {
+            if (this == DEFERRED || this == FORWARD_WITH_G_BUFFER) {
                 graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
+            }
+            if (this == DEFERRED) {
                 graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
             } else {
                 graph.setTechnique(RenderSlots.LIGHTING, new ForwardLighting());
@@ -320,6 +327,94 @@ class TestDecals {
         assertEquals(surface, at(frame, -2f, 0.6f).r, 0.002f, "the first box gets no special decals");
         assertEquals(surface, at(frame, 2f, -0.5f).r, 0.002f, "the second box gets no normal decals");
         assertTrue(at(frame, 2f, 0.6f).r < 0.1f * surface, "the second box gets special decals");
+    }
+
+    /** Pixels that an object does not draw must not keep decals away from what is behind it. */
+    @ParameterizedTest
+    @EnumSource(Path.class)
+    void holesInObjectsDoNotHideDecals(Path path) throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(SIZE, SIZE, floor(path).andThen(app -> {
+            AssetManager assets = app.getAssetManager();
+            ColorRGBA thin = new ColorRGBA(1f, 1f, 1f, 0.3f);
+            Texture2D half = texture(64, 64, ColorRGBA.White, thin, ColorRGBA.White, thin);
+            Texture2D red = texture(64, 64, ColorRGBA.White, ColorRGBA.Black, ColorRGBA.White, ColorRGBA.Black);
+
+            Material pbrColor = pbr(assets, thin, 0.9f);
+            Material pbrMap = pbr(assets, ColorRGBA.White, 0.9f);
+            pbrMap.setTexture("BaseColorMap", half);
+            Material lightingMap = new Material(assets, "Common/MatDefs/Light/Lighting.j3md");
+            lightingMap.setTexture("AlphaMap", red);
+            Material lightingColor = new Material(assets, "Common/MatDefs/Light/Lighting.j3md");
+            lightingColor.setBoolean("UseMaterialColors", true);
+            lightingColor.setColor("Diffuse", thin);
+            Material unshadedColor = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+            unshadedColor.setColor("Color", thin);
+            Material vertexColor = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+            vertexColor.setBoolean("VertexColor", true);
+            Material[] materials = {pbrColor, pbrMap, lightingMap, lightingColor, unshadedColor, vertexColor};
+            for (int i = 0; i < materials.length; i++) {
+                materials[i].setFloat("AlphaDiscardThreshold", 0.5f);
+                Geometry quad = quad(materials[i], i - 3f, 0f, false);
+                quad.getMesh().setBuffer(VertexBuffer.Type.Color, 4, new float[]{
+                    1f, 1f, 1f, 0.3f, 1f, 1f, 1f, 0.3f, 1f, 1f, 1f, 0.3f, 1f, 1f, 1f, 0.3f});
+            }
+            // Seen from behind
+            quad(pbr(assets, ColorRGBA.White, 0.9f), -1f, 2f, true);
+            Material twoSided = pbr(assets, ColorRGBA.White, 0.9f);
+            twoSided.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+            quad(twoSided, 1f, 2f, true);
+        }), List.of(app -> { }, app -> {
+            Material material = new Material(app.getAssetManager(), Decal.MATERIAL);
+            material.setColor("Color", ColorRGBA.Black);
+            root.attachChild(onFloor(material, 7.5f, 0f, 0f));
+        }));
+        HdrRenderer.Frame before = frames.get(0);
+        HdrRenderer.Frame after = frames.get(1);
+        after.save("decals-holes-" + path, 1f);
+        float surface = at(before, 0f, -2f).r;
+        for (float x : new float[]{-2.6f, 0.4f, 1.4f, 2.4f, -1.3f, -0.3f}) {
+            assertEquals(surface, at(before, x, 0.4f).r, 0.002f, "a hole at " + x);
+            assertTrue(at(after, x, 0.4f).r < 0.1f * surface, "no decal in the hole at " + x);
+        }
+        // The other halves are there, and receive nothing.
+        for (float x : new float[]{-1.7f, -0.7f}) {
+            assertColor("the object at " + x, at(before, x, 0.4f), at(after, x, 0.4f), 0.002f);
+        }
+        assertTrue(at(after, -0.6f, 2.4f).r < 0.1f * surface, "no decal behind a hidden back face");
+        assertColor("a visible back face", at(before, 1.4f, 2.4f), at(after, 1.4f, 2.4f), 0.002f);
+    }
+
+    /** Attaches a small surface above the floor that receives no decals. X and z are its smallest coordinates. */
+    private Geometry quad(Material material, float x, float z, boolean facesDown) {
+        Geometry quad = new Geometry("Quad", new Quad(0.8f, 0.8f));
+        quad.setMaterial(material);
+        quad.rotate((facesDown ? 1f : -1f) * (float) Math.PI / 2, 0f, 0f);
+        quad.setLocalTranslation(x, 0.1f, facesDown ? z : z + 0.8f);
+        DecalLayers.receiveNone(quad);
+        root.attachChild(quad);
+        return quad;
+    }
+
+    /** Many lights are drawn in several passes, which must add up. */
+    @ParameterizedTest
+    @EnumSource(Path.class)
+    void allLightsCount(Path path) throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(SIZE, SIZE, floor(path).andThen(app -> {
+            for (int i = 0; i < 6; i++) {
+                root.addLight(new DirectionalLight(new Vector3f(i * 0.1f, -1f, 0.2f).normalizeLocal(),
+                        new ColorRGBA(i % 3, (i + 1) % 3, (i + 2) % 3, 1f)));
+            }
+            Material material = new Material(app.getAssetManager(), Decal.MATERIAL);
+            material.setColor("Color", new ColorRGBA(0.5f, 0.5f, 0.5f, 1f));
+            root.attachChild(onFloor(material, 2f, -2f, 0f));
+            root.attachChild(onFloor(bumps(app, texture(64, 64, new ColorRGBA(0.75f, 0.5f, 0.933f, 1f))), 2f, 2f, 0f));
+            app.getRenderManager().setSinglePassLightBatchSize(16);
+        }), List.of(app -> { }, app -> app.getRenderManager().setSinglePassLightBatchSize(2)));
+        frames.get(1).save("decals-lights-" + path, 0.3f);
+        assertTrue(at(frames.get(0), -2f, 0f).r > 1f, "too dark");
+        assertEquals(0f, largestDifference(frames.get(0), frames.get(1)), 0.01f);
+        // The decal has the color of the floor.
+        assertColor("decal", at(frames.get(1), 0f, 0f), at(frames.get(1), -2f, 0f), 0.1f);
     }
 
     @ParameterizedTest

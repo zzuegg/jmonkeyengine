@@ -31,11 +31,7 @@
  */
 package com.jme3.decal;
 
-import com.jme3.asset.AssetNotFoundException;
 import com.jme3.bounding.BoundingBox;
-import com.jme3.bounding.BoundingVolume;
-import com.jme3.collision.Collidable;
-import com.jme3.collision.CollisionResults;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -48,14 +44,9 @@ import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
-import com.jme3.scene.SceneGraphVisitor;
-import com.jme3.scene.Spatial;
+import com.jme3.scene.Node;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
-import java.util.Queue;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * A box that projects a picture onto every opaque surface inside of it, for example a
@@ -82,15 +73,15 @@ import java.util.logging.Logger;
  * <p>Decals that share a material are drawn together, so put the pictures of many decals
  * into one texture. Where decals overlap, the one with the higher
  * {@link #setSortOrder(int) sort order} is on top. With the same order and material it is
- * the one that was created last.</p>
+ * the one that was created last, also after the scene was saved and loaded.</p>
+ *
+ * <p>A decal is a node without a surface of its own, so nothing collides with it. Objects that
+ * are attached to it move with it, and disappear with it at the end of its lifetime.</p>
  */
-public class Decal extends Spatial {
+public class Decal extends Node {
 
     /** The material definition for decals. */
     public static final String MATERIAL = "Common/MatDefs/Decal/Decal.j3md";
-
-    private static final Logger logger = Logger.getLogger(Decal.class.getName());
-    private static final AtomicLong NEXT_SEQUENCE = new AtomicLong();
 
     private Material material;
     private BoundingBox modelBound = new BoundingBox(new Vector3f(), 0.5f, 0.5f, 0.5f);
@@ -107,9 +98,9 @@ public class Decal extends Spatial {
     private float age;
 
     /** Tells which one of two decals is newer. */
-    long sequence = NEXT_SEQUENCE.getAndIncrement();
+    long sequence = CreationOrder.next();
     /** Groups decals that can be drawn together. */
-    long materialId;
+    CreationOrder.MaterialOrder materialOrder;
 
     /**
      * Creates a decal.
@@ -128,7 +119,7 @@ public class Decal extends Spatial {
                     + ", not from " + material.getMaterialDef().getAssetName());
         }
         this.material = material;
-        this.materialId = DecalQueue.getId(material);
+        this.materialOrder = CreationOrder.of(material);
         setSize(width, height, depth);
     }
 
@@ -197,8 +188,8 @@ public class Decal extends Spatial {
 
     /**
      * Sets the material. Decals that share one are drawn together. Materials that are not for
-     * decals are ignored, because {@link com.jme3.scene.Node#setMaterial(Material)} passes the
-     * material of a model to everything that is attached to it.
+     * decals only change the objects that are attached to this decal, because
+     * {@link Node#setMaterial(Material)} passes the material of a model to everything in it.
      *
      * @param material a material made from {@link #MATERIAL}, or from a definition with the
      *     same parameters (not null, alias created)
@@ -207,7 +198,9 @@ public class Decal extends Spatial {
     public void setMaterial(Material material) {
         if (isDecalMaterial(material)) {
             this.material = material;
-            this.materialId = DecalQueue.getId(material);
+            this.materialOrder = CreationOrder.of(material);
+        } else {
+            super.setMaterial(material);
         }
     }
 
@@ -463,7 +456,8 @@ public class Decal extends Spatial {
     @Override
     protected void updateWorldBound() {
         super.updateWorldBound();
-        worldBound = modelBound.transform(getWorldTransform(), worldBound);
+        // Without children, the bound of a node is a point at its position.
+        worldBound = modelBound.transform(getWorldTransform(), null).mergeLocal(worldBound);
     }
 
     /** Called for every view port that sees the decal. */
@@ -476,54 +470,16 @@ public class Decal extends Spatial {
         }
     }
 
-    /** Does nothing, because the bound follows from the size. */
-    @Override
-    public void updateModelBound() {
-    }
-
-    /**
-     * Not supported. Use {@link #setSize(float, float, float)}.
-     */
-    @Override
-    public void setModelBound(BoundingVolume modelBound) {
-        throw new UnsupportedOperationException("The bound of a decal is given by its size.");
-    }
-
-    @Override
-    public int getVertexCount() {
-        return 0;
-    }
-
-    @Override
-    public int getTriangleCount() {
-        return 0;
-    }
-
-    /** Decals have no surface of their own, so nothing collides with them. */
-    @Override
-    public int collideWith(Collidable other, CollisionResults results) {
-        return 0;
-    }
-
-    @Override
-    public void depthFirstTraversal(SceneGraphVisitor visitor, DFSMode mode) {
-        visitor.visit(this);
-    }
-
-    @Override
-    protected void breadthFirstTraversal(SceneGraphVisitor visitor, Queue<Spatial> queue) {
-        visitor.visit(this);
-    }
-
     @Override
     public void cloneFields(Cloner cloner, Object original) {
         super.cloneFields(cloner, original);
         modelBound = (BoundingBox) modelBound.clone();
         color = color.clone();
         atlasRect = atlasRect.clone();
-        sequence = NEXT_SEQUENCE.getAndIncrement();
+        CreationOrder.Copy copy = CreationOrder.copyOf(cloner);
+        sequence = copy.map(sequence);
         material = cloner.clone(material);
-        materialId = DecalQueue.getId(material);
+        materialOrder = CreationOrder.of(material, copy, materialOrder.order);
     }
 
     @Override
@@ -545,24 +501,27 @@ public class Decal extends Spatial {
         oc.write(fadeInTime, "fadeInTime", 0f);
         oc.write(fadeOutTime, "fadeOutTime", 0f);
         oc.write(age, "age", 0f);
+        oc.write(sequence, "sequence", Long.MIN_VALUE);
+        oc.write(materialOrder.order, "materialOrder", Long.MIN_VALUE);
     }
 
     @Override
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
+        CreationOrder.Copy copy = CreationOrder.copyOf(im);
+        material = (Material) ic.readSavable("material", null);
         String materialName = ic.readString("materialName", null);
         if (materialName != null) {
-            try {
-                material = im.getAssetManager().loadMaterial(materialName);
-            } catch (AssetNotFoundException ex) {
-                logger.log(Level.FINE, "Cannot find {0}, using the saved material.", materialName);
-            }
+            material = CreationOrder.load(im.getAssetManager(), materialName, material);
         }
-        if (material == null) {
-            material = (Material) ic.readSavable("material", null);
+        long savedSequence = ic.readLong("sequence", Long.MIN_VALUE);
+        if (savedSequence != Long.MIN_VALUE) {
+            sequence = copy.map(savedSequence);
         }
-        materialId = DecalQueue.getId(material);
+        long savedOrder = ic.readLong("materialOrder", Long.MIN_VALUE);
+        materialOrder = savedOrder != Long.MIN_VALUE
+                ? CreationOrder.of(material, copy, savedOrder) : CreationOrder.of(material);
         Vector3f size = (Vector3f) ic.readSavable("size", new Vector3f(1f, 1f, 1f));
         setSize(size.x, size.y, size.z);
         color = (ColorRGBA) ic.readSavable("color", color);
