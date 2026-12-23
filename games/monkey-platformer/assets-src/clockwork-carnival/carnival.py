@@ -73,6 +73,8 @@ class Level:
         extras = {}
         if not collide:
             extras["collide"] = False
+        if not shadow:
+            extras["shadow"] = False
         self.g.node(name, self.g.mesh(name, out), extras=extras or None)
 
     def sectors(self, name, groups, count=8, **options):

@@ -20,6 +20,19 @@ void placeSecondDraw(uint draw) {
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void main() {
+#ifdef MESH_SHADERS
+    uint2 found = uint2(m_Arguments[COUNT_VISIBLE], m_Arguments[COUNT_VISIBLE_MASKED]);
+#ifdef RETEST
+    setGroups(ARGS_MESH + 6, found.x - m_Arguments[COUNT_FIRST_ROUND]);
+    setGroups(ARGS_MESH + 9, found.y - m_Arguments[COUNT_FIRST_ROUND_MASKED]);
+#else
+    setGroups(ARGS_MESH, found.x);
+    setGroups(ARGS_MESH + 3, found.y);
+    setGroups(ARGS_RETEST, (m_Arguments[COUNT_HIDDEN] + 63) / 64);
+    m_Arguments[COUNT_FIRST_ROUND] = found.x;
+    m_Arguments[COUNT_FIRST_ROUND_MASKED] = found.y;
+#endif
+#else
     uint visible = m_Arguments[COUNT_VISIBLE];
 #ifdef RETEST
     setGroups(ARGS_TRIANGLES + 3, visible - m_Arguments[COUNT_FIRST_ROUND]);
@@ -29,5 +42,6 @@ void main() {
     setGroups(ARGS_TRIANGLES, visible);
     setGroups(ARGS_RETEST, (m_Arguments[COUNT_HIDDEN] + 63) / 64);
     m_Arguments[COUNT_FIRST_ROUND] = visible;
+#endif
 #endif
 }

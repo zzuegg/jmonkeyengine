@@ -122,7 +122,7 @@ class LightClustersTest {
                 mirrored.m00 = -1f;
                 camera.setProjectionMatrix(mirrored.mult(camera.getProjectionMatrix()));
             }
-            clusters.update(camera, lights, null);
+            clusters.update(camera, lights, null, null);
             // Only lights that reach most of the view are not listed.
             assertTrue(clusters.getGlobalCount() < 10, clusters.getGlobalCount() + " are global");
             // Lights out of sight are left out, so the positions are compared.
@@ -171,7 +171,7 @@ class LightClustersTest {
         Matrix4f rotation = new Matrix4f();
         rotation.fromAngleAxis(1f, Vector3f.UNIT_Z);
         camera.setProjectionMatrix(rotation.mult(camera.getProjectionMatrix()));
-        clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 1f)), null);
+        clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 1f)), null, null);
         assertEquals(1, clusters.getGlobalCount());
     }
 
@@ -184,7 +184,7 @@ class LightClustersTest {
         for (int i = 0; i < 8000; i++) {
             lights.add(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3.2f));
         }
-        clusters.update(camera, lights, null);
+        clusters.update(camera, lights, null, null);
         int listed = clusters.getLights(LightClusters.COLUMNS / 2, LightClusters.ROWS / 2, clusters.getSlice(5f)).length;
         assertTrue(clusters.getGlobalCount() > 0);
         assertEquals(8000, listed + clusters.getGlobalCount());
@@ -200,7 +200,7 @@ class LightClustersTest {
         PointLight behind = new PointLight(new Vector3f(0f, 0f, 5f), ColorRGBA.White, 1f);
         PointLight unlimited = new PointLight(new Vector3f(1f, 2f, 3f), ColorRGBA.White, 0f);
         DirectionalLight sun = new DirectionalLight(new Vector3f(0f, -1f, 0f));
-        clusters.update(camera, List.of(near, behind, unlimited, new AmbientLight(), sun), new Light[]{near, sun});
+        clusters.update(camera, List.of(near, behind, unlimited, new AmbientLight(), sun), new Light[]{near, sun}, null);
         assertEquals(2, clusters.getGlobalCount());
         assertEquals(3, clusters.getLightCount());
         float[] data = clusters.getLightData();
@@ -215,7 +215,7 @@ class LightClustersTest {
         Camera camera = new Camera(640, 360);
         camera.setFrustumPerspective(60f, 16f / 9f, 0.1f, 100f);
         clusters.update(camera, List.of(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3f),
-                new PointLight(new Vector3f(), ColorRGBA.White, 300f)), null);
+                new PointLight(new Vector3f(), ColorRGBA.White, 300f)), null, null);
         assertEquals(1, clusters.getGlobalCount());
         assertEquals(2, clusters.getLightCount());
         assertEquals(1f / 300f, clusters.getLightData()[7], 1e-6f);
@@ -231,7 +231,7 @@ class LightClustersTest {
             for (int i = 0; i < count; i++) {
                 lights.add(new PointLight(camera.getDirection().mult(5f), ColorRGBA.White, 3f));
             }
-            clusters.update(camera, lights, null);
+            clusters.update(camera, lights, null, null);
             assertEquals(count, clusters.getLightCount());
             int[] found = clusters.getLights(LightClusters.COLUMNS / 2, LightClusters.ROWS / 2, clusters.getSlice(5f));
             assertEquals(count, found.length);

@@ -244,7 +244,7 @@ def gameplay(level, rng):
     level.marker("sea", "sea", (0, 0, 0), height=0.0)
     level.marker("killzone", "killzone", (0, 0, -7), height=-7.0)
     level.marker("spawn", "spawn", (*SPAWN, g(*SPAWN) + 0.1), turn=np.pi)  # looks north
-    level.marker("travel", "travel", (-4.0, -35.0, g(-4.0, -35.0)), turn=np.pi / 2, world="EmberCaldera")
+    level.marker("travel", "travel", (-4.0, -35.0, g(-4.0, -35.0)), turn=np.pi / 2, world="LanternHarbor")
     level.marker("checkpoint", "checkpoint", (2.9, -14.8, g(2.9, -14.8)), turn=np.pi)
     level.marker("stage", "stage", (0, 0, FLOOR), radius=RADIUS)
     level.marker("maestro", "maestro", (*DESK, FLOOR + DESK_TOP))

@@ -89,6 +89,10 @@ import java.util.function.Predicate;
  * each material is evaluated once for each pixel that shows it, however many
  * layers the scene has.
  * <p>
+ * The instances of an {@link com.jme3.scene.instancing.InstancedNode} and the
+ * characters of a {@link com.jme3.anim.crowd.CrowdNode} are tested one by one
+ * too, so those behind others cost little, and each has its own level of detail.
+ * <p>
  * Meshes work as they are. With {@link com.jme3.scene.Mesh#getMeshletData()
  * meshlets} that were prepared for them, less of them is drawn, and the detail
  * depends on their size on the screen. A level of detail that was set with
@@ -117,12 +121,16 @@ public class VisibilityBuffer extends RenderTechnique {
 
     private float maxPixelError = 1f;
     private boolean occlusionCulling = true;
+    private boolean meshShaders;
 
     private final GBufferObjects objects = new GBufferObjects();
     /** The objects of the G-buffer that are drawn as usual. */
     private final Set<Geometry> others = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<MaterialDef, List<String>> rasterParams = new WeakHashMap<>();
+    /** The number of rows that the passes have, as far as it is known. */
+    private final Map<ViewPort, Integer> heights = new WeakHashMap<>();
     private RenderManager renderManager;
+    private AssetManager assetManager;
     private VisibilityScene scene;
     private Material materialDepth;
     private final RenderState materialState = new RenderState();
@@ -197,6 +205,29 @@ public class VisibilityBuffer extends RenderTechnique {
         return occlusionCulling;
     }
 
+    /**
+     * Uses mesh shaders to draw what is visible, if the renderer has
+     * {@link Caps#MeshShader}. Otherwise this has no effect.
+     * <p>
+     * The picture is the same. Without mesh shaders, a compute shader first
+     * writes a list of all visible triangles, which takes memory and time. How
+     * much they gain depends on the graphics card.
+     *
+     * @param meshShaders true to use them (default=false)
+     */
+    public void setMeshShaders(boolean meshShaders) {
+        this.meshShaders = meshShaders;
+    }
+
+    /**
+     * Returns whether mesh shaders are used if the renderer has them.
+     *
+     * @return true if they are
+     */
+    public boolean isMeshShaders() {
+        return meshShaders;
+    }
+
     @Override
     public boolean isSupported(Renderer renderer) {
         EnumSet<Caps> caps = renderer.getCaps();
@@ -209,9 +240,15 @@ public class VisibilityBuffer extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
-        scene = new VisibilityScene(assetManager);
+        createScene(assetManager);
         materialDepth = new Material(assetManager, "Common/MatDefs/Visibility/Visibility.j3md");
         materialDepth.selectTechnique("MaterialDepth", renderManager);
+    }
+
+    private void createScene(AssetManager assetManager) {
+        this.assetManager = assetManager;
+        scene = new VisibilityScene(assetManager, meshShaders
+                && renderManager.getRenderer().getCaps().contains(Caps.MeshShader));
     }
 
     @Override
@@ -222,6 +259,11 @@ public class VisibilityBuffer extends RenderTechnique {
 
     @Override
     protected void postQueue(ViewPort viewPort) {
+        if (scene.usesMeshShaders() != (meshShaders
+                && renderManager.getRenderer().getCaps().contains(Caps.MeshShader))) {
+            scene.dispose();
+            createScene(assetManager);
+        }
         objects.update(viewPort, renderManager);
         others.clear();
         Predicate<Geometry> filter = renderManager.getRenderFilter();
@@ -239,7 +281,8 @@ public class VisibilityBuffer extends RenderTechnique {
             }
         }
         List<Geometry> tooMany = new ArrayList<>();
-        scene.update(supported, tooMany);
+        scene.update(supported, tooMany, viewPort.getCamera(),
+                heights.getOrDefault(viewPort, viewPort.getRenderTargetHeight()), maxPixelError);
         others.addAll(tooMany);
     }
 
@@ -276,8 +319,7 @@ public class VisibilityBuffer extends RenderTechnique {
         SafeArrayList<MatParamOverride> overrides = geometry.getWorldMatParamOverrides();
         for (int i = 0; i < overrides.size(); i++) {
             MatParamOverride override = overrides.get(i);
-            if (override.isEnabled() && !override.getName().equals(VisibilityScene.BONE_MATRICES)
-                    && !override.getName().equals(VisibilityScene.BONE_COUNT)) {
+            if (override.isEnabled() && !VisibilityScene.isKnownOverride(geometry, override.getName())) {
                 return true;
             }
         }
@@ -311,8 +353,8 @@ public class VisibilityBuffer extends RenderTechnique {
                     if (!occlusionCulling) {
                         scene.reset();
                     }
-                    scene.cullFirst(context.getRenderManager(), context.getCamera(), width, height,
-                            maxPixelError);
+                    heights.put(context.getViewPort(), height);
+                    scene.cullFirst(context.getRenderManager(), context.getCamera(), width, height);
                 });
         // GPUs evaluate materials in blocks, which can reach into the background, so all pixels
         // need the number of an existing triangle. Zeros are the same bits in all formats.
@@ -447,6 +489,7 @@ public class VisibilityBuffer extends RenderTechnique {
         OutputCapsule capsule = ex.getCapsule(this);
         capsule.write(maxPixelError, "maxPixelError", 1f);
         capsule.write(occlusionCulling, "occlusionCulling", true);
+        capsule.write(meshShaders, "meshShaders", false);
     }
 
     @Override
@@ -455,5 +498,6 @@ public class VisibilityBuffer extends RenderTechnique {
         InputCapsule capsule = im.getCapsule(this);
         maxPixelError = capsule.readFloat("maxPixelError", 1f);
         occlusionCulling = capsule.readBoolean("occlusionCulling", true);
+        meshShaders = capsule.readBoolean("meshShaders", false);
     }
 }
