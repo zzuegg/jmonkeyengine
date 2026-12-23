@@ -40,11 +40,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import jme3tools.shader.Preprocessor;
 
 /**
  * Loads Slang shaders. A {@link SlangKey} gives a compiled
  * {@link com.jme3.shader.slang.SlangProgram}, and any other key gives the text
- * of the file.
+ * of the file, with <code>#for</code> loops written out as in GLSL shaders.
  */
 public class SlangLoader implements AssetLoader {
 
@@ -65,7 +66,8 @@ public class SlangLoader implements AssetLoader {
             for (int length = in.read(buffer); length != -1; length = in.read(buffer)) {
                 out.write(buffer, 0, length);
             }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            String code = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            return code.contains("#endfor") ? Preprocessor.forMacro(code) : code;
         }
     }
 }

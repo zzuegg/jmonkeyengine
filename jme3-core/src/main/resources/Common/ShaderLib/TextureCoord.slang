@@ -37,6 +37,31 @@ public struct TextureCoord {
     }
 
     /**
+     * Reads one layer of an array of textures.
+     */
+    public float4 sample(Sampler2DArray textures, int layer) {
+        float3 location = float3(uv, layer);
+#ifdef EXPLICIT_GRADIENTS
+        return textures.SampleGrad(location, dx, dy);
+#else
+        return textures.Sample(location);
+#endif
+    }
+
+    /**
+     * Returns coordinates that repeat a texture more often.
+     */
+    public TextureCoord scale(float factor) {
+        TextureCoord result = this;
+        result.uv *= factor;
+#ifdef EXPLICIT_GRADIENTS
+        result.dx *= factor;
+        result.dy *= factor;
+#endif
+        return result;
+    }
+
+    /**
      * Returns other coordinates of the same surface, such as those that
      * parallax mapping finds.
      */

@@ -103,6 +103,7 @@ dependencies {
         runtimeOnly(variantOf(libs.lwjgl3.spvc) { classifier("natives-$platform") })
     }
 
+    testImplementation project(':jme3-terrain')
     testRuntimeOnly files(nativesJars[hostPlatform])
 }
 

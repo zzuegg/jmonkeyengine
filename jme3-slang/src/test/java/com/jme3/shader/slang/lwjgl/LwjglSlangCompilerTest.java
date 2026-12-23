@@ -226,6 +226,30 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testPbrTerrainMaterialInComputeShader() {
+        StringBuilder defines = new StringBuilder("#define EXPLICIT_GRADIENTS 1\n"
+                + "#define NB_LIGHTS 12\n#define NB_PROBES 1\n#define SPECULAR_AA 1\n"
+                + "#define ALPHAMAP 1\n#define ALPHAMAP_1 1\n#define ALPHAMAP_2 1\n"
+                + "#define TRI_PLANAR_MAPPING_0 1\n#define HIDE_TILING 1\n"
+                + "#define USE_VERTEX_COLORS_AS_SUN_EXPOSURE 1\n#define AFFLICTIONTEXTURE 1\n"
+                + "#define AFFLICTIONALBEDOMAP 1\n#define AFFLICTIONNORMALMAP 1\n"
+                + "#define AFFLICTIONROUGHNESSMETALLICMAP 1\n#define AFFLICTIONEMISSIVEMAP 1\n"
+                + "#define USE_SPLAT_NOISE 1\n#define TILELOCATION 1\n#define DISCARD_ALPHA 1\n");
+        for (int layer = 0; layer < 12; layer++) {
+            defines.append("#define ALBEDOMAP_").append(layer).append(" 1\n#define NORMALMAP_")
+                    .append(layer).append(" 1\n");
+        }
+        Map<ShaderType, String> stages = new EnumMap<>(ShaderType.class);
+        stages.put(ShaderType.Compute, "Shaders/PbrTerrainCompute.slang");
+        // The variant with texture arrays needs fewer texture units.
+        for (String arrays : new String[] {"", "#define USE_TEXTURE_ARRAYS 1\n"}) {
+            SlangProgram program = assetManager.loadAsset(
+                    new SlangKey(stages, defines + arrays, "SpirV"));
+            assertNotNull(source(program, ShaderType.Compute).getByteCode());
+        }
+    }
+
+    @Test
     public void testPositionIsInvariant() {
         String source = source(load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
                 "GLSL330"), ShaderType.Vertex).getSource();
