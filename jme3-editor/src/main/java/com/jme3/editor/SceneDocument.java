@@ -1,0 +1,305 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.editor;
+
+import com.jme3.light.Light;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.AssetLinkNode;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.terrain.Terrain;
+import com.jme3.ui.editor.History;
+import com.jme3.ui.editor.Selection;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * The scene that is open: what is in it, what is selected, and what can be
+ * undone.
+ */
+final class SceneDocument {
+
+    private final Node stage = new Node("Stage");
+    private final Node handleNode = new Node("Light handles");
+    private final History history = new History();
+    private final Selection<Spatial> selection = new Selection<>();
+    private final Map<Light, LightHandle> handles = new IdentityHashMap<>();
+    private final List<Runnable> listeners = new ArrayList<>();
+    private Spatial root;
+    private String name;
+    private List<String> losses = List.of();
+    private FileTime fileTime;
+    private long shape;
+
+    SceneDocument() {
+        open(new Node("Scene"), null, List.of(), null);
+    }
+
+    /**
+     * Shows another scene.
+     *
+     * @param scene the scene
+     * @param assetName the name of its file, or null if there is none yet
+     * @param missing what could not be read of the file
+     * @param time when the file was changed, or null
+     */
+    void open(Spatial scene, String assetName, List<String> missing, FileTime time) {
+        selection.clear();
+        stage.detachAllChildren();
+        root = scene;
+        name = assetName;
+        losses = missing;
+        fileTime = time;
+        stage.attachChild(scene);
+        history.clear();
+        history.markSaved();
+        shape = 0;
+        update();
+        updateGeometry();
+    }
+
+    /** Remembers where the scene has been saved. */
+    void saved(String assetName, FileTime time) {
+        name = assetName;
+        losses = List.of();
+        fileTime = time;
+        history.markSaved();
+    }
+
+    /** Returns the outermost node of the scene, which is the one in the file. */
+    Spatial getRoot() {
+        return root;
+    }
+
+    /** Returns the parent of the scene. It is not saved, so it can hold what only the editor shows. */
+    Node getStage() {
+        return stage;
+    }
+
+    /** Returns the parent of the handles of the lights, which is not a part of the stage. */
+    Node getHandleNode() {
+        return handleNode;
+    }
+
+    String getName() {
+        return name;
+    }
+
+    List<String> getLosses() {
+        return losses;
+    }
+
+    FileTime getFileTime() {
+        return fileTime;
+    }
+
+    History getHistory() {
+        return history;
+    }
+
+    Selection<Spatial> getSelection() {
+        return selection;
+    }
+
+    /** Calls back when something was added, taken out, moved to another node or got another name. */
+    void onChange(Runnable listener) {
+        listeners.add(listener);
+    }
+
+    LightHandle getHandle(Light light) {
+        return handles.get(light);
+    }
+
+    List<LightHandle> getHandles() {
+        List<LightHandle> result = new ArrayList<>();
+        handleNode.getChildren().forEach(handle -> result.add((LightHandle) handle));
+        return result;
+    }
+
+    /**
+     * Finds what has changed, also by undoing, and brings lights and their
+     * handles together. Call it once a frame.
+     */
+    void update() {
+        long now = shapeOf(root, 17);
+        if (now != shape) {
+            shape = now;
+            findHandles();
+            // What was undone or deleted can't stay selected.
+            List<Spatial> left = new ArrayList<>(selection.getItems());
+            left.removeIf(item -> !contains(item));
+            if (left.size() != selection.getItems().size()) {
+                selection.set(left);
+            }
+            listeners.forEach(Runnable::run);
+        }
+        syncLights();
+    }
+
+    /** Makes everything ready to be drawn. Nothing may change the scene after this in the same frame. */
+    void updateGeometry() {
+        stage.updateGeometricState();
+        handleNode.updateGeometricState();
+    }
+
+    /** Gives all lights the places of their handles. */
+    void syncLights() {
+        for (Spatial handle : handleNode.getChildren()) {
+            ((LightHandle) handle).sync();
+        }
+    }
+
+    private static long shapeOf(Spatial s, long before) {
+        long hash = before * 31 + System.identityHashCode(s);
+        hash = hash * 31 + (s.getName() == null ? 0 : s.getName().hashCode());
+        for (Light light : s.getLocalLightList()) {
+            hash = hash * 31 + System.identityHashCode(light);
+            hash = hash * 31 + (light.getName() == null ? 0 : light.getName().hashCode());
+        }
+        if (s instanceof Node) {
+            for (Spatial child : ((Node) s).getChildren()) {
+                hash = shapeOf(child, hash);
+            }
+            // Otherwise moving the last child out of its parent would look the same.
+            hash = hash * 31 + 7;
+        }
+        return hash;
+    }
+
+    private void findHandles() {
+        Map<Light, LightHandle> before = new IdentityHashMap<>(handles);
+        handles.clear();
+        handleNode.detachAllChildren();
+        root.depthFirstTraversal(s -> {
+            if (isInsideSealed(s)) {
+                return;
+            }
+            for (Light light : s.getLocalLightList()) {
+                LightHandle handle = before.get(light);
+                if (handle == null || handle.getOwner() != s) {
+                    // Lights without a place are shown in a row beside each other.
+                    handle = new LightHandle(light, s, new Vector3f(handles.size() * 0.8f, 4, 0));
+                }
+                handles.put(light, handle);
+                handleNode.attachChild(handle);
+            }
+        });
+    }
+
+    boolean contains(Spatial item) {
+        if (item instanceof LightHandle) {
+            return handles.get(((LightHandle) item).getLight()) == item;
+        }
+        return item == root || root instanceof Node && item.hasAncestor((Node) root);
+    }
+
+    /** Returns what the tree shows in an item: its children, and then its lights. */
+    List<Spatial> childrenOf(Spatial item) {
+        if (item instanceof LightHandle || isSealed(item)) {
+            return List.of();
+        }
+        List<Spatial> result = new ArrayList<>();
+        if (item instanceof Node) {
+            result.addAll(((Node) item).getChildren());
+        }
+        for (Light light : item.getLocalLightList()) {
+            if (handles.containsKey(light)) {
+                result.add(handles.get(light));
+            }
+        }
+        return result;
+    }
+
+    static Spatial parentOf(Spatial item, Spatial root) {
+        return item == root ? null : item instanceof LightHandle ? ((LightHandle) item).getOwner() : item.getParent();
+    }
+
+    /**
+     * Tells whether the parts of something can't be changed one by one. Those of
+     * a linked model come from another file, so changes would not be saved, and
+     * those of a terrain belong together.
+     */
+    static boolean isSealed(Spatial s) {
+        return s instanceof AssetLinkNode || s instanceof Terrain;
+    }
+
+    private static boolean isInsideSealed(Spatial s) {
+        return outermostSealed(s) != null && outermostSealed(s) != s;
+    }
+
+    private static Spatial outermostSealed(Spatial s) {
+        Spatial found = null;
+        for (Spatial at = s; at != null; at = at.getParent()) {
+            found = isSealed(at) ? at : found;
+        }
+        return found;
+    }
+
+    /** Returns what a click on a part of the scene selects. */
+    Spatial selectable(Spatial hit) {
+        Spatial sealed = outermostSealed(hit);
+        return sealed == null ? hit : sealed;
+    }
+
+    /** Returns the node for new parts, so that they are beside an item, or null if there is none. */
+    Node nodeFor(Spatial item) {
+        for (Spatial at = item == null || item instanceof LightHandle ? null : item.getParent();
+                at != null && at != stage; at = at.getParent()) {
+            if (at instanceof Node && outermostSealed(at) == null) {
+                return (Node) at;
+            }
+        }
+        return root instanceof Node && !isSealed(root) ? (Node) root : null;
+    }
+
+    /** Returns how many objects and triangles the scene has. */
+    int[] count() {
+        int[] result = new int[2];
+        root.depthFirstTraversal(s -> {
+            if (s instanceof Geometry && ((Geometry) s).getMesh() != null) {
+                result[0]++;
+                result[1] += ((Geometry) s).getMesh().getTriangleCount();
+            }
+        });
+        return result;
+    }
+
+    /** For {@link Selection#onChange}. */
+    void onSelect(Consumer<List<Spatial>> listener) {
+        selection.onChange(listener);
+    }
+}

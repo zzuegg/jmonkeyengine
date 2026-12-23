@@ -1,0 +1,358 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.editor;
+
+import com.jme3.asset.AssetEventListener;
+import com.jme3.asset.AssetInfo;
+import com.jme3.asset.AssetKey;
+import com.jme3.asset.AssetManager;
+import com.jme3.asset.AssetNotFoundException;
+import com.jme3.asset.ModelKey;
+import com.jme3.export.Savable;
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.export.binary.BinaryImporter;
+import com.jme3.material.Material;
+import com.jme3.scene.Spatial;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+
+/**
+ * Reads and writes scenes without ever damaging one. The engine only logs what
+ * it can't read and goes on without it, which would be lost when the scene is
+ * saved. So this class watches these messages, reads everything that it writes
+ * again before it replaces a file, and keeps the version before.
+ */
+final class SceneFiles {
+
+    /** The end of the name of scenes that can be saved. */
+    static final String ENDING = ".j3o";
+
+    /** A scene and what could not be read of it. */
+    static final class Loaded {
+        final Spatial scene;
+        /** What would be missing if the scene was saved. */
+        final List<String> losses;
+
+        private Loaded(Spatial scene, List<String> losses) {
+            this.scene = scene;
+            this.losses = List.copyOf(losses);
+        }
+    }
+
+    /** A scene can't be opened or saved. The message is for the user. */
+    static final class SceneFileException extends Exception {
+        /** The classes that the scene needs and the editor does not have. */
+        final transient List<String> missingClasses;
+
+        private SceneFileException(String message, List<String> missingClasses, Throwable cause) {
+            super(message, cause);
+            this.missingClasses = List.copyOf(missingClasses);
+        }
+    }
+
+    /** Collects what the engine reports while this thread reads a scene. */
+    private static final class Watch extends Handler implements AssetEventListener, AutoCloseable {
+        private static final Logger IMPORTER = Logger.getLogger(BinaryImporter.class.getName());
+        private static final Logger MATERIAL = Logger.getLogger(Material.class.getName());
+
+        private final AssetManager assetManager;
+        private final boolean onlyScenes;
+        private final Thread thread = Thread.currentThread();
+        private final List<String> losses = new ArrayList<>();
+        private final List<String> missingClasses = new ArrayList<>();
+        private final Set<AssetKey<?>> requested = new LinkedHashSet<>();
+
+        private Watch(AssetManager assetManager, boolean onlyScenes) {
+            this.assetManager = assetManager;
+            this.onlyScenes = onlyScenes;
+            assetManager.addAssetEventListener(this);
+            IMPORTER.addHandler(this);
+            MATERIAL.addHandler(this);
+        }
+
+        @Override
+        public void publish(LogRecord entry) {
+            if (Thread.currentThread() != thread || entry.getLevel().intValue() < Level.WARNING.intValue()) {
+                return;
+            }
+            Throwable cause = entry.getThrown();
+            String text = cause == null ? new SimpleFormatter().formatMessage(entry) : cause.toString();
+            if (cause instanceof ClassNotFoundException) {
+                add(missingClasses, cause.getMessage());
+            } else if (IMPORTER.getName().equals(entry.getLoggerName())
+                    || entry.getMessage().startsWith("The material parameter is not defined")) {
+                // The other messages of materials are about how they look, and nothing gets lost.
+                add(losses, text);
+            }
+        }
+
+        /** The engine leaves out a missing texture, and the link to a missing material, without a warning. */
+        @Override
+        @SuppressWarnings("rawtypes")
+        public void assetDependencyNotFound(AssetKey parent, AssetKey missing) {
+            // Loaders of other formats also look for files that do not have to be there.
+            if (Thread.currentThread() == thread && onlyScenes) {
+                add(losses, "The file " + missing.getName() + " is missing");
+            }
+        }
+
+        @Override
+        @SuppressWarnings("rawtypes")
+        public void assetRequested(AssetKey key) {
+            if (Thread.currentThread() == thread) {
+                requested.add(key);
+            }
+        }
+
+        @Override
+        @SuppressWarnings("rawtypes")
+        public void assetLoaded(AssetKey key) {
+            // Only missing ones matter.
+        }
+
+        /** Finds files that were deleted and are only still there because the asset manager keeps them. */
+        private void checkRequested() throws IOException {
+            for (AssetKey<?> key : requested) {
+                AssetInfo info = assetManager.locateAsset(key);
+                if (info == null) {
+                    add(losses, "The file " + key.getName() + " is missing");
+                } else {
+                    // Some locators have opened it already.
+                    info.openStream().close();
+                }
+            }
+        }
+
+        private static void add(List<String> list, String text) {
+            if (!list.contains(text)) {
+                list.add(text);
+            }
+        }
+
+        @Override
+        public void flush() {
+            // Nothing is kept back.
+        }
+
+        @Override
+        public void close() {
+            IMPORTER.removeHandler(this);
+            MATERIAL.removeHandler(this);
+            assetManager.removeAssetEventListener(this);
+        }
+    }
+
+    private final AssetManager assetManager;
+
+    SceneFiles(AssetManager assetManager) {
+        this.assetManager = assetManager;
+    }
+
+    /**
+     * Opens a scene or model in any format that the asset manager can load.
+     *
+     * @param name the name for the asset manager
+     * @return the scene, which nothing else uses
+     * @throws SceneFileException if it can't be read at all, or if classes are
+     *     missing
+     */
+    Loaded open(String name) throws SceneFileException {
+        // Materials, textures and linked models can have changed since they were loaded.
+        assetManager.clearCache();
+        return load(name);
+    }
+
+    /**
+     * Loads a model to put it into another scene. This is refused if something
+     * in it can't be read, because it would be missing from the scene.
+     */
+    Spatial openPart(String name) throws SceneFileException {
+        Loaded loaded = load(name);
+        if (!loaded.losses.isEmpty()) {
+            throw new SceneFileException("Some of it can't be read: " + loaded.losses.get(0), List.of(), null);
+        }
+        return loaded.scene;
+    }
+
+    private Loaded load(String name) throws SceneFileException {
+        ModelKey key = new ModelKey(name);
+        try (Watch watch = new Watch(assetManager, isScene(name))) {
+            Object asset;
+            try {
+                asset = isScene(name) ? loadFile(key) : assetManager.loadModel(key);
+            } catch (AssetNotFoundException ex) {
+                throw new SceneFileException("The file " + ex.getMessage() + " does not exist in the asset folder.",
+                        List.of(), ex);
+            } catch (IOException | RuntimeException ex) {
+                checkClasses(name, watch);
+                String reason = watch.losses.isEmpty() ? String.valueOf(ex.getMessage()) : watch.losses.get(0);
+                throw new SceneFileException(name + " can't be read: " + reason, List.of(), ex);
+            }
+            checkClasses(name, watch);
+            if (!(asset instanceof Spatial)) {
+                throw new SceneFileException(name + " holds no scene, but a "
+                        + asset.getClass().getSimpleName() + '.', List.of(), null);
+            }
+            return new Loaded((Spatial) asset, watch.losses);
+        }
+    }
+
+    /** Reads the file itself. From the cache it would be a copy that shares its meshes. */
+    private Object loadFile(ModelKey key) throws IOException {
+        AssetInfo info = assetManager.locateAsset(key);
+        if (info == null) {
+            throw new AssetNotFoundException(key.getName());
+        }
+        try (InputStream in = info.openStream()) {
+            return assetManager.loadAssetFromStream(cast(key), in);
+        }
+    }
+
+    /** Files can hold other things than the key says, such as a light probe. */
+    @SuppressWarnings("unchecked")
+    private static AssetKey<Object> cast(ModelKey key) {
+        return (AssetKey<Object>) (AssetKey<?>) key;
+    }
+
+    private static void checkClasses(String name, Watch watch) throws SceneFileException {
+        if (!watch.missingClasses.isEmpty()) {
+            throw new SceneFileException(name + " needs classes that the editor does not have: "
+                    + String.join(", ", watch.missingClasses)
+                    + ". Add the jar of the game that they belong to, and open it again.",
+                    watch.missingClasses, null);
+        }
+    }
+
+    /** Tells whether a file has the format that this class writes. */
+    static boolean isScene(String name) {
+        return name.toLowerCase(Locale.ROOT).endsWith(ENDING);
+    }
+
+    /**
+     * Saves a scene. If anything goes wrong, or would get lost, the file stays
+     * as it is. Its version before is kept beside it, see {@link #backupOf}.
+     *
+     * @param scene the scene
+     * @param file the file to write or replace
+     * @throws SceneFileException if the file was not written
+     */
+    void save(Spatial scene, Path file) throws SceneFileException {
+        byte[] data;
+        try {
+            data = verified(scene);
+        } catch (IOException | RuntimeException ex) {
+            throw new SceneFileException("The scene can't be written: " + ex, List.of(), ex);
+        }
+        Path folder = file.toAbsolutePath().getParent();
+        Path part = folder.resolve('.' + file.getFileName().toString() + ".part");
+        try {
+            Files.createDirectories(folder);
+            try (FileChannel out = FileChannel.open(part, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING)) {
+                ByteBuffer rest = ByteBuffer.wrap(data);
+                while (rest.hasRemaining()) {
+                    out.write(rest);
+                }
+                // Otherwise a power failure can leave an empty file under the new name.
+                out.force(true);
+            }
+            if (Files.exists(file)) {
+                Files.copy(file, backupOf(file), StandardCopyOption.REPLACE_EXISTING);
+            }
+            move(part, file);
+        } catch (IOException ex) {
+            throw new SceneFileException(file + " can't be written: " + ex, List.of(), ex);
+        } finally {
+            try {
+                Files.deleteIfExists(part);
+            } catch (IOException ex) {
+                Logger.getLogger(SceneFiles.class.getName()).log(Level.WARNING, "Cannot delete " + part, ex);
+            }
+        }
+    }
+
+    private static void move(Path from, Path to) throws IOException {
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** Where the version before the last save is. The name starts with a dot, so asset browsers don't show it. */
+    static Path backupOf(Path file) {
+        return file.resolveSibling('.' + file.getFileName().toString() + ".backup");
+    }
+
+    /** Turns a scene into the content of a file, and makes sure that nothing is lost. */
+    private byte[] verified(Spatial scene) throws IOException, SceneFileException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        BinaryExporter.getInstance().save(scene, out);
+        byte[] data = out.toByteArray();
+        try (Watch watch = new Watch(assetManager, true)) {
+            BinaryImporter importer = BinaryImporter.getInstance();
+            importer.setAssetManager(assetManager);
+            Savable copy = importer.load(new ByteArrayInputStream(data));
+            watch.checkRequested();
+            List<String> losses = new ArrayList<>(watch.losses);
+            losses.addAll(watch.missingClasses);
+            if (losses.isEmpty()) {
+                String difference = SceneComparison.compare(scene, copy);
+                if (difference == null) {
+                    return data;
+                }
+                losses.add(difference);
+            }
+            throw new SceneFileException("The scene was not saved, because this would be lost: "
+                    + String.join("; ", losses), List.of(), null);
+        }
+    }
+}

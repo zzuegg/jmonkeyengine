@@ -1,0 +1,190 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.editor;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.light.AreaLight;
+import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
+import com.jme3.light.SpotLight;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.shape.Box;
+import com.jme3.system.JmeSystem;
+import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Checks what the user can do to a scene, and that undo brings back exactly what was there. */
+public class SceneCommandsTest {
+
+    private static AssetManager assetManager;
+
+    private SceneDocument document;
+    private SceneCommands commands;
+    private Node root;
+
+    @BeforeAll
+    static void createAssetManager() {
+        assetManager = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
+    }
+
+    @BeforeEach
+    void setUp() {
+        document = new SceneDocument();
+        root = new Node("Scene");
+        Node group = new Node("Things");
+        group.setLocalTranslation(3, 1, 4);
+        group.setLocalRotation(new Quaternion().fromAngles(0.3f, 1.1f, 0));
+        root.attachChild(group);
+        Node inner = new Node("Inner");
+        inner.setLocalTranslation(1, 0, 0);
+        group.attachChild(inner);
+        root.attachChild(new Node("Last"));
+        root.addLight(new PointLight(new Vector3f(0, 5, 0), ColorRGBA.White, 10));
+        document.open(root, "scene.j3o", List.of(), null);
+        document.update();
+        commands = new SceneCommands(document, assetManager);
+    }
+
+    /** Runs a command, undoes it, runs it again, and undoes it again. */
+    private void expectUndo(Runnable command) throws Exception {
+        document.updateGeometry();
+        Spatial before = root.deepClone();
+        command.run();
+        document.update();
+        document.updateGeometry();
+        Spatial after = root.deepClone();
+        for (int i = 0; i < 2; i++) {
+            document.getHistory().undo();
+            document.update();
+            document.updateGeometry();
+            assertNull(SceneComparison.compare(before, root), "after undo");
+            document.getHistory().redo();
+            document.update();
+            document.updateGeometry();
+            assertNull(SceneComparison.compare(after, root), "after redo");
+        }
+        document.getHistory().undo();
+        document.update();
+        assertTrue(!document.getHistory().isModified());
+    }
+
+    @Test
+    void addingCanBeUndone() throws Exception {
+        expectUndo(() -> commands.addShape("Box", new Box(1, 1, 1), new Vector3f(1, 0, 2)));
+        expectUndo(() -> commands.addLight(new SpotLight(new Vector3f(0, 1, 0), new Vector3f(0, -1, 0))));
+        expectUndo(() -> commands.add(new Node("Node"), new Vector3f(1, 2, 3)));
+    }
+
+    @Test
+    void shapesStandOnTheGroundWithNewNames() {
+        commands.addShape("Box", new Box(1, 1, 1), new Vector3f(1, 0, 2));
+        Spatial first = document.getSelection().getLast();
+        assertEquals(new Vector3f(1, 1, 2), first.getWorldTranslation());
+        commands.addShape("Box", new Box(1, 1, 1), new Vector3f(5, 0, 2));
+        assertNotEquals(first.getName(), document.getSelection().getLast().getName());
+    }
+
+    @Test
+    void deletingAndDuplicatingCanBeUndone() throws Exception {
+        List<Spatial> all = List.of(root.getChild("Things"), root.getChild("Inner"), root.getChild("Last"),
+                document.getHandles().get(0));
+        document.getSelection().set(all);
+        expectUndo(commands::duplicate);
+        document.getSelection().set(all);
+        expectUndo(commands::delete);
+        document.getSelection().set(all);
+        commands.delete();
+        assertEquals(0, root.getQuantity());
+        assertEquals(0, root.getLocalLightList().size());
+        assertTrue(document.getHandles().isEmpty());
+    }
+
+    @Test
+    void theRootStays() {
+        document.getSelection().set(List.of(root));
+        commands.delete();
+        assertSame(root, document.getRoot());
+        assertEquals(2, root.getQuantity());
+    }
+
+    @Test
+    void groupingKeepsEverythingInPlace() throws Exception {
+        document.updateGeometry();
+        Vector3f inner = root.getChild("Inner").getWorldTranslation().clone();
+        document.getSelection().set(List.of(root.getChild("Inner"), root.getChild("Last")));
+        expectUndo(commands::group);
+        document.getSelection().set(List.of(root.getChild("Inner"), root.getChild("Last")));
+        commands.group();
+        document.updateGeometry();
+        assertSame(document.getSelection().getLast(), root.getChild("Inner").getParent());
+        assertTrue(inner.distance(root.getChild("Inner").getWorldTranslation()) < 1e-5f);
+    }
+
+    @Test
+    void lightsFollowTheirHandlesAndDoNotDrift() {
+        DirectionalLight sun = new DirectionalLight(new Vector3f(1, -3, 2), ColorRGBA.White);
+        SpotLight spot = new SpotLight(new Vector3f(1, 2, 3), new Vector3f(0.2f, -1, 0));
+        AreaLight area = new AreaLight();
+        root.addLight(sun);
+        root.addLight(spot);
+        root.addLight(area);
+        Vector3f direction = sun.getDirection().clone();
+        Vector3f spotDirection = spot.getDirection().clone();
+        for (int i = 0; i < 100; i++) {
+            document.update();
+        }
+        assertEquals(direction, sun.getDirection());
+        assertEquals(spotDirection, spot.getDirection());
+
+        document.getHandle(spot).setLocalTranslation(7, 8, 9);
+        document.getHandle(spot).setLocalRotation(new Quaternion().fromAngles(0, 1, 0));
+        document.update();
+        assertEquals(new Vector3f(7, 8, 9), spot.getPosition());
+        assertTrue(spot.getDirection().distance(new Quaternion().fromAngles(0, 1, 0).mult(Vector3f.UNIT_Z)) < 1e-5f);
+        // And the other way round, when the number was typed.
+        area.setPosition(new Vector3f(4, 4, 4));
+        document.update();
+        assertEquals(new Vector3f(4, 4, 4), document.getHandle(area).getLocalTranslation());
+    }
+}
