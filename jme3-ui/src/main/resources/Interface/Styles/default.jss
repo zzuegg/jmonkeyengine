@@ -109,8 +109,8 @@ checkbox:hover mark, radio:hover mark { border-color: var(--accent); }
 checkbox:focus-visible mark, radio:focus-visible mark { box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.5); }
 checkbox mark icon { opacity: 0; scale: 0.5; color: var(--on-accent); font-size: 13px;
     transition: opacity var(--quick), scale var(--quick) ease-out; }
-checkbox:checked mark { background: var(--accent); border-color: var(--accent); }
-checkbox:checked mark icon { opacity: 1; scale: 1; }
+checkbox:checked mark, checkbox:mixed mark { background: var(--accent); border-color: var(--accent); }
+checkbox:checked mark icon, checkbox:mixed mark icon { opacity: 1; scale: 1; }
 
 radio mark { border-radius: 50%; }
 radio mark dot { size: 8px; border-radius: 50%; background: var(--accent); opacity: 0; scale: 0.4;
@@ -263,6 +263,21 @@ dropdown {
 option { padding: 6px 10px; }
 option:checked { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
 
+drag-label {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: rgba(13, 15, 19, 0.92);
+    border: 1px #3f4553;
+    border-radius: 6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    font-size: 13px;
+    white-space: nowrap;
+    opacity: 0.75;
+    &:accepted { opacity: 1; border-color: var(--accent); }
+}
+
 tooltip {
     padding: 5px 9px;
     max-width: 280px;
@@ -303,7 +318,9 @@ tree-item {
     & .arrow:expanded { rotate: 90deg; }
     & .arrow:leaf { opacity: 0; }
     & .symbol { color: var(--text-dim); }
-    &:drop { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--accent); }
+    &:into { border-radius: 4px; box-shadow: 0 0 0 1.5px var(--accent); }
+    &:above { box-shadow: 0 -2px 0 var(--accent); }
+    &:below { box-shadow: 0 2px 0 var(--accent); }
 }
 
 table {
@@ -525,6 +542,7 @@ socket { size: 11px; margin: 0 -6px; cursor: crosshair; transition: scale var(--
 port:drop socket { scale: 1.35; }
 selection-box { background: rgba(76, 141, 255, 0.14); border: 1px var(--accent); }
 
+scene-selector { color: #ffb454; }
 gizmo { cursor: grab; }
 view-gizmo { position: absolute; right: 12px; top: 12px; size: 84px; border-radius: 50%; cursor: pointer;
     transition: background 0.12s ease-out;

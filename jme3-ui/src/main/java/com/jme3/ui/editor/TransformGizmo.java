@@ -49,11 +49,15 @@ import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.style.Paint;
 import com.jme3.ui.style.Styles;
 import com.jme3.ui.text.TextLayout;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * Handles to move, turn and scale a part of a scene. It is an element that lies
+ * Handles to move, turn and scale parts of a scene. It is an element that lies
  * over the view of the scene, so its lines are as smooth as all others, it is
  * never hidden by the scene, and it has the same size at any distance. Style
  * sheets call it "gizmo".
@@ -76,6 +80,18 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
         SCALE
     }
 
+    /**
+     * What several targets turn around and grow from.
+     */
+    public enum Pivot {
+        /** The middle between all targets. */
+        CENTER,
+        /** The target that was selected last. */
+        LAST,
+        /** Each target has its own origin. */
+        EACH
+    }
+
     private static final float SIZE = 90;
     private static final float HIT = 9;
     private static final int RING_POINTS = 64;
@@ -88,7 +104,8 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
     private static final ColorRGBA ACTIVE = new ColorRGBA(1, 0.85f, 0.3f, 1);
 
     private final Camera camera;
-    private Spatial target;
+    private List<Spatial> targets = List.of();
+    private Pivot pivot = Pivot.CENTER;
     private History history;
     private Mode mode = Mode.MOVE;
     private boolean local;
@@ -105,8 +122,9 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
     private boolean visible;
     private long seen;
 
-    private Transform startLocal;
-    private Transform startWorld;
+    private List<Transform> startLocal;
+    private List<Transform> startWorld;
+    private Vector3f startOrigin;
     private Vector3f grab;
     private float turned;
     private float lastAngle;
@@ -142,18 +160,61 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
      * @param target a part of the scene, or null to hide the gizmo
      */
     public void setTarget(Spatial target) {
+        setTargets(target == null ? List.of() : List.of(target));
+    }
+
+    /**
+     * Chooses several parts of the scene that the handles change together.
+     * Those that lie in others are left out, because they move with them.
+     *
+     * @param next the parts of the scene; the axes of the last one are used
+     *     when the handles are not those of the world
+     */
+    public void setTargets(Collection<? extends Spatial> next) {
         end();
-        this.target = target;
+        List<Spatial> list = new ArrayList<>();
+        for (Spatial s : next) {
+            Spatial above = s.getParent();
+            while (above != null && !next.contains(above)) {
+                above = above.getParent();
+            }
+            if (above == null) {
+                list.add(s);
+            }
+        }
+        targets = list;
+        seen = 0;
         requestPaint();
+    }
+
+    /**
+     * Chooses what several targets turn around and grow from. At first this is
+     * the middle between them.
+     *
+     * @param pivot the pivot
+     */
+    public void setPivot(Pivot pivot) {
+        end();
+        this.pivot = pivot;
+        seen = 0;
     }
 
     /**
      * Returns what the handles change.
      *
-     * @return the part of the scene, or null
+     * @return the last part of the scene, or null
      */
     public Spatial getTarget() {
-        return target;
+        return targets.isEmpty() ? null : targets.get(targets.size() - 1);
+    }
+
+    /**
+     * Returns everything that the handles change.
+     *
+     * @return the parts of the scene
+     */
+    public List<Spatial> getTargets() {
+        return Collections.unmodifiableList(targets);
     }
 
     /**
@@ -237,11 +298,14 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
 
     @Override
     public void update(float tpf) {
-        if (target == null) {
+        if (targets.isEmpty()) {
             return;
         }
-        // Only draw again when the camera, the target or the size has changed.
-        long now = camera.getViewProjectionMatrix().hashCode() * 31L + target.getWorldTransform().hashCode();
+        // Only draw again when the camera, the targets or the size has changed.
+        long now = camera.getViewProjectionMatrix().hashCode();
+        for (Spatial target : targets) {
+            now = now * 31L + target.getWorldTransform().hashCode();
+        }
         now = now * 31 + Float.floatToIntBits(getWidth()) * 17L + Float.floatToIntBits(getHeight()) + 1;
         if (now != seen) {
             seen = now;
@@ -251,7 +315,17 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
     }
 
     private void place() {
+        Spatial target = getTarget();
         origin.set(target.getWorldTranslation());
+        if (pivot == Pivot.CENTER && targets.size() > 1) {
+            Vector3f min = origin.clone();
+            Vector3f max = origin.clone();
+            for (Spatial s : targets) {
+                min.minLocal(s.getWorldTranslation());
+                max.maxLocal(s.getWorldTranslation());
+            }
+            origin.interpolateLocal(min, max, 0.5f);
+        }
         boolean own = local || mode == Mode.SCALE;
         for (int i = 0; i < 3; i++) {
             axes[i].set(0, 0, 0).set(i, 1);
@@ -268,11 +342,7 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
 
     /** Converts a point in the world to a point of this element. */
     private Vector2f project(Vector3f world) {
-        Vector3f p = camera.getScreenCoordinates(world);
-        float w = camera.getWidth() * (camera.getViewPortRight() - camera.getViewPortLeft());
-        float h = camera.getHeight() * (camera.getViewPortTop() - camera.getViewPortBottom());
-        return new Vector2f((p.x - camera.getViewPortLeft() * camera.getWidth()) / w * getWidth(),
-                (camera.getViewPortTop() * camera.getHeight() - p.y) / h * getHeight());
+        return SceneView.project(camera, world, getWidth(), getHeight());
     }
 
     private Vector2f at(float x, float y, float z) {
@@ -347,7 +417,7 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
     }
 
     private int handleAt(Vector2f p) {
-        if (target == null || !visible || p == null) {
+        if (targets.isEmpty() || !visible || p == null) {
             return NONE;
         }
         if (mode != Mode.ROTATE && p.distance(project(origin)) < HIT) {
@@ -408,7 +478,7 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
 
     /** The point of the handle that is below the pointer. */
     private Vector3f hit(Vector2f p) {
-        Vector3f start = startWorld.getTranslation();
+        Vector3f start = startOrigin;
         if (active >= PLANE) {
             return hitPlane(rayAt(p), start, active == MIDDLE ? camera.getDirection() : axes[active - PLANE]);
         }
@@ -428,8 +498,10 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
         }
         e.consume();
         active = handle;
-        startLocal = target.getLocalTransform().clone();
-        startWorld = target.getWorldTransform().clone();
+        startOrigin = origin.clone();
+        startLocal = locals();
+        startWorld = new ArrayList<>();
+        targets.forEach(s -> startWorld.add(s.getWorldTransform().clone()));
         grabPoint = p;
         turned = 0;
         lastAngle = angleAt(p);
@@ -472,27 +544,38 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
         changed();
     }
 
-    /** Puts the target back to where the drag began. */
+    private List<Transform> locals() {
+        List<Transform> result = new ArrayList<>();
+        targets.forEach(s -> result.add(s.getLocalTransform().clone()));
+        return result;
+    }
+
+    private static void apply(List<Spatial> spatials, List<Transform> transforms) {
+        for (int i = 0; i < spatials.size(); i++) {
+            spatials.get(i).setLocalTransform(transforms.get(i).clone());
+        }
+    }
+
+    /** Puts the targets back to where the drag began. */
     private void cancel() {
         if (active != NONE) {
-            apply(startLocal);
+            apply(targets, startLocal);
+            changed();
             end();
         }
     }
 
-    /** Remembers that the target has changed since the drag began. */
+    /** Remembers that the targets have changed since the drag began. */
     private void changed() {
         if (history != null) {
-            Spatial moved = target;
+            List<Spatial> moved = targets;
             history.changed(mode == Mode.MOVE ? "move" : mode == Mode.ROTATE ? "rotation" : "scale", this,
-                    startLocal.clone(), target.getLocalTransform().clone(), t -> moved.setLocalTransform(t.clone()));
+                    startLocal, locals(), transforms -> apply(moved, transforms));
         }
     }
 
-    private void apply(Transform next) {
-        target.setLocalTransform(next.clone());
-        seen = 0;
-        changed();
+    private static void setWorldPlace(Spatial s, Vector3f place) {
+        s.setLocalTranslation(s.getParent() == null ? place : s.getParent().worldToLocal(place, null));
     }
 
     private void move(Vector3f offset, boolean snap) {
@@ -503,11 +586,9 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
                 way.addLocal(axis.mult(snap(offset.dot(axis), moveSnap)));
             }
         }
-        Vector3f place = startWorld.getTranslation().add(way);
-        if (target.getParent() != null) {
-            place = target.getParent().worldToLocal(place, null);
+        for (int i = 0; i < targets.size(); i++) {
+            setWorldPlace(targets.get(i), startWorld.get(i).getTranslation().add(way));
         }
-        target.setLocalTranslation(place);
         readout = active < 3 ? String.format(Locale.ROOT, "%+.2f", way.dot(axes[active]))
                 : String.format(Locale.ROOT, "%.2f, %.2f, %.2f", way.x, way.y, way.z);
     }
@@ -518,38 +599,58 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
         step -= FastMath.TWO_PI * Math.round(step / FastMath.TWO_PI);
         lastAngle = angle;
         // A ring that faces away turns the other way on the screen.
-        Vector3f view = startWorld.getTranslation().subtract(camera.getLocation());
+        Vector3f view = startOrigin.subtract(camera.getLocation());
         turned += view.dot(axes[active]) < 0 ? step : -step;
         float degrees = turned * FastMath.RAD_TO_DEG;
         degrees = snap ? snap(degrees, angleSnap) : degrees;
         Quaternion turn = new Quaternion().fromAngleAxis(degrees * FastMath.DEG_TO_RAD, axes[active]);
-        Quaternion world = turn.mult(startWorld.getRotation());
-        if (target.getParent() != null) {
-            world = target.getParent().getWorldRotation().inverse().multLocal(world);
+        for (int i = 0; i < targets.size(); i++) {
+            Spatial target = targets.get(i);
+            Quaternion world = turn.mult(startWorld.get(i).getRotation());
+            if (target.getParent() != null) {
+                world = target.getParent().getWorldRotation().inverse().multLocal(world);
+            }
+            target.setLocalRotation(world.normalizeLocal());
+            if (isMovedAround(i)) {
+                Vector3f offset = startWorld.get(i).getTranslation().subtract(startOrigin);
+                setWorldPlace(target, startOrigin.add(turn.multLocal(offset)));
+            }
         }
-        target.setLocalRotation(world.normalizeLocal());
         readout = String.format(Locale.ROOT, "%.1f\u00b0", degrees);
     }
 
+    /** Tells whether a target is away from the pivot. */
+    private boolean isMovedAround(int index) {
+        return pivot != Pivot.EACH && targets.size() > 1
+                && !startWorld.get(index).getTranslation().equals(startOrigin);
+    }
+
     private void scale(Vector2f p, Vector3f now, boolean snap) {
-        Vector3f size = startLocal.getScale().clone();
         float factor;
         if (active == MIDDLE) {
             factor = (float) Math.exp((p.x - grabPoint.x - p.y + grabPoint.y) * 0.008f);
         } else {
-            Vector3f start = startWorld.getTranslation();
-            float before = grab.subtract(start).dot(axes[active]);
-            factor = Math.abs(before) < 1e-5f ? 1 : now.subtract(start).dot(axes[active]) / before;
+            float before = grab.subtract(startOrigin).dot(axes[active]);
+            factor = Math.abs(before) < 1e-5f ? 1 : now.subtract(startOrigin).dot(axes[active]) / before;
         }
         factor = snap ? snap(factor, scaleSnap) : factor;
         // A size of zero could never be scaled back.
         factor = Math.abs(factor) < 0.01f ? 0.01f : factor;
-        if (active == MIDDLE) {
-            size.multLocal(factor);
-        } else {
-            size.set(active, size.get(active) * factor);
+        for (int i = 0; i < targets.size(); i++) {
+            Vector3f size = startLocal.get(i).getScale().clone();
+            Vector3f offset = startWorld.get(i).getTranslation().subtract(startOrigin);
+            if (active == MIDDLE) {
+                size.multLocal(factor);
+                offset.multLocal(factor);
+            } else {
+                size.set(active, size.get(active) * factor);
+                offset.addLocal(axes[active].mult(offset.dot(axes[active]) * (factor - 1)));
+            }
+            targets.get(i).setLocalScale(size);
+            if (isMovedAround(i)) {
+                setWorldPlace(targets.get(i), startOrigin.add(offset));
+            }
         }
-        target.setLocalScale(size);
         readout = String.format(Locale.ROOT, "\u00d7%.2f", factor);
     }
 
@@ -577,7 +678,7 @@ public class TransformGizmo extends UiElement implements UiRoot.Updating {
 
     @Override
     protected void paintContent(Painter p) {
-        if (target == null || !visible || getWidth() <= 0) {
+        if (targets.isEmpty() || !visible || getWidth() <= 0) {
             return;
         }
         if (mode == Mode.ROTATE) {

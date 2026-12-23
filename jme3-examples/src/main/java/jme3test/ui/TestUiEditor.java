@@ -32,7 +32,6 @@
 package jme3test.ui;
 
 import com.jme3.app.SimpleApplication;
-import com.jme3.collision.CollisionResults;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -48,16 +47,19 @@ import com.jme3.scene.shape.Torus;
 import com.jme3.ui.UiRoot;
 import com.jme3.ui.UiState;
 import com.jme3.ui.chart.PerformancePanel;
-import com.jme3.ui.editor.DockPane;
 import com.jme3.ui.editor.DockPane.Side;
+import com.jme3.ui.editor.DockPane;
 import com.jme3.ui.editor.History;
-import com.jme3.ui.editor.NodeGraph;
 import com.jme3.ui.editor.NodeGraph.GraphNode;
 import com.jme3.ui.editor.NodeGraph.Port;
+import com.jme3.ui.editor.NodeGraph;
 import com.jme3.ui.editor.PropertyPanel;
+import com.jme3.ui.editor.SceneMover;
+import com.jme3.ui.editor.SceneSelector;
 import com.jme3.ui.editor.SceneView;
-import com.jme3.ui.editor.TransformGizmo;
+import com.jme3.ui.editor.Selection;
 import com.jme3.ui.editor.TransformGizmo.Mode;
+import com.jme3.ui.editor.TransformGizmo;
 import com.jme3.ui.editor.ViewGizmo;
 import com.jme3.ui.event.UiAction;
 import com.jme3.ui.widget.Menu;
@@ -78,6 +80,7 @@ public class TestUiEditor extends SimpleApplication {
 
     private final Node level = new Node("Level");
     private final History history = new History();
+    private final Selection<Spatial> selection = new Selection<>();
     private TransformGizmo gizmo;
     private PropertyPanel properties;
     private TreeView<Spatial> tree;
@@ -147,7 +150,8 @@ public class TestUiEditor extends SimpleApplication {
         SceneView view = makeView();
         tree = new TreeView<Spatial>(s -> s instanceof Node ? ((Node) s).getChildren() : List.of(), Spatial::getName);
         tree.setIcons(s -> s instanceof Node ? "folder" : "cube").setRoots(List.of(level));
-        tree.onSelect(items -> select(items.isEmpty() ? null : items.get(0)));
+        tree.setMover(new SceneMover(history)).onSelect(selection::set);
+        tree.getList().setMultiple(true);
         properties = new PropertyPanel().setHistory(history);
 
         dock = new DockPane();
@@ -170,7 +174,8 @@ public class TestUiEditor extends SimpleApplication {
                 .addMenu("Edit", new Menu().add(undo).add(redo))
                 .addMenu("View", new Menu().add("Reset layout", () -> resetLayout(layout)));
         screen.add(menus, dock);
-        select(level.getChild("Crate"));
+        selection.onChange(this::showSelection);
+        selection.set(level.getChild("Crate"));
     }
 
     private void resetLayout(String layout) {
@@ -188,25 +193,18 @@ public class TestUiEditor extends SimpleApplication {
         modes.option(Mode.MOVE, "Move").option(Mode.ROTATE, "Rotate").option(Mode.SCALE, "Scale");
         modes.addClass("segmented").css("position: absolute; left: 10px; top: 10px");
         modes.onChange(gizmo::setMode);
-        view.add(gizmo, new ViewGizmo(view), modes);
-        view.onClick(e -> {
-            CollisionResults hits = new CollisionResults();
-            level.collideWith(view.getRay(e), hits);
-            select(hits.size() == 0 ? null : hits.getClosestCollision().getGeometry());
-        });
+        view.add(new SceneSelector(view, selection), gizmo, new ViewGizmo(view), modes);
         return view;
     }
 
-    private void select(Spatial spatial) {
-        gizmo.setTarget(spatial);
+    private void showSelection(List<Spatial> items) {
+        gizmo.setTargets(items);
         properties.clear();
-        if (spatial == null) {
-            tree.setSelection(List.of());
-        } else {
-            properties.spatial(spatial);
-            tree.reveal(spatial);
-            tree.setSelection(List.of(spatial));
+        properties.spatials(items);
+        if (!items.isEmpty()) {
+            tree.reveal(selection.getLast());
         }
+        tree.setSelection(items);
     }
 
     private NodeGraph makeGraph() {

@@ -35,6 +35,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.ui.Painter;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.style.Paint;
+import com.jme3.ui.style.Styles;
 
 /**
  * Shows a color and opens a {@link ColorPicker} on a click. Style sheets call
@@ -57,6 +58,11 @@ public class ColorField extends ValueElement<ColorRGBA> {
             @Override
             protected void paintContent(Painter painter) {
                 float[] r = getCornerRadii();
+                if (isMixed()) {
+                    painter.rect(Math.round(getWidth() / 2) - 6, Math.round(getHeight() / 2) - 1, 12, 2,
+                            Paint.color(ColorField.this.getStyle(Styles.COLOR)));
+                    return;
+                }
                 if (getValue().a < 1) {
                     ColorPicker.checker(painter, getWidth(), getHeight(), r);
                 }

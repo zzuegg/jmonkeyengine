@@ -58,9 +58,14 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -75,8 +80,51 @@ import java.util.function.Supplier;
  */
 public class PropertyPanel extends UiElement {
 
+    /**
+     * A property of several objects. The widget shows the one of the last
+     * object, and what the user enters goes to all of them.
+     */
+    private static final class Shared<T> {
+        private final List<Supplier<T>> getters = new ArrayList<>();
+        private final List<Consumer<T>> setters = new ArrayList<>();
+        private Class<?> widget;
+        /** The row that shows it. */
+        private UiElement row;
+
+        T get() {
+            return getters.get(getters.size() - 1).get();
+        }
+
+        boolean isMixed() {
+            T value = get();
+            for (int i = 0; i < getters.size() - 1; i++) {
+                if (!Objects.equals(getters.get(i).get(), value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        List<T> getAll() {
+            List<T> values = new ArrayList<>();
+            getters.forEach(getter -> values.add(getter.get()));
+            return values;
+        }
+
+        void setAll(List<T> values) {
+            for (int i = 0; i < setters.size(); i++) {
+                setters.get(i).accept(values.get(i));
+            }
+        }
+    }
+
     private History history;
     private UiElement section;
+    /** The properties of the objects that {@link #each} describes, by section and name, or null. */
+    private Map<String, Shared<?>> shared;
+    private List<Shared<?>> pending = new ArrayList<>();
+    private String sectionTitle = "";
+    private int pass;
 
     /**
      * Creates an empty panel.
@@ -112,6 +160,10 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel section(String title) {
+        sectionTitle = title;
+        if (pass > 0) {
+            return this;
+        }
         UiElement body = new UiElement("section-body");
         Icon arrow = new Icon("chevron-down");
         UiElement head = new UiElement("section-title").add(arrow, new Label(title));
@@ -135,23 +187,115 @@ public class PropertyPanel extends UiElement {
      * @return this panel
      */
     public PropertyPanel row(String name, UiElement editor) {
+        List<Shared<?>> properties = pending;
+        pending = new ArrayList<>();
+        if (pass > 0) {
+            return this;
+        }
         UiElement row = new UiElement("property").add(new Label(name).addClass("name"), editor.addClass("editor"));
+        if (shared != null) {
+            properties.forEach(property -> property.row = row);
+        }
+        if (shared != null && properties.isEmpty()) {
+            // Nothing is known about an element of the application, so it can only be for one object.
+            shared.put(sectionTitle + '/' + name + "/element", new Shared<>());
+            shared.get(sectionTitle + '/' + name + "/element").row = row;
+        }
         (section == null ? this : section).add(row);
         return this;
     }
 
+    /**
+     * Adds the properties that several objects have in common. What the user
+     * enters goes to all of them. While they differ, a dash is shown, and the
+     * widget has the state "mixed".
+     *
+     * <pre>panel.each(lights, light -&gt; panel.section("Light").bean(light));</pre>
+     *
+     * @param <O> the type of the objects
+     * @param objects the objects
+     * @param describe adds the properties of one object to this panel;
+     *     properties are the same if their sections, names and types are
+     * @return this panel
+     */
+    public <O> PropertyPanel each(Collection<? extends O> objects, Consumer<? super O> describe) {
+        if (shared != null) {
+            throw new IllegalStateException("The properties of several objects are being added already");
+        }
+        shared = new LinkedHashMap<>();
+        try {
+            for (O object : objects) {
+                describe.accept(object);
+                pass++;
+            }
+            for (Shared<?> property : shared.values()) {
+                if (property.getters.size() != objects.size() && objects.size() > 1) {
+                    property.row.removeFromParent();
+                }
+            }
+        } finally {
+            // The history keeps the properties, but must not keep the panel.
+            shared.values().forEach(property -> property.row = null);
+            shared = null;
+            pass = 0;
+        }
+        for (UiElement group : new ArrayList<>(getElements())) {
+            boolean isSection = group.getElements().size() == 2 && group.getElements().get(1).getChildren().isEmpty();
+            if (isSection && objects.size() > 1) {
+                group.removeFromParent();
+            }
+        }
+        return this;
+    }
+
+    /** Collects the property if there are several objects. */
+    @SuppressWarnings("unchecked")
+    private <T> Shared<T> share(String name, ValueElement<T> widget, Supplier<T> getter, Consumer<T> setter) {
+        Shared<T> property = null;
+        if (shared != null) {
+            String key = sectionTitle + '/' + name + '/' + pending.size();
+            if (pass == 0) {
+                property = new Shared<>();
+                shared.put(key, property);
+            } else {
+                property = (Shared<T>) shared.get(key);
+                if (property == null || property.getters.size() != pass || property.widget != widget.getClass()) {
+                    // Another object before does not have it.
+                    property = new Shared<>();
+                }
+            }
+        }
+        if (property == null) {
+            property = new Shared<>();
+        }
+        property.widget = widget.getClass();
+        property.getters.add(getter);
+        property.setters.add(setter);
+        pending.add(property);
+        return property;
+    }
+
     /** Connects a widget, and remembers its changes if there is a history. */
     private <T, W extends ValueElement<T>> W bind(String name, W widget, Supplier<T> getter, Consumer<T> setter) {
+        Shared<T> property = share(name, widget, getter, setter);
+        if (pass > 0) {
+            return widget;
+        }
         // One key press or click chooses these. Others change step by step.
         boolean atOnce = widget instanceof CheckBox || widget instanceof Dropdown;
         History h = history;
+        Supplier<T> source = () -> {
+            widget.setMixed(property.isMixed());
+            return property.get();
+        };
         if (h == null) {
-            widget.bind(getter, setter);
+            widget.bind(source, value -> property.setAll(Collections.nCopies(property.setters.size(), value)));
         } else {
-            widget.bind(getter, value -> {
-                T before = getter.get();
-                setter.accept(value);
-                h.changed(name, widget, before, value, setter);
+            widget.bind(source, value -> {
+                List<T> before = property.getAll();
+                List<T> after = Collections.nCopies(before.size(), value);
+                property.setAll(after);
+                h.changed(name, widget, before, after, property::setAll);
                 if (atOnce) {
                     h.finish();
                 }
@@ -308,6 +452,16 @@ public class PropertyPanel extends UiElement {
             bean(light);
         }
         return this;
+    }
+
+    /**
+     * Adds what several parts of a scene have in common.
+     *
+     * @param spatials the parts of the scene
+     * @return this panel
+     */
+    public PropertyPanel spatials(Collection<? extends Spatial> spatials) {
+        return each(spatials, this::spatial);
     }
 
     /**

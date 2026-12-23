@@ -192,7 +192,7 @@ public class NumberField extends ValueElement<Double> {
             return;
         }
         typing = true;
-        field.setValue(format(getValue()));
+        field.setValue(isMixed() ? "" : format(getValue()));
         field.setShown(true);
         shown.setShown(false);
         // The field can only get the focus once its style is known.
@@ -209,7 +209,7 @@ public class NumberField extends ValueElement<Double> {
         field.setShown(false);
         shown.setShown(true);
         // The number has more digits than the text, which must not get lost by looking at it.
-        if (keep && !field.getValue().equals(format(getValue()))) {
+        if (keep && !field.getValue().equals(isMixed() ? "" : format(getValue()))) {
             try {
                 edit(Double.parseDouble(field.getValue().trim().replace(',', '.')));
             } catch (NumberFormatException ex) {
@@ -244,6 +244,6 @@ public class NumberField extends ValueElement<Double> {
 
     @Override
     protected void onValueChanged() {
-        shown.setText(format(getValue()));
+        shown.setText(isMixed() ? MIXED : format(getValue()));
     }
 }

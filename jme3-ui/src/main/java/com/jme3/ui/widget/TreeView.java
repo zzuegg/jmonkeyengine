@@ -83,7 +83,34 @@ public class TreeView<T> extends UiElement {
          * @param parent its new parent
          */
         void move(T item, T parent);
+
+        /**
+         * Tells whether the user can choose the place among the other items in
+         * the same parent.
+         *
+         * @return true to allow dropping between items
+         */
+        default boolean isOrdered() {
+            return false;
+        }
+
+        /**
+         * Puts all selected items into another one.
+         *
+         * @param items the items that were dragged, in the order of the tree
+         * @param parent their new parent
+         * @param index the place among the items that are in the parent now,
+         *     or -1 for the end
+         */
+        default void move(List<T> items, T parent, int index) {
+            for (T item : items) {
+                move(item, parent);
+            }
+        }
     }
+
+    /** Where a drop on a row goes. */
+    private enum Zone { ABOVE, INTO, BELOW }
 
     private final Function<? super T, ? extends List<? extends T>> childrenOf;
     private final Function<? super T, String> text;
@@ -121,31 +148,86 @@ public class TreeView<T> extends UiElement {
             on(EventType.POINTER_DOWN, e -> pressed = e.getButton() == PointerEvent.PRIMARY ? item : null);
             on(EventType.DRAG_START, e -> {
                 if (mover != null && pressed != null) {
-                    e.consume();
-                    e.setDragData(pressed);
+                    drag(e);
                 }
             });
             on(EventType.DRAG_OVER, e -> {
-                if (dropped(e) != null) {
+                Zone zone = zoneOf(e);
+                mark(zone);
+                if (zone != null) {
                     e.consume();
                 }
             });
+            on(EventType.DRAG_LEAVE, e -> mark(null));
+            getInteraction().onState("drop", on -> {
+                if (!on) {
+                    mark(null);
+                }
+            });
             on(EventType.DROP, e -> {
-                T moved = dropped(e);
-                if (moved != null) {
+                Zone zone = zoneOf(e);
+                if (zone != null) {
                     e.consume();
-                    mover.move(moved, item);
-                    expanded.add(item);
-                    refresh();
+                    drop(draggedBy(e), zone);
                 }
             });
         }
 
-        @SuppressWarnings("unchecked")
-        private T dropped(PointerEvent e) {
-            Object data = e.getDragData();
-            return mover != null && data != null && parents.containsKey(data) && !isInside(item, data)
-                    && mover.canMove((T) data, item) ? (T) data : null;
+        private void drag(PointerEvent e) {
+            List<T> items = new ArrayList<>(list.getSelection());
+            if (!items.contains(pressed)) {
+                items = List.of(pressed);
+            }
+            List<T> all = items;
+            // What lies in another dragged item moves with it.
+            List<T> outer = new ArrayList<>(all);
+            outer.removeIf(x -> all.stream().anyMatch(other -> other != x && isInside(x, other)));
+            Object data = outer.size() == 1 ? outer.get(0) : new ArrayList<>(outer);
+            String shown = outer.size() == 1 ? text.apply(outer.get(0)) : outer.size() + " items";
+            DragLabel.start(e, getRoot(), data, new Label(shown));
+        }
+
+        private void mark(Zone zone) {
+            setState("above", zone == Zone.ABOVE);
+            setState("into", zone == Zone.INTO);
+            setState("below", zone == Zone.BELOW);
+        }
+
+        /** Returns where the dragged items would go, or null if they can't go there. */
+        private Zone zoneOf(PointerEvent e) {
+            List<T> items = draggedBy(e);
+            Vector2f p = e.getPoint(this);
+            if (items.isEmpty() || p == null) {
+                return null;
+            }
+            boolean into = canMove(items, item);
+            if (mover.isOrdered() && parents.get(item) != null && canMove(items, parents.get(item))) {
+                float edge = into ? 0.27f : 0.5f;
+                if (p.y < getHeight() * edge) {
+                    return Zone.ABOVE;
+                }
+                if (p.y > getHeight() * (1 - edge)) {
+                    return Zone.BELOW;
+                }
+            }
+            return into ? Zone.INTO : null;
+        }
+
+        private void drop(List<T> items, Zone zone) {
+            T parent = zone == Zone.INTO ? item : parents.get(item);
+            int index = -1;
+            boolean open = expanded.contains(item) && !childrenOf.apply(item).isEmpty();
+            if (zone == Zone.BELOW && open && canMove(items, item)) {
+                // The line is drawn between the item and the first one in it.
+                parent = item;
+                index = 0;
+            } else if (zone != Zone.INTO) {
+                index = childrenOf.apply(parent).indexOf(item) + (zone == Zone.BELOW ? 1 : 0);
+            }
+            mover.move(items, parent, index);
+            expanded.add(parent);
+            refresh();
+            list.setSelection(items);
         }
 
         private void show(T next) {
@@ -182,6 +264,26 @@ public class TreeView<T> extends UiElement {
     @SuppressWarnings("unchecked")
     private void bind(UiElement row, T item) {
         ((Row) row).show(item);
+    }
+
+    private boolean canMove(List<T> items, T parent) {
+        for (T moved : items) {
+            if (isInside(parent, moved) || !mover.canMove(moved, parent)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Returns the dragged items if they are from this tree, else an empty list. */
+    @SuppressWarnings("unchecked")
+    private List<T> draggedBy(PointerEvent e) {
+        Object data = e.getDragData();
+        if (mover == null || data == null) {
+            return List.of();
+        }
+        List<Object> items = data instanceof List && !parents.containsKey(data) ? (List<Object>) data : List.of(data);
+        return parents.keySet().containsAll(items) ? (List<T>) items : List.of();
     }
 
     private boolean isInside(T item, Object ancestor) {

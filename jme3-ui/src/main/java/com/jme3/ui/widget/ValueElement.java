@@ -50,10 +50,14 @@ import java.util.function.Supplier;
  */
 public abstract class ValueElement<T> extends UiElement implements UiRoot.Updating {
 
+    /** What is shown instead of values that differ. */
+    static final String MIXED = "\u2014";
+
     private final List<Consumer<? super T>> listeners = new ArrayList<>();
     private T value;
     private Supplier<? extends T> source;
     private boolean ready;
+    private boolean mixed;
 
     /**
      * Creates the widget.
@@ -119,14 +123,41 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
     }
 
     /**
+     * Tells the widget that it stands for several values that differ, for
+     * example those of all selected objects. It shows a dash instead of its
+     * value and has the state "mixed" until the user enters something.
+     *
+     * @param mixed true if the values differ
+     */
+    public void setMixed(boolean mixed) {
+        if (mixed != this.mixed) {
+            this.mixed = mixed;
+            setState("mixed", mixed);
+            onValueChanged();
+        }
+    }
+
+    /**
+     * Tells whether the widget stands for several values that differ.
+     *
+     * @return true if they differ
+     */
+    public boolean isMixed() {
+        return mixed;
+    }
+
+    /**
      * Takes a value from the user and tells the listeners if it is new.
      *
      * @param next the value
      */
     protected final void edit(T next) {
         T before = value;
+        // The others get the value even if the shown one had it already.
+        boolean all = mixed;
+        setMixed(false);
         setValue(next);
-        if (!Objects.equals(before, value)) {
+        if (all || !Objects.equals(before, value)) {
             for (Consumer<? super T> listener : new ArrayList<>(listeners)) {
                 listener.accept(value);
             }
