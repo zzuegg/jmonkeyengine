@@ -88,6 +88,7 @@ public class DeferredLighting extends RenderTechnique {
     /** Used if no other technique fills a G-buffer. */
     private final GBufferObjects ownObjects = new GBufferObjects();
     private boolean usesOwnObjects;
+    private GBufferObjects objects;
     private LightClusters clusters;
     /** For objects that are not in the G-buffer. */
     private ClusteredLights forwardLights;
@@ -113,7 +114,8 @@ public class DeferredLighting extends RenderTechnique {
         if (usesOwnObjects) {
             ownObjects.update(viewPort, renderManager);
         }
-        forwardLights.update(viewPort, renderManager);
+        // Not known before the graph was built. Then all objects are looked at.
+        forwardLights.update(viewPort, renderManager, objects == null ? null : objects.negate());
     }
 
     @Override
@@ -130,6 +132,7 @@ public class DeferredLighting extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         GBufferObjects objects = builder.get(FrameKeys.GBUFFER_OBJECTS);
+        this.objects = objects;
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
         FrameTexture color = builder.createTexture("SceneColor",
                 TextureDesc.screen(builder.getColorFormat()));
@@ -194,6 +197,7 @@ public class DeferredLighting extends RenderTechnique {
         clusters = null;
         forwardLights.cleanup();
         forwardLights = null;
+        objects = null;
         material = null;
     }
 }
