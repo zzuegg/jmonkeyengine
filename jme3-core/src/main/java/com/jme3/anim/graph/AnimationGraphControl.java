@@ -35,6 +35,7 @@ import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.Armature;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.tween.action.ClipAction;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
@@ -49,6 +50,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.control.Control;
+import com.jme3.scene.control.ParallelControl;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
 import java.util.HashSet;
@@ -86,7 +88,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <p>Controls that change joints afterwards, such as ragdolls, must be added
  * after this one, and before the {@link SkinningControl} if possible.
  */
-public class AnimationGraphControl extends AbstractControl {
+public class AnimationGraphControl extends AbstractControl implements ParallelControl {
 
     private PoseNode root;
     private String rootMotionJoint;
@@ -109,6 +111,10 @@ public class AnimationGraphControl extends AbstractControl {
     private AnimationContext context;
     private Pose pose;
     private SkinningControl skinningControl;
+    /**
+     * true if the clips only animate this model
+     */
+    private boolean clipsInParallel;
 
     /**
      * Serialization-only. Do not use.
@@ -310,6 +316,10 @@ public class AnimationGraphControl extends AbstractControl {
         Set<String> usedClips = new HashSet<>();
         root.collectClips(usedClips);
         clips.keySet().retainAll(usedClips);
+        clipsInParallel = true;
+        for (AnimClip clip : clips.values()) {
+            clipsInParallel &= new ClipAction(clip).canInterpolateInParallel(spatial);
+        }
         PoseLayout layout = new PoseLayout(armature, clips.values(), restSpatials, restWeights);
 
         AnimationContext.RootMotionSettings settings = null;
@@ -351,11 +361,28 @@ public class AnimationGraphControl extends AbstractControl {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>This is the case unless there are listeners, or nodes that use other
+     * parts of the scene.
+     */
+    @Override
+    public boolean canUpdateInParallel() {
+        return getClass() == AnimationGraphControl.class
+                && context != null
+                && clipsInParallel
+                && listeners.isEmpty()
+                && root.canUpdateInParallel();
+    }
+
     @Override
     protected void controlUpdate(float tpf) {
         if (context == null) {
             bind();
         }
+        Spatial armatureSpatial = skinningControl == null ? spatial : skinningControl.getSpatial();
+        context.setArmatureToWorld(armatureSpatial.getWorldTransform());
         root.update(context, tpf * speed, 1f);
         root.evaluate(context, pose);
         context.getLayout().apply(pose);

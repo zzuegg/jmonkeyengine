@@ -200,6 +200,11 @@ public class LayerNode extends PoseNode {
     }
 
     @Override
+    protected boolean canUpdateInParallel() {
+        return base.canUpdateInParallel() && overlay.canUpdateInParallel();
+    }
+
+    @Override
     protected void collectClips(Set<String> store) {
         base.collectClips(store);
         overlay.collectClips(store);

@@ -53,6 +53,7 @@ public final class AnimationContext {
     private final List<Pose> freePoses = new ArrayList<>();
     private final List<PendingEvent> events = new ArrayList<>();
     private int eventCount;
+    private final Transform armatureToWorld = new Transform();
 
     AnimationContext(PoseLayout layout, Map<String, AnimClip> clips,
             Map<String, AnimationParameter> parameters, RootMotionSettings rootMotion) {
@@ -103,6 +104,19 @@ public final class AnimationContext {
      */
     RootMotionSettings getRootMotion() {
         return rootMotion;
+    }
+
+    /**
+     * Returns where the armature is in the world.
+     *
+     * @return the pre-existing instance (not null) -- do not modify
+     */
+    public Transform getArmatureToWorld() {
+        return armatureToWorld;
+    }
+
+    void setArmatureToWorld(Transform transform) {
+        armatureToWorld.set(transform);
     }
 
     /**
