@@ -32,10 +32,12 @@
 package com.jme3.network.serializing.serializers;
 
 import com.jme3.network.serializing.Serializer;
+import com.jme3.network.serializing.SerializerException;
 import java.io.IOException;
 import java.lang.reflect.Array;
 import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 /**
  * Array serializer
@@ -44,6 +46,15 @@ import java.nio.ByteBuffer;
  */
 @SuppressWarnings("unchecked")
 public class ArraySerializer extends Serializer {
+
+    /**
+     * The most elements that an array of arrays may have in total.  All rows
+     * count as long as the longest one, because that is how they are read.
+     */
+    private static final int MAX_NESTED_ELEMENTS = 1 << 24;
+    /** Arrays up to this length are always accepted, whatever their elements need. */
+    private static final int MIN_LENGTH_LIMIT = 1024;
+
     /**
      * Creates an array serializer.
      */
@@ -81,6 +92,7 @@ public class ArraySerializer extends Serializer {
         int[] dimensions = new int[dimensionCount];
         for (int i = 0; i < dimensionCount; i++)
                 dimensions[i] = data.getInt();
+        checkDimensions(data, dimensions);
 
         Serializer elementSerializer = null;
 
@@ -91,8 +103,42 @@ public class ArraySerializer extends Serializer {
         if (Modifier.isFinal(elementClass.getModifiers())) elementSerializer = Serializer.getSerializer(elementClass);
         // Create array and read in the data.
         T array = (T)Array.newInstance(elementClass, dimensions);
-        readArray(elementSerializer, elementClass, data, array, 0, dimensions);
+        int[] longest = new int[dimensionCount];
+        readArray(elementSerializer, elementClass, data, array, 0, dimensions, longest);
+        if (!Arrays.equals(dimensions, longest)) {
+            throw new SerializerException("The array is smaller than announced: "
+                    + Arrays.toString(dimensions) + ", found: " + Arrays.toString(longest));
+        }
         return array;
+    }
+
+    /**
+     * Rejects sizes that the remaining data can't fill, before any memory is
+     * allocated for them.
+     */
+    private static void checkDimensions(ByteBuffer data, int[] dimensions) throws IOException {
+        long size = 0;
+        for (int i = 0; i < dimensions.length; i++) {
+            if (dimensions[i] < 0) {
+                throw new SerializerException("Invalid array length: " + dimensions[i]);
+            }
+            // A row starts with its length, and an element needs at least a byte
+            size += dimensions[i] * (i < dimensions.length - 1 ? 4L : 1L);
+        }
+        if (size > Math.max(data.remaining(), MIN_LENGTH_LIMIT)) {
+            throw new SerializerException("Invalid array size: " + Arrays.toString(dimensions));
+        }
+        checkElementCount(dimensions);
+    }
+
+    private static void checkElementCount(int[] dimensions) throws IOException {
+        long elements = 1;
+        for (int length : dimensions) {
+            elements *= Math.max(1, length);
+            if (dimensions.length > 1 && elements > MAX_NESTED_ELEMENTS) {
+                throw new SerializerException("Array too large: " + Arrays.toString(dimensions));
+            }
+        }
     }
 
     @Override
@@ -103,6 +149,7 @@ public class ArraySerializer extends Serializer {
         }
 
         int[] dimensions = getDimensions(object);
+        checkElementCount(dimensions);
         buffer.put((byte)dimensions.length);
         for (int dimension : dimensions) buffer.putInt(dimension);
         Serializer elementSerializer = null;
@@ -136,7 +183,7 @@ public class ArraySerializer extends Serializer {
         }
     }
 
-    private void readArray (Serializer elementSerializer, Class elementClass, ByteBuffer buffer, Object array, int dimension, int[] dimensions) throws IOException {
+    private void readArray (Serializer elementSerializer, Class elementClass, ByteBuffer buffer, Object array, int dimension, int[] dimensions, int[] longest) throws IOException {
         boolean elementsAreArrays = dimension < dimensions.length - 1;
         int length;
         if (dimension == 0) {
@@ -144,11 +191,12 @@ public class ArraySerializer extends Serializer {
         } else {
             length = buffer.getInt();
         }
+        longest[dimension] = Math.max(longest[dimension], length);
         for (int i = 0; i < length; i++) {
             if (elementsAreArrays) {
                 // Nested array.
                 Object element = Array.get(array, i);
-                if (element != null) readArray(elementSerializer, elementClass, buffer, element, dimension + 1, dimensions);
+                if (element != null) readArray(elementSerializer, elementClass, buffer, element, dimension + 1, dimensions, longest);
             } else if (elementSerializer != null) {
                 // Use same converter (and class) for all elements.
                 Array.set(array, i, elementSerializer.readObject(buffer, elementClass));

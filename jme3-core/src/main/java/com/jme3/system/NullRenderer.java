@@ -46,6 +46,7 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.bufferobject.BufferObject;
+import com.jme3.shader.slang.SlangKey;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
@@ -61,6 +62,16 @@ public class NullRenderer implements Renderer {
     private final EnumSet<Caps> caps = EnumSet.allOf(Caps.class);
     private final EnumMap<Limits, Integer> limits = new EnumMap<>(Limits.class);
     private final Statistics stats = new Statistics();
+
+    /**
+     * Creates a renderer with all capabilities, except Slang shaders if the
+     * application has no compiler for them.
+     */
+    public NullRenderer() {
+        if (!SlangKey.isSupported(caps)) {
+            caps.remove(Caps.Slang);
+        }
+    }
 
     @Override
     public void initialize() {
