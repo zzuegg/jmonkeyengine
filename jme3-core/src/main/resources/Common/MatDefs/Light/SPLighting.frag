@@ -11,6 +11,11 @@
     #import "Common/ShaderLib/MaterialFog.glsllib"
 #endif 
 
+#ifdef HSV_OFFSET
+    #import "Common/ShaderLib/HSVUtils.glsllib"
+    uniform vec3 m_HSVOffset;
+#endif
+
 varying vec2 texCoord;
 #ifdef SEPARATE_TEXCOORD
   varying vec2 texCoord2;
@@ -128,6 +133,10 @@ void main(){
       vec4 diffuseColor = vec4(1.0);
     #endif
 
+    #ifdef HSV_OFFSET
+        diffuseColor.rgb = alterColorWithHsvOffset(diffuseColor.rgb, m_HSVOffset);
+    #endif
+
     float alpha = DiffuseSum.a * diffuseColor.a;
 
     #ifdef ALPHAMAP
@@ -219,10 +228,13 @@ void main(){
 
             // Workaround, since it is not possible to modify varying variables
             vec4 SpecularSum2 = vec4(SpecularSum, 1.0);
+            // Each light must start from the color of the material, not from
+            // the reflection that the previous light has added.
+            vec4 specularColor2 = specularColor;
             #ifdef USE_REFLECTION                    
                  // Interpolate light specularity toward reflection color
                  // Multiply result by specular map
-                 specularColor = mix(SpecularSum2 * light.y, refColor, refVec.w) * specularColor;
+                 specularColor2 = mix(SpecularSum2 * light.y, refColor, refVec.w) * specularColor;
 
                  SpecularSum2 = vec4(1.0);
                  light.y = 1.0;
@@ -236,7 +248,7 @@ void main(){
             #endif
 
             gl_FragColor.rgb += DiffuseSum2.rgb   * lightColor.rgb * diffuseColor.rgb  * vec3(light.x) +
-                                SpecularSum2.rgb * lightColor.rgb * specularColor.rgb * vec3(light.y);
+                                SpecularSum2.rgb * lightColor.rgb * specularColor2.rgb * vec3(light.y);
         }
            
      #endif
