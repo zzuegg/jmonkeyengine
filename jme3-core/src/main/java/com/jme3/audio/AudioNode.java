@@ -875,6 +875,10 @@ public class AudioNode extends Node implements AudioSource {
     public void cloneFields(Cloner cloner, Object original) {
         super.cloneFields(cloner, original);
 
+        // The clone isn't playing, even if the original is.
+        this.status = AudioSource.Status.Stopped;
+        this.channel = -1;
+
         this.direction = cloner.clone(direction);
         this.velocity = velocityFromTranslation ? new Vector3f() : cloner.clone(velocity);
         this.previousWorldTranslation = Vector3f.NAN.clone();
