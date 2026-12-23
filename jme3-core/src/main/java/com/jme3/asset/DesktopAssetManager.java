@@ -38,6 +38,7 @@ import com.jme3.font.BitmapFont;
 import com.jme3.material.Material;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.Glsl100ShaderGenerator;
 import com.jme3.shader.Glsl150ShaderGenerator;
@@ -69,6 +70,10 @@ public class DesktopAssetManager implements AssetManager {
     private ShaderGenerator shaderGenerator;
 
     private final ImplHandler handler = new ImplHandler(this);
+
+    private final LoadsInProgress loadsInProgress = new LoadsInProgress();
+
+    private final BackgroundAssetLoader backgroundLoader = new BackgroundAssetLoader(this);
 
     final private CopyOnWriteArrayList<AssetEventListener> eventListeners =
             new CopyOnWriteArrayList<>();
@@ -272,6 +277,7 @@ public class DesktopAssetManager implements AssetManager {
         try {
             handler.establishParentKey(key);
             obj = loader.load(info);
+            BackgroundAssetLoader.checkNotStopped();
         } catch (IOException ex) {
             throw new AssetLoadException("An exception has occurred while loading asset: " + key, ex);
         } finally {
@@ -358,7 +364,6 @@ public class DesktopAssetManager implements AssetManager {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public <T> T loadAsset(AssetKey<T> key) {
         if (key == null)
             throw new IllegalArgumentException("key cannot be null");
@@ -367,36 +372,81 @@ public class DesktopAssetManager implements AssetManager {
             listener.assetRequested(key);
         }
 
+        BackgroundAssetLoader.assetRequested();
+        try {
+            return loadOrGetFromCache(key);
+        } finally {
+            BackgroundAssetLoader.assetFinished();
+        }
+    }
+
+    private <T> T loadOrGetFromCache(AssetKey<T> key) {
         AssetCache cache = handler.getCache(key.getCacheType());
         AssetProcessor proc = handler.getProcessor(key.getProcessorType());
 
-        Object obj = cache != null ? cache.getFromCache(key) : null;
+        T obj = cache != null ? cache.getFromCache(key) : null;
         if (obj == null) {
             // Asset not in cache, load it from file system.
-            AssetInfo info = handler.tryLocate(key);
-            if (info == null) {
-                if (handler.getParentKey() != null) {
-                    // Inform event listener that an asset has failed to load.
-                    // If the parent AssetLoader chooses not to propagate
-                    // the exception, this is the only means of finding
-                    // that something went wrong.
-                    for (AssetEventListener listener : eventListeners) {
-                        listener.assetDependencyNotFound(handler.getParentKey(), key);
+            BackgroundAssetLoader.SharedKey progress = cache == null ? null : loadsInProgress.begin(key);
+            if (progress != null) {
+                try {
+                    // Another thread may have loaded it in the meantime.
+                    obj = cache.getFromCache(key);
+                    if (obj == null) {
+                        obj = locateAndLoad(key, proc, cache);
                     }
+                } finally {
+                    loadsInProgress.end(progress);
                 }
-                throw new AssetNotFoundException(key.toString());
+            } else {
+                obj = locateAndLoad(key, proc, cache);
             }
-
-            obj = loadLocatedAsset(key, info, proc, cache);
         }
-
-        T clone = (T) obj;
 
         if (obj instanceof CloneableSmartAsset) {
-            clone = registerAndCloneSmartAsset(key, clone, proc, cache);
+            return registerAndCloneSmartAsset(key, obj, proc, cache);
         }
 
-        return clone;
+        return obj;
+    }
+
+    private <T> T locateAndLoad(AssetKey<T> key, AssetProcessor proc, AssetCache cache) {
+        AssetInfo info = handler.tryLocate(key);
+        if (info == null) {
+            if (handler.getParentKey() != null) {
+                // Inform event listener that an asset has failed to load.
+                // If the parent AssetLoader chooses not to propagate
+                // the exception, this is the only means of finding
+                // that something went wrong.
+                for (AssetEventListener listener : eventListeners) {
+                    listener.assetDependencyNotFound(handler.getParentKey(), key);
+                }
+            }
+            throw new AssetNotFoundException(key.toString());
+        }
+
+        return loadLocatedAsset(key, info, proc, cache);
+    }
+
+    @Override
+    public <T> AssetRequest<T> loadAssetAsync(AssetKey<T> key, float priority) {
+        return backgroundLoader.load(key, priority);
+    }
+
+    @Override
+    public void updateAsyncLoading(RenderManager renderManager) {
+        backgroundLoader.update(renderManager);
+    }
+
+    /**
+     * Returns the loader used by
+     * {@link #loadAssetAsync(com.jme3.asset.AssetKey, float)}, to change its
+     * settings.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    public BackgroundAssetLoader getBackgroundLoader() {
+        return backgroundLoader;
     }
 
     @Override

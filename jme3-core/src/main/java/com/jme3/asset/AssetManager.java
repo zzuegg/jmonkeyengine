@@ -39,6 +39,7 @@ import com.jme3.font.BitmapFont;
 import com.jme3.material.Material;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.plugins.OBJLoader;
 import com.jme3.shader.ShaderGenerator;
@@ -325,6 +326,97 @@ public interface AssetManager {
      * @see AssetManager#loadAsset(com.jme3.asset.AssetKey)
      */
     public Spatial loadModel(String name);
+
+    /**
+     * Loads an asset in the background with the default priority of 0.
+     *
+     * @param <T> The object type that will be loaded from the AssetKey instance.
+     * @param key The AssetKey (not null)
+     * @return the request, which gives access to the asset once it is loaded
+     *
+     * @see #loadAssetAsync(com.jme3.asset.AssetKey, float)
+     */
+    public default <T> AssetRequest<T> loadAssetAsync(AssetKey<T> key) {
+        return loadAssetAsync(key, 0f);
+    }
+
+    /**
+     * Loads an asset on a background thread and sends it to the GPU in small
+     * steps, so that the application keeps running smoothly.
+     * <p>
+     * Everything that {@link #loadAsset(com.jme3.asset.AssetKey)} can load
+     * can be loaded this way, with the same locators, loaders and caches.
+     * Loaders and event listeners are then called on a background thread.
+     * Requests for equal keys share the work, but each one gets its own clone if
+     * the asset is cloneable.
+     * <p>
+     * An asset manager that has no background threads may load the asset before
+     * this method returns.
+     *
+     * @param <T> The object type that will be loaded from the AssetKey instance.
+     * @param key The AssetKey (not null)
+     * @param priority Requests with a higher priority are handled first. It can be
+     * any number except NaN, for example the negative distance to the camera.
+     * @return the request, which gives access to the asset once it is loaded. If
+     * loading fails, the request reports the reason and nothing is thrown here.
+     */
+    public default <T> AssetRequest<T> loadAssetAsync(AssetKey<T> key, float priority) {
+        return AssetRequest.loadNow(this, key, priority);
+    }
+
+    /**
+     * Loads a 3D model in the background.
+     *
+     * @param name Asset name of the model to load
+     * @return the request, which gives access to the model once it is loaded
+     *
+     * @see #loadModel(java.lang.String)
+     * @see #loadAssetAsync(com.jme3.asset.AssetKey, float)
+     */
+    public default AssetRequest<Spatial> loadModelAsync(String name) {
+        return loadAssetAsync(new ModelKey(name));
+    }
+
+    /**
+     * Loads a texture in the background. Like
+     * {@link #loadTexture(java.lang.String)}, this generates mipmaps and flips
+     * the image along the Y axis.
+     *
+     * @param name Asset name of the texture to load
+     * @return the request, which gives access to the texture once it is loaded
+     *
+     * @see #loadAssetAsync(com.jme3.asset.AssetKey, float)
+     */
+    public default AssetRequest<Texture> loadTextureAsync(String name) {
+        TextureKey key = new TextureKey(name, true);
+        key.setGenerateMips(true);
+        return loadAssetAsync(key);
+    }
+
+    /**
+     * Loads a material (J3M) file in the background.
+     *
+     * @param name Asset name of the material to load
+     * @return the request, which gives access to the material once it is loaded
+     *
+     * @see #loadMaterial(java.lang.String)
+     * @see #loadAssetAsync(com.jme3.asset.AssetKey, float)
+     */
+    public default AssetRequest<Material> loadMaterialAsync(String name) {
+        return loadAssetAsync(new MaterialKey(name));
+    }
+
+    /**
+     * Uploads assets that were loaded in the background to the GPU, and calls
+     * the callbacks of their requests. Applications based on
+     * {@link com.jme3.app.LegacyApplication} do this at the beginning of each
+     * frame. Must be called on the application thread.
+     *
+     * @param renderManager the render manager used for the upload, or null to
+     * skip the upload
+     */
+    public default void updateAsyncLoading(RenderManager renderManager) {
+    }
 
     /**
      * Load a material instance (J3M) file.

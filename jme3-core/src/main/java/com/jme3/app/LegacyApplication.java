@@ -816,6 +816,9 @@ public class LegacyApplication implements Application, SystemListener {
             prof.appStep(AppStep.QueuedTasks);
         }
         runQueuedTasks();
+        if (assetManager != null) {
+            assetManager.updateAsyncLoading(renderManager);
+        }
 
         if (speed == 0 || paused) {
             return;
