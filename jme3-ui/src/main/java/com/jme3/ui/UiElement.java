@@ -240,6 +240,17 @@ public class UiElement extends Node implements Styleable {
         childrenChanged();
     }
 
+    /**
+     * Makes this the last child of its parent, which is drawn over the others.
+     */
+    public void toFront() {
+        if (parent != null) {
+            for (int i = parent.getChildIndex(this); i + 1 < parent.getQuantity(); i++) {
+                parent.swapChildren(i, i + 1);
+            }
+        }
+    }
+
     private void childrenChanged() {
         elements = null;
         flow = null;
@@ -811,7 +822,8 @@ public class UiElement extends Node implements Styleable {
             float my = e.getVerticalMargin(w);
             boolean fillX = !Float.isNaN(left) && !Float.isNaN(right) && e.style.get(Styles.WIDTH).isAuto();
             boolean fillY = !Float.isNaN(top) && !Float.isNaN(bottom) && e.style.get(Styles.HEIGHT).isAuto();
-            e.measure(w, h, fillX ? w - left - right - mx : Float.NaN, fillY ? h - top - bottom - my : Float.NaN,
+            // An area without a size, such as a layer that is moved around, sets no limit.
+            e.measure(w > 0 ? w : Float.POSITIVE_INFINITY, h > 0 ? h : Float.POSITIVE_INFINITY, fillX ? w - left - right - mx : Float.NaN, fillY ? h - top - bottom - my : Float.NaN,
                     size);
             float px = !Float.isNaN(left) ? left : !Float.isNaN(right) ? w - right - size.x - mx : 0;
             float py = !Float.isNaN(top) ? top : !Float.isNaN(bottom) ? h - bottom - size.y - my : 0;

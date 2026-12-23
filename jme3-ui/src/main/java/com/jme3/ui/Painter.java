@@ -656,4 +656,18 @@ public final class Painter {
             list.color(0, paint.getStart());
         }
     }
+
+    /**
+     * Fills a shape with four corners. Its edges are hard; draw a line over
+     * them to hide that.
+     *
+     * @param corners the corners in order: x and y each
+     * @param paint what fills it; only the first color of a gradient is used
+     */
+    public void quad(float[] corners, Paint paint) {
+        int o = list.add(DrawList.KIND_PLAIN, null);
+        list.set4(o, corners[0], corners[1], corners[2], corners[3]);
+        list.set4(o + 4, corners[4], corners[5], corners[6], corners[7]);
+        list.color(0, paint.getStart());
+    }
 }

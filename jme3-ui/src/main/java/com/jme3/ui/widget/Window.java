@@ -199,18 +199,6 @@ public class Window extends UiElement {
     }
 
     /**
-     * Puts the window over the others.
-     */
-    public void toFront() {
-        UiElement p = getParentElement();
-        if (p != null && p.getElements().get(p.getElements().size() - 1) != this) {
-            for (int i = p.getChildIndex(this); i + 1 < p.getQuantity(); i++) {
-                p.swapChildren(i, i + 1);
-            }
-        }
-    }
-
-    /**
      * Closes the window.
      */
     public void close() {

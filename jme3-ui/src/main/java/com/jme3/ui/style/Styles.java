@@ -533,6 +533,13 @@ public final class Styles {
                 out.put(COLUMN_GAP, parts.size() > 1 ? parts.get(1) : part(parts, 0));
                 break;
             case "flex":
+                if ("none".equals(value.trim())) {
+                    // Keeps its size, whatever the space is.
+                    out.put(FLEX_GROW, "0");
+                    out.put(FLEX_SHRINK, "0");
+                    out.put(FLEX_BASIS, "auto");
+                    break;
+                }
                 out.put(FLEX_GROW, part(parts, 0));
                 out.put(FLEX_SHRINK, parts.size() > 1 ? parts.get(1) : "1");
                 out.put(FLEX_BASIS, parts.size() > 2 ? parts.get(2) : "0");

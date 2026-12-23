@@ -569,16 +569,21 @@ public class UiInput {
             return;
         }
         Spatial target = over.spatial == null ? null : listener(over.spatial, EventType.DRAG_OVER, EventType.DROP);
+        boolean accepted = target != null;
+        if (target != null && Interaction.of(target).listensTo(EventType.DRAG_OVER)) {
+            PointerEvent asked = send(EventType.DRAG_OVER, target, event(target, capturedButton, 0, 0));
+            accepted = asked.isConsumed();
+            // What refuses the data can lie in something that takes it.
+            target = accepted ? asked.getCurrentTarget() : target;
+        }
         if (dropTarget != null && dropTarget != target) {
             setState(dropTarget, "drop", false);
             send(EventType.DRAG_LEAVE, dropTarget, event(dropTarget, capturedButton, 0, 0));
         }
         dropTarget = target;
-        dropAccepted = false;
+        dropAccepted = accepted;
         if (target != null) {
-            dropAccepted = !Interaction.of(target).listensTo(EventType.DRAG_OVER)
-                    || send(EventType.DRAG_OVER, target, event(target, capturedButton, 0, 0)).isConsumed();
-            setState(target, "drop", dropAccepted);
+            setState(target, "drop", accepted);
         }
     }
 

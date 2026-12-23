@@ -1,0 +1,456 @@
+/*
+ * Copyright (c) 2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.ui.editor;
+
+import com.jme3.math.Vector2f;
+import com.jme3.ui.UiElement;
+import com.jme3.ui.event.EventType;
+import com.jme3.ui.event.PointerEvent;
+import com.jme3.ui.style.Styles;
+import com.jme3.ui.widget.SplitPane;
+import com.jme3.ui.widget.TabPane;
+import com.jme3.ui.widget.TabPane.Tab;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+
+/**
+ * Holds the panels of an application. The user can drag their tabs to other
+ * places: into another group of tabs, or to an edge to split it. The layout can
+ * be saved as text. Style sheets call it "dock-pane" and the area that shows
+ * where a tab would go "dock-preview".
+ */
+public class DockPane extends UiElement {
+
+    /**
+     * Where a panel goes.
+     */
+    public enum Side {
+        /** Into the group of tabs. */
+        CENTER,
+        /** To the left. */
+        LEFT,
+        /** To the right. */
+        RIGHT,
+        /** Above. */
+        TOP,
+        /** Below. */
+        BOTTOM
+    }
+
+    private static final float EDGE = 0.25f;
+
+    private final UiElement preview = new UiElement("dock-preview");
+    private UiElement content;
+
+    /**
+     * Creates an empty dock.
+     */
+    public DockPane() {
+        super("dock-pane");
+        preview.set(Styles.POSITION, Styles.Position.ABSOLUTE);
+        preview.set(Styles.POINTER_EVENTS, Styles.PointerEvents.NONE);
+        preview.setShown(false);
+        add(preview);
+    }
+
+    /**
+     * Adds a panel beside everything that is there.
+     *
+     * @param title the title, which must be different from all others if the
+     *     layout is saved
+     * @param panel the panel
+     * @param side where it goes
+     * @param ratio its share of the space, from 0 to 1
+     * @return the tab of the panel
+     */
+    public Tab dock(String title, UiElement panel, Side side, float ratio) {
+        Tab tab = new Tab(title, panel);
+        if (content == null || side == Side.CENTER) {
+            dock(tab, content == null ? null : groups().get(0), Side.CENTER, ratio);
+        } else {
+            split(content, group(tab), side, ratio);
+        }
+        return tab;
+    }
+
+    /**
+     * Moves a panel, or adds one.
+     *
+     * @param tab the tab of the panel
+     * @param beside the group of tabs to put it into or beside, or null for the
+     *     first one
+     * @param side where it goes
+     * @param ratio its share of the space if it goes to an edge, from 0 to 1
+     */
+    public void dock(Tab tab, TabPane beside, Side side, float ratio) {
+        TabPane old = tab.getPane();
+        if (old != null && old == beside && (side == Side.CENTER || old.getTabs().size() == 1)) {
+            return;
+        }
+        if (old != null) {
+            old.removeTab(tab);
+        }
+        if (beside == null && content == null) {
+            show(group(tab));
+        } else {
+            TabPane target = beside == null ? groups().get(0) : beside;
+            if (side == Side.CENTER) {
+                target.addTab(tab, target.getTabs().size());
+                target.choose(tab);
+            } else {
+                split(target, group(tab), side, ratio);
+            }
+        }
+        if (old != null) {
+            removeIfEmpty(old);
+        }
+    }
+
+    private void show(UiElement next) {
+        content = next;
+        attachChildAt(next.css("flex: 1"), 0);
+    }
+
+    private void split(UiElement target, TabPane added, Side side, float ratio) {
+        boolean first = side == Side.LEFT || side == Side.TOP;
+        UiElement parent = target.getParentElement();
+        SplitPane around = parent instanceof SplitPane ? (SplitPane) parent : null;
+        UiElement place = new UiElement();
+        if (around != null) {
+            around.replace(target, place);
+        } else {
+            target.removeFromParent();
+        }
+        SplitPane split = new SplitPane(side == Side.TOP || side == Side.BOTTOM, first ? ratio : 1 - ratio,
+                first ? added : target, first ? target : added);
+        if (around != null) {
+            around.replace(place, split);
+        } else {
+            show(split);
+        }
+    }
+
+    private void removeIfEmpty(TabPane group) {
+        if (!group.getTabs().isEmpty()) {
+            return;
+        }
+        if (group == content) {
+            group.removeFromParent();
+            content = null;
+            return;
+        }
+        SplitPane split = (SplitPane) group.getParentElement();
+        UiElement other = split.getFirst() == group ? split.getSecond() : split.getFirst();
+        other.removeFromParent();
+        if (split == content) {
+            split.removeFromParent();
+            show(other);
+        } else {
+            ((SplitPane) split.getParentElement()).replace(split, other);
+        }
+    }
+
+    private TabPane group(Tab... tabs) {
+        TabPane group = new TabPane();
+        for (Tab tab : tabs) {
+            group.addTab(tab, group.getTabs().size());
+            prepare(tab);
+        }
+        group.onCloseTab(tab -> removeIfEmpty(group));
+        group.on(EventType.DRAG_OVER, e -> {
+            if (dragged(e) != null) {
+                e.consume();
+                showPreview(group, sideAt(group, e));
+            }
+        });
+        group.on(EventType.DRAG_LEAVE, e -> preview.setShown(false));
+        group.on(EventType.DROP, e -> {
+            Tab tab = dragged(e);
+            preview.setShown(false);
+            if (tab != null) {
+                e.consume();
+                Side side = sideAt(group, e);
+                if (side == null) {
+                    insert(tab, group, e);
+                } else {
+                    dock(tab, group, side, 0.5f);
+                }
+            }
+        });
+        return group;
+    }
+
+    private void prepare(Tab tab) {
+        if (!tab.getButton().getInteraction().listensTo(EventType.DRAG_START)) {
+            tab.getButton().on(EventType.DRAG_START, e -> {
+                e.consume();
+                e.setDragData(tab);
+            });
+            tab.getButton().on(EventType.DRAG_END, e -> preview.setShown(false));
+        }
+    }
+
+    private Tab dragged(PointerEvent e) {
+        Object data = e.getDragData();
+        return data instanceof Tab && groups().contains(((Tab) data).getPane()) ? (Tab) data : null;
+    }
+
+    /** Finds the part of a group that the pointer is in. Returns null for the bar with the tabs. */
+    private Side sideAt(TabPane group, PointerEvent e) {
+        Vector2f p = e.getPoint(group);
+        UiElement bar = group.getElements().get(0);
+        if (p == null || p.y < bar.getHeight()) {
+            return null;
+        }
+        float x = p.x / group.getWidth();
+        float y = (p.y - bar.getHeight()) / (group.getHeight() - bar.getHeight());
+        float nearest = Math.min(Math.min(x, 1 - x), Math.min(y, 1 - y));
+        if (nearest > EDGE) {
+            return Side.CENTER;
+        }
+        return nearest == x ? Side.LEFT : nearest == 1 - x ? Side.RIGHT : nearest == y ? Side.TOP : Side.BOTTOM;
+    }
+
+    private static int indexAt(TabPane group, PointerEvent e) {
+        List<Tab> tabs = group.getTabs();
+        for (int i = 0; i < tabs.size(); i++) {
+            Vector2f p = e.getPoint(tabs.get(i).getButton());
+            if (p != null && p.x < tabs.get(i).getButton().getWidth() * 0.5f) {
+                return i;
+            }
+        }
+        return tabs.size();
+    }
+
+    private void insert(Tab tab, TabPane group, PointerEvent e) {
+        int index = indexAt(group, e);
+        TabPane old = tab.getPane();
+        if (old == group && group.getTabs().indexOf(tab) < index) {
+            index--;
+        }
+        old.removeTab(tab);
+        group.addTab(tab, index);
+        group.choose(tab);
+        removeIfEmpty(old);
+    }
+
+    private void showPreview(TabPane group, Side side) {
+        Vector2f p = group.convertPoint(0, 0, this);
+        float bar = group.getElements().get(0).getHeight();
+        float x = p.x;
+        float y = side == null ? p.y : p.y + bar;
+        float w = group.getWidth();
+        float h = side == null ? bar : group.getHeight() - bar;
+        if (side == Side.RIGHT) {
+            x += w * 0.5f;
+        }
+        if (side == Side.BOTTOM) {
+            y += h * 0.5f;
+        }
+        w *= side == Side.LEFT || side == Side.RIGHT ? 0.5f : 1;
+        h *= side == Side.TOP || side == Side.BOTTOM ? 0.5f : 1;
+        preview.css(String.format(Locale.ROOT, "left: %.1fpx; top: %.1fpx; size: %.1fpx %.1fpx; z-index: 10", x, y, w,
+                h));
+        preview.setShown(true);
+    }
+
+    /**
+     * Returns all groups of tabs.
+     *
+     * @return the groups, from the top left to the bottom right
+     */
+    public List<TabPane> groups() {
+        List<TabPane> result = new ArrayList<>();
+        collect(content, result);
+        return result;
+    }
+
+    private static void collect(UiElement e, List<TabPane> out) {
+        if (e instanceof TabPane) {
+            out.add((TabPane) e);
+        } else if (e instanceof SplitPane) {
+            collect(((SplitPane) e).getFirst(), out);
+            collect(((SplitPane) e).getSecond(), out);
+        }
+    }
+
+    // --------------------------------------------------------------- saving
+
+    /**
+     * Describes the places of all panels.
+     *
+     * @return a text for {@link #restore(String, Function)}
+     */
+    public String save() {
+        StringBuilder sb = new StringBuilder();
+        if (content != null) {
+            write(content, sb);
+        }
+        return sb.toString();
+    }
+
+    private static void write(UiElement e, StringBuilder sb) {
+        if (e instanceof SplitPane) {
+            SplitPane split = (SplitPane) e;
+            sb.append(split.isVertical() ? "rows " : "columns ")
+                    .append(String.format(Locale.ROOT, "%.4f", split.getRatio())).append(" (");
+            write(split.getFirst(), sb);
+            sb.append(' ');
+            write(split.getSecond(), sb);
+            sb.append(')');
+        } else {
+            TabPane group = (TabPane) e;
+            sb.append("tabs ").append(group.getTabs().indexOf(group.getSelected())).append(" (");
+            for (Tab tab : group.getTabs()) {
+                sb.append('"').append(tab.getTitle().replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+            }
+            sb.append(')');
+        }
+    }
+
+    /**
+     * Puts all panels where they were when the layout was saved.
+     *
+     * @param layout the text from {@link #save()}
+     * @param panels finds or makes the panel for a title, or returns null to
+     *     leave it out
+     * @throws IllegalArgumentException if the text is damaged; the layout stays
+     *     as it is then
+     */
+    public void restore(String layout, Function<String, UiElement> panels) {
+        UiElement next = layout.isEmpty() ? null : new Reader(layout, panels).read();
+        if (content != null) {
+            content.removeFromParent();
+            content = null;
+        }
+        if (next != null) {
+            show(next);
+        }
+    }
+
+    /** Reads what write() has written. */
+    private final class Reader {
+        private final String text;
+        private final Function<String, UiElement> panels;
+        private int at;
+
+        Reader(String text, Function<String, UiElement> panels) {
+            this.text = text;
+            this.panels = panels;
+        }
+
+        private IllegalArgumentException damaged() {
+            return new IllegalArgumentException("Damaged layout at " + at + ": " + text);
+        }
+
+        private String word() {
+            int start = at;
+            while (at < text.length() && text.charAt(at) != ' ') {
+                at++;
+            }
+            String word = text.substring(start, at);
+            at++;
+            return word;
+        }
+
+        private void expect(char c) {
+            if (at >= text.length() || text.charAt(at) != c) {
+                throw damaged();
+            }
+            at++;
+        }
+
+        UiElement read() {
+            String kind = word();
+            float number;
+            try {
+                number = Float.parseFloat(word());
+            } catch (NumberFormatException ex) {
+                throw damaged();
+            }
+            expect('(');
+            if ("tabs".equals(kind)) {
+                return readTabs((int) number);
+            }
+            if (!"rows".equals(kind) && !"columns".equals(kind)) {
+                throw damaged();
+            }
+            UiElement first = read();
+            expect(' ');
+            UiElement second = read();
+            expect(')');
+            if (first == null || second == null) {
+                return first == null ? second : first;
+            }
+            return new SplitPane("rows".equals(kind), number, first, second);
+        }
+
+        private UiElement readTabs(int selected) {
+            List<Tab> tabs = new ArrayList<>();
+            Tab chosen = null;
+            for (int i = 0; at < text.length() && text.charAt(at) == '"'; i++) {
+                String title = title();
+                UiElement panel = panels.apply(title);
+                if (panel != null) {
+                    tabs.add(new Tab(title, panel));
+                    chosen = i == selected ? tabs.get(tabs.size() - 1) : chosen;
+                }
+            }
+            expect(')');
+            if (tabs.isEmpty()) {
+                return null;
+            }
+            TabPane group = group(tabs.toArray(new Tab[0]));
+            if (chosen != null) {
+                group.choose(chosen);
+            }
+            return group;
+        }
+
+        private String title() {
+            StringBuilder sb = new StringBuilder();
+            at++;
+            while (at < text.length() && text.charAt(at) != '"') {
+                if (text.charAt(at) == '\\') {
+                    at++;
+                }
+                if (at < text.length()) {
+                    sb.append(text.charAt(at++));
+                }
+            }
+            expect('"');
+            return sb.toString();
+        }
+    }
+}

@@ -44,8 +44,27 @@ vec3 toOutput(vec3 srgb) {
     #endif
 }
 
+// Styles are written for blending in sRGB, as browsers do it. The frame buffer
+// may blend linear light, where a faint white is much brighter and a faint black
+// much weaker. This finds the opacity that gives the same look on dark gray,
+// which is close to right on other backgrounds too.
+float blendAlpha(vec3 srgb, float a) {
+    #ifdef LINEAR_OUTPUT
+        const float BACK = 0.14;
+        const float BACK_LINEAR = 0.0177;
+        float light = dot(srgb, vec3(0.299, 0.587, 0.114));
+        // Close to the background any opacity looks the same.
+        light += light < BACK ? min(0.0, BACK - 0.02 - light) : max(0.0, BACK + 0.02 - light);
+        float mixed = toOutput(vec3(mix(BACK, light, a))).r;
+        return clamp((mixed - BACK_LINEAR) / (toOutput(vec3(light)).r - BACK_LINEAR), 0.0, 1.0);
+    #else
+        return a;
+    #endif
+}
+
 vec4 premultiply(vec4 srgb) {
-    return vec4(toOutput(srgb.rgb) * srgb.a, srgb.a);
+    float a = blendAlpha(srgb.rgb, srgb.a);
+    return vec4(toOutput(srgb.rgb) * a, a);
 }
 
 float saturate1(float x) {
@@ -163,7 +182,7 @@ vec4 glyph(vec2 dx, vec2 dy) {
     if (blur > 0.0) {
         float d = glyphDistance(uv).y + grow;
         float reach = max(blur, w);
-        return premultiply(colorA) * smoothstep(-0.5 * reach, 0.5 * reach, d);
+        return premultiply(vec4(colorA.rgb, colorA.a * smoothstep(-0.5 * reach, 0.5 * reach, d)));
     }
 
     float inside = 0.0;
@@ -294,11 +313,11 @@ vec4 shade() {
         // uvRect: center and half size of the box that casts it.
         vec4 round = min(radii + step(vec4(0.001), radii) * extra.z, vec4(min(extra.x, extra.y)));
         float s = blurredBox(local, extra.xy, max(round, 0.0), max(softness, 0.5 * w));
-        return premultiply(colorA) * s * (1.0 - boxCoverage(local - uvRect.xy, uvRect.zw, radii, dx, dy));
+        return premultiply(vec4(colorA.rgb, colorA.a * s)) * (1.0 - boxCoverage(local - uvRect.xy, uvRect.zw, radii, dx, dy));
     }
     if (kind == KIND_INNER_SHADOW) {
         float s = blurredBox(local - uvRect.xy, uvRect.zw, max(radii - extra.z, 0.0), max(softness, 0.5 * w));
-        return premultiply(colorA) * (1.0 - s) * boxCoverage(local, halfSize, radii, dx, dy);
+        return premultiply(vec4(colorA.rgb, colorA.a * (1.0 - s))) * boxCoverage(local, halfSize, radii, dx, dy);
     }
     #ifdef HAS_IMAGE
     if (kind == KIND_IMAGE || kind == KIND_PLAIN_IMAGE) {

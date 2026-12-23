@@ -404,7 +404,7 @@ color-button {
     cursor: pointer;
     &:hover { border-color: #4a5060; }
     &:focus-visible, &:open { border-color: var(--accent); }
-    & swatch { flex: 1; border-radius: 3px; }
+    & swatch { flex: 1; width: auto; height: auto; border-radius: 3px; }
 }
 
 /* ------------------------------------------------------------------ charts */
@@ -450,4 +450,83 @@ performance { gap: 12px;
 stat-tiles { flex-direction: row; flex-wrap: wrap; gap: 10px 22px; }
 stat-tile { gap: 1px; min-width: 70px; white-space: nowrap; font-size: 12px;
     & .value { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; font-size: 19px; }
+}
+
+/* ----------------------------------------------------------------- editors */
+
+property-panel { padding: 0 0 12px 0; }
+section-title {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 8px;
+    font: "Interface/Fonts/Inter/Inter-Medium.ttf";
+    background: rgba(255, 255, 255, 0.035);
+    border-width: 1px 0 0 0;
+    border-color: var(--line);
+    cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.07); }
+    &:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+    & icon { color: var(--text-dim); }
+}
+section-body { padding: 8px 10px 10px 12px; gap: 6px; }
+property {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    font-size: 13px;
+    & .name { width: 34%; flex-shrink: 0; color: var(--text-dim); white-space: nowrap; text-overflow: ellipsis; }
+    & .editor { flex: 1; min-width: 0; }
+    & number-field, & color-button { height: 26px; }
+    & text-field { padding: 4px 8px; }
+    & dropdown { padding: 4px 6px 4px 8px; }
+    & checkbox.editor { flex: none; align-self: center; }
+}
+vector-field { flex-direction: row; gap: 4px;
+    & number-field { flex: 1; min-width: 0; }
+    & .prefix { padding: 0 0 0 6px; }
+    & .number { padding: 0 4px; }
+}
+
+dock-preview { background: rgba(76, 141, 255, 0.25); border: 2px var(--accent); border-radius: 4px; }
+
+node-graph { background: #14161a; grid-color: rgba(255, 255, 255, 0.09); }
+graph-node {
+    min-width: 130px;
+    background: rgba(34, 38, 47, 0.97);
+    border: 1px #3f4553;
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    font-size: 13px;
+    cursor: move;
+    &:hover { border-color: #5a6274; }
+    &:selected { border-color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--accent); }
+}
+node-title {
+    padding: 6px 12px;
+    font: "Interface/Fonts/Inter/Inter-Medium.ttf";
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 7px 7px 0 0;
+}
+node-ports { padding: 6px 0; }
+port {
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 0;
+    color: var(--text-dim);
+    &.output { flex-direction: row-reverse; }
+    &:drop { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+}
+socket { size: 11px; margin: 0 -6px; cursor: crosshair; transition: scale var(--quick) ease-out;
+    &:hover { scale: 1.35; }
+}
+port:drop socket { scale: 1.35; }
+selection-box { background: rgba(76, 141, 255, 0.14); border: 1px var(--accent); }
+
+gizmo { cursor: grab; }
+view-gizmo { position: absolute; right: 12px; top: 12px; size: 84px; border-radius: 50%; cursor: pointer;
+    transition: background 0.12s ease-out;
+    &:hover { background: rgba(255, 255, 255, 0.08); }
 }
