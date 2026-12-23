@@ -98,6 +98,7 @@ public final class PlayerBody {
     private int health = MAX_HEALTH;
     private boolean gentle;
     private float safeTime;
+    private boolean spared;
 
     private final Set<Ability> abilities = EnumSet.noneOf(Ability.class);
     private Ability ability;
@@ -1624,7 +1625,7 @@ public final class PlayerBody {
 
     /** Takes one part of his health and throws him back, unless he was hit a moment ago. */
     public boolean hurt(Vector3f from) {
-        if (safeTime > 0 || move == Move.SLEEP || move == Move.CELEBRATE) {
+        if (safeTime > 0 || spared || move == Move.SLEEP || move == Move.CELEBRATE) {
             return false;
         }
         if (!gentle) {
@@ -1673,6 +1674,17 @@ public final class PlayerBody {
 
     public void release() {
         set(grounded ? Move.GROUND : Move.FALL);
+    }
+
+    /** While true, nothing can hurt him. Other than after a hit, he does not blink. */
+    public void setSpared(boolean spared) {
+        this.spared = spared;
+    }
+
+    /** Turns him a little towards a place while he stands. */
+    public void turnTo(Vector3f place, float dt) {
+        float diff = FastMath.normalize(FastMath.atan2(place.x - position.x, place.z - position.z) - facing, -FastMath.PI, FastMath.PI);
+        facing = FastMath.normalize(facing + FastMath.clamp(diff, -6 * dt, 6 * dt), -FastMath.PI, FastMath.PI);
     }
 
     /** Puts him somewhere, at rest. */
