@@ -701,6 +701,7 @@ MaterialDef PBR Lighting {
             HSV_OFFSET : HSVOffset
             SUBSURFACE : isSet(Subsurface)
             SUBSURFACE_MAP : SubsurfaceMap
+            EXCLUDED_DECAL_LAYERS : ExcludedDecalLayers
             EXPLICIT_GRADIENTS : VisibilityTexture
 
             // Materials that use one of these are drawn with the technique GBuffer.

@@ -17,6 +17,8 @@ public final class RaceEvent {
         TOTEM_LANDED,
         /** A drum threw a kart up, with a value of 1 on its beat and 0 otherwise. */
         DRUM_HIT,
+        /** Another bridge is open now. */
+        GONG,
         /** The leader began a lap, which changes some tracks. */
         STAGE
     }

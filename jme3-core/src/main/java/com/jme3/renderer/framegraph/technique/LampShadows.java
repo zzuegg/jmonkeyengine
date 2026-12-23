@@ -66,10 +66,12 @@ import com.jme3.texture.Texture;
 import com.jme3.util.SafeArrayList;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
@@ -120,6 +122,8 @@ public class LampShadows extends RenderTechnique {
         final Map<Light, LampShadowMap> maps = new IdentityHashMap<>();
         final List<LampShadowMap> visible = new ArrayList<>();
         final Map<Light, float[]> records = new IdentityHashMap<>();
+        /** The lights whose shadows look different than in the last frame. */
+        final Set<Light> changed = Collections.newSetFromMap(new IdentityHashMap<>());
         final TileAllocator allocator = new TileAllocator();
         final CasterHistory history = new CasterHistory(KEPT_FRAMES);
         /** The states of the objects in this frame. */
@@ -625,6 +629,7 @@ public class LampShadows extends RenderTechnique {
     /** Decides what to render in this frame. */
     private void plan() {
         view.plannedFaces = 0;
+        view.changed.clear();
         List<LampShadowMap> outdated = new ArrayList<>();
         for (LampShadowMap m : view.visible) {
             int level = getLevel(m);
@@ -632,6 +637,7 @@ public class LampShadows extends RenderTechnique {
                 // Light without shadows would shine through walls, so this can't wait.
                 if (allocate(m, level)) {
                     view.plannedFaces += m.planAll();
+                    view.changed.add(m.light);
                 }
                 m.waiting = 0;
             } else if (m.hasMoved() || m.hasOtherFaces() || isAnyOutdated(m)
@@ -651,6 +657,7 @@ public class LampShadows extends RenderTechnique {
             }
             int level = getLevel(m);
             boolean moved = m.hasMoved();
+            boolean changed = moved || m.hasOtherFaces() || isAnyOutdated(m);
             if (m.hasOtherFaces() || level != m.getLevel() && view.frame >= m.retryFrame) {
                 // Without space, the old map stays.
                 if (allocate(m, level)) {
@@ -673,6 +680,9 @@ public class LampShadows extends RenderTechnique {
                 }
             }
             m.waiting = 0;
+            if (changed) {
+                view.changed.add(m.light);
+            }
         }
     }
 
@@ -730,7 +740,7 @@ public class LampShadows extends RenderTechnique {
         builder.addPass("Lamp shadow maps").write(texture)
                 .onlyIf(() -> v.plannedFaces > 0)
                 .execute(context -> render(context, v));
-        builder.publish(FrameKeys.LAMP_SHADOWS, new LampShadowMaps(texture, v.records));
+        builder.publish(FrameKeys.LAMP_SHADOWS, new LampShadowMaps(texture, v.records, v.changed));
     }
 
     private void render(PassContext context, View v) {

@@ -1,0 +1,8 @@
+Material MistSky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Mist.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+        CloudCover : 0.5
+        Brightness : 0.75
+    }
+}

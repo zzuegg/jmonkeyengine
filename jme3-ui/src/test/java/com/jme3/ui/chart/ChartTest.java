@@ -47,7 +47,9 @@ import com.jme3.ui.TestPanel;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.widget.Label;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -98,6 +100,101 @@ public class ChartTest {
         }
         // There is no place for 0, so it is below everything.
         assertTrue(y.toPart(0) < 0);
+    }
+
+    private static Series line(String name, float... values) {
+        return new Series(name, Series.Kind.LINE).setValues(values);
+    }
+
+    private static void assertSameLines(Chart chart) {
+        float[] left = chart.getYAxis().ticks();
+        float[] right = chart.getRightAxis().ticks();
+        assertEquals(left.length, right.length);
+        for (int i = 0; i < left.length; i++) {
+            assertEquals(chart.getYAxis().toPart(left[i]), chart.getRightAxis().toPart(right[i]), 1e-3f);
+        }
+    }
+
+    @Test
+    public void rightAxisSharesTheLines() {
+        Series speed = line("Speed", 13, 40, 87);
+        Series heat = line("Heat", 910, 1450, 1203);
+        Chart chart = show(new Chart().add(speed).addRight(heat));
+        chart.getRightAxis().setUnit(" °C");
+        panel.update(2);
+        assertSameLines(chart);
+        assertTrue(chart.getRightAxis().getMin() <= 910 && chart.getRightAxis().getMax() >= 1450);
+        assertTrue(chart.getRightAxis().getMax() < 2200, "" + chart.getRightAxis().getMax());
+        assertTrue(chart.getYAxis().getMax() < 200);
+        UiElement plot = panel.find("chart-plot", 0);
+        float right = plot.getX() + plot.getWidth();
+        assertTrue(right < 570, "there is room for the numbers");
+        panel.getInput().pointerMoved(panel.left(plot) + plot.getWidth() / 2, 600 - panel.top(plot) - 50);
+        panel.update();
+        assertTrue(tip().contains("Heat|1,450 °C"), tip());
+        // Without its series, the axis and its room go.
+        heat.setShown(false);
+        panel.update(2);
+        assertEquals(600, plot.getX() + plot.getWidth(), 0.5f);
+        heat.setShown(true);
+        speed.setShown(false);
+        panel.update(2);
+        assertEquals(0, plot.getX(), 0.5f);
+        chart.remove(heat);
+        panel.update(2);
+        assertTrue(plot.getX() > 0);
+        assertEquals(1, chart.getSeries().size());
+    }
+
+    @Test
+    public void zeroIsAtTheSameHeight() {
+        Chart chart = show(new Chart().add(new Series("Profit", Series.Kind.BAR).setValues(-30, 50, 20))
+                .addRight(new Series("Staff", Series.Kind.AREA).setValues(3, 4, 9)));
+        assertSameLines(chart);
+        assertEquals(chart.getYAxis().toPart(0), chart.getRightAxis().toPart(0), 1e-4f);
+        assertTrue(chart.getYAxis().getMin() <= -30 && chart.getRightAxis().getMax() >= 9);
+    }
+
+    @Test
+    public void linesFitAnyValues() {
+        Random random = new Random(11);
+        for (int round = 0; round < 3000; round++) {
+            Axis[] axes = {new Axis(), new Axis()};
+            float[][] ranges = new float[2][];
+            for (int i = 0; i < 2; i++) {
+                float size = (float) Math.pow(10, random.nextInt(9) - 3);
+                float low = (random.nextInt(4) == 0 ? 0 : random.nextFloat() * 4 - 2) * size;
+                ranges[i] = new float[]{low, low + random.nextFloat() * size};
+                axes[i].fit(ranges[i][0], ranges[i][1], 2 + random.nextInt(8), true);
+            }
+            Axis.align(axes[0], ranges[0], axes[1], ranges[1], 6);
+            float[] a = axes[0].ticks();
+            float[] b = axes[1].ticks();
+            String text = Arrays.toString(ranges[0]) + Arrays.toString(ranges[1]);
+            assertEquals(a.length, b.length, text);
+            assertTrue(a.length >= 2 && a.length < 25, text + a.length);
+            for (int i = 0; i < 2; i++) {
+                float slack = (axes[i].getMax() - axes[i].getMin()) * 1e-3f;
+                assertTrue(axes[i].getMin() <= ranges[i][0] + slack && axes[i].getMax() >= ranges[i][1] - slack, text);
+            }
+            for (int i = 0; i < a.length; i++) {
+                assertEquals(axes[0].toPart(a[i]), axes[1].toPart(b[i]), 1e-2f, text);
+            }
+        }
+    }
+
+    @Test
+    public void rightAxisCanBeOfAnotherKind() {
+        Chart chart = new Chart().add(line("Cost", 1, 2, 3)).addRight(line("Triangles", 10, 0, 1e6f))
+                .addRightReference(5e6f, "Limit");
+        chart.getRightAxis().setLogarithmic(true);
+        show(chart);
+        assertEquals(10, chart.getRightAxis().getMin(), 0.01f);
+        assertEquals(1e7f, chart.getRightAxis().getMax(), 10);
+        assertEquals(3, chart.getYAxis().getMax(), 0.5f);
+        chart.getRightAxis().setLogarithmic(false).setRange(0, 7);
+        panel.update(2);
+        assertEquals(7, chart.getRightAxis().getMax());
     }
 
     @Test

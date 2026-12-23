@@ -1,0 +1,11 @@
+Material GlowCap : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.05 0.35 0.30 1.0
+        Metallic : 0
+        Roughness : 0.6
+        UseVertexColor : true
+        Emissive : 0.10 1.0 0.75 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 1.3
+    }
+}

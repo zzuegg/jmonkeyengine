@@ -49,15 +49,19 @@ import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.widget.CheckBox;
 import com.jme3.ui.widget.ColorField;
+import com.jme3.ui.widget.DateField;
 import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Icon;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.NumberField;
 import com.jme3.ui.widget.ScrollPane;
 import com.jme3.ui.widget.TextField;
+import com.jme3.ui.widget.TimeField;
 import com.jme3.ui.widget.ValueElement;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -418,6 +422,34 @@ public class PropertyPanel extends UiElement {
      */
     public <E extends Enum<E>> PropertyPanel choice(String name, Supplier<E> getter, Consumer<E> setter) {
         return row(name, bind(name, Dropdown.of(getter.get()), getter, setter));
+    }
+
+    /**
+     * Adds a date.
+     *
+     * @param name the name
+     * @param getter reads the date, which can be null for none
+     * @param setter writes the date
+     * @return the widget, to set its range
+     */
+    public DateField date(String name, Supplier<LocalDate> getter, Consumer<LocalDate> setter) {
+        DateField field = bind(name, new DateField(getter.get()), getter, setter);
+        row(name, field);
+        return field;
+    }
+
+    /**
+     * Adds a time of the day.
+     *
+     * @param name the name
+     * @param getter reads the time, which can be null for none
+     * @param setter writes the time
+     * @return the widget, to set its range
+     */
+    public TimeField time(String name, Supplier<LocalTime> getter, Consumer<LocalTime> setter) {
+        TimeField field = bind(name, new TimeField(getter.get()), getter, setter);
+        row(name, field);
+        return field;
     }
 
     /**

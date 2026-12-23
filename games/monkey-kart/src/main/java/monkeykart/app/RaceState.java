@@ -138,6 +138,7 @@ public final class RaceState extends BaseAppState {
             updateTrial(tpf);
         }
         scene.update(tpf, race.stage(), race.openRoads());
+        scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
         view.update(tpf, progress);
         chase.update(tpf, view.position(player));
         display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
@@ -190,6 +191,8 @@ public final class RaceState extends BaseAppState {
         }
         race.clearEvents();
         scene.update(0f, race.stage(), race.openRoads());
+        scene.view().updateBridges(0f, race.openRoads(), race.usedRoads());
+        view.update(0f, 0f);
         chase.reset();
     }
 

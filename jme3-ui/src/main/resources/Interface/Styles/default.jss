@@ -261,6 +261,62 @@ number-field {
     &.z .prefix { color: #6fa8ff; }
 }
 
+date-field, time-field {
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+    padding: 0 7px;
+    white-space: nowrap;
+    cursor: text;
+    background: var(--surface-sunken);
+    border: 1px var(--line);
+    border-radius: var(--radius);
+    transition: border-color var(--quick) ease-out, box-shadow var(--quick) ease-out;
+    &:hover { border-color: #4a5060; }
+    &:disabled { opacity: 0.45; }
+    &:focus, &:open { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
+    /* As wide as the widest digits, so that nothing moves while they change. */
+    & .part { padding: 2px 2px; border-radius: 4px; text-align: center; align-items: center; }
+    & .short { min-width: 23px; }
+    & .long { min-width: 41px; }
+    & .part:empty { color: var(--text-dim); }
+    & .part:current { background: var(--accent); color: var(--on-accent); }
+    & .between { color: var(--text-dim); }
+}
+date-button { margin-left: auto; padding: 4px; border-radius: 4px; color: var(--text-dim); cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+}
+date-field { gap: 0; }
+date-time-field { flex-direction: row; align-items: center; gap: 6px; & date-field { flex: 1; } }
+
+calendar-view { width: 252px; padding: 6px; gap: 4px; }
+calendar-head { flex-direction: row; align-items: center; }
+calendar-title { flex: 1; align-items: center; padding: 5px; border-radius: 6px; cursor: pointer;
+    font: "Interface/Fonts/Inter/Inter-Medium.ttf";
+    &:hover { background: rgba(255, 255, 255, 0.08); }
+}
+calendar-arrow { size: 28px; align-items: center; justify-content: center; border-radius: 6px; cursor: pointer;
+    color: var(--text-dim);
+    &:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+}
+calendar-grid { display: grid; height: 210px; gap: 2px; }
+calendar-grid.days { grid-columns: 1fr 1fr 1fr 1fr 1fr 1fr 1fr; grid-rows: 1fr 1fr 1fr 1fr 1fr 1fr 1fr; }
+calendar-grid.cells { grid-columns: 1fr 1fr 1fr; grid-rows: 1fr 1fr 1fr 1fr; }
+calendar-weekday { align-items: center; justify-content: center; color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+calendar-mark { position: absolute; left: 50%; bottom: 1px; margin-left: -2px; size: 4px; border-radius: 50%;
+    background: var(--accent); }
+calendar-day:checked calendar-mark { background: var(--on-accent); }
+calendar-day, calendar-cell { align-items: center; justify-content: center; border-radius: 6px; cursor: pointer; font-size: 14px;
+    border: 1px transparent;
+    &:hover { background: rgba(255, 255, 255, 0.1); }
+    &:outside { color: var(--text-dim); }
+    &:today { border-color: var(--text-dim); }
+    &:lit { border-color: var(--accent); }
+    &:checked { background: var(--accent); color: var(--on-accent); }
+    &:checked:lit { border-color: #ffffff; }
+    &:disabled { opacity: 0.35; cursor: default; background: transparent; }
+}
+
 /* --------------------------------------------------------------- scrolling */
 
 scroll-pane { min-height: 0; }
@@ -515,6 +571,7 @@ color-button {
 
 chart { min-height: 60px; }
 chart-legend { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+legend-gap { flex: 1; }
 legend-item {
     flex-direction: row;
     align-items: center;
@@ -586,7 +643,7 @@ property {
     font-size: 13px;
     & .name { width: 34%; flex-shrink: 0; color: var(--text-dim); white-space: nowrap; text-overflow: ellipsis; }
     & .editor { flex: 1; min-width: 0; }
-    & number-field, & color-button { height: 26px; }
+    & number-field, & color-button, & date-field, & time-field { height: 26px; }
     & text-field { padding: 4px 8px; }
     & dropdown { padding: 4px 6px 4px 8px; }
     & checkbox.editor { flex: none; align-self: center; }

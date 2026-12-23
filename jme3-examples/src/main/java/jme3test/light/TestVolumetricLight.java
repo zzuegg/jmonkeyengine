@@ -53,6 +53,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
+import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -98,6 +99,7 @@ public class TestVolumetricLight extends SimpleApplication implements ActionList
         FrameGraph graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
         graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
+        graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());

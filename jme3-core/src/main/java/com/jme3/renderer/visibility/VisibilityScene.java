@@ -271,12 +271,27 @@ final class VisibilityScene {
 
     /** Returns whether the holes of a material can be drawn here. */
     static boolean isMaskSupported(Material material, Renderer renderer) {
-        Object map = getValue(material, "BaseColorMap");
+        Texture map = getColorMap(material);
         return renderer.getCaps().contains(Caps.BindlessTexture)
+                && getValue(material, "AlphaMap") == null
                 && getValue(material, "ParallaxMap") == null // moves the holes
                 && !Boolean.TRUE.equals(getValue(material, "PackedNormalParallax"))
-                && (map == null || ((Texture) map).getType() == Texture.Type.TwoDimensional
-                        && ((Texture) map).getImage().getMultiSamples() <= 1);
+                && (map == null || map.getType() == Texture.Type.TwoDimensional
+                        && map.getImage().getMultiSamples() <= 1);
+    }
+
+    /** Returns the texture whose alpha channel is the opacity of a material, or null. */
+    private static Texture getColorMap(Material material) {
+        Object map = getValue(material, "BaseColorMap");
+        return (Texture) (map == null ? getValue(material, "DiffuseMap") : map);
+    }
+
+    private static float getOpacity(Material material) {
+        Object color = getValue(material, "BaseColor");
+        if (color == null && Boolean.TRUE.equals(getValue(material, "UseMaterialColors"))) {
+            color = getValue(material, "Diffuse");
+        }
+        return color instanceof ColorRGBA ? ((ColorRGBA) color).a : 1f;
     }
 
     private static float getThreshold(Material material) {
@@ -365,9 +380,8 @@ final class VisibilityScene {
             Texture texture = null;
             float opacity = 1f;
             if (isMasked(material)) {
-                texture = (Texture) getValue(material, "BaseColorMap");
-                Object color = getValue(material, "BaseColor");
-                opacity = color instanceof ColorRGBA ? ((ColorRGBA) color).a : 1f;
+                texture = getColorMap(material);
+                opacity = getOpacity(material);
             }
             if (texture != null) {
                 maskTextureUses.put(texture, frame);

@@ -20,6 +20,8 @@ public final class TrackDefinition {
     public Theme theme = new Theme();
     public List<Point> road = new ArrayList<>();
     public List<SideRoad> sideRoads = new ArrayList<>();
+    /** Pairs of side roads of which one is open at a time. */
+    public List<Switch> switches = new ArrayList<>();
     public List<Pad> boostPads = new ArrayList<>();
     public List<Ramp> ramps = new ArrayList<>();
     public List<BoxRow> itemBoxes = new ArrayList<>();
@@ -70,6 +72,21 @@ public final class TrackDefinition {
         /** Shown when it opens. */
         public String message = "A NEW ROAD!";
         public List<Point> road = new ArrayList<>();
+    }
+
+    /** Gongs change which of two side roads is open. */
+    public static final class Switch {
+        /** The number of the side road, from 1, that is open at the start. */
+        public int first;
+        public int second;
+        public List<Gong> gongs = new ArrayList<>();
+    }
+
+    public static final class Gong {
+        public int sideRoad;
+        public float at;
+        /** From -1 at the left edge to 1 at the right edge. */
+        public float side;
     }
 
     public static final class Pad {
@@ -212,6 +229,11 @@ public final class TrackDefinition {
         public float hillHeight = 26f;
         /** The height of the mountains around the land, or 0 for an island in the sea. */
         public float rimHeight;
+        /** Whether the roads are bridges high above the land instead of lying on it. */
+        public boolean raised;
+        /** How many layers of mist hide the land, the highest one at mistHeight. */
+        public int mistLayers;
+        public float mistHeight;
         public long terrainSeed = 1;
     }
 }
