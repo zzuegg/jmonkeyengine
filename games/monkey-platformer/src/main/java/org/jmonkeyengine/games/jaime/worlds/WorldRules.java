@@ -41,6 +41,7 @@ public class WorldRules {
             case "harbor-test" -> new HarborRules(true);
             case "BigPinch" -> new PinchRules(false);
             case "pinch-test" -> new PinchRules(true);
+            case "AirshipCircus" -> new CircusRules(false);
             case "circus-test" -> new CircusRules(true);
             case "MoonStage" -> new MaestroRules(false);
             case "maestro-test" -> new MaestroRules(true);

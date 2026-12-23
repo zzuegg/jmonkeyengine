@@ -1,15 +1,13 @@
 package org.jmonkeyengine.games.jaime.worlds.circus;
 
-import com.jme3.material.Material;
+import com.jme3.light.PointLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
-import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
-import com.jme3.scene.shape.Sphere;
 import java.util.ArrayList;
 import java.util.List;
 import org.jmonkeyengine.games.jaime.Session;
@@ -19,6 +17,7 @@ import org.jmonkeyengine.games.jaime.entity.Puppet;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.shared.level.LevelLoader;
 
 /**
  * Baron Mandrill, who shows his three best tricks.
@@ -53,6 +52,9 @@ public final class Baron extends Entity {
     /** In the shaft the wind carries him so high above its middle at most, and as far below. */
     static final float SHAFT_HALF = 7;
     private static final float WIND = 3.5f;
+    /** How fast the lining of the hat goes by, and after how many metres it is the same again. */
+    private static final float RUSH = 21;
+    private static final float PERIOD = 8;
     private static final float THROW_IN_WIND = 3.4f;
     private static final float FLY_TIME = 2;
     private static final float BALL_AT = 2.9f;
@@ -88,6 +90,9 @@ public final class Baron extends Entity {
     private final Hat top;
     private final List<Missile> missiles = new ArrayList<>();
     private final Puppet puppet;
+    private final PointLight glow;
+    private Spatial lining;
+    private float scroll;
 
     private final Vector3f position;
     private final Vector3f previous;
@@ -130,6 +135,7 @@ public final class Baron extends Entity {
         podium = stand;
         shaft = fall;
         shaftRadius = wide;
+        glow = new PointLight(shaft.add(0, 6, 0), new ColorRGBA(26, 18, 14, 1), 24);
         position = home.clone();
         previous = home.clone();
         for (int i = 0; i < HATS; i++) {
@@ -471,25 +477,12 @@ public final class Baron extends Entity {
     private Missile missile(boolean big) {
         Missile m = new Missile();
         m.big = big;
-        m.node.attachChild(ball.clone());
-        m.node.setLocalScale(big ? 1.6f : .8f);
         missiles.add(m);
         fresh.add(m);
         return m;
     }
 
-    private Geometry ball;                                     // until they have their art
     private final List<Missile> fresh = new ArrayList<>();
-
-    private void makeBall(Session session) {
-        ball = new Geometry("Ball", new Sphere(12, 16, .55f));
-        Material m = new Material(session.getAssets(), "Common/MatDefs/Light/PBRLighting.j3md");
-        m.setColor("BaseColor", new ColorRGBA(.8f, .15f, .2f, 1));
-        m.setFloat("Metallic", 0);
-        m.setFloat("Roughness", .4f);
-        ball.setMaterial(m);
-        ball.setShadowMode(ShadowMode.Cast);
-    }
 
     private void fly(Session session, PlayerBody player, float dt) {
         missiles.removeIf(m -> {
@@ -613,22 +606,45 @@ public final class Baron extends Entity {
 
     @Override
     public void show(Session session, float alpha, float tpf) {
-        if (ball == null) {
-            makeBall(session);
-        }
         for (Missile m : fresh) {
+            boolean ball = act == Act.FALL || act == Act.REEL;
+            Spatial model = ball ? new LevelLoader(session.getAssets()).loadModel("Models/Circus/Ball.gltf") : Hat.model(session.getAssets(), m.big ? 2 : 4);
+            model.setLocalScale(ball ? .9f : m.big ? .55f : .26f);
+            model.setShadowMode(ShadowMode.Cast);
+            m.node.attachChild(model);
             session.getScene().attachChild(m.node);
         }
         fresh.clear();
         for (Missile m : missiles) {
             m.node.getLocalTranslation().interpolateLocal(m.before, m.position, alpha);
             m.node.setLocalTranslation(m.node.getLocalTranslation());
+            m.node.setLocalRotation(new Quaternion().fromAngles(FastMath.PI + .3f, m.age * 14, 0));
         }
+        showShaft(session, tpf);
         node.setLocalTranslation(new Vector3f().interpolateLocal(previous, position, alpha));
         node.setLocalRotation(new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y));
         boolean inside = act == Act.SHUFFLE || act == Act.GUESS;
         puppet.getModel().setCullHint(inside ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
         animate();
+    }
+
+    /** The lining of the hat rushes up past everybody, and looks the same after every period. */
+    private void showShaft(Session session, float tpf) {
+        boolean inside = isInShaft(session.getPlayer());
+        if (inside && lining == null) {
+            lining = new LevelLoader(session.getAssets()).loadModel("Models/Circus/Shaft.gltf");
+            lining.setShadowMode(ShadowMode.Off);
+            lining.addLight(new PointLight(shaft.add(0, 5, 0), new ColorRGBA(30, 19, 13, 1), 22));
+            session.getScene().attachChild(lining);
+            session.getView().getNode().addLight(glow);
+            node.addLight(glow);
+        }
+        if (lining != null) {
+            lining.setCullHint(inside ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+            glow.setEnabled(inside);
+            scroll = (scroll + RUSH * tpf) % PERIOD;
+            lining.setLocalTranslation(shaft.x, shaft.y + scroll, shaft.z);
+        }
     }
 
     private void animate() {

@@ -20,6 +20,7 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.world.CollisionMesh;
 import org.jmonkeyengine.games.jaime.world.Level;
+import org.jmonkeyengine.games.shared.level.LevelLoader;
 
 /**
  * A top hat as big as a hut. Whoever goes in comes out of its partner, just as fast, but in the direction of that hat.
@@ -46,7 +47,9 @@ public final class Hat extends Entity {
     private static final float FAST = 7;
     private static final float CHEST = .7f;
 
-    private static final ColorRGBA[] COLORS = {new ColorRGBA(.9f, .15f, .3f, 1), new ColorRGBA(.1f, .5f, .9f, 1), new ColorRGBA(1, .7f, .1f, 1), new ColorRGBA(.2f, .75f, .35f, 1)};
+    private static final int RIBBONS = 5;
+    private static final String RIBBON = "Ribbon0";
+    private static final String SWIRL = "Swirl0";
 
     private final String id;
     private final String to;
@@ -65,6 +68,7 @@ public final class Hat extends Entity {
     private final Quaternion shown = new Quaternion();
     private final Vector3f out = new Vector3f();
     private final CollisionMesh body;
+    private final Spatial swirl;
     private int pose;
     private float turning = 9;
     private float wait;
@@ -98,7 +102,9 @@ public final class Hat extends Entity {
         shown.set(rotation);
         body.moveTo(middle, rotation, 0);
         session.getLevel().getWorld().add(body);
-        node.attachChild(model(session.getAssets(), COLORS[color % COLORS.length]));
+        Spatial model = model(session.getAssets(), color);
+        swirl = ((Node) model).getChild("Swirl");
+        node.attachChild(model);
         node.setLocalTranslation(middle);
         node.setLocalRotation(rotation);
     }
@@ -176,30 +182,20 @@ public final class Hat extends Entity {
         return new float[] {FastMath.sin(angle) * ring[0], ring[1], FastMath.cos(angle) * ring[0]};
     }
 
-    /** A stand-in until the hats have their art. */
-    private static Node model(AssetManager assets, ColorRGBA color) {
-        Node n = new Node("Hat");
-        n.attachChild(ring(assets, WIDE + WALL, DEEP, 0, new ColorRGBA(.03f, .03f, .05f, 1)));
-        n.attachChild(ring(assets, WIDE + WALL + .02f, .35f, DEEP / 2 - .45f, color));
-        n.attachChild(ring(assets, WIDE + BRIM, WALL, DEEP / 2 - WALL / 2, new ColorRGBA(.03f, .03f, .05f, 1)));
-        Geometry hole = ring(assets, WIDE, .02f, DEEP / 2 + .01f, color);
-        hole.setMaterial(new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md"));
-        hole.getMaterial().setColor("Color", color.mult(.5f));
-        n.attachChild(hole);
-        return n;
-    }
-
-    private static Geometry ring(AssetManager assets, float radius, float tall, float y, ColorRGBA color) {
-        Geometry g = new Geometry("Ring", new Cylinder(2, 32, radius, tall, true));
-        g.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.HALF_PI, Vector3f.UNIT_X));
-        g.setLocalTranslation(0, y, 0);
-        Material m = new Material(assets, "Common/MatDefs/Light/PBRLighting.j3md");
-        m.setColor("BaseColor", color);
-        m.setFloat("Metallic", 0);
-        m.setFloat("Roughness", .5f);
-        g.setMaterial(m);
-        g.setShadowMode(ShadowMode.CastAndReceive);
-        return g;
+    /** @param ribbon the number of the color of its ribbon and its glow */
+    static Spatial model(AssetManager assets, int ribbon) {
+        Spatial model = new LevelLoader(assets).loadModel("Models/Circus/Hat.gltf");
+        model.depthFirstTraversal(s -> {
+            if (s instanceof Geometry g && RIBBON.equals(g.getMaterial().getName())) {
+                g.setMaterial(assets.loadMaterial("Materials/Circus/Ribbon" + ribbon % RIBBONS + ".j3m"));
+            } else if (s instanceof Geometry g && SWIRL.equals(g.getMaterial().getName())) {
+                g.setMaterial(assets.loadMaterial("Materials/Circus/Swirl" + ribbon % RIBBONS + ".j3m"));
+                g.setShadowMode(ShadowMode.Off);
+            } else {
+                s.setShadowMode(ShadowMode.CastAndReceive);
+            }
+        });
+        return model;
     }
 
     private void aim() {
@@ -263,16 +259,29 @@ public final class Hat extends Entity {
         if (partner == null) {
             return;
         }
-        Vector3f d = chest.subtract(middle);
-        float along = d.dot(out) - DEEP / 2;
-        float across = d.subtract(out.mult(d.dot(out))).length();
-        float speed = -player.getVelocity().dot(out);
-        if (along > -INSIDE || along < -DEEP || across > WIDE || speed < 0) {
+        if (!isInside(chest, player.getVelocity())) {
             return;
         }
+        float speed = -player.getVelocity().dot(out);
         partner.throwOut(session, player, Math.max(SLOWEST, speed));
         pop = 0;
         session.getEffects().sparks(getOpening(), 16, 4, STARS);
+    }
+
+    /** Whether something that is at this place and moves so has gone into it. */
+    boolean isInside(Vector3f place, Vector3f velocity) {
+        Vector3f d = place.subtract(middle);
+        float along = d.dot(out) - DEEP / 2;
+        return open && there && along < -INSIDE && along > -DEEP && velocity.dot(out) <= 0 && d.subtractLocal(out.mult(d.dot(out))).length() < WIDE;
+    }
+
+    /** Something went through it. */
+    void pop() {
+        pop = 0;
+    }
+
+    String getTo() {
+        return to;
     }
 
     private static final ColorRGBA STARS = new ColorRGBA(1, .8f, .5f, 1);
@@ -329,6 +338,7 @@ public final class Hat extends Entity {
         float shake = every > 0 && wait < WARNING ? .05f * FastMath.sin(wait * 50) : 0;
         node.setLocalTranslation(middle);
         node.setLocalRotation(shown.mult(new Quaternion().fromAngleAxis(shake, Vector3f.UNIT_Z)));
+        swirl.rotate(0, 1.6f * tpf, 0);
         // it swallows and spits with its whole body
         float bulge = .18f * (float) Math.exp(-7 * pop) * FastMath.cos(pop * 22);
         node.setLocalScale(1 + bulge, 1 - bulge, 1 + bulge);
