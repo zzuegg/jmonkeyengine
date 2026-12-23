@@ -122,11 +122,12 @@ def walls(width, depth, height, rng):
         for k in range(n):
             x = -w / 2 + (k + 0.5) * w / n
             out = -d / 2 + rng.uniform(-0.012, 0.012)
-            boards.append(beam(r @ [x, out, 0], r @ [x, out, height], w / n * 0.97, 0.10, rng, 0.012))
-            boards[-1] = beam((0, 0, 0), (0, 0, height), w / n * 0.97, 0.10, rng, 0.012).moved(r @ [x, out, 0], r)
+            boards.append(beam((0, 0, 0), (0, 0, height), w / n * 0.97, 0.10, rng, 0.012).moved(r @ [x, out, 0], r))
         frame.append(beam(r @ [-w / 2, -d / 2 - 0.04, height - 0.1], r @ [w / 2, -d / 2 - 0.04, height - 0.1], 0.16, 0.2, rng, 0.02))
         frame.append(beam(r @ [-w / 2, -d / 2 - 0.04, 0.1], r @ [w / 2, -d / 2 - 0.04, 0.1], 0.16, 0.2, rng, 0.02))
         frame.append(beam(r @ [-w / 2, -d / 2, 0], r @ [-w / 2, -d / 2, height + 0.05], 0.22, 0.22, rng, 0.03))
+    # what shows between the boards
+    frame.append(box((width - 0.08, depth - 0.08, height), (0, 0, height / 2), 0))
     return boards, frame
 
 
@@ -135,10 +136,11 @@ def gable(width, depth, height, high, rng):
     boards = []
     n = int(width / 0.36)
     for end in (-1, 1):
-        for k in range(n):
+        for k in range(2 * n):  # the second row covers the gaps of the first
+            back, k = divmod(k, n)
             x = -width / 2 + (np.array([0, 0.25, 0.5, 0.75, 1]) + k) * width / n
             top = high - (high - height + 0.02) * swoop(np.minimum(1, np.abs(x) / (width / 2 + 0.75))) - 0.06
-            y = end * (depth / 2 + 0.05 + rng.uniform(-0.012, 0.012))
+            y = end * (depth / 2 + (0.02 if back else 0.05 + rng.uniform(-0.012, 0.012)))
             pos = np.vstack([np.column_stack([x, 0 * x + y, 0 * x + height - 0.05]), np.column_stack([x, 0 * x + y, np.maximum(top, height - 0.04)])])
             uv = np.column_stack([(pos[:, 0] - x[0]) * 0.62 + rng.integers(4) / 4 + 0.02, pos[:, 2] * 0.62 + rng.random()])
             tri = grid_faces(2, 5)
@@ -236,7 +238,7 @@ def deck(x0, y0, x1, y1, rng, rails=(), step=5.0, bottom=-9.0, bake=True):
                 cuts[-1] = x1
         for a, b in zip(cuts, cuts[1:]):
             dz = rng.uniform(-0.02, 0.0)
-            over = [rng.uniform(0, 0.12) if e in (x0, x1) else -0.012 for e in (a, b)]
+            over = [rng.uniform(0, 0.12) if e in (x0, x1) else -0.004 for e in (a, b)]
             wood.append(beam((a - over[0], y, dz - 0.06), (b + over[1], y, dz - 0.06), (y1 - y0) / n * 0.96, 0.12, rng, 0.014))
     dark = []
     xs = np.linspace(x0 + 0.6, x1 - 0.6, max(2, int(round((x1 - x0) / step)) + 1))

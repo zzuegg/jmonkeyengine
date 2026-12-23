@@ -11,7 +11,6 @@ import org.jmonkeyengine.games.jaime.worlds.World;
 /** The boat to Big Pinch's beach. It rocks at its berth until enough lanterns are home. */
 final class Ship extends Entity {
 
-    private static final int LANTERNS = 12;
     private static final float NEAR = 4.2f;
 
     private final Spatial model;
@@ -29,10 +28,10 @@ final class Ship extends Entity {
         Vector3f p = session.getPlayer().getPosition();
         if (session.isPlaying() && FastMath.sqr(p.x - at.x) + FastMath.sqr(p.z - at.z) < NEAR * NEAR) {
             World world = World.of(level);
-            if (session.getGame().getLanternCount() < LANTERNS) {
-                session.offer("The boat needs " + LANTERNS + " lanterns", null);
-            } else if (world == null || !world.isAvailable(session.getAssets())) {
+            if (world == null || !world.isAvailable(session.getAssets())) {
                 session.offer("The tide is still too low", null);
+            } else if (!session.isOpen(world)) {
+                session.offer("The boat needs " + session.getNeeded(world) + " lanterns", null);
             } else if (session.getPlayer().isGrounded()) {
                 session.offer("Sail to " + world.getTitle(), () -> session.travel(world));
             }

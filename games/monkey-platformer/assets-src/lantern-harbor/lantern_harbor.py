@@ -343,6 +343,11 @@ def rest(t):
     t.marker("lantern", "lantern chimes", (-10.2, -2.8, 0.95), id="chimes", name="The Song of the Harbor", group="chimes")
     for note, p in enumerate(((-46.6, -11.0, 1.2), (24.2, 47.0, 1.3), (42.6, -38.8, 1.3), (-38.8, 47.0, 1.3), (LIGHTHOUSE[0], LIGHTHOUSE[1] + 6.4, ROCK_TOP + 1.2)), 1):
         t.marker("chime", f"chime {note}", p, note=note)
+        a = np.linspace(0, np.pi, 13)[1:]
+        crook = np.column_stack([0.45 + 0.45 * np.cos(a), 0 * a, 1.05 + 0.45 * np.sin(a)])
+        pole = props.tube(np.vstack([[0.98, 0, -1.4], [0.93, 0, -0.2], [0.9, 0, 1.05], crook]), np.linspace(0.07, 0.035, 15), 8)
+        cord = props.tube(np.array([[0, 0, 1.06], [0, 0, 0.6], [0, 0, 0.1]]), 0.012, 5)
+        t.meshes("chime hook", props.finish([(props.DARK, [pole]), (props.ROPE, [cord])], 0.0), p, collide=False)
     t.marker("sea", "sea", (0, 0, SEA), height=SEA)
     t.marker("killzone", "killzone", (0, 0, -13), height=-13.0)
     for x, y, a, s in ((-9, 74, 0.4, 1.3), (11, 71, 2.1, 1.1), (-84, 24, 1.0, 1.8), (80, 30, 2.5, 1.5), (-24, -34, 0.2, 1.2), (66, -26, 3.0, 1.7), (-60, -36, 4.0, 1.6)):
