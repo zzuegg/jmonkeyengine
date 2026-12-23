@@ -35,6 +35,7 @@ import com.jme3.material.MatParam;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
@@ -58,17 +59,23 @@ final class HitSurfaces {
 
     /**
      * Words for each object: indices, vertices, material, how often a texture repeats per length
-     * unit, deformed normals.
+     * unit, deformed normals, second texture coordinates, how often a texture repeats with those.
      */
-    private static final int OBJECT_SIZE = 5;
+    private static final int OBJECT_SIZE = 7;
     /** Words for each vertex: texture coordinates, normal, color. */
     private static final int VERTEX_SIZE = 4;
     /**
      * Words for each material: color (4), emission (3), roughness, metallic, reflectance, alpha
-     * threshold, flags, and the textures for color, alpha, roughness, metallic and emission.
+     * threshold, flags, the textures for color, alpha, roughness, metallic and emission, and
+     * where their transforms are.
      */
-    private static final int MATERIAL_SIZE = 17;
+    private static final int MATERIAL_SIZE = 18;
+    private static final int TEXTURE_COUNT = 5;
+    /** Words for each transform of a texture: two rows of a matrix, and the texture coordinates. */
+    private static final int TRANSFORM_SIZE = 7;
     private static final int NO_TEXTURE = -1;
+    /** For parts that most meshes and materials don't have. */
+    private static final int NONE = -1;
 
     // Flags of materials
     private static final int UNSHADED = 1;
@@ -86,7 +93,12 @@ final class HitSurfaces {
         int size;
         int vertices;
         float density;
+        /** Where the second texture coordinates start, or NONE. */
+        int texCoords2;
+        float density2;
         VertexBuffer texCoords;
+        VertexBuffer texCoordsSource2;
+        int texCoordUpdates2;
         VertexBuffer indices;
         int texCoordUpdates;
         int indexUpdates;
@@ -101,7 +113,9 @@ final class HitSurfaces {
     private static final class Surface {
         int start;
         /** Those for color, alpha, roughness, metallic and emission, or null. */
-        Texture[] textures = new Texture[5];
+        Texture[] textures = new Texture[TEXTURE_COUNT];
+        /** Where the transforms of the textures are among the geometry, or NONE. */
+        int transforms = NONE;
         long lastFrame = -1;
     }
 
@@ -143,6 +157,8 @@ final class HitSurfaces {
         objects.put(place + 2, getSurface(material).start / MATERIAL_SIZE);
         objects.put(place + 3, shape.density);
         objects.put(place + 4, normals);
+        objects.put(place + 5, shape.texCoords2);
+        objects.put(place + 6, shape.density2);
     }
 
     SkinnedNormals getSkinnedNormals() {
@@ -166,6 +182,7 @@ final class HitSurfaces {
             Surface surface = it.next();
             if (surface.lastFrame < frame - LIFETIME) {
                 materials.release(surface.start, MATERIAL_SIZE);
+                releaseTransforms(surface);
                 for (Texture texture : surface.textures) {
                     release(texture);
                 }
@@ -207,6 +224,8 @@ final class HitSurfaces {
         }
         shape.lastFrame = frame;
         VertexBuffer texCoords = mesh.getBuffer(VertexBuffer.Type.TexCoord);
+        VertexBuffer texCoords2 = mesh.getBuffer(VertexBuffer.Type.TexCoord2);
+        int texCoordUpdates2 = texCoords2 == null ? 0 : texCoords2.getUpdateCount();
         VertexBuffer indices = mesh.getBuffer(VertexBuffer.Type.Index);
         int texCoordUpdates = texCoords == null ? 0 : texCoords.getUpdateCount();
         int indexUpdates = indices == null ? 0 : indices.getUpdateCount();
@@ -216,6 +235,7 @@ final class HitSurfaces {
         int colorUpdates = colors == null ? 0 : colors.getUpdateCount();
         if (shape.size == 0 || shape.texCoords != texCoords || shape.indices != indices
                 || shape.texCoordUpdates != texCoordUpdates || shape.indexUpdates != indexUpdates
+                || shape.texCoordsSource2 != texCoords2 || shape.texCoordUpdates2 != texCoordUpdates2
                 || shape.normals != normals || shape.colors != colors
                 || shape.normalUpdates != normalUpdates || shape.colorUpdates != colorUpdates) {
             shape.normals = normals;
@@ -223,6 +243,8 @@ final class HitSurfaces {
             shape.normalUpdates = normalUpdates;
             shape.colorUpdates = colorUpdates;
             shape.texCoords = texCoords;
+            shape.texCoordsSource2 = texCoords2;
+            shape.texCoordUpdates2 = texCoordUpdates2;
             shape.indices = indices;
             shape.texCoordUpdates = texCoordUpdates;
             shape.indexUpdates = indexUpdates;
@@ -236,7 +258,8 @@ final class HitSurfaces {
         IndexBuffer indices = mesh.getIndicesAsList();
         int indexCount = indices.size() / 3 * 3;
         int vertexCount = mesh.getVertexCount();
-        int size = indexCount + vertexCount * VERTEX_SIZE;
+        boolean hasSecond = shape.texCoordsSource2 != null;
+        int size = indexCount + vertexCount * (hasSecond ? VERTEX_SIZE + 2 : VERTEX_SIZE);
         if (size != shape.size) {
             if (shape.size > 0) {
                 geometry.release(shape.start, shape.size);
@@ -248,7 +271,7 @@ final class HitSurfaces {
         for (int i = 0; i < indexCount; i++) {
             geometry.put(shape.start + i, indices.get(i));
         }
-        float[] texCoords = readTexCoords(mesh, vertexCount);
+        float[] texCoords = readTexCoords(shape.texCoords, vertexCount);
         for (int i = 0; i < vertexCount; i++) {
             int place = shape.vertices + i * VERTEX_SIZE;
             geometry.put(place, texCoords[i * 2]);
@@ -260,12 +283,22 @@ final class HitSurfaces {
             }
             geometry.put(place + 3, color);
         }
-        shape.density = findDensity(mesh.getFloatBuffer(VertexBuffer.Type.Position), indices, indexCount, texCoords);
+        FloatBuffer positions = mesh.getFloatBuffer(VertexBuffer.Type.Position);
+        shape.density = findDensity(positions, indices, indexCount, texCoords);
+        shape.texCoords2 = NONE;
+        shape.density2 = 0f;
+        if (hasSecond) {
+            shape.texCoords2 = shape.vertices + vertexCount * VERTEX_SIZE;
+            float[] second = readTexCoords(shape.texCoordsSource2, vertexCount);
+            for (int i = 0; i < second.length; i++) {
+                geometry.put(shape.texCoords2 + i, second[i]);
+            }
+            shape.density2 = findDensity(positions, indices, indexCount, second);
+        }
     }
 
-    private static float[] readTexCoords(Mesh mesh, int vertexCount) {
+    private static float[] readTexCoords(VertexBuffer source, int vertexCount) {
         float[] result = new float[vertexCount * 2];
-        VertexBuffer source = mesh.getBuffer(VertexBuffer.Type.TexCoord);
         for (int i = 0; i < result.length; i++) {
             result[i] = read(source, i / 2, i % 2, 0f);
         }
@@ -426,9 +459,47 @@ final class HitSurfaces {
         for (Texture texture : textures) {
             materials.put(place++, use(texture));
         }
+        writeTransforms(material, surface, packed != null);
+        materials.put(place, surface.transforms);
         // After the new ones, so that those that stay keep their place.
         for (Texture texture : old) {
             release(texture);
+        }
+    }
+
+    /** Stores how each texture lies on the surface, for materials that move them. */
+    private void writeTransforms(Material material, Surface surface, boolean packed) {
+        if (!Boolean.TRUE.equals(getValue(material, "UseTextureTransforms"))) {
+            releaseTransforms(surface);
+            return;
+        }
+        if (surface.transforms == NONE) {
+            surface.transforms = geometry.allocate(TEXTURE_COUNT * TRANSFORM_SIZE);
+        }
+        // In the order of Surface.textures. Materials with such transforms have no AlphaMap.
+        String[] names = {
+            "BaseColorMap", null, packed ? "MetallicRoughnessMap" : "RoughnessMap",
+            packed ? "MetallicRoughnessMap" : "MetallicMap", "EmissiveMap"
+        };
+        int place = surface.transforms;
+        for (String name : names) {
+            Object value = name == null ? null : getValue(material, name + "Transform");
+            Matrix3f transform = value instanceof Matrix3f ? (Matrix3f) value : Matrix3f.IDENTITY;
+            if (transform.get(2, 2) == 0f) {
+                transform = Matrix3f.IDENTITY; // as in transformTexCoord() of TextureCoord.slang
+            }
+            for (int i = 0; i < 6; i++) {
+                geometry.put(place++, transform.get(i / 3, i % 3));
+            }
+            Object set = name == null ? null : getValue(material, name + "TexCoord");
+            geometry.put(place++, set instanceof Integer ? (Integer) set : 0);
+        }
+    }
+
+    private void releaseTransforms(Surface surface) {
+        if (surface.transforms != NONE) {
+            geometry.release(surface.transforms, TEXTURE_COUNT * TRANSFORM_SIZE);
+            surface.transforms = NONE;
         }
     }
 
