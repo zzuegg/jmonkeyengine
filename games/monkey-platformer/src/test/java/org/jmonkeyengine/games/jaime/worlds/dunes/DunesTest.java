@@ -34,8 +34,6 @@ class DunesTest {
 
     @BeforeAll
     static void load() {
-        // Effects updates its emitters by themselves, between two updates of the scene
-        DunesTest.class.getClassLoader().setClassAssertionStatus("com.jme3.scene.Spatial", false);
         assets = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
     }
 
@@ -61,7 +59,7 @@ class DunesTest {
         Script script = new Script(plan);
         float time = 0;
         while (!script.isDone() && time < seconds) {
-            session.update(Session.STEP * 1.0001f, in -> script.play(session, 0, in), 0);
+            session.update(Session.STEP * 1.0001f, in -> script.play(session, in), 0);
             session.getScene().updateLogicalState(Session.STEP);
             session.getScene().updateGeometricState();
             time += Session.STEP;
@@ -101,7 +99,7 @@ class DunesTest {
         Script script = new Script("wait .9; go 111.4 0; wait 10");
         float far = 0;
         for (int i = 0; i < 1200; i++) {
-            session.update(Session.STEP * 1.0001f, in -> script.play(session, 0, in), 0);
+            session.update(Session.STEP * 1.0001f, in -> script.play(session, in), 0);
             session.getScene().updateLogicalState(Session.STEP);
             session.getScene().updateGeometricState();
             if (session.getPlayer().isGrounded()) {
