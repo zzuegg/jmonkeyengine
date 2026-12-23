@@ -1,0 +1,36 @@
+// Vertex wind for foliage. Vertex color: r bend, g flutter, b phase.
+// Every pass that draws a plant has to call this, so that depth, normals, shadows and color line up.
+#ifndef __WIND_GLSLLIB__
+#define __WIND_GLSLLIB__
+
+uniform float g_Time;
+uniform vec3 m_Wind;      // xz direction times strength in metres, y speed
+#ifdef PUSH_AWAY
+    uniform vec4 m_PushAway;  // a point that bends grass aside: xyz position, w radius
+#endif
+
+vec3 Wind_apply(vec3 world, vec3 normal, vec4 weights){
+    float t = g_Time * m_Wind.y;
+    vec2 dir = m_Wind.xz;
+    float strength = length(dir);
+    vec2 along = dir / max(strength, 0.0001);
+    float d = dot(world.xz, along);
+    float side = dot(world.xz, vec2(-along.y, along.x));
+    // Two travelling gusts and a local sway with the plant's own phase.
+    float gust = sin(d * 0.16 - t * 1.1 + 0.6 * sin(side * 0.11 + t * 0.23)) * 0.5 + 0.5;
+    gust *= 0.6 + 0.4 * sin(d * 0.41 - t * 1.9 + side * 0.17);
+    float sway = sin(t * 2.3 + weights.b * 6.2832 + d * 0.5);
+    float bend = weights.r * strength * (0.25 + gust + 0.22 * sway);
+    vec3 offset = vec3(along.x, 0.0, along.y) * bend;
+    offset.y -= bend * bend * 0.35;
+    float flutter = sin(t * 7.0 + weights.b * 43.0 + d * 2.1 + side * 1.7) * (0.3 + 0.7 * gust);
+    offset += normal * (flutter * weights.g * strength * 0.10);
+    #ifdef PUSH_AWAY
+        vec3 away = world - m_PushAway.xyz;
+        float push = clamp(1.0 - length(away) / m_PushAway.w, 0.0, 1.0) * weights.r;
+        offset += vec3(away.x, -0.3 * m_PushAway.w, away.z) * push;
+    #endif
+    return world + offset;
+}
+
+#endif

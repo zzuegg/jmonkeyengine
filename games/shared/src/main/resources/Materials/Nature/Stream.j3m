@@ -1,0 +1,7 @@
+Material Stream : MatDefs/Nature/Cascade.j3md {
+    MaterialParameters {
+        CloudNoise : Repeat Textures/Nature/CloudNoise.png
+        Width : 2.6
+        Speed : 1.4
+    }
+}
