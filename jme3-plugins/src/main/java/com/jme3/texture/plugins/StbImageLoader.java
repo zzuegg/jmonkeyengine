@@ -37,6 +37,20 @@ public class StbImageLoader implements AssetLoader {
     }
 
     /**
+     * Loads an image from an {@link InputStream}.
+     *
+     * @param in     the input stream containing the encoded image data (e.g. PNG, JPEG)
+     * @param flipY  {@code true} to flip the image vertically on load
+     * @param normalized16Bit  {@code true} to keep the exact values of images with 16 bits per
+     *     channel, see {@link TextureKey#setNormalized16Bit(boolean)}
+     * @return the decoded {@link Image}
+     * @throws IOException if the stream cannot be read or the image format is unsupported
+     */
+    public Image load(InputStream in, boolean flipY, boolean normalized16Bit) throws IOException {
+        return load(ByteUtils.getByteContent(in), flipY, normalized16Bit);
+    }
+
+    /**
      * Loads an image from a byte array with optional vertical flip.
      *
      * @param data   the raw encoded image data (e.g. PNG, JPEG)
@@ -45,6 +59,14 @@ public class StbImageLoader implements AssetLoader {
      * @throws IOException if the image data cannot be decoded or the format is unsupported
      */
     public Image load(byte[] data, boolean flipY) throws IOException {
+        return load(data, flipY, false);
+    }
+
+    private Image load(byte[] data, boolean flipY, boolean normalized16Bit) throws IOException {
+        Png16Decoder png = Png16Decoder.open(data);
+        if (png != null) {
+            return loadPng16(png, flipY, normalized16Bit);
+        }
         ByteBuffer buffer = ByteBuffer.wrap(data);
         stbImage.setConvertIphonePngToRgb(true);
         stbImage.setUnpremultiplyOnLoad(true);
@@ -60,7 +82,8 @@ public class StbImageLoader implements AssetLoader {
         boolean is16bit = info.is16Bit();
         boolean isFloat = info.isFloat();
 
-        Image.Format jmeFormat = selectFormat(channels, is16bit, isFloat);
+        Image.Format jmeFormat = is16bit && !isFloat && normalized16Bit
+                ? selectNormalizedFormat(channels) : selectFormat(channels, is16bit, isFloat);
 
         StbImageResult imgData;
         if (isFloat){
@@ -88,7 +111,7 @@ public class StbImageLoader implements AssetLoader {
         boolean flip = textureKey != null && textureKey.isFlipY();
 
         try(InputStream is = assetInfo.openStream()) {
-            return load(is, flip);
+            return load(is, flip, textureKey != null && textureKey.isNormalized16Bit());
         }
     }
 
@@ -122,6 +145,28 @@ public class StbImageLoader implements AssetLoader {
         }
     }
 
+    private static Image loadPng16(Png16Decoder png, boolean flipY, boolean normalized) throws IOException {
+        Image.Format format = normalized ? selectNormalizedFormat(png.getNumChannels())
+                : selectFormat(png.getNumChannels(), true, false);
+        short[] pixels = png.decode(flipY);
+        ByteBuffer buffer = BufferUtils.createByteBuffer(2 * pixels.length);
+        for (short pixel : pixels) {
+            buffer.putShort(normalized ? pixel : FastMath.convertFloatToHalf((pixel & 0xFFFF) / 65535f));
+        }
+        buffer.flip();
+        return new Image(format, png.getWidth(), png.getHeight(), buffer, ColorSpace.Linear);
+    }
+
+    private static Image.Format selectNormalizedFormat(int channels) throws IOException {
+        switch (channels) {
+            case 1: return Image.Format.R16;
+            case 2: return Image.Format.RG16;
+            case 3: return Image.Format.RGB16;
+            case 4: return Image.Format.RGBA16;
+            default: throw new IOException("Unsupported number of channels: " + channels);
+        }
+    }
+
     private ByteBuffer convertImageData(StbImageResult imgData, Image.Format jmeFormat) {
         int outputSize = jmeFormat.getBitsPerPixel() / 8 * imgData.getWidth() * imgData.getHeight();
         ByteBuffer jmeImageBuffer = BufferUtils.createByteBuffer(outputSize);
@@ -135,7 +180,11 @@ public class StbImageLoader implements AssetLoader {
         }
 
         int sampleCount = imgData.getWidth() * imgData.getHeight() * imgData.getChannels();
-        if (imgData.is16Bit()) {
+        if (imgData.is16Bit() && !jmeFormat.isFloatingPont()) {
+            for (int i = 0; i < sampleCount; i++) {
+                jmeImageBuffer.putShort(source.getShort());
+            }
+        } else if (imgData.is16Bit()) {
             for (int i = 0; i < sampleCount; i++) {
                 float value = (source.getShort() & 0xFFFF) / 65535f;
                 jmeImageBuffer.putShort(FastMath.convertFloatToHalf(value));
