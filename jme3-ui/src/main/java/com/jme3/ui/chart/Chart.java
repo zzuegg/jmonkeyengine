@@ -181,12 +181,25 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     /**
-     * Adds a series.
+     * Adds a series. One that is in this chart already moves to the end, and to
+     * the axis on the left.
      *
      * @param added the series, which can change later
      * @return this chart
      */
     public Chart add(Series added) {
+        return add(added, false);
+    }
+
+    private Chart add(Series added, boolean right) {
+        Integer color = colorPlaces.get(added);
+        remove(added);
+        if (color != null) {
+            colorPlaces.put(added, color);
+        }
+        if (right) {
+            onRight.add(added);
+        }
         series.add(added);
         // The others keep their colors, which the user knows by now.
         int place = 0;
@@ -200,6 +213,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
             added.setShown(!added.isShown());
             item.setState("off", !added.isShown());
         });
+        item.setState("off", !added.isShown());
         legendItems.put(added, item);
         arrangeLegend();
         // A single series is named by the title around the chart.
@@ -209,14 +223,14 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     /**
-     * Adds a series whose values belong to the axis on the right side.
+     * Adds a series whose values belong to the axis on the right side. One that is
+     * in this chart already moves there.
      *
      * @param added the series, which can change later
      * @return this chart
      */
     public Chart addRight(Series added) {
-        onRight.add(added);
-        return add(added);
+        return add(added, true);
     }
 
     private void arrangeLegend() {
@@ -341,11 +355,15 @@ public class Chart extends UiElement implements UiRoot.Updating {
     }
 
     private boolean isRightShown() {
-        return rightAxis.isShown() && isUsed(rightAxis);
+        return rightAxis.isShown() && (isUsed(rightAxis) || isAllRight() && !isUsed(yAxis));
     }
 
     private boolean isLeftShown() {
-        return yAxis.isShown() && (isUsed(yAxis) || !isUsed(rightAxis));
+        return yAxis.isShown() && (isUsed(yAxis) || !isUsed(rightAxis) && !isAllRight());
+    }
+
+    private boolean isAllRight() {
+        return !series.isEmpty() && onRight.size() == series.size();
     }
 
     /**
@@ -552,6 +570,7 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int v = version();
         if (v != seenVersion) {
             seenVersion = v;
+            legendItems.forEach((s, item) -> item.setState("off", !s.isShown()));
             if (getWidth() > 0 && getHeight() > 0) {
                 // The size does not depend on the data, so the panel around it can stay.
                 arrangeInside(getContentLeft(), getContentTop(), getContentWidth(), getContentHeight());
@@ -625,9 +644,14 @@ public class Chart extends UiElement implements UiRoot.Updating {
         int lines = Math.max(2, (int) (height / 44));
         yAxis.fit(left[0], left[1], lines, true);
         rightAxis.fit(right[0], right[1], lines, true);
-        if (left[0] <= left[1] && right[0] <= right[1]) {
-            Axis.align(yAxis, left, rightAxis, right);
+        if (isUsed(rightAxis)) {
+            Axis.align(yAxis, orEmpty(left), rightAxis, orEmpty(right), lines);
         }
+    }
+
+    /** Returns what an axis shows if there are no values. */
+    private static float[] orEmpty(float[] range) {
+        return range[0] <= range[1] ? range : new float[]{0, 1};
     }
 
     private static void include(float[] range, float value) {

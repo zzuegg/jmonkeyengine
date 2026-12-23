@@ -167,7 +167,7 @@ public class ChartTest {
                 ranges[i] = new float[]{low, low + random.nextFloat() * size};
                 axes[i].fit(ranges[i][0], ranges[i][1], 2 + random.nextInt(8), true);
             }
-            Axis.align(axes[0], ranges[0], axes[1], ranges[1]);
+            Axis.align(axes[0], ranges[0], axes[1], ranges[1], 6);
             float[] a = axes[0].ticks();
             float[] b = axes[1].ticks();
             String text = Arrays.toString(ranges[0]) + Arrays.toString(ranges[1]);

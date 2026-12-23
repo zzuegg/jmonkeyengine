@@ -167,8 +167,11 @@ public final class Axis {
         if (logarithmic && !closeUp) {
             return logTicks();
         }
-        int first = (int) Math.ceil(min / step - 1e-3f);
-        int last = (int) Math.floor(max / step + 1e-3f);
+        // The ends are less exact if the range is tiny compared with the values.
+        double from = min / (double) step;
+        double to = max / (double) step;
+        int first = (int) Math.ceil(from - 1e-3 - Math.abs(from) * 2.4e-7);
+        int last = (int) Math.floor(to + 1e-3 + Math.abs(to) * 2.4e-7);
         float[] result = new float[Math.max(0, Math.min(200, last - first + 1))];
         for (int i = 0; i < result.length; i++) {
             result[i] = (first + i) * step;
@@ -257,18 +260,26 @@ public final class Axis {
 
     /**
      * Gives two axes beside the same plot the same lines, and the same place for
-     * zero if both show it. Does nothing if one of them has a range or powers of
-     * ten that can't be moved.
+     * zero if both show it, unless zero is only at their ends and in the data of
+     * none. Does nothing if one of them has a range or powers of ten that can't be
+     * moved.
+     *
+     * @param steps about how many lines there is room for
      */
-    static void align(Axis a, float[] rangeA, Axis b, float[] rangeB) {
+    static void align(Axis a, float[] rangeA, Axis b, float[] rangeB, int steps) {
         if (!a.isFree() || !b.isFree()) {
             return;
         }
         double[] first = a.wanted(rangeA);
         double[] second = b.wanted(rangeB);
-        if (a.min <= 0 && a.max >= 0 && b.min <= 0 && b.max >= 0) {
+        if (a.min <= 0 && a.max >= 0 && b.min <= 0 && b.max >= 0 && (hasZero(first) || hasZero(second))) {
             long under = Math.max(Math.round(-a.min / (double) a.step), Math.round(-b.min / (double) b.step));
             long above = Math.max(Math.round(a.max / (double) a.step), Math.round(b.max / (double) b.step));
+            // The lines of both together can be too many.
+            while (under + above > (steps > 3 ? steps + 1 : steps) && Math.max(under, above) > 1) {
+                under = (under + 1) / 2;
+                above = (above + 1) / 2;
+            }
             a.showAroundZero(first, under, above);
             b.showAroundZero(second, under, above);
         } else {
@@ -277,6 +288,10 @@ public final class Axis {
             a.showSteps(first, lines);
             b.showSteps(second, lines);
         }
+    }
+
+    private static boolean hasZero(double[] range) {
+        return range[0] <= 0 && range[1] >= 0;
     }
 
     private boolean isFree() {
