@@ -40,9 +40,15 @@ import com.jme3.asset.ModelKey;
 import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
+import com.jme3.material.MatParam;
 import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.plugins.gltf.GltfModelKey;
 import com.jme3.scene.plugins.gltf.UserDataLoader;
@@ -60,9 +66,11 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -100,7 +108,7 @@ final class SceneFiles {
         /** What stops the scene from being saved, if it is only that files are missing. */
         final transient List<String> missingFiles;
 
-        private SceneFileException(String message, List<String> missingClasses, Throwable cause) {
+        SceneFileException(String message, List<String> missingClasses, Throwable cause) {
             this(message, missingClasses, List.of(), cause);
         }
 
@@ -384,6 +392,56 @@ final class SceneFiles {
             }
         });
         return keys;
+    }
+
+    /** Copies a scene in the way a game gets it, so that the copy shares nothing with the scene. */
+    Spatial duplicate(Spatial scene) throws IOException {
+        BinaryImporter importer = BinaryImporter.getInstance();
+        importer.setAssetManager(assetManager);
+        Spatial copy = (Spatial) importer.load(new ByteArrayInputStream(write(scene)));
+        Map<Mesh, Mesh> meshes = new IdentityHashMap<>();
+        copy.depthFirstTraversal(item -> {
+            if (!(item instanceof Geometry)) {
+                return;
+            }
+            Geometry geometry = (Geometry) item;
+            if (geometry.getMesh() != null && isLinked(geometry)) {
+                // The asset manager gives the same mesh to everything that links to a model.
+                geometry.setMesh(meshes.computeIfAbsent(geometry.getMesh(), Mesh::deepClone));
+            }
+            Material material = geometry.getMaterial();
+            if (material != null && (material.getKey() != null || isLinked(geometry))) {
+                for (MatParam value : new ArrayList<>(material.getParams())) {
+                    Object own = copyOf(value.getValue());
+                    if (own != value.getValue()) {
+                        material.setParam(value.getName(), value.getVarType(), own);
+                    }
+                }
+            }
+        });
+        return copy;
+    }
+
+    private static boolean isLinked(Spatial item) {
+        Spatial at = item;
+        while (at != null && !(at instanceof AssetLinkNode)) {
+            at = at.getParent();
+        }
+        return at != null;
+    }
+
+    /** Copies the kinds of values that controls change in place. */
+    private static Object copyOf(Object value) {
+        if (value instanceof ColorRGBA) {
+            return ((ColorRGBA) value).clone();
+        } else if (value instanceof Vector4f) {
+            return ((Vector4f) value).clone();
+        } else if (value instanceof Vector3f) {
+            return ((Vector3f) value).clone();
+        } else if (value instanceof Vector2f) {
+            return ((Vector2f) value).clone();
+        }
+        return value;
     }
 
     /** Writes what is there now, without any check. */

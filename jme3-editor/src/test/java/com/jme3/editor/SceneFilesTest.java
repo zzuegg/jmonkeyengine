@@ -77,6 +77,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -221,6 +222,22 @@ public class SceneFilesTest {
         AssetLinkNode link = new AssetLinkNode("Link", key);
         link.attachLinkedChild(files.openLinked(key), key);
         return link;
+    }
+
+    @Test
+    void theCopyForPlayingSharesNothing() throws Exception {
+        Geometry box = new Geometry("Box", new Box(1, 1, 1));
+        box.setMaterial(material());
+        files.save(box, folder.resolve("part.j3o"), List.of());
+        Node scene = new Node("Scene");
+        scene.attachChild(link("part.j3o"));
+        files.save(scene, folder.resolve("scene.j3o"), List.of());
+        Spatial opened = files.open("scene.j3o").scene;
+        Geometry one = (Geometry) ((Node) opened).getChild("Box");
+        Geometry other = (Geometry) ((Node) files.duplicate(opened)).getChild("Box");
+        assertNotSame(one.getMesh(), other.getMesh());
+        assertNotSame(one.getMaterial(), other.getMaterial());
+        assertNull(SceneComparison.compare(one, other));
     }
 
     @Test
