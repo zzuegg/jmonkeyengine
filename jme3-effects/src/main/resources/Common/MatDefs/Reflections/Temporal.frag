@@ -5,6 +5,7 @@
 
 #define CUSTOM_FRAGMENT_OUTPUTS
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 
 /** Colors from 0 to 1, see compress(), and the distance of what is reflected. */
@@ -21,6 +22,9 @@ uniform sampler2D m_PreviousSignal;
 uniform sampler2D m_PreviousLength;
 uniform sampler2D m_Depth;
 uniform sampler2D m_Velocity;
+uniform mat4 g_ProjectionMatrix;
+uniform mat4 g_ViewMatrix;
+uniform vec3 g_CameraPosition;
 uniform mat4 m_InverseViewProjection;
 uniform mat4 m_PreviousViewProjection;
 uniform mat4 m_PreviousInverseViewProjection;
@@ -40,6 +44,12 @@ vec3 compress(vec3 color) {
     return color / (1.0 + max(max(color.r, color.g), color.b));
 }
 
+/** Returns the point that a value of the depth buffer stands for. */
+vec3 getSurfacePosition(vec2 place, float depth) {
+    return Depth_toViewPosition(depth, place, g_ProjectionMatrix) * mat3(g_ViewMatrix) + g_CameraPosition;
+}
+
+/** Returns a point between the near plane (0) and the far plane (1). */
 vec3 getWorldPosition(mat4 inverseViewProjection, vec2 place, float depth) {
     vec4 world = inverseViewProjection * vec4(vec3(place, depth) * 2.0 - 1.0, 1.0);
     return world.xyz / world.w;
@@ -66,8 +76,7 @@ float getCurvature(ivec2 pixel, ivec2 size, vec3 normal, vec3 position, float di
             if (surface.x <= 0.0 || abs(surface.x - distance) > 0.03 * distance) {
                 continue;
             }
-            vec3 other = getWorldPosition(m_InverseViewProjection, (vec2(q) + 0.5) / vec2(size),
-                    texelFetch(m_Depth, q, 0).r);
+            vec3 other = getSurfacePosition((vec2(q) + 0.5) / vec2(size), texelFetch(m_Depth, q, 0).r);
             vec3 way = other - position;
             sum += dot(GBuffer_unpackNormal(surface.yz) - normal, way) / max(dot(way, way), 1e-12);
             count += 1.0;
@@ -181,7 +190,7 @@ void main() {
     // Rough surfaces hit something else with each ray, but move as if it was one thing.
     float hitDistance = mix(current.a, count / inverseDistance, smoothstep(0.05, 0.2, roughness));
 
-    vec3 position = getWorldPosition(m_InverseViewProjection, texCoord, texelFetch(m_Depth, pixel, 0).r);
+    vec3 position = getSurfacePosition(texCoord, texelFetch(m_Depth, pixel, 0).r);
     // How the surface has moved, apart from the camera.
     vec2 motion = texCoord - texelFetch(m_Velocity, pixel, 0).rg + m_JitterChange - projectBefore(position);
     // Bulging mirrors make everything smaller and bring it closer.

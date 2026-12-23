@@ -1,0 +1,82 @@
+#ifndef __DEPTH_UTIL__
+#define __DEPTH_UTIL__
+
+// Depth.slang is the same in Slang. Change both together.
+
+// Reads the depth buffer of the scene, which can be reversed: 1 at the near plane and 0
+// at the far plane, see FrameGraph.setReversedDepth(). Add the world parameter
+// DepthToDistance to the technique. In the passes that draw the scene, gl_FragCoord.z can
+// be compared with the depth of the scene directly.
+
+// distance = (x + y * depth) / (z + w * depth)
+// Simulations and others that run without the camera of the scene can define
+// DEPTH_TO_DISTANCE as their own uniform, see RenderManager.getDepthToDistance().
+#ifndef DEPTH_TO_DISTANCE
+    uniform vec4 g_DepthToDistance;
+    #define DEPTH_TO_DISTANCE g_DepthToDistance
+#endif
+
+bool Depth_isReversed() {
+    return DEPTH_TO_DISTANCE.y < DEPTH_TO_DISTANCE.w;
+}
+
+// True where nothing was drawn.
+bool Depth_isBackground(float depth) {
+    return Depth_isReversed() ? depth <= 0.0 : depth >= 1.0;
+}
+
+// True if the first depth is closer to the camera.
+bool Depth_isNearer(float depth, float other) {
+    return Depth_isReversed() ? depth > other : depth < other;
+}
+
+// The distance to the camera, measured along its direction. This is -z in view space. If
+// the near plane can be tilted, use Depth_toViewPosition().
+float Depth_toDistance(float depth) {
+    return (DEPTH_TO_DISTANCE.x + DEPTH_TO_DISTANCE.y * depth)
+            / (DEPTH_TO_DISTANCE.z + DEPTH_TO_DISTANCE.w * depth);
+}
+
+// The opposite, for writing gl_FragDepth. What lies behind the far plane ends up just in
+// front of it, so that it is not mistaken for the background.
+float Depth_fromDistance(float distance) {
+    float depth = (DEPTH_TO_DISTANCE.x - DEPTH_TO_DISTANCE.z * distance)
+            / (DEPTH_TO_DISTANCE.w * distance - DEPTH_TO_DISTANCE.y);
+    return Depth_isReversed() ? clamp(depth, 1e-12, 1.0) : clamp(depth, 0.0, 0.9999998);
+}
+
+// The next value behind a depth that a buffer can hold, to estimate how far distances can
+// be wrong.
+float Depth_next(float depth) {
+    // 32 bit floating point, or 24 bits.
+    return Depth_isReversed() ? depth * 0.99999988 : depth + 1.0 / 16777216.0;
+}
+
+// The z of clip coordinates as it is without reversed depth, for vertex shaders that use
+// it as a measure of the distance. Only for passes that draw the scene.
+float Depth_toOrdinaryClipZ(vec4 clip) {
+    return Depth_isReversed() ? clip.w - 2.0 * clip.z : clip.z;
+}
+
+// The position in view space. The projection is the one of the camera that has rendered
+// the depth, and uv goes from 0 to 1 over the texture.
+vec3 Depth_toViewPosition(float depth, vec2 uv, mat4 projection) {
+    // x and y are linear in z: scale * z + offset
+    vec2 ndc = uv * 2.0 - 1.0;
+    vec2 size = vec2(projection[0][0], projection[1][1]);
+    vec2 scale = (ndc * projection[2][3] - projection[2].xy) / size;
+    vec2 offset = (ndc * projection[3][3] - projection[3].xy) / size;
+    float z;
+    vec2 tilt = vec2(projection[0][2], projection[1][2]);
+    if (tilt.x != 0.0 || tilt.y != 0.0) {
+        // The near plane is tilted, as after Camera.setClipPlane().
+        float ndcZ = Depth_isReversed() ? 1.0 - 2.0 * depth : 2.0 * depth - 1.0;
+        z = (ndcZ * projection[3][3] - projection[3][2] - dot(tilt, offset))
+                / (dot(tilt, scale) + projection[2][2] - ndcZ * projection[2][3]);
+    } else {
+        z = -Depth_toDistance(depth);
+    }
+    return vec3(scale * z + offset, z);
+}
+
+#endif

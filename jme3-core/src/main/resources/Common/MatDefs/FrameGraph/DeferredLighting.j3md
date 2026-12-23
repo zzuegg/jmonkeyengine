@@ -28,7 +28,6 @@ MaterialDef Deferred Lighting {
         // Set if there are area lights
         Texture2D AreaLightTable
 
-        Matrix4 ClipToView
         Matrix3 ViewToWorld
     }
 
@@ -40,6 +39,8 @@ MaterialDef Deferred Lighting {
 
         WorldParameters {
             CameraPosition
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

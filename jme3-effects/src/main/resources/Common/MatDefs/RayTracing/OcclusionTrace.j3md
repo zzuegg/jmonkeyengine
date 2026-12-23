@@ -10,7 +10,6 @@ MaterialDef Ray Traced Ambient Occlusion {
         Texture2D Depth
         Texture2D Normals
         Texture2D BlueNoise -LINEAR
-        Matrix4 InverseViewProjection
         Vector3 CameraLocation
         Vector3 CameraForward
         Int Frame

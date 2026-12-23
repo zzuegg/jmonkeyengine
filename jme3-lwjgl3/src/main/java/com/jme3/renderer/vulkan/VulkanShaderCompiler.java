@@ -58,6 +58,9 @@ final class VulkanShaderCompiler {
     /** Has to be increased when the options of the compiler change. */
     private static final int CACHE_VERSION = 1;
 
+    /** The id of a constant that turns off the conversion of the depth when it is 0. */
+    static final int CONVERT_DEPTH_CONSTANT = 100;
+
     /** The compiler ignores the extension that adds storage buffers to older versions. */
     private static final Pattern STORAGE_BUFFER = Pattern.compile("\\bbuffer\\s+\\w+\\s*\\{");
     private static final Pattern CONTINUED_LINE = Pattern.compile("\\\\\\r?\\n");
@@ -222,7 +225,9 @@ final class VulkanShaderCompiler {
             appendLegacyNames(sb, type, declared, code);
         }
         if (convertDepth) {
-            String fix = "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;";
+            sb.append("layout(constant_id = ").append(CONVERT_DEPTH_CONSTANT)
+                    .append(") const bool jme_convertDepth = true;\n");
+            String fix = "if (jme_convertDepth) gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;";
             if (type == ShaderType.Geometry) {
                 code = EMIT_VERTEX.matcher(code).replaceAll(
                         // Stays a single statement, also between "if" and "else".
