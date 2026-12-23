@@ -41,11 +41,13 @@ import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,6 +69,14 @@ public class MaterialVariantControl extends AbstractControl {
 
     private Material defaultMaterial;
     private Map<String, Material> variants = new LinkedHashMap<>();
+    /**
+     * The meshes of variants which don't use the default mesh
+     */
+    private Map<String, Mesh> meshes = new HashMap<>();
+    /**
+     * null if no variant has a mesh of its own
+     */
+    private Mesh defaultMesh;
     private String selected;
 
     /**
@@ -135,13 +145,22 @@ public class MaterialVariantControl extends AbstractControl {
             return;
         }
         Material material = variants.getOrDefault(name, defaultMaterial);
-        geometry.setMaterial(material);
 
+        // An instanced geometry reads the bucket when the material changes.
         BlendMode blendMode = material.getAdditionalRenderState().getBlendMode();
         if (blendMode == BlendMode.Alpha || blendMode == BlendMode.AlphaAdditive) {
             geometry.setQueueBucket(Bucket.Transparent);
         } else if (geometry.getLocalQueueBucket() == Bucket.Transparent) {
             geometry.setQueueBucket(Bucket.Inherit);
+        }
+        geometry.setMaterial(material);
+
+        if (!meshes.isEmpty()) {
+            Mesh mesh = meshes.get(name);
+            if (defaultMesh == null) {
+                defaultMesh = geometry.getMesh();
+            }
+            geometry.setMesh(mesh != null ? mesh : defaultMesh);
         }
     }
 
@@ -163,6 +182,23 @@ public class MaterialVariantControl extends AbstractControl {
             throw new IllegalArgumentException("The name and the material of a variant cannot be null");
         }
         variants.put(name, material);
+        meshes.remove(name);
+    }
+
+    /**
+     * Adds or replaces a variant which also has a mesh of its own, for example with other texture coordinates. This
+     * doesn't change the current material and mesh.
+     *
+     * @param name the name of the variant (not null)
+     * @param material the material of the variant (not null)
+     * @param mesh the mesh of the variant, or null to use the default mesh. That is the mesh of the geometry
+     *     when a variant is selected for the first time.
+     */
+    public void setVariant(String name, Material material, Mesh mesh) {
+        setVariant(name, material);
+        if (mesh != null) {
+            meshes.put(name, mesh);
+        }
     }
 
     /**
@@ -210,6 +246,10 @@ public class MaterialVariantControl extends AbstractControl {
         Map<String, Material> clones = new LinkedHashMap<>();
         variants.forEach((name, material) -> clones.put(name, cloner.clone(material)));
         variants = clones;
+        defaultMesh = cloner.clone(defaultMesh);
+        Map<String, Mesh> meshClones = new HashMap<>();
+        meshes.forEach((name, mesh) -> meshClones.put(name, cloner.clone(mesh)));
+        meshes = meshClones;
     }
 
     @Override
@@ -220,6 +260,9 @@ public class MaterialVariantControl extends AbstractControl {
         capsule.write(variants.keySet().toArray(new String[0]), "variantNames", null);
         capsule.writeSavableArrayList(new ArrayList<>(variants.values()), "variantMaterials", null);
         capsule.write(selected, "selected", null);
+        capsule.write(defaultMesh, "defaultMesh", null);
+        capsule.write(meshes.keySet().toArray(new String[0]), "meshNames", null);
+        capsule.writeSavableArrayList(new ArrayList<>(meshes.values()), "meshes", null);
     }
 
     @Override
@@ -234,5 +277,11 @@ public class MaterialVariantControl extends AbstractControl {
             variants.put(names[i], materials.get(i));
         }
         selected = capsule.readString("selected", null);
+        defaultMesh = (Mesh) capsule.readSavable("defaultMesh", null);
+        names = capsule.readStringArray("meshNames", new String[0]);
+        List<Mesh> savedMeshes = capsule.readSavableArrayList("meshes", new ArrayList<Mesh>());
+        for (int i = 0; i < names.length; i++) {
+            meshes.put(names[i], savedMeshes.get(i));
+        }
     }
 }

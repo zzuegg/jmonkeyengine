@@ -48,6 +48,7 @@ import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 
 /**
  * Created by Nehon on 20/08/2017.
@@ -277,7 +278,7 @@ public class CustomContentManager {
      * @throws IOException
      *             If a material can't be read
      */
-    void readMaterialVariants(JsonObject primitive, Geometry geometry, boolean useVertexColors)
+    void readMaterialVariants(JsonObject primitive, Geometry geometry, Mesh originalMesh, boolean useVertexColors)
             throws IOException {
         JsonObject extensions = primitive.getAsJsonObject("extensions");
         JsonObject extension = extensions == null ? null
@@ -288,7 +289,7 @@ public class CustomContentManager {
         ExtensionLoader loader = findExtensionLoader(MaterialVariantsExtensionLoader.EXTENSION_NAME);
         if (loader instanceof MaterialVariantsExtensionLoader) {
             ((MaterialVariantsExtensionLoader) loader).readVariants(gltfLoader, primitive, extension, geometry,
-                    useVertexColors);
+                    originalMesh, useVertexColors);
         }
     }
 

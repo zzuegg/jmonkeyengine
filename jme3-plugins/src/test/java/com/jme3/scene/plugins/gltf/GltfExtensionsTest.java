@@ -223,6 +223,43 @@ public class GltfExtensionsTest {
         MaterialVariantControl.selectVariant(node, "red");
         Assertions.assertEquals(1, countInstancedGeometries(node));
         Assertions.assertEquals("red", getGeometries(node).get(1).getMaterial().getName());
+        MaterialVariantControl.selectVariant(node, "glass");
+        Assertions.assertEquals(1, countInstancedGeometries(node));
+        for (Spatial child : node.getChildren()) {
+            if (child instanceof InstancedGeometry) {
+                Assertions.assertEquals(Bucket.Transparent, child.getLocalQueueBucket());
+            }
+        }
+    }
+
+    /**
+     * A variant can transform its texture coordinates without changing those of the default material.
+     */
+    @Test
+    public void transformsTextureOfVariant() {
+        String texture = "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0";
+        Spatial loaded = load("\"nodes\":[{\"mesh\":0}],\"materials\":[{" + texture + "}}},{" + texture
+                + ",\"extensions\":{\"KHR_texture_transform\":{\"offset\":[0.5,0.25]}}}}}],"
+                + "\"images\":[{\"uri\":\"" + IMAGE + "\"}],\"textures\":[{\"source\":0}],"
+                + "\"extensions\":{\"KHR_materials_variants\":{\"variants\":[{\"name\":\"moved\"}]}},"
+                + "\"meshes\":[{\"primitives\":[{\"material\":0,"
+                + "\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},"
+                + "\"extensions\":{\"KHR_materials_variants\":{\"mappings\":[{\"material\":1,\"variants\":[0]}]}}}]}]",
+                accessor(0, 3, "VEC3") + "," + accessor(36, 3, "VEC3") + "," + accessor(72, 3, "VEC2"),
+                floats(TRIANGLE));
+        float u = getFirstU(loaded);
+        Spatial saved = BinaryExporter.saveAndLoad(assetManager, loaded);
+        for (Spatial model : Arrays.asList(loaded, saved, saved.clone())) {
+            Assertions.assertEquals(u, getFirstU(model));
+            MaterialVariantControl.selectVariant(model, "moved");
+            Assertions.assertEquals(u + 0.5f, getFirstU(model), 1e-6f);
+            MaterialVariantControl.selectVariant(model, null);
+            Assertions.assertEquals(u, getFirstU(model));
+        }
+    }
+
+    private static float getFirstU(Spatial model) {
+        return getGeometries(model).get(0).getMesh().getFloatBuffer(VertexBuffer.Type.TexCoord).get(0);
     }
 
     /**

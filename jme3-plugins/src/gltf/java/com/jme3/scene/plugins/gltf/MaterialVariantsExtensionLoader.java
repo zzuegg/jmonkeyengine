@@ -37,6 +37,7 @@ import com.jme3.plugins.json.JsonArray;
 import com.jme3.plugins.json.JsonElement;
 import com.jme3.plugins.json.JsonObject;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.control.MaterialVariantControl;
 import java.io.IOException;
 import java.util.HashMap;
@@ -59,9 +60,11 @@ public class MaterialVariantsExtensionLoader implements ExtensionLoader {
 
     /**
      * Reads the variants of a primitive. Called once its geometry has a material.
+     *
+     * @param originalMesh a copy of the mesh that no material has changed yet
      */
     void readVariants(GltfLoader loader, JsonObject primitive, JsonObject extension, Geometry geometry,
-            boolean useVertexColors) throws IOException {
+            Mesh originalMesh, boolean useVertexColors) throws IOException {
         JsonArray mappings = extension.getAsJsonArray("mappings");
         if (mappings == null) {
             return;
@@ -73,14 +76,22 @@ public class MaterialVariantsExtensionLoader implements ExtensionLoader {
 
         MaterialVariantControl control = new MaterialVariantControl(geometry.getMaterial());
         Map<Integer, Material> materials = new HashMap<>();
+        Map<Integer, Mesh> meshes = new HashMap<>();
         materials.put(GltfUtils.getAsInteger(primitive, "material"), geometry.getMaterial());
         for (JsonElement element : mappings) {
             JsonObject mapping = element.getAsJsonObject();
             int materialIndex = GltfUtils.getAsInt(mapping, "material variant", "material");
             Material material = materials.get(materialIndex);
             if (material == null) {
-                material = loader.readMaterial(geometry, materialIndex, useVertexColors);
+                // The material can transform the texture coordinates of this mesh, or need tangents.
+                Mesh mesh = GltfUtils.copyTextureCoordinates(originalMesh);
+                loader.addToCache("mesh", 0, mesh, 1);
+                material = loader.readMaterial(new Geometry(null, mesh), materialIndex, useVertexColors);
+                loader.addToCache("mesh", 0, geometry.getMesh(), 1);
                 materials.put(materialIndex, material);
+                if (!GltfUtils.canShareMesh(mesh, geometry.getMesh())) {
+                    meshes.put(materialIndex, mesh);
+                }
             }
             JsonArray variants = mapping.getAsJsonArray("variants");
             GltfUtils.assertNotNull(variants, "No variants defined for a material variant");
@@ -90,7 +101,7 @@ public class MaterialVariantsExtensionLoader implements ExtensionLoader {
                     throw new AssetLoadException("There is no material variant " + index);
                 }
                 String name = GltfUtils.getAsString(names.get(index).getAsJsonObject(), "name");
-                control.setVariant(name != null ? name : "variant" + index, material);
+                control.setVariant(name != null ? name : "variant" + index, material, meshes.get(materialIndex));
             }
         }
         geometry.addControl(control);

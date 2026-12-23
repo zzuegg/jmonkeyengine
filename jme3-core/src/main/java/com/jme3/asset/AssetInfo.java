@@ -31,6 +31,7 @@
  */
 package com.jme3.asset;
 
+import java.io.File;
 import java.io.InputStream;
 
 /**
@@ -60,6 +61,16 @@ public abstract class AssetInfo {
     @Override
     public String toString() {
         return getClass().getName() + "[" + "key=" + key + "]";
+    }
+
+    /**
+     * Returns the file that contains the asset data. This is used to detect
+     * changes, see {@link AssetManager#setHotReload(boolean)}.
+     *
+     * @return the file, or null if the asset data is not a file of its own
+     */
+    public File getFile() {
+        return null;
     }
 
     /**

@@ -943,6 +943,12 @@ public class GltfUtils {
         System.err.println("");
     }
 
+    /**
+     * Finds the lowest node that contains all spatials.
+     *
+     * @param spatials the spatials. Those without a parent are ignored.
+     * @return the node, or null if there is none
+     */
     public static Spatial findCommonAncestor(List<Spatial> spatials) {
         Map<Spatial, List<Spatial>> flatParents = new HashMap<>();
 
@@ -953,7 +959,12 @@ public class GltfUtils {
                 parents.add(0, parent);
                 parent = parent.getParent();
             }
-            flatParents.put(spatial, parents);
+            if (!parents.isEmpty()) {
+                flatParents.put(spatial, parents);
+            }
+        }
+        if (flatParents.isEmpty()) {
+            return null;
         }
 
         int index = 0;
@@ -962,9 +973,6 @@ public class GltfUtils {
         while (true) {
             for (Spatial spatial : flatParents.keySet()) {
                 List<Spatial> parents = flatParents.get(spatial);
-                if (parents.isEmpty()) {
-                    continue;
-                }
                 if (index == parents.size()) {
                     //we reached the end of a spatial hierarchy let's return;
                     return lastCommonParent;
@@ -1068,13 +1076,11 @@ public class GltfUtils {
     }
 
     /**
-     * Tells whether the GPU can convert the colors of a format from sRGB. OpenGL ES can't for gray images, and no
-     * device can for floating point numbers, the format of images with 16 bits per channel.
+     * Tells whether the GPU can convert the colors of a format from sRGB. It can't for floating point numbers, the
+     * format of images with 16 bits per channel.
      */
     static boolean supportsSrgb(Image.Format format) {
         switch (format) {
-            case Luminance8:
-            case Luminance8Alpha8:
             case Luminance16F:
             case Luminance16FAlpha16F:
             case RGB16F:
@@ -1086,62 +1092,72 @@ public class GltfUtils {
     }
 
     /**
-     * Copies an image with sRGB colors in a format that does not support them. Gray images with 8 bits become RGB, and
-     * floating point values become linear.
+     * Copies an image with sRGB colors in a format with 16-bit floating point numbers, and makes the colors linear.
      *
      * @param image the image to copy (unaffected)
-     * @return a new image that is sampled in the right color space
+     * @return a new image
      */
     static Image convertSrgbImage(Image image) {
         Image.Format format = image.getFormat();
-        boolean gray = format == Image.Format.Luminance8 || format == Image.Format.Luminance8Alpha8;
-        boolean alpha = format == Image.Format.Luminance8Alpha8 || format == Image.Format.Luminance16FAlpha16F
-                || format == Image.Format.RGBA16F;
-        int channels = format.getBitsPerPixel() / (gray ? 8 : 16);
+        boolean alpha = format == Image.Format.Luminance16FAlpha16F || format == Image.Format.RGBA16F;
+        int channels = format.getBitsPerPixel() / 16;
+        ArrayList<ByteBuffer> results = new ArrayList<>();
+        for (ByteBuffer source : image.getData()) {
+            ByteBuffer result = BufferUtils.createByteBuffer(source.limit());
+            ByteBuffer view = source.duplicate();
+            view.rewind();
+            ShortBuffer from = view.order(source.order()).asShortBuffer();
+            ShortBuffer to = result.asShortBuffer();
+            for (int i = 0; i < from.limit(); i++) {
+                short value = from.get(i);
+                if (!alpha || i % channels != channels - 1) {
+                    double color = FastMath.convertHalfToFloat(value);
+                    // The exact sRGB curve, like the GPU
+                    color = color <= 0.04045 ? color / 12.92 : Math.pow((color + 0.055) / 1.055, 2.4);
+                    value = FastMath.convertFloatToHalf((float) color);
+                }
+                to.put(i, value);
+            }
+            results.add(result);
+        }
+        return new Image(format, image.getWidth(), image.getHeight(), image.getDepth(), results,
+                image.getMipMapSizes(), ColorSpace.Linear);
+    }
 
-        List<ByteBuffer> sources = image.getData();
-        ArrayList<ByteBuffer> results = new ArrayList<>(sources.size());
-        for (ByteBuffer source : sources) {
-            if (gray) {
-                ByteBuffer result = BufferUtils.createByteBuffer(source.limit() / channels * (channels + 2));
-                for (int i = 0; i < source.limit(); i += channels) {
-                    byte value = source.get(i);
-                    result.put(value).put(value).put(value);
-                    if (alpha) {
-                        result.put(source.get(i + 1));
-                    }
-                }
-                result.flip();
-                results.add(result);
-            } else {
-                ByteBuffer result = BufferUtils.createByteBuffer(source.limit());
-                ShortBuffer from = source.duplicate().rewind().order(source.order()).asShortBuffer();
-                ShortBuffer to = result.asShortBuffer();
-                for (int i = 0; i < from.limit(); i++) {
-                    short value = from.get(i);
-                    if (!alpha || i % channels != channels - 1) {
-                        double color = FastMath.convertHalfToFloat(value);
-                        // The exact sRGB curve, like the GPU
-                        color = color <= 0.04045 ? color / 12.92 : Math.pow((color + 0.055) / 1.055, 2.4);
-                        value = FastMath.convertFloatToHalf((float) color);
-                    }
-                    to.put(i, value);
-                }
-                results.add(result);
+    /**
+     * Copies a mesh so that its texture coordinates can be changed. Everything else is shared.
+     */
+    static Mesh copyTextureCoordinates(Mesh mesh) {
+        Mesh copy = mesh.clone();
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            if (isTextureCoordinate(buffer.getBufferType())) {
+                VertexBuffer copiedBuffer = buffer.clone();
+                copy.clearBuffer(buffer.getBufferType());
+                copy.setBuffer(copiedBuffer);
             }
         }
-        int[] sizes = image.getMipMapSizes();
-        if (gray) {
-            format = alpha ? Image.Format.RGBA8 : Image.Format.RGB8;
-            if (sizes != null) {
-                sizes = sizes.clone();
-                for (int i = 0; i < sizes.length; i++) {
-                    sizes[i] = sizes[i] / channels * (channels + 2);
-                }
+        return copy;
+    }
+
+    /**
+     * Tells whether two copies of a mesh have the same texture coordinates and tangents.
+     */
+    static boolean canShareMesh(Mesh mesh1, Mesh mesh2) {
+        for (VertexBuffer buffer : mesh1.getBufferList().getArray()) {
+            VertexBuffer.Type type = buffer.getBufferType();
+            // Tangents are generated from the texture coordinates if needed.
+            if (type == VertexBuffer.Type.Tangent && mesh2.getBuffer(type) == null) {
+                return false;
+            }
+            if (isTextureCoordinate(type) && !buffer.getData().equals(mesh2.getBuffer(type).getData())) {
+                return false;
             }
         }
-        return new Image(format, image.getWidth(), image.getHeight(), image.getDepth(), results, sizes,
-                gray ? ColorSpace.sRGB : ColorSpace.Linear);
+        return true;
+    }
+
+    private static boolean isTextureCoordinate(VertexBuffer.Type type) {
+        return type.name().startsWith("TexCoord");
     }
 
     public static void dumpMesh(Mesh m) {

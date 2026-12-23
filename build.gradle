@@ -223,6 +223,7 @@ def mergedJavadocSubprojects = [
         ":jme3-ktx",
         ":jme3-lwjgl",
         ":jme3-lwjgl3",
+        ":jme3-meshopt",
         ":jme3-networking",
         ":jme3-niftygui",
         ":jme3-plugins",
