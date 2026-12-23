@@ -31,9 +31,13 @@ uniform vec2 m_JitterChange;
 uniform float m_MaxLength;
 
 const int RADIUS = 3;
-/** By how many standard deviations the surroundings may change before the history is dropped. */
-const float SUDDEN_LIMIT = 2.5;
-const float RECENT_LIMIT = 1.8;
+/*
+ * By how many standard deviations the surroundings may change before the history starts to count
+ * less, and when it is dropped. If these are close together, neighbors decide differently, which
+ * leaves streaks behind moving objects.
+ */
+const vec2 SUDDEN_LIMIT = vec2(2.0, 3.5);
+const vec2 RECENT_LIMIT = vec2(1.0, 4.0);
 /** How much the newest frame counts in the recent average. */
 const float RECENT = 0.4;
 
@@ -107,14 +111,15 @@ bool readHistory(vec2 place, ivec2 size, float expectedDistance, vec3 normal, ou
  * Compares two averages.
  *
  * @param variance how much noise the first one still has, compared with a single value
+ * @param limits the numbers of standard deviations that give 0 and 1
  * @return 0 if only noise makes them different, 1 if something has changed for sure
  */
-float findChange(vec4 now, vec4 before, float variance, float limit) {
+float findChange(vec4 now, vec4 before, float variance, vec2 limits) {
     // Values between 0 and 1 vary the most if all of them are 0 or 1, so the mean gives a
     // limit. Even if all of them agree, a few in a hundred may still be different.
     vec4 middle = clamp(0.5 * (now + before), 0.0, 1.0);
     vec4 noise = sqrt((middle * (1.0 - middle) + 0.005) * variance);
-    vec4 excess = clamp(abs(now - before) / noise - limit, 0.0, 1.0);
+    vec4 excess = clamp((abs(now - before) / noise - limits.x) / (limits.y - limits.x), 0.0, 1.0);
     return max(max(excess.x, excess.y), max(excess.z, excess.w));
 }
 
