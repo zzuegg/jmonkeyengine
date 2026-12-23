@@ -361,6 +361,40 @@ public class VulkanRendererTest {
         }
     }
 
+    @Test
+    public void changedMeshesDontAffectEarlierDraws() {
+        Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\nin vec4 inColor;\nout vec4 color;\n"
+                + "void main() { color = inColor; gl_Position = vec4(inPosition, 1.0); }",
+                ShaderType.Fragment, "in vec4 color;\nout vec4 result;\nvoid main() { result = color; }");
+        Mesh mesh = triangle();
+        VertexBuffer colors = new VertexBuffer(Type.Color);
+        colors.setupData(VertexBuffer.Usage.Stream, 4, VertexBuffer.Format.UnsignedByte,
+                BufferUtils.createByteBuffer(12));
+        colors.setNormalized(true);
+        mesh.setBuffer(colors);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        // Long enough for the memory of old data to be used again
+        for (int frame = 0; frame < 6; frame++) {
+            setColor(colors, 10 + frame * 20);
+            useMainFrameBuffer();
+            drawToMain(shader, mesh);
+            renderer.copyFrameBuffer(null, first, true, false);
+            setColor(colors, 20 + frame * 20);
+            drawToMain(shader, mesh);
+            assertPixel(10 + frame * 20, 0, 0, first);
+            assertPixel(20 + frame * 20, 0, 0, null);
+            renderer.postFrame();
+        }
+    }
+
+    private static void setColor(VertexBuffer colors, int red) {
+        ByteBuffer data = (ByteBuffer) colors.getData();
+        for (int i = 0; i < 3; i++) {
+            data.putInt(i * 4, 0).put(i * 4, (byte) red).put(i * 4 + 3, (byte) 255);
+        }
+        colors.updateData(data);
+    }
+
     private static Shader shader(Object... stages) {
         Shader shader = new Shader();
         for (int i = 0; i < stages.length; i += 2) {

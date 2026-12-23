@@ -71,13 +71,19 @@ final class VulkanBuffer {
     private final long allocation;
     final long handle;
     final long size;
+    final int usage;
+    final Memory memory;
     /** The CPU address of the memory, or 0 if it can't be mapped. */
     final long address;
+    /** The {@link VulkanCommands#recordingId()} when the main commands used the buffer last. */
+    long usedIn = -1;
 
     VulkanBuffer(VulkanDevice device, long size, int usage, Memory memory) {
         this.id = device.nextId();
         this.allocator = device.allocator;
         this.size = Math.max(size, 4);
+        this.usage = usage;
+        this.memory = memory;
         try (MemoryStack stack = stackPush()) {
             VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
                     .size(this.size).usage(usage);

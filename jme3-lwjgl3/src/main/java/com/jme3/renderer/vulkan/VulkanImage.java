@@ -120,6 +120,8 @@ final class VulkanImage {
     /** The use of every level and layer if they all agree, else null. */
     private Use commonUse = Use.Undefined;
     private Use[] uses;
+    /** The {@link VulkanCommands#recordingId()} when the main commands used the image last. */
+    long usedIn = -1;
 
     VulkanImage(VulkanDevice device, VulkanFormat format, int storedFormat, int viewType, int width, int height, int depth,
             int levels, int layers, int samples, int usage) {

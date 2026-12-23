@@ -152,6 +152,15 @@ final class VulkanCommands {
         return uploads;
     }
 
+    /**
+     * Returns a number that changes with every submission. What the main commands
+     * have not used since can still be changed by the upload commands, which run
+     * before them.
+     */
+    long recordingId() {
+        return submitted;
+    }
+
     long frameNumber() {
         return frameNumber;
     }
@@ -341,6 +350,7 @@ final class VulkanCommands {
      */
     void transition(VulkanImage image, int level, int levels, int layer, int layers,
             VulkanImage.Use use, boolean discard) {
+        image.usedIn = recordingId();
         VulkanImage.Use common = image.getUse();
         if (common != null) {
             if (common != use || use.writeAccess != 0L) {
@@ -406,7 +416,7 @@ final class VulkanCommands {
         barrierCount = 0;
     }
 
-    /** Issues a barrier for a whole new image in the upload commands. */
+    /** Issues a barrier in the upload commands for all layers of an image that the main commands don't use yet. */
     void transitionUpload(VulkanImage image, int level, int levels, VulkanImage.Use from, VulkanImage.Use to) {
         try (MemoryStack stack = stackPush()) {
             VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);

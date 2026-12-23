@@ -147,8 +147,18 @@ public final class VulkanRenderer implements Renderer {
             this.needsFloats = needsFloats;
         }
 
+        /** Keeps the main buffer for later data, because this one was replaced and not deleted. */
+        void recycle(VulkanBufferPool pool) {
+            pool.recycle(buffer);
+            destroyConverted();
+        }
+
         void destroy() {
             buffer.destroy();
+            destroyConverted();
+        }
+
+        private void destroyConverted() {
             if (floats != null) {
                 floats.destroy();
             }
@@ -169,6 +179,7 @@ public final class VulkanRenderer implements Renderer {
     private VulkanSwapchain swapchain;
     private VulkanPipelines pipelines;
     private VulkanDescriptors descriptors;
+    private VulkanBufferPool bufferPool;
     private VulkanShaderCompiler compiler;
     private boolean debug;
     private File cacheFolder;
@@ -297,6 +308,7 @@ public final class VulkanRenderer implements Renderer {
         VulkanCache cache = new VulkanCache(cacheFolder);
         pipelines = new VulkanPipelines(device, cache);
         descriptors = new VulkanDescriptors(device);
+        bufferPool = new VulkanBufferPool(device);
         compiler = new VulkanShaderCompiler(cache);
         swapchain = device.surface == 0L ? null : new VulkanSwapchain(device, window);
         loadCapabilities();
@@ -482,6 +494,7 @@ public final class VulkanRenderer implements Renderer {
         objects.deleteUnused(this);
         commands.nextFrame();
         descriptors.nextFrame();
+        bufferPool.nextFrame();
         pipelines.saveIfNeeded();
         forgetRecordedState();
     }
@@ -543,6 +556,7 @@ public final class VulkanRenderer implements Renderer {
         defaultAttributes.destroy();
         emptyBuffer.destroy();
         descriptors.destroy();
+        bufferPool.destroy();
         pipelines.destroy();
         compiler.destroy();
         if (swapchain != null) {
@@ -1644,9 +1658,10 @@ public final class VulkanRenderer implements Renderer {
             }
         }
         if (hasData) {
-            upload(source, gpu, !reuse);
+            boolean early = canUploadEarly(gpu);
+            upload(source, gpu, early);
             if (generate && levels > 1) {
-                generateMipmaps(gpu, !reuse);
+                generateMipmaps(gpu, early);
                 image.setMipmapsGenerated(true);
             }
         }
@@ -1718,14 +1733,14 @@ public final class VulkanRenderer implements Renderer {
         commands.whenUnused(old::destroy);
     }
 
-    private void upload(Image image, VulkanImage gpu, boolean isNew) {
+    private void upload(Image image, VulkanImage gpu, boolean early) {
         VulkanFormat format = gpu.format;
         if (!format.isUploadable() || gpu.samples > 1) {
             throw new RendererException("Image data cannot be uploaded to " + image);
         }
         VkCommandBuffer cmd;
-        if (isNew) {
-            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.Undefined,
+        if (early) {
+            commands.transitionUpload(gpu, 0, gpu.levels, gpu.getUse(),
                     VulkanImage.Use.CopyDestination);
             cmd = commands.uploads();
         } else {
@@ -1767,7 +1782,7 @@ public final class VulkanRenderer implements Renderer {
                 }
             }
         }
-        if (isNew) {
+        if (early) {
             commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.CopyDestination,
                     VulkanImage.Use.Sampled);
         }
@@ -1776,11 +1791,11 @@ public final class VulkanRenderer implements Renderer {
     /**
      * Fills all levels from the first one.
      *
-     * @param isNew true if the image was filled by the upload commands just now
+     * @param early true if the image was filled by the upload commands just now
      */
-    private void generateMipmaps(VulkanImage image, boolean isNew) {
+    private void generateMipmaps(VulkanImage image, boolean early) {
         VkCommandBuffer cmd;
-        if (isNew) {
+        if (early) {
             cmd = commands.uploads();
         } else {
             flushClears();
@@ -1791,7 +1806,7 @@ public final class VulkanRenderer implements Renderer {
         try (MemoryStack stack = stackPush()) {
             VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
             for (int level = 1; level < image.levels; level++) {
-                if (isNew) {
+                if (early) {
                     commands.transitionUpload(image, level - 1, 1, image.getUse(level - 1, 0),
                             VulkanImage.Use.CopySource);
                     commands.transitionUpload(image, level, 1, VulkanImage.Use.Sampled,
@@ -1811,12 +1826,20 @@ public final class VulkanRenderer implements Renderer {
                         image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region, VK_FILTER_LINEAR);
             }
         }
-        if (isNew) {
+        if (early) {
             commands.transitionUpload(image, 0, image.levels - 1, VulkanImage.Use.CopySource,
                     VulkanImage.Use.Sampled);
             commands.transitionUpload(image, image.levels - 1, 1, VulkanImage.Use.CopyDestination,
                     VulkanImage.Use.Sampled);
         }
+    }
+
+    /**
+     * Returns true if the upload commands can change the image, because no earlier
+     * draw needs the old contents. This doesn't interrupt the current render pass.
+     */
+    private boolean canUploadEarly(VulkanImage image) {
+        return image.usedIn != commands.recordingId() && image.getUse() != null;
     }
 
     @Override
@@ -1826,23 +1849,32 @@ public final class VulkanRenderer implements Renderer {
         if (format == null || format.linearFormat != gpu.format.linearFormat || format.isDepth()) {
             throw new RendererException("Cannot copy " + pixels.getFormat() + " pixels to " + tex.getImage());
         }
-        flushClears();
-        endRendering();
-        flushStorageBarrier();
         int width = pixels.getWidth();
         int height = pixels.getHeight();
         long address = commands.allocate(format.uploadSize(width, height, 1), 16);
         format.write(pixels.getData(0), 0, width, height, 1, address);
-        commands.transition(gpu, VulkanImage.Use.CopyDestination);
-        commands.flushBarriers();
+        long offset = commands.chunkOffset;
+        boolean early = canUploadEarly(gpu);
+        if (early) {
+            commands.transitionUpload(gpu, 0, gpu.levels, gpu.getUse(), VulkanImage.Use.CopyDestination);
+        } else {
+            flushClears();
+            endRendering();
+            flushStorageBarrier();
+            commands.transition(gpu, VulkanImage.Use.CopyDestination);
+            commands.flushBarriers();
+        }
         try (MemoryStack stack = stackPush()) {
-            VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack)
-                    .bufferOffset(commands.chunkOffset);
+            VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack).bufferOffset(offset);
             region.imageSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1);
             region.imageOffset().set(x, y, 0);
             region.imageExtent().set(width, height, 1);
-            vkCmdCopyBufferToImage(commands.main(), commands.chunk.buffer.handle, gpu.handle,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+            vkCmdCopyBufferToImage(early ? commands.uploads() : commands.main(), commands.chunk.buffer.handle,
+                    gpu.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+        }
+        if (early) {
+            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.CopyDestination,
+                    VulkanImage.Use.Sampled);
         }
     }
 
@@ -2022,9 +2054,9 @@ public final class VulkanRenderer implements Renderer {
                 : vb.getFormat().getComponentSize());
 
         // A new buffer each time, because earlier draws of this frame still need the old contents.
-        VulkanBuffer buffer = new VulkanBuffer(device, size, VulkanBuffer.GEOMETRY_USAGE,
-                vb.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
-                        : VulkanBuffer.Memory.Upload);
+        boolean isStatic = vb.getUsage() == VertexBuffer.Usage.Static;
+        VulkanBuffer buffer = bufferPool.obtain(isStatic ? size : roundUp(size), VulkanBuffer.GEOMETRY_USAGE,
+                isStatic ? VulkanBuffer.Memory.Device : VulkanBuffer.Memory.Upload);
         long address = buffer.address != 0L ? buffer.address : commands.allocate(size, 16);
         if (widen) {
             for (int i = 0; i < count; i++) {
@@ -2043,9 +2075,15 @@ public final class VulkanRenderer implements Renderer {
                 vb.getFormat() == VertexBuffer.Format.UnsignedInt ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16,
                 !index && vb.getBufferType() != VertexBuffer.Type.InterleavedData && needsConversion(vb)));
         if (old != null) {
-            commands.whenUnused(old::destroy);
+            commands.whenUnused(() -> old.recycle(bufferPool));
         }
         vb.clearUpdateNeeded();
+    }
+
+    /** Lets buffers whose size changes a little be reused, at the cost of up to an eighth more memory. */
+    private static long roundUp(long size) {
+        long step = Math.max(256, Long.highestOneBit(size) >> 3);
+        return size + step - 1 & -step;
     }
 
     /** Returns a buffer with the components converted to 32-bit floats or integers. */
@@ -2240,16 +2278,22 @@ public final class VulkanRenderer implements Renderer {
                 int size = data.remaining();
                 long address = commands.allocate(size, 16);
                 MemoryUtil.memCopy(MemoryUtil.memAddress(data), address, size);
-                flushClears();
-                endRendering();
-                VkCommandBuffer cmd = commands.main();
+                boolean early = gpu.usedIn != commands.recordingId();
+                if (!early) {
+                    flushClears();
+                    endRendering();
+                }
+                VkCommandBuffer cmd = early ? commands.uploads() : commands.main();
                 VulkanCommands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                         VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                         VK_ACCESS_2_TRANSFER_WRITE_BIT);
                 copyBuffer(cmd, commands.chunk.buffer, commands.chunkOffset, gpu, region.getStart(), size);
-                VulkanCommands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                        VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                        VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+                if (!early) {
+                    // The upload commands end with such a barrier.
+                    VulkanCommands.memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                            VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+                }
                 region.clearDirty();
             }
         }
@@ -2260,7 +2304,7 @@ public final class VulkanRenderer implements Renderer {
     private VulkanBuffer createBufferObject(BufferObject bo, VulkanBuffer old) {
         ByteBuffer data = bo.getData();
         long size = data.limit();
-        VulkanBuffer buffer = new VulkanBuffer(device, size, VulkanBuffer.SHADER_USAGE,
+        VulkanBuffer buffer = bufferPool.obtain(size, VulkanBuffer.SHADER_USAGE,
                 bo.getAccessHint() == BufferObject.AccessHint.Stream ? VulkanBuffer.Memory.Upload
                         : VulkanBuffer.Memory.Device);
         long address = buffer.address != 0L ? buffer.address : commands.allocate(size, 16);
@@ -2271,7 +2315,7 @@ public final class VulkanRenderer implements Renderer {
             objects.registerObject(bo);
         }
         if (old != null) {
-            commands.whenUnused(old::destroy);
+            commands.whenUnused(() -> bufferPool.recycle(old));
         }
         bufferObjects.put(bo.getId(), buffer);
         resourcesDirty = true;
@@ -2756,6 +2800,7 @@ public final class VulkanRenderer implements Renderer {
 
     /** Collects how the images are used, because the same image can be bound in several ways. */
     private void addUse(VulkanImage image, VulkanImage.Use use) {
+        image.usedIn = commands.recordingId();
         for (int i = 0; i < usedImageCount; i++) {
             if (usedImages[i] == image) {
                 if (imageUses[i] != use) {
@@ -2825,7 +2870,11 @@ public final class VulkanRenderer implements Renderer {
         }
         VulkanBuffer buffer = bo == null || bo.getId() == NativeObject.INVALID_ID ? null
                 : bufferObjects.get(bo.getId());
-        return buffer == null ? emptyBuffer : buffer;
+        if (buffer == null) {
+            return emptyBuffer;
+        }
+        buffer.usedIn = commands.recordingId();
+        return buffer;
     }
 
     private void bindDescriptors(VkCommandBuffer cmd, int bindPoint) {
