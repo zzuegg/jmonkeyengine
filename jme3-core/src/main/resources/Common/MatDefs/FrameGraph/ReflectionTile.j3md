@@ -1,0 +1,22 @@
+MaterialDef Reflection Tile {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        TextureCubeMap CubeMap
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ProbeTile.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ReflectionTile.frag
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}
