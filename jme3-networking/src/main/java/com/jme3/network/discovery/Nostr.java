@@ -144,6 +144,17 @@ final class Nostr implements NostrRelay.Listener {
         return true;
     }
 
+    /** Returns why relays failed last. */
+    String getFailure() {
+        List<String> result = new ArrayList<>();
+        for (NostrRelay relay : relays) {
+            if (!relay.getFailure().isEmpty()) {
+                result.add(relay.getFailure());
+            }
+        }
+        return String.join(", ", result);
+    }
+
     /** Adds something to do each time a relay was connected. */
     void addConnectListener(Runnable listener) {
         connectListeners.add(listener);
@@ -204,6 +215,11 @@ final class Nostr implements NostrRelay.Listener {
         for (AnswerListener listener : answerListeners) {
             listener.disconnected(relay);
         }
+    }
+
+    @Override
+    public boolean isSubscribed(String subscription) {
+        return subscriptions.containsKey(subscription);
     }
 
     @Override

@@ -81,6 +81,8 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
     private byte[] cookie;
     private long started = -1;
     private long helloSent;
+    /** Why one of several addresses refused, for the case that no other one answers. */
+    private String refusal;
     private int helloCount;
     private int nextRetry;
     private int retryCount;
@@ -138,7 +140,8 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
                     break;
                 case Handshake.PACKET_REFUSE:
                     int start = 1 + Handshake.RANDOM_SIZE;
-                    reject(source, new String(data, start, size - start, StandardCharsets.UTF_8));
+                    refusal = new String(data, start, size - start, StandardCharsets.UTF_8);
+                    reject(source, refusal);
                     break;
                 default:
                     break;
@@ -225,7 +228,7 @@ final class ClientCore implements TransportLoop.Handler, TransportConnection.Lis
         }
         if (!ended && !connected && now - started >= settings.getTimeout() * TransportConnection.MILLISECOND) {
             if (connection == null) {
-                end(NO_ANSWER);
+                end(refusal != null ? refusal : NO_ANSWER);
             } else {
                 connection.close("Connecting took too long", false, now);
                 nextPoll = now;

@@ -96,6 +96,11 @@ final class NostrEvent {
         return Nip44.sha256().digest(text.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Returns whether the number belongs to the content, which says nothing about who wrote it. */
+    boolean hasRightId() {
+        return toHex(hash(publicKey, time, kind, tags, content)).equals(id);
+    }
+
     /** Checks the hash and the signature. This takes some milliseconds. */
     boolean isValid() {
         try {

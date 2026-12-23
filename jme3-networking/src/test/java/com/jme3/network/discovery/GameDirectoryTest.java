@@ -471,6 +471,92 @@ public class GameDirectoryTest {
     }
 
     @Test
+    public void testRelayThatSendsNoEvents() throws Exception {
+        relay.silence = "auth-required: only for members";
+        HostedGame hosted = directory(internet()).host(server(), new GameInfo("Race", 1, 8), Visibility.PUBLIC);
+        waitFor(() -> hosted.getProblem() != null);
+        assertTrue(hosted.getProblem().contains("only for members"), hosted.getProblem());
+        relay.silence = null;
+        waitFor(() -> hosted.isListed() && hosted.getProblem() == null);
+    }
+
+    @Test
+    public void testSameCodeTwiceAtOnce() throws Exception {
+        String longText = String.join("", Collections.nCopies(64, "\u7334"));
+        GameInfo info = new GameInfo(longText, 1, 8);
+        for (int i = 0; i < GameInfo.MAX_PROPERTIES; i++) {
+            info = info.with(i + longText, longText);
+        }
+        HostedGame hosted = directory(internet()).host(server(), info, Visibility.PRIVATE);
+        waitFor(hosted::isListed);
+        GameDirectory player = directory(internet());
+        JoinAttempt canceled = player.join(hosted.getCode());
+        JoinAttempt one = player.join(hosted.getCode());
+        JoinAttempt two = player.join(hosted.getCode());
+        Thread.sleep(300);
+        canceled.cancel();
+        one.getClient();
+        two.getClient();
+    }
+
+    @Test
+    public void testServerStops() throws Exception {
+        GameDirectory host = directory(internet());
+        Server server = server();
+        HostedGame hosted = host.host(server, new GameInfo("Race", 1, 8), Visibility.PUBLIC);
+        assertThrows(IllegalStateException.class,
+                () -> host.host(server, new GameInfo("Race", 1, 8), Visibility.PRIVATE));
+        waitFor(hosted::isListed);
+        GameDirectory player = directory(internet());
+        player.startSearch();
+        waitForGame(player);
+        server.close();
+        waitFor(() -> player.getGames().isEmpty());
+        assertFalse(hosted.isListed());
+    }
+
+    @Test
+    public void testSameServerAgain() throws Exception {
+        GameDirectory host = directory(internet());
+        Server server = server();
+        host.host(server, new GameInfo("First", 1, 8), Visibility.PRIVATE).close();
+        HostedGame hosted = host.host(server, new GameInfo("Second", 1, 8), Visibility.PUBLIC);
+        waitFor(hosted::isListed);
+        GameDirectory player = directory(internet());
+        player.startSearch();
+        GameListing game = waitForGame(player);
+        assertEquals("Second", game.getInfo().getTitle());
+        play(player.join(game).getClient(), server);
+    }
+
+    @Test
+    public void testPretendersInTheLocalNetwork() throws Exception {
+        Server server = server();
+        HostedGame secret = directory(nearby()).host(server, new GameInfo("Secret", 1, 8), Visibility.PRIVATE);
+        HostedGame known = directory(nearby()).host(server(), new GameInfo("Known", 1, 8), Visibility.LOCAL);
+        waitFor(() -> secret.getCode() != null);
+        NostrKey key = new NostrKey();
+        String content = "{\"port\":9,\"key\":\"AAAA\",\"info\":" + Json.write(new GameInfo("Fake", 1, 8).toMap()) + "}";
+        // it answers sooner than the real ones, and knows everything that is said nearby
+        LocalNetwork pretender = LocalNetwork.host(localPort, question -> {
+            Object topic = question.get("room") != null ? question.get("room") : question.get("topic");
+            Map<String, Object> answer = new LinkedHashMap<>(NostrEvent.create(key, 1, GameDirectory.LOCAL_ANSWER,
+                    Collections.singletonList(java.util.Arrays.asList("t", (String) topic)), content).toMap());
+            if (question.get("room") == null) {
+                answer.put("pubkey", known.getId());
+            }
+            return answer;
+        });
+        open.add(pretender::close);
+        GameDirectory player = directory(nearby());
+        player.startSearch();
+        assertEquals("Known", waitForGame(player).getInfo().getTitle());
+        play(player.join(secret.getCode()).getClient(), server);
+        Thread.sleep(500);
+        assertEquals("Known", waitForGame(player).getInfo().getTitle());
+    }
+
+    @Test
     public void testLyingRelay() throws Exception {
         HostedGame hosted = directory(internet()).host(server(), new GameInfo("True title", 1, 8), Visibility.PUBLIC);
         waitFor(hosted::isListed);
@@ -494,15 +580,23 @@ public class GameDirectoryTest {
     }
 
     @Test
-    public void testWrongClocks() throws Exception {
-        // as if the clocks of all players were three hours slow
-        relay.clockOffset = 3 * 3600;
+    public void testSlowClocks() throws Exception {
+        testWrongClocks(3 * 3600);
+    }
+
+    @Test
+    public void testFastClocks() throws Exception {
+        testWrongClocks(-3 * 3600);
+    }
+
+    private void testWrongClocks(int seconds) throws Exception {
+        relay.clockOffset = seconds;
         Server server = server();
         HostedGame hosted = directory(internet()).host(server, new GameInfo("Race", 1, 8), Visibility.PUBLIC);
         waitFor(hosted::isListed);
         long offset = Json.number(relay.received.get(relay.received.size() - 1).get("created_at"))
                 - System.currentTimeMillis() / 1000;
-        assertTrue(Math.abs(offset - 3 * 3600) < 5, "offset " + offset);
+        assertTrue(Math.abs(offset - seconds) < 5, "offset " + offset);
         GameDirectory player = directory(internet());
         player.startSearch();
         play(player.join(waitForGame(player)).getClient(), server);
@@ -524,13 +618,28 @@ public class GameDirectoryTest {
                     java.util.Arrays.asList(java.util.Arrays.asList("d", "x"), java.util.Arrays.asList("t", topic)),
                     contents[i % 4]));
         }
-        waitFor(() -> player.getGames().size() == 10);
+        // from the future, so they would stay forever
+        for (int i = 0; i < 510; i++) {
+            nostr.publish(NostrEvent.create(new NostrKey(), nostr.time() + 1_000_000, GameDirectory.LISTING,
+                    java.util.Arrays.asList(java.util.Arrays.asList("d", "x"), java.util.Arrays.asList("t", topic)),
+                    contents[3]));
+            if (i % 50 == 0) {
+                // more at once would not be sent
+                int count = 41 + i;
+                waitFor(() -> relay.received.size() == count);
+            }
+        }
+        waitFor(() -> relay.received.size() == 550);
+        nostr.publish(NostrEvent.create(new NostrKey(), nostr.time(), GameDirectory.LISTING,
+                java.util.Arrays.asList(java.util.Arrays.asList("d", "x"), java.util.Arrays.asList("t", topic)),
+                Json.write(new GameInfo("Last", 1, 4).toMap())));
+        waitFor(() -> player.getGames().size() == 11);
         Thread.sleep(300);
-        assertEquals(10, player.getGames().size());
+        assertEquals(11, player.getGames().size());
         player.stopSearch();
         assertTrue(player.getGames().isEmpty());
         player.startSearch();
-        waitFor(() -> player.getGames().size() == 10);
+        waitFor(() -> player.getGames().size() == 11);
     }
 
     @Test

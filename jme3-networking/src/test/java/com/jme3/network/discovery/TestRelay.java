@@ -63,6 +63,8 @@ final class TestRelay implements AutoCloseable {
     volatile int delay;
     /** Why events are refused, or null. */
     volatile String refusal;
+    /** Why nobody may ask for events, or null. */
+    volatile String silence;
     /** Sends each event several times. */
     volatile int copies = 1;
     /** Changes events, or forges them. */
@@ -238,6 +240,10 @@ final class TestRelay implements AutoCloseable {
         private void handle(List<Object> message) throws IOException {
             switch (Json.string(message.get(0))) {
                 case "REQ":
+                    if (silence != null) {
+                        send(Arrays.asList("CLOSED", message.get(1), silence));
+                        break;
+                    }
                     filters.put(Json.string(message.get(1)), Json.object(message.get(2)));
                     synchronized (stored) {
                         for (Map<String, Object> event : stored.values()) {
@@ -248,6 +254,7 @@ final class TestRelay implements AutoCloseable {
                     break;
                 case "CLOSE":
                     filters.remove(Json.string(message.get(1)));
+                    send(Arrays.asList("CLOSED", message.get(1), "as you wish"));
                     break;
                 case "EVENT":
                     Map<String, Object> event = Json.object(message.get(1));

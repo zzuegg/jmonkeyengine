@@ -32,6 +32,8 @@
 package com.jme3.network.discovery;
 
 import com.jme3.network.transport.UdpSideChannel;
+import java.io.UncheckedIOException;
+import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -44,6 +46,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +68,9 @@ final class PublicAddress implements UdpSideChannel.Receiver {
     private static final int MAPPED = 0x0001;
     private static final int XOR_MAPPED = 0x0020;
     private static final int HEADER = 20;
+    private static final int MAX_CHOSEN = 5;
+    /** The router may use one port for the host, and tell each STUN server another one. */
+    private static final int MAX_PORTS = 3;
 
     private final UdpSideChannel channel;
     private final List<String> serverNames;
@@ -196,16 +202,24 @@ final class PublicAddress implements UdpSideChannel.Receiver {
         channel.send(new byte[]{'P', 'j', 'M', 'E'}, target);
     }
 
-    /** Returns the addresses of this computer in its local network. */
-    List<InetSocketAddress> getLocal() {
-        List<InetSocketAddress> result = new ArrayList<>();
-        int port = channel.getPort();
-        for (InetAddress address : localAddresses()) {
-            if (address.isSiteLocalAddress()) {
-                result.add(new InetSocketAddress(address, port));
+    /**
+     * Returns the address in the local network that leads to the internet, or
+     * null. Others, for example of a VPN, are nobody's business.
+     */
+    InetSocketAddress getLocal() {
+        for (InetSocketAddress server : servers) {
+            try (DatagramSocket socket = new DatagramSocket()) {
+                // doesn't send anything, but chooses the network
+                socket.connect(server);
+                InetAddress address = socket.getLocalAddress();
+                if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
+                    return new InetSocketAddress(address, channel.getPort());
+                }
+            } catch (SocketException | UncheckedIOException e) {
+                logger.log(Level.FINE, "No way to {0}: {1}", new Object[]{server, e});
             }
         }
-        return result;
+        return null;
     }
 
     /** Returns all IPv4 addresses of this computer, except for the loopback. */
@@ -257,17 +271,44 @@ final class PublicAddress implements UdpSideChannel.Receiver {
     }
 
     /**
-     * Returns whether packets may be sent to an address that a stranger gave.
-     * It must not be a device in the own network.
+     * Reads addresses that a stranger gave, and keeps those to which packets may
+     * be sent. Nobody may use this computer to disturb others.
+     *
+     * @param texts the addresses
+     * @param neighbors true to allow addresses in the local network, if the
+     * stranger seems to be behind the same router
+     * @return a few addresses, the first ones first
+     * @throws IllegalArgumentException if one is not an address
      */
-    boolean isAllowed(InetSocketAddress address) {
-        InetAddress ip = address.getAddress();
-        if (address.getPort() == 0 || ip.isAnyLocalAddress() || ip.isMulticastAddress()) {
-            return false;
+    Set<InetSocketAddress> choose(List<Object> texts, boolean neighbors) {
+        List<InetSocketAddress> all = new ArrayList<>();
+        boolean neighbor = false;
+        for (Object text : texts) {
+            if (all.size() < 2 * MAX_CHOSEN) {
+                InetSocketAddress address = parse(Json.string(text));
+                all.add(address);
+                neighbor |= isOwn(address.getAddress());
+            }
         }
-        boolean unique = ip instanceof Inet6Address && (ip.getAddress()[0] & 0xfe) == 0xfc;
-        boolean inside = unique || ip.isLoopbackAddress() || ip.isLinkLocalAddress() || ip.isSiteLocalAddress();
-        return !inside || isOwn(ip);
+        Set<InetSocketAddress> result = new LinkedHashSet<>();
+        Map<InetAddress, Integer> counts = new HashMap<>();
+        for (InetSocketAddress address : all) {
+            InetAddress ip = address.getAddress();
+            boolean allowed = address.getPort() != 0 && (isPublic(ip) || isOwn(ip)
+                    || neighbors && neighbor && ip.isSiteLocalAddress());
+            if (allowed && result.size() < MAX_CHOSEN && counts.merge(ip, 1, Integer::sum) <= MAX_PORTS) {
+                result.add(address);
+            }
+        }
+        return result;
+    }
+
+    private static boolean isPublic(InetAddress ip) {
+        byte[] bytes = ip.getAddress();
+        boolean uniqueLocal = bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc;
+        boolean broadcast = bytes.length == 4 && (bytes[0] & 0xff) >= 240;
+        return !uniqueLocal && !broadcast && !ip.isAnyLocalAddress() && !ip.isMulticastAddress()
+                && !ip.isLoopbackAddress() && !ip.isLinkLocalAddress() && !ip.isSiteLocalAddress();
     }
 
     /** Returns whether the internet sees this computer with the same address. */

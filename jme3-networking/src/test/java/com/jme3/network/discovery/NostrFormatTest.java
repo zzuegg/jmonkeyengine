@@ -31,6 +31,7 @@
  */
 package com.jme3.network.discovery;
 
+import com.jme3.network.transport.UdpSideChannel;
 import java.net.InetSocketAddress;
 import java.util.Arrays;
 import java.util.Collections;
@@ -236,6 +237,53 @@ public class NostrFormatTest {
             "[abc]:1", "[::1", ":80", "", "1.2.3.400:80", "::1:80", "[1:2]:3"}) {
             assertThrows(IllegalArgumentException.class, () -> PublicAddress.parse(text), text);
         }
+    }
+
+    @Test
+    public void testAddressesOfStrangers() {
+        byte[][] request = new byte[1][];
+        PublicAddress known = new PublicAddress(new UdpSideChannel() {
+            @Override
+            public int getPort() {
+                return 5000;
+            }
+
+            @Override
+            public void send(byte[] data, InetSocketAddress target) {
+                request[0] = data;
+            }
+
+            @Override
+            public void setReceiver(Receiver receiver) {
+            }
+        }, Collections.singletonList("127.0.0.1:3478"));
+        assertTrue(known.choose(Arrays.asList("192.168.1.1:80", "10.0.0.1:80", "127.0.0.1:80", "224.0.0.1:80",
+                "255.255.255.255:80", "0.0.0.0:80", "169.254.1.1:80", "[fd00::1]:80", "[::1]:80", "4.4.4.4:0"), true)
+                .isEmpty());
+        assertEquals("[/9.8.7.6:5, /9.8.7.6:6, /9.8.7.6:7, /4.4.4.4:1]", known.choose(
+                Arrays.asList("9.8.7.6:5", "9.8.7.6:6", "9.8.7.6:7", "9.8.7.6:8", "4.4.4.4:1"), true).toString());
+
+        // now 9.8.7.6 becomes the own address
+        known.resolve();
+        known.ask();
+        byte[] answer = Arrays.copyOf(request[0], 32);
+        answer[0] = 1;
+        answer[1] = 1;
+        answer[3] = 12;
+        System.arraycopy(new byte[]{0, 1, 0, 8, 0, 1, 1, 2, 9, 8, 7, 6}, 0, answer, 20, 12);
+        InetSocketAddress server = new InetSocketAddress("127.0.0.1", 3478);
+        for (int size = 0; size < 32; size++) {
+            known.receive(Arrays.copyOf(answer, size), server);
+        }
+        known.receive(answer, new InetSocketAddress("127.0.0.1", 3479));
+        assertFalse(known.isKnown());
+        known.receive(answer, server);
+        assertEquals("[/9.8.7.6:258]", known.get().toString());
+        // a neighbor's address in the local network counts, but only for the player and only then
+        assertEquals("[/192.168.1.2:80, /9.8.7.6:5]",
+                known.choose(Arrays.asList("192.168.1.2:80", "9.8.7.6:5"), true).toString());
+        assertEquals("[/9.8.7.6:5]", known.choose(Arrays.asList("192.168.1.2:80", "9.8.7.6:5"), false).toString());
+        assertEquals("[/9.8.7.7:5]", known.choose(Arrays.asList("192.168.1.2:80", "9.8.7.7:5"), true).toString());
     }
 
     @Test

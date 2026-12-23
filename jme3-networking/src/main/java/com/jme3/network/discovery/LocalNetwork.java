@@ -54,7 +54,7 @@ import java.util.logging.Logger;
 final class LocalNetwork {
 
     private static final Logger logger = Logger.getLogger(LocalNetwork.class.getName());
-    private static final int MAX_SIZE = 8192;
+    private static final int MAX_SIZE = 1 << 15;
 
     /** Decides what a host answers. */
     interface Answer {

@@ -87,8 +87,8 @@ if (attempt.isDone()) {
 }
 ```
 
-`getClient` also throws an `InterruptedException`, because it waits if the attempt isn't done. Close the
-directory when the game ends.
+`getClient` also throws an `InterruptedException`, because it waits if the attempt isn't done. When the
+program ends, close first the server and then the directory, so that the router closes its port.
 
 | Visibility | Who finds the game |
 |---|---|
@@ -103,7 +103,8 @@ whose operators agree, or run your own; there are free programs for both. Name t
 enough. Without relays, only the local network is searched.
 
 **What others learn.** A public listing contains the texts of `GameInfo`, but no address. Everybody who joins learns the
-host's internet address, and the host learns theirs, as with every direct connection. Relays and STUN servers
+host's internet address, and the host learns theirs, as with every direct connection. A player who claims to be behind
+the same router also gets the host's address in the local network. Relays and STUN servers
 see the addresses of those who use them. So let the player choose before you host a public game. The texts in the list
 come from strangers: show them as text only.
 

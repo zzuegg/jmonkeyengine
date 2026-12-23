@@ -512,6 +512,11 @@ public class TransportTest {
         TestClient fourth = newClient(5);
         assertTrue(network.runUntil(() -> fourth.reason != null, 5000));
         assertEquals("The server is full", fourth.reason);
+        // also if the other address is a dead end
+        TestClient unlucky = new TestClient(network, clientSettings, VirtualNetwork.address(12, 40000),
+                VirtualNetwork.address(9, 9), server.address);
+        assertTrue(network.runUntil(() -> unlucky.reason != null, 15000));
+        assertEquals("The server is full", unlucky.reason);
 
         // A place becomes free
         client.core.close("Bye", network.now);

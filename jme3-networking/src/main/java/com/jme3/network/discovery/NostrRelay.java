@@ -59,12 +59,17 @@ final class NostrRelay {
 
         /** The relay took or refused an event. */
         void answered(NostrRelay relay, String eventId, boolean accepted, String message);
+
+        /** Returns whether events for a subscription are still wanted. */
+        boolean isSubscribed(String subscription);
     }
 
     private static final Logger logger = Logger.getLogger(NostrRelay.class.getName());
     private static final int TIMEOUT = 15_000;
     private static final int MAX_QUEUE = 256;
     private static final int LONGEST_PAUSE = 60_000;
+    /** After so many nanoseconds without a problem, earlier ones are forgotten. */
+    private static final long STABLE_TIME = 30_000_000_000L;
 
     private final URI uri;
     private final Listener listener;
@@ -74,6 +79,7 @@ final class NostrRelay {
     private volatile boolean closed;
     /** How often it failed since it last worked. */
     private volatile int failures;
+    private volatile String failure = "";
     private volatile long serverTimeOffset = Long.MIN_VALUE;
 
     /** @param firstPause the time in milliseconds before the first new attempt */
@@ -93,6 +99,7 @@ final class NostrRelay {
         Random random = new Random();
         while (!closed) {
             Connection current = null;
+            long start = System.nanoTime();
             try {
                 WebSocket socket = new WebSocket(uri, TIMEOUT);
                 if (socket.getServerTime() >= 0) {
@@ -105,11 +112,14 @@ final class NostrRelay {
                 }
                 listener.connected(this);
                 for (String text = socket.read(); text != null; text = socket.read()) {
-                    failures = 0;
                     handle(text);
+                    if (System.nanoTime() - start > STABLE_TIME) {
+                        failures = 0;
+                    }
                 }
-                logger.log(Level.FINE, "The relay {0} closed the connection", uri);
+                failure = uri + " closed the connection";
             } catch (IOException | RuntimeException e) {
+                failure = uri + ": " + e.getMessage();
                 logger.log(Level.FINE, "The relay {0} failed: {1}", new Object[]{uri, e});
             } finally {
                 connection = null;
@@ -132,7 +142,7 @@ final class NostrRelay {
         }
     }
 
-    private void handle(String text) {
+    private void handle(String text) throws IOException {
         try {
             List<Object> message = Json.list(Json.parse(text));
             switch (Json.string(message.get(0))) {
@@ -145,6 +155,12 @@ final class NostrRelay {
                             message.size() > 3 ? String.valueOf(message.get(3)) : "");
                     break;
                 case "CLOSED":
+                    if (listener.isSubscribed(Json.string(message.get(1)))) {
+                        // Such a relay is of no use now. Trying again later is the same as for a lost connection.
+                        throw new IOException("It refused to send events: "
+                                + (message.size() > 2 ? message.get(2) : ""));
+                    }
+                    break;
                 case "NOTICE":
                     logger.log(Level.FINE, "{0} says {1}", new Object[]{uri, text});
                     break;
@@ -162,6 +178,11 @@ final class NostrRelay {
 
     boolean hasFailed() {
         return failures > 0 && connection == null;
+    }
+
+    /** Returns why it failed last, or an empty text. */
+    String getFailure() {
+        return failure;
     }
 
     /** Returns how much later the clock of the relay is, in milliseconds, or null. */

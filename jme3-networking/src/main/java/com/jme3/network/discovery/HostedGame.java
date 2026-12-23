@@ -70,7 +70,7 @@ public final class HostedGame implements AutoCloseable {
     private static final int STARTING_TIME = 8000;
     private static final int OPENING_INTERVAL = 100;
     private static final int OPENING_TIME = 10_000;
-    private static final int MAX_OPENING = 64;
+    private static final int MAX_OPENING = 32;
     private static final int MAX_ADDRESSES = 8;
     private static final int MAX_SIGNAL_AGE = 60;
 
@@ -83,6 +83,7 @@ public final class HostedGame implements AutoCloseable {
     private final NostrKey key = new NostrKey();
     private final String serverKey;
     private final UdpSideChannel channel;
+    private final int port;
     private final List<ScheduledFuture<?>> tasks = new ArrayList<>();
     private final Runnable connectListener = this::publishSoon;
     private final Nostr.AnswerListener answerListener = new Nostr.AnswerListener() {
@@ -123,8 +124,20 @@ public final class HostedGame implements AutoCloseable {
     private long lastEventTime;
     private volatile String lastEventId;
     private boolean publishPlanned;
-    /** Players to whom the way is being opened, until when. */
-    private final Map<InetSocketAddress, Long> opening = new ConcurrentHashMap<>();
+    /** The ways that are being opened, by the key of the player. */
+    private final Map<String, Opening> opening = new LinkedHashMap<>();
+    private NostrEvent localAnswer;
+    private GameInfo localInfo;
+
+    private static final class Opening {
+        final Set<InetSocketAddress> addresses;
+        final long until;
+
+        Opening(Set<InetSocketAddress> addresses, long until) {
+            this.addresses = addresses;
+            this.until = until;
+        }
+    }
 
     HostedGame(GameDirectory directory, DirectorySettings settings, Server server, GameInfo info,
             Visibility visibility, Nostr nostr, ScheduledExecutorService executor) {
@@ -137,7 +150,8 @@ public final class HostedGame implements AutoCloseable {
         this.executor = executor;
         this.channel = UdpNetwork.getSideChannel(server);
         this.serverKey = Base64.getEncoder().encodeToString(UdpNetwork.getPublicKey(server));
-        if (channel.getPort() == 0) {
+        this.port = channel.getPort();
+        if (port == 0) {
             throw new IllegalStateException("Start the server before hosting the game");
         }
     }
@@ -201,7 +215,7 @@ public final class HostedGame implements AutoCloseable {
         repeat(this::openWays, OPENING_INTERVAL, OPENING_INTERVAL);
         repeat(this::publish, REFRESH_SECONDS * 1000, REFRESH_SECONDS * 1000);
         if (settings.isPortMapping()) {
-            mapping = new PortMapping(channel.getPort());
+            mapping = new PortMapping(port);
             directory.runSlowly(this::mapPort);
         }
         nostr.addAnswerListener(answerListener);
@@ -244,6 +258,11 @@ public final class HostedGame implements AutoCloseable {
                 }
             }
         }
+    }
+
+    /** Returns true if both use the same port of the router. */
+    boolean sharesPort(HostedGame other) {
+        return other != this && other.port == port;
     }
 
     boolean needsMapping() {
@@ -327,7 +346,7 @@ public final class HostedGame implements AutoCloseable {
                 return "There are no relays in the settings";
             }
             if (nostr.isUnreachable()) {
-                return "No relay can be reached";
+                return "No relay can be used: " + nostr.getFailure();
             }
             PublicAddress current = publicAddress;
             if (current != null && mapped == null && current.isUnpredictable()) {
@@ -354,7 +373,8 @@ public final class HostedGame implements AutoCloseable {
 
     private synchronized void publish() {
         publishPlanned = false;
-        if (!closed) {
+        // Before, the time may be wrong. This is called again when there is a connection.
+        if (!closed && nostr.isConnected()) {
             lastPublish = System.nanoTime() / 1_000_000;
             publish(info.toMap());
         }
@@ -401,20 +421,13 @@ public final class HostedGame implements AutoCloseable {
         if (info.isFull()) {
             answer.put("refused", "full");
         } else {
-            Set<InetSocketAddress> addresses = new LinkedHashSet<>();
-            for (Object address : Json.list(offer.get("addresses"))) {
-                if (addresses.size() < MAX_ADDRESSES) {
-                    addresses.add(PublicAddress.parse(Json.string(address)));
-                }
-            }
-            long until = System.nanoTime() + OPENING_TIME * 1_000_000L;
-            boolean neighbor = addresses.isEmpty() || !publicAddress.isKnown();
+            List<Object> texts = Json.list(offer.get("addresses"));
+            Set<InetSocketAddress> addresses = publicAddress.choose(texts, false);
+            boolean neighbor = false;
             for (InetSocketAddress address : addresses) {
                 neighbor |= publicAddress.isOwn(address.getAddress());
-                if (publicAddress.isAllowed(address) && (opening.size() < MAX_OPENING || opening.containsKey(address))) {
-                    opening.put(address, until);
-                }
             }
+            openFor(event.publicKey, addresses);
             answer.put("addresses", format(getAddresses(neighbor)));
             answer.put("key", serverKey);
             answer.put("unpredictable", publicAddress.isUnpredictable() && mapped == null);
@@ -427,8 +440,8 @@ public final class HostedGame implements AutoCloseable {
     /**
      * Returns where the server may be reached.
      *
-     * @param neighbor true if the player seems to be behind the same router.
-     * Others don't get to know the addresses in the local network.
+     * @param neighbor true if the player claims to be behind the same router.
+     * Others don't get to know the address in the local network.
      */
     private Set<InetSocketAddress> getAddresses(boolean neighbor) {
         Set<InetSocketAddress> result = new LinkedHashSet<>();
@@ -437,8 +450,9 @@ public final class HostedGame implements AutoCloseable {
             result.add(open);
         }
         result.addAll(publicAddress.get());
-        if (neighbor) {
-            result.addAll(publicAddress.getLocal());
+        InetSocketAddress local = neighbor ? publicAddress.getLocal() : null;
+        if (local != null) {
+            result.add(local);
         }
         return result;
     }
@@ -453,10 +467,27 @@ public final class HostedGame implements AutoCloseable {
         return result;
     }
 
+    private void openFor(String player, Set<InetSocketAddress> addresses) {
+        synchronized (opening) {
+            // to the end, as the oldest ones are given up first
+            opening.remove(player);
+            opening.put(player, new Opening(addresses, System.nanoTime() + OPENING_TIME * 1_000_000L));
+            if (opening.size() > MAX_OPENING) {
+                opening.remove(opening.keySet().iterator().next());
+            }
+        }
+    }
+
     private void openWays() {
         long now = System.nanoTime();
-        opening.values().removeIf(until -> until - now < 0);
-        for (InetSocketAddress address : opening.keySet()) {
+        Set<InetSocketAddress> addresses = new LinkedHashSet<>();
+        synchronized (opening) {
+            opening.values().removeIf(way -> way.until - now < 0);
+            for (Opening way : opening.values()) {
+                addresses.addAll(way.addresses);
+            }
+        }
+        for (InetSocketAddress address : addresses) {
             publicAddress.open(address);
         }
     }
@@ -472,13 +503,25 @@ public final class HostedGame implements AutoCloseable {
                 || visibility != Visibility.PRIVATE && question.get("room") != null) {
             return null;
         }
-        Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("topic", settings.getTopic());
-        answer.put("id", key.publicKeyHex);
-        answer.put("port", channel.getPort());
-        answer.put("key", serverKey);
-        answer.put("info", info.toMap());
-        return answer;
+        return createLocalAnswer().toMap();
+    }
+
+    /** Only called by the thread for the local network. */
+    private NostrEvent createLocalAnswer() {
+        GameInfo current = info;
+        if (current != localInfo) {
+            Map<String, Object> content = new LinkedHashMap<>();
+            content.put("port", port);
+            content.put("key", serverKey);
+            content.put("info", current.toMap());
+            // signed, and for a private game encrypted, so that nobody nearby can pretend to be the host
+            String text = Json.write(content);
+            localAnswer = NostrEvent.create(key, System.currentTimeMillis() / 1000, GameDirectory.LOCAL_ANSWER,
+                    Collections.singletonList(Arrays.asList("t", getTopic())),
+                    code == null ? text : Nip44.encrypt(code.key, text));
+            localInfo = current;
+        }
+        return localAnswer;
     }
 
     /**
