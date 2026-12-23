@@ -135,6 +135,18 @@ between two clips are a little less exact. Use them for characters in the distan
 `setBakedClips` to go back. They follow the `AnimComposer` while it plays a single clip. Characters with an animation
 graph are always calculated by the processor, and so are mixed clips.
 
+Let the distance to the camera decide, so that nearby characters stay exact:
+
+<!-- given: CrowdNode crowd -->
+```java
+crowd.setLevels(cam,
+        new CrowdLevel(0f, 1, false),   // near: joints in every frame
+        new CrowdLevel(20f, 2, false),  // from 20 units on: every second frame
+        new CrowdLevel(50f, 4, true));  // from 50 units on: baked clips
+```
+
+Without levels, characters play their baked clips at any distance.
+
 `jme3test.model.anim.TestCrowd` switches between the three ways of drawing.
 
 What to know:
