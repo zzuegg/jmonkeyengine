@@ -63,6 +63,15 @@ class FrostcapSpringsTest {
     }
 
     @Test
+    void theWallOfIceBurstsIntoShardsThatVanish() {
+        play(0, 5.1f, 40, BALL + "grow 1.15 -8 34 8 48; push 0 30; push 0 21");
+        assertTrue(rules.getIces().get(0).isRemoved());
+        assertTrue(run.getSession().getEntities().stream().anyMatch(Shards.class::isInstance));
+        run.play("wait 3", 4);
+        assertFalse(run.getSession().getEntities().stream().anyMatch(Shards.class::isInstance));
+    }
+
+    @Test
     void twoPluggedHolesBlowHimToTheSteamLedge() {
         play(-40, 8.1f, 40, BALL + "grow .85 -53 37 -41 44; push -54 47; wait 1; go -46 42; " + BALL
                 + "grow .85 -52 35 -40 42; push -38 47; wait 1; go -46 36; go -46 31; rise 15.4 -46 25; go -48 20");
