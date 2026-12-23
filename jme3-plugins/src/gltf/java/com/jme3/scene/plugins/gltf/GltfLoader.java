@@ -77,6 +77,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
@@ -85,6 +87,7 @@ import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.MorphControl;
 import com.jme3.anim.MorphTrack;
+import com.jme3.anim.PropertyTrack;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.interpolator.KeyframeInterpolation;
@@ -171,10 +174,13 @@ public class GltfLoader implements AssetLoader {
 
     // Skins that differ, in the order of the file
     private final List<SkinData> skinDataList = new ArrayList<>();
+    private final Map<Integer, List<Material>> materialInstances = new HashMap<>();
     private final List<AnimationData> animationDataList = new ArrayList<>();
     // The index of the parent of each node, or -1
     private int[] nodeParents;
     private final IntMap<SkinBuffers> skinBuffers = new IntMap<>();
+
+    private static final Pattern NODE_PROPERTY = Pattern.compile("/nodes/(\\d+)/(translation|rotation|scale|weights)");
 
     private static SafeArrayList<GltfMaterialFactory> materialFactoryList = new SafeArrayList<>(GltfMaterialFactory.class);
 
@@ -196,6 +202,7 @@ public class GltfLoader implements AssetLoader {
         try {
             info = assetInfo;
             skinDataList.clear();
+            materialInstances.clear();
             animationDataList.clear();
             rootNode = new Node();
 
@@ -275,6 +282,7 @@ public class GltfLoader implements AssetLoader {
             convertedTextures.clear();
             skinBuffers.clear();
             skinDataList.clear();
+            materialInstances.clear();
             animationDataList.clear();
             nodeParents = null;
             info = null;
@@ -963,6 +971,7 @@ public class GltfLoader implements AssetLoader {
     Material readMaterial(Geometry geom, int materialIndex, boolean usesVertexColors) throws IOException {
         useNormalsFlag = false;
         Material material = readMaterial(materialIndex, usesVertexColors);
+        materialInstances.computeIfAbsent(materialIndex, index -> new ArrayList<>()).add(material);
         if (useNormalsFlag && geom.getMesh().getBuffer(VertexBuffer.Type.Tangent) == null) {
             // No tangent buffer, but there is a normal map, we have to generate them using
             // MikktSpace
@@ -1317,12 +1326,25 @@ public class GltfLoader implements AssetLoader {
         // temp data storage of track data
         TrackData[] tracks = new TrackData[nodes.size()];
         boolean hasMorphTrack = false;
+        List<AnimationPointerExtensionLoader.Channel> pointerChannels = new ArrayList<>();
 
         for (JsonElement channel : channels) {
             JsonObject target = channel.getAsJsonObject().getAsJsonObject("target");
 
             Integer targetNode = getAsInteger(target, "node");
             String targetPath = getAsString(target, "path");
+            String pointer = AnimationPointerExtensionLoader.getPointer(target);
+            if (pointer != null) {
+                Matcher nodeProperty = NODE_PROPERTY.matcher(pointer);
+                if (nodeProperty.matches()) {
+                    // Another way to write a normal channel
+                    targetNode = Integer.valueOf(nodeProperty.group(1));
+                    targetPath = nodeProperty.group(2);
+                } else {
+                    pointerChannels.add(readPointerChannel(channel.getAsJsonObject(), samplers, pointer));
+                    continue;
+                }
+            }
             if (targetNode == null) {
                 // no target node for the channel, specs say to ignore the channel.
                 continue;
@@ -1350,24 +1372,12 @@ public class GltfLoader implements AssetLoader {
             Integer dataIndex = getAsInteger(sampler, "output");
             assertNotNull(dataIndex, "No output accessor Provided for animation sampler");
 
-            String interpolation = getAsString(sampler, "interpolation");
-            KeyframeInterpolation mode = KeyframeInterpolation.Linear;
-            if ("STEP".equals(interpolation)) {
-                mode = KeyframeInterpolation.Step;
-            } else if ("CUBICSPLINE".equals(interpolation)) {
-                mode = KeyframeInterpolation.CubicSpline;
-            } else if (interpolation != null && !interpolation.equals("LINEAR")) {
-                logger.log(Level.WARNING, "Unknown animation interpolation {0}, using LINEAR instead", interpolation);
-            }
+            KeyframeInterpolation mode = readInterpolation(sampler);
             boolean cubicSpline = mode == KeyframeInterpolation.CubicSpline;
 
             trackData = customContentManager.readExtensionAndExtras("animation.sampler", sampler, trackData);
 
-            float[] times = fetchFromCache("accessors", timeIndex, float[].class);
-            if (times == null) {
-                times = readAccessorData(timeIndex, floatArrayPopulator);
-                addToCache("accessors", timeIndex, times, accessors.size());
-            }
+            float[] times = readTimes(timeIndex);
 
             if (targetPath.equals("translation")) {
                 trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Translation, mode));
@@ -1419,7 +1429,69 @@ public class GltfLoader implements AssetLoader {
                 trackData.update();
             }
         }
-        animationDataList.add(new AnimationData(animation, name, tracks, hasMorphTrack));
+        AnimationData data = new AnimationData(animation, name, tracks, hasMorphTrack);
+        customContentManager.readAnimationPointers(pointerChannels, data.propertyTracks, data.propertyNodes);
+        animationDataList.add(data);
+    }
+
+    private KeyframeInterpolation readInterpolation(JsonObject sampler) {
+        String interpolation = getAsString(sampler, "interpolation");
+        if ("STEP".equals(interpolation)) {
+            return KeyframeInterpolation.Step;
+        } else if ("CUBICSPLINE".equals(interpolation)) {
+            return KeyframeInterpolation.CubicSpline;
+        } else if (interpolation != null && !interpolation.equals("LINEAR")) {
+            logger.log(Level.WARNING, "Unknown animation interpolation {0}, using LINEAR instead", interpolation);
+        }
+        return KeyframeInterpolation.Linear;
+    }
+
+    private float[] readTimes(int accessorIndex) throws IOException {
+        float[] times = fetchFromCache("accessors", accessorIndex, float[].class);
+        if (times == null) {
+            times = readAccessorData(accessorIndex, floatArrayPopulator);
+            addToCache("accessors", accessorIndex, times, accessors.size());
+        }
+        return times;
+    }
+
+    private AnimationPointerExtensionLoader.Channel readPointerChannel(JsonObject channel, JsonArray samplers, String pointer)
+            throws IOException {
+        Integer samplerIndex = getAsInteger(channel, "sampler");
+        assertNotNull(samplerIndex, "No animation sampler provided for channel");
+        JsonObject sampler = samplers.get(samplerIndex).getAsJsonObject();
+        Integer timeIndex = getAsInteger(sampler, "input");
+        assertNotNull(timeIndex, "No input accessor Provided for animation sampler");
+        Integer dataIndex = getAsInteger(sampler, "output");
+        assertNotNull(dataIndex, "No output accessor Provided for animation sampler");
+
+        AnimationPointerExtensionLoader.Channel result = new AnimationPointerExtensionLoader.Channel(pointer, readTimes(timeIndex), readInterpolation(sampler));
+        float[] values = readAccessorData(dataIndex, floatArrayPopulator);
+        if (result.interpolation == KeyframeInterpolation.CubicSpline) {
+            result.inTangents = getCubicSplinePart(values, result.times.length, 0);
+            result.outTangents = getCubicSplinePart(values, result.times.length, 2);
+            values = getCubicSplinePart(values, result.times.length, 1);
+        }
+        result.values = values;
+        return result;
+    }
+
+    /**
+     * Returns the materials that were created for a material of the file. Each mesh primitive gets its own.
+     */
+    List<Material> getMaterialInstances(int materialIndex) {
+        return materialInstances.getOrDefault(materialIndex, Collections.emptyList());
+    }
+
+    /**
+     * Returns the spatials that contain everything below a node of the file, except for joints.
+     */
+    List<Spatial> getSpatials(int nodeIndex) {
+        Object node = fetchFromCache("nodes", nodeIndex, Object.class);
+        if (node instanceof JointWrapper) {
+            return ((JointWrapper) node).attachedSpatials;
+        }
+        return node == null ? Collections.emptyList() : Collections.singletonList((Spatial) node);
     }
 
     /**
@@ -1468,6 +1540,7 @@ public class GltfLoader implements AssetLoader {
                 }
             }
         }
+        clipTracks.addAll(data.propertyTracks);
         AnimClip clip = new AnimClip(data.name);
         clip.setTracks(clipTracks.toArray(new AnimTrack[0]));
         return customContentManager.readExtensionAndExtras("animations", data.json, clip);
@@ -1484,8 +1557,13 @@ public class GltfLoader implements AssetLoader {
                 spatials.add(spatial);
             }
         }
-        if (!spatials.isEmpty()) {
-            Spatial spatial = spatials.size() == 1 ? spatials.get(0) : findCommonAncestor(spatials);
+        if (!spatials.isEmpty() || !data.propertyTracks.isEmpty()) {
+            Spatial spatial;
+            if (!data.propertyTracks.isEmpty()) {
+                spatial = findCommonNode(findAnimatedParents(data));
+            } else {
+                spatial = spatials.size() == 1 ? spatials.get(0) : findCommonAncestor(spatials);
+            }
             addClip(spatial != null ? spatial : rootNode, createClip(data, Collections.emptyList()), data.hasMorphTrack);
         }
     }
@@ -1796,6 +1874,9 @@ public class GltfLoader implements AssetLoader {
                 parents.add(findParent(i));
             }
         }
+        for (int nodeIndex : animation.propertyNodes) {
+            parents.add(findParent(nodeIndex));
+        }
         return parents;
     }
 
@@ -1846,6 +1927,9 @@ public class GltfLoader implements AssetLoader {
                 moves |= isTransformed(i);
             }
             if (moves) {
+                if (meshNode.getCullHint() == Spatial.CullHint.Always) {
+                    geometries.setCullHint(Spatial.CullHint.Always);
+                }
                 skinData.spatial.attachChild(geometries);
             } else {
                 Transform offset = skinData.spatial.getWorldTransform().clone();
@@ -2131,6 +2215,9 @@ public class GltfLoader implements AssetLoader {
         // The tracks by the index of their node
         final TrackData[] tracks;
         final boolean hasMorphTrack;
+        final List<PropertyTrack> propertyTracks = new ArrayList<>();
+        // The nodes that are affected by the property tracks
+        final Set<Integer> propertyNodes = new LinkedHashSet<>();
 
         AnimationData(JsonObject json, String name, TrackData[] tracks, boolean hasMorphTrack) {
             this.json = json;
