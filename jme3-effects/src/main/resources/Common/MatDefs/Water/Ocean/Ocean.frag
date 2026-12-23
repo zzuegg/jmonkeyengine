@@ -1,5 +1,9 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/MultiSample.glsllib"
+#ifdef ATMOSPHERE
+    #import "Common/MatDefs/Atmosphere/AerialPerspective.glsllib"
+    uniform float m_PlanetRadius;
+#endif
 
 // Shades the ocean from the results of the surface pass, over the scene
 // rendered so far. Light follows the conventions of the engine's other
@@ -81,6 +85,24 @@ vec3 sky(vec3 direction, float spread) {
 
 vec3 ambientSky() {
     return textureLod(m_SkyMap, vec3(0.0, 1.0, 0.0), log2(m_SkyMapSize) - 1.0).rgb;
+}
+
+// Color of something after a stretch of air
+vec3 throughAir(vec3 color, vec2 uv, float d) {
+    #ifdef ATMOSPHERE
+        vec4 air = AerialPerspective_sample(uv, d);
+        color = color * air.a + air.rgb;
+    #endif
+    return color;
+}
+
+// The scene as it looks without the air that was added to it
+vec3 withoutAir(vec3 color, vec2 uv, float d) {
+    #ifdef ATMOSPHERE
+        vec4 air = AerialPerspective_sample(uv, d);
+        color = max(color - air.rgb, vec3(0.0)) / max(air.a, 0.05);
+    #endif
+    return color;
 }
 
 // (1 - exp(-rate * d)) / rate, also for a rate near zero
@@ -187,7 +209,11 @@ vec3 sunGlitter(vec3 normal, vec3 toEye, float variance) {
 }
 
 vec3 reflection(vec3 position, vec3 direction, float deviation) {
-    vec3 color = sky(direction, 1.5 * deviation);
+    // Light can't come from below the horizon. At a flat angle, the waves that
+    // are seen face the eye and reflect what is higher up.
+    float spread = 1.5 * deviation;
+    direction = normalize(vec3(direction.x, sqrt(direction.y * direction.y + spread * spread), direction.z));
+    vec3 color = sky(direction, spread);
     #ifdef REFLECT_OBJECTS
         // Look up how far away the reflected object is, then aim at it.
         float reach = 10.0;
@@ -212,7 +238,9 @@ vec3 reflection(vec3 position, vec3 direction, float deviation) {
         vec2 border = smoothstep(vec2(0.0), vec2(0.05), uv) * smoothstep(vec2(0.0), vec2(0.05), 1.0 - uv);
         float height = float(textureSize(m_ReflectionMap, 0).y);
         float lod = max(log2(deviation * height), 0.0);
-        color = mix(color, textureLod(m_ReflectionMap, uv, min(lod, 5.0)).rgb, hit * border.x * border.y);
+        // The mirrored scene has no air in it.
+        vec3 object = throughAir(textureLod(m_ReflectionMap, uv, min(lod, 5.0)).rgb, texCoord, reach);
+        color = mix(color, object, hit * border.x * border.y);
     #endif
     return color;
 }
@@ -263,7 +291,8 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
         // Ripples on the surface blur what is below. So does looking at a flat angle.
         float pixel = bentBehind * length(m_RayUp) / float(textureSize(m_Surface, 0).y);
         float blur = pixel / max(-direction.y, 0.05) + 0.25 * deviation * thickness;
-        below = throughWater(getColor(m_Texture, uv).rgb, bottomDepth, thickness) * caustics(bottom, blur);
+        vec3 ground = withoutAir(getColor(m_Texture, uv).rgb, uv, bentBehind);
+        below = throughWater(ground, bottomDepth, thickness) * caustics(bottom, blur);
     }
     below += scatteredLight(0.0, bent, thickness);
 
@@ -294,8 +323,25 @@ vec3 seaFromAbove(vec3 sceneColor, vec3 direction, float hit, vec4 surface) {
     color = mix(color, foamColor(normal), foam);
 
     // The sea fades into the sky at the horizon.
-    float haze = 1.0 - exp(-hit / m_HazeDistance);
-    color = mix(color, sky(normalize(vec3(direction.x, max(direction.y, 0.01), direction.z)), 0.02), haze);
+    #ifdef ATMOSPHERE
+        // The sea is flat, but the sky belongs to a round planet. Look at the
+        // sea where the planet's surface is in the same direction, which is
+        // farther away, or not there at all beyond the horizon.
+        float height = max(m_EyePosition.y - m_GridOrigin.y, 0.0) + m_WaveHeight;
+        float halfway = height / hit * (m_PlanetRadius + height);
+        float horizon = height * (2.0 * m_PlanetRadius + height);
+        float inside = halfway * halfway / horizon;
+        float d = horizon / (halfway + sqrt(max(halfway * halfway - horizon, 0.0)));
+        color = throughAir(color, texCoord, d);
+        if (inside < 1.5) {
+            float edge = clamp(fwidth(inside), 1e-4, 0.4);
+            vec3 beyond = behind < INFINITE ? sky(direction, 0.02) : sceneColor;
+            color = mix(beyond, color, smoothstep(1.0 - edge, 1.0 + edge, inside));
+        }
+    #else
+        float haze = 1.0 - exp(-hit / m_HazeDistance);
+        color = mix(color, sky(normalize(vec3(direction.x, max(direction.y, 0.01), direction.z)), 0.02), haze);
+    #endif
 
     // No hard edge where the water ends on a beach
     return mix(sceneColor, color, clamp((behind - hit) * 8.0, 0.0, 1.0));

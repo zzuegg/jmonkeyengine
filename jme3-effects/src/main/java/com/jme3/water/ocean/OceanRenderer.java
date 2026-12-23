@@ -32,6 +32,8 @@
 package com.jme3.water.ocean;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.atmosphere.AerialPerspective;
+import com.jme3.atmosphere.Atmosphere;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.material.Material;
@@ -93,6 +95,10 @@ public class OceanRenderer {
     private static final float MIN_REFLECTION_HEIGHT = 0.2f;
     private static final float SMALLEST_TILE = 8f;
     private static final float MIN_EXTENT = 20_000f;
+    /**
+     * Reach of the air (in kilometers)
+     */
+    private static final float MIN_AIR = 96f;
     private static final int FRAMES_BETWEEN_SUN_SEARCHES = 60;
     /**
      * Scale of the finer layer of foam. Must match OceanSurface.frag.
@@ -110,6 +116,7 @@ public class OceanRenderer {
         {new Vector3f(1f, 0f, 0f), new Vector3f(0f, -1f, 0f), new Vector3f(0f, 0f, -1f)}
     };
 
+    private final AssetManager assetManager;
     private final RenderManager renderManager;
     private final Ocean ocean;
     private final OceanWaveTextures textures;
@@ -144,6 +151,9 @@ public class OceanRenderer {
     private ViewPort reflectionView;
     private ReflectionProcessor reflectionProcessor;
 
+    private Atmosphere atmosphere;
+    private AerialPerspective air;
+
     private DirectionalLight foundSun;
     private int framesToSunSearch = 0;
 
@@ -153,6 +163,7 @@ public class OceanRenderer {
      * @param ocean the ocean to draw (not null, alias created)
      */
     public OceanRenderer(AssetManager assetManager, RenderManager renderManager, Ocean ocean) {
+        this.assetManager = assetManager;
         this.renderManager = renderManager;
         this.ocean = ocean;
         textures = new OceanWaveTextures(assetManager, ocean.getWaves());
@@ -226,6 +237,7 @@ public class OceanRenderer {
             textures.update(renderManager);
             updateSun(viewPort);
             updateSky(viewPort, tpf);
+            updateAir(viewPort.getCamera());
             float seaLevel = textures.getWaves().getSeaLevel();
             // In the trough of a wave, the eye can be above the water but below sea level.
             float submerged = seaLevel - viewPort.getCamera().getLocation().y;
@@ -329,6 +341,24 @@ public class OceanRenderer {
         }
         skyComplete = true;
         renderManager.setRenderFilter(null);
+    }
+
+    private void updateAir(Camera camera) {
+        if (atmosphere != ocean.getAtmosphere()) {
+            freeAir();
+            atmosphere = ocean.getAtmosphere();
+            air = atmosphere == null ? null : new AerialPerspective(assetManager, atmosphere);
+        }
+        if (air != null) {
+            // The air must reach as far as the sea can be seen.
+            float units = atmosphere.getUnitsPerKilometer();
+            float radius = atmosphere.getParameters().getPlanetRadius();
+            float height = Math.abs(camera.getLocation().y - textures.getWaves().getSeaLevel()) / units;
+            air.setMaxDistance(Math.max(MIN_AIR, FastMath.sqrt(height * (2f * radius + height))));
+            air.update(renderManager, camera);
+            shadingMaterial.setFloat("PlanetRadius", radius * units);
+            air.applyTo(shadingMaterial);
+        }
     }
 
     private void renderReflection(ViewPort viewPort, float seaLevel, float tpf) {
@@ -542,6 +572,14 @@ public class OceanRenderer {
         return x - Math.floor(x);
     }
 
+    private void freeAir() {
+        shadingMaterial.clearParam("AerialPerspectiveLut");
+        if (air != null) {
+            air.cleanup();
+            air = null;
+        }
+    }
+
     private void freeReflection() {
         shadingMaterial.clearParam("ReflectionMap");
         shadingMaterial.clearParam("ReflectionDepth");
@@ -558,6 +596,7 @@ public class OceanRenderer {
      */
     public void cleanup() {
         textures.cleanup();
+        freeAir();
         freeReflection();
         for (FrameBuffer buffer : skyBuffers) {
             buffer.dispose();

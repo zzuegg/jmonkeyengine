@@ -31,6 +31,7 @@
  */
 package com.jme3.water.ocean;
 
+import com.jme3.atmosphere.Atmosphere;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -66,6 +67,7 @@ public class Ocean implements Savable {
     private float shoreFoamDepth = 0.5f;
     private float refractionStrength = 1f;
     private float hazeDistance = 15_000f;
+    private Atmosphere atmosphere;
     private float causticsStrength = 0.7f;
     private boolean reflectObjects = true;
     private float reflectionScale = 0.5f;
@@ -280,13 +282,38 @@ public class Ocean implements Savable {
     }
 
     /**
-     * Sets the distance at which the sea has mostly faded into the sky.
+     * Sets the distance at which the sea has mostly faded into the sky. This has
+     * no effect while there is an {@link #setAtmosphere(Atmosphere) atmosphere}.
      *
      * @param distance the distance (in world units, &gt;0, default=15000)
      */
     public void setHazeDistance(float distance) {
         requirePositive(distance, "hazeDistance");
         hazeDistance = distance;
+    }
+
+    /**
+     * @return the atmosphere that dims the distant sea (the pre-existing
+     * instance), or null for a simple haze
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
+    }
+
+    /**
+     * Gives the distant sea the same air as the sky and the land.
+     * <p>
+     * Draw the ocean after the air over the rest of the scene has been added:
+     * a frame graph does so by itself. In a filter chain, add an
+     * {@link com.jme3.atmosphere.AerialPerspectiveFilter} before the
+     * {@link OceanFilter}.
+     *
+     * @param atmosphere the atmosphere, for example
+     * {@link com.jme3.atmosphere.AtmosphereState#getAtmosphere()} (alias
+     * created), or null for a simple haze (default=null)
+     */
+    public void setAtmosphere(Atmosphere atmosphere) {
+        this.atmosphere = atmosphere;
     }
 
     /**
@@ -426,6 +453,7 @@ public class Ocean implements Savable {
         oc.write(shoreFoamDepth, "shoreFoamDepth", 0.5f);
         oc.write(refractionStrength, "refractionStrength", 1f);
         oc.write(hazeDistance, "hazeDistance", 15_000f);
+        oc.write(atmosphere, "atmosphere", null);
         oc.write(causticsStrength, "causticsStrength", 0.7f);
         oc.write(reflectObjects, "reflectObjects", true);
         oc.write(reflectionScale, "reflectionScale", 0.5f);
@@ -445,6 +473,7 @@ public class Ocean implements Savable {
         shoreFoamDepth = ic.readFloat("shoreFoamDepth", 0.5f);
         refractionStrength = ic.readFloat("refractionStrength", 1f);
         hazeDistance = ic.readFloat("hazeDistance", 15_000f);
+        atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
         causticsStrength = ic.readFloat("causticsStrength", 0.7f);
         reflectObjects = ic.readBoolean("reflectObjects", true);
         reflectionScale = ic.readFloat("reflectionScale", 0.5f);

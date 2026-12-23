@@ -48,6 +48,13 @@ MaterialDef Ocean Shading {
         Float ShoreFoamDepth
         Float FoamScale
         Float HazeDistance
+        // As in AerialPerspective.j3md. These replace HazeDistance.
+        Texture2D AerialPerspectiveLut -LINEAR
+        Vector2 AerialPerspectiveSize
+        Vector2 AerialPerspectiveRange
+        Vector3 SunIlluminance
+        // In world units
+        Float PlanetRadius
         Float SkyMapSize
         Float CausticsStrength
         // Grid points along each side of a cascade
@@ -66,6 +73,7 @@ MaterialDef Ocean Shading {
             RESOLVE_MS : NumSamples
             RESOLVE_DEPTH_MS : NumSamplesDepth
             REFLECT_OBJECTS : ReflectionMap
+            ATMOSPHERE : AerialPerspectiveLut
         }
     }
 }

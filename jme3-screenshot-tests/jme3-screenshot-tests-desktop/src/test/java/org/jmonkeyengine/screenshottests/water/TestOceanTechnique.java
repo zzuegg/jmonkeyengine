@@ -37,6 +37,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppState;
 import com.jme3.asset.AssetManager;
+import com.jme3.atmosphere.AerialPerspectiveFilter;
+import com.jme3.atmosphere.AerialPerspectiveTechnique;
+import com.jme3.atmosphere.Atmosphere;
+import com.jme3.atmosphere.AtmosphereState;
+import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -117,7 +122,10 @@ class TestOceanTechnique {
         private final Vector3f[] eyes = {new Vector3f(3f, 4f, 8f), new Vector3f(3f, -3f, 8f)};
         private final Vector3f[] directions = {new Vector3f(-0.3f, -0.6f, -1f), new Vector3f(-0.3f, 0.3f, -1f)};
         private final boolean below;
+        private final boolean air;
+        private AtmosphereState sky;
         private Ocean ocean;
+        private FilterPostProcessor processor;
         private FrameBuffer output;
         private DepthReader depthReader;
         private Thread renderThread;
@@ -125,9 +133,10 @@ class TestOceanTechnique {
         private int waterPixels;
         private int frame;
 
-        App(boolean below) {
+        App(boolean below, boolean air) {
             super(new AppState[0]);
             this.below = below;
+            this.air = air;
         }
 
         @Override
@@ -138,10 +147,19 @@ class TestOceanTechnique {
             cam.setLocation(eyes[below ? 1 : 0]);
             cam.lookAtDirection(directions[below ? 1 : 0], Vector3f.UNIT_Y);
 
-            rootNode.addLight(new DirectionalLight(new Vector3f(-4.92f, -4f, 5.9f).normalizeLocal()));
+            DirectionalLight sun = new DirectionalLight(new Vector3f(-4.92f, -4f, 5.9f).normalizeLocal());
+            rootNode.addLight(sun);
             rootNode.addLight(new AmbientLight(ColorRGBA.White.mult(0.3f)));
-            rootNode.attachChild(SkyFactory.createSky(assetManager, "Scenes/Beach/FullskiesSunset0068.dds",
-                    SkyFactory.EnvMapType.CubeMap));
+            if (air) {
+                cam.setLocation(new Vector3f(0f, 300f, 0f));
+                cam.lookAtDirection(new Vector3f(-0.3f, -0.1f, -1f), Vector3f.UNIT_Y);
+                cam.setFrustumFar(100000f);
+                sky = new AtmosphereState(assetManager, sun);
+                stateManager.attach(sky);
+            } else {
+                rootNode.attachChild(SkyFactory.createSky(assetManager, "Scenes/Beach/FullskiesSunset0068.dds",
+                        SkyFactory.EnvMapType.CubeMap));
+            }
             Material material = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
             Geometry pole = new Geometry("pole", new Box(0.3f, 7f, 0.3f));
             pole.setMaterial(material);
@@ -170,17 +188,29 @@ class TestOceanTechnique {
             ocean.setSpeed(0f);
             ocean.getWaves().setTime(30.0);
             ocean.getWaves().setQueryPrecision(4, ocean.getWaves().getResolution());
-            viewPort.clearProcessors();
+            if (processor != null) {
+                viewPort.removeProcessor(processor);
+                processor = null;
+            }
             viewPort.setPipeline(null);
+            Atmosphere atmosphere = air ? sky.getAtmosphere() : null;
+            ocean.setAtmosphere(atmosphere);
             if (frame / FRAMES == 0) {
                 FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
                 // What the graph uses
                 fpp.setFrameBufferFormat(Format.RGBA16F);
+                if (air) {
+                    fpp.addFilter(new AerialPerspectiveFilter(atmosphere));
+                }
                 fpp.addFilter(new OceanFilter(ocean));
                 viewPort.addProcessor(fpp);
+                processor = fpp;
                 return;
             }
             FrameGraph graph = new FrameGraph(assetManager);
+            if (air) {
+                graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(atmosphere));
+            }
             graph.setTechnique(RenderSlots.WATER, new OceanTechnique(ocean));
             if (frame / FRAMES == 2) {
                 depthReader = new DepthReader();
@@ -257,24 +287,31 @@ class TestOceanTechnique {
 
     @Test
     void aboveWater() throws Exception {
-        App app = compare(false);
+        App app = compare("above", false, false);
         assertTrue(app.waterPixels > 1000, "water in " + app.waterPixels + " places");
         assertEquals(0f, app.seaLevelError, 0.1f, "height of the surface in the depth");
     }
 
     @Test
     void belowWater() throws Exception {
-        compare(true);
+        compare("below", true, false);
     }
 
-    private static App compare(boolean below) throws Exception {
+    @Test
+    void throughTheAir() throws Exception {
+        App app = compare("air", false, true);
+        Ocean copy = BinaryExporter.saveAndLoad(app.getAssetManager(), app.ocean);
+        assertEquals(app.sky.getAtmosphere().getSunDirection(null), copy.getAtmosphere().getSunDirection(null));
+    }
+
+    private static App compare(String view, boolean below, boolean air) throws Exception {
         AppSettings settings = new AppSettings(true);
         settings.setResolution(WIDTH, HEIGHT);
         settings.setAudioRenderer(null);
         settings.setUseInput(false);
         settings.setRenderer(System.getProperty(ScreenshotTest.RENDERER_SYSTEM_PROPERTY,
                 AppSettings.LWJGL_OPENGL45));
-        App app = new App(below);
+        App app = new App(below, air);
         app.setSettings(settings);
         app.setShowSettings(false);
         app.setDisplayStatView(false);
@@ -295,7 +332,7 @@ class TestOceanTechnique {
         String[] names = {"filter", "technique", "default-pipeline"};
         for (int i = 0; i < names.length; i++) {
             ImageIO.write(toImage(app.images[i]), "png",
-                    new File(directory, (below ? "below-" : "above-") + names[i] + ".png"));
+                    new File(directory, view + "-" + names[i] + ".png"));
         }
         for (int i = 1; i < names.length; i++) {
             long sum = 0;
