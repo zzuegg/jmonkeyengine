@@ -72,6 +72,9 @@ public final class Kart {
     /** Where the kart fell last, and how often it did there. */
     private float fellAt = Float.NEGATIVE_INFINITY;
     private int falls;
+    /** The road behind the pit it fell into. */
+    private float pitEnd;
+    private float rescuePlace;
     private float lowerTime = LOWER_TIME;
     public boolean shield;
     public boolean rescued;
@@ -362,8 +365,7 @@ public final class Kart {
             rescueTime -= dt;
             if (!rescued && rescueTime < lowerTime) {
                 rescued = true;
-                float target = lowerTime > LOWER_TIME ? track.pointAfterPit(lastSafeDistance)
-                        : track.rescuePoint(lastSafeDistance);
+                float target = rescuePlace;
                 progress += track.ahead(place.distance, target);
                 placeAt(track, target, 0f);
                 safeTime = 2.5f;
@@ -648,11 +650,16 @@ public final class Kart {
 
     /** Whoever falls into the same pit again, or any beginner, goes on behind it. */
     private void startRescue(Race race, Track track) {
-        falls = progress - fellAt < SAME_PLACE ? falls + 1 : 1;
+        // The last safe place may be far away for whoever flew here, or behind the pit for whoever rolled back.
+        float start = track.isOpenEdge(place.distance) ? place.distance : lastSafeDistance;
+        float behind = track.pointAfterPit(start);
+        boolean samePit = progress - fellAt < SAME_PLACE && Math.abs(track.ahead(pitEnd, behind)) < 3f;
+        falls = samePit ? falls + 1 : 1;
         fellAt = progress;
-        boolean carried = falls >= (race.isEasy() ? 1 : MOST_FALLS)
-                && track.pointAfterPit(lastSafeDistance) != lastSafeDistance;
+        pitEnd = behind;
+        boolean carried = falls >= (race.isEasy() ? 1 : MOST_FALLS) && behind != start;
         lowerTime = carried ? CARRY_TIME : LOWER_TIME;
+        rescuePlace = carried ? behind : track.rescuePoint(track.isGap(place.distance) ? place.distance : lastSafeDistance);
         if (carried) {
             falls = 0;
         }

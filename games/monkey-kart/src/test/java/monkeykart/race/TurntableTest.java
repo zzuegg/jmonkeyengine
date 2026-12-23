@@ -25,12 +25,16 @@ class TurntableTest {
     private Kart kart;
     private Turntable carousel;
 
-    @BeforeEach
-    void setUp() {
+    private static Track load(String name) {
         AssetManager assets = new DesktopAssetManager();
         assets.registerLocator("/", ClasspathLocator.class);
         assets.registerLoader(TrackLoader.class, "track");
-        track = (Track) assets.loadAsset("Tracks/ClockworkCarnival.track");
+        return (Track) assets.loadAsset("Tracks/" + name + ".track");
+    }
+
+    @BeforeEach
+    void setUp() {
+        track = load("ClockworkCarnival");
         race = new Race(track, 1);
         kart = race.addKart(KartStats.BALANCED, Ability.CHEST_DRUM);
         while (!race.isRunning()) {
@@ -367,5 +371,62 @@ class TurntableTest {
     void beginnersAreCarriedAcrossAtOnce() {
         race.makeEasy();
         assertTrue(fallAndReturn() > 0f);
+    }
+
+    @Test
+    void slowBeginnersFindNoHolesAtTheEndsOfTheGears() {
+        race.makeEasy();
+        Turntable first = race.turntables().get(1);
+        Turntable last = race.turntables().get(4);
+        for (float side = -11f; side <= 11f; side += 2f) {
+            crossSlowly(first.distance - 20f, side);
+            crossSlowly(last.distance + 6f, side * 0.8f);
+        }
+    }
+
+    /** Drives slowly straight along the road for a while. */
+    private void crossSlowly(float from, float side) {
+        kart.placeAt(track, track.wrap(from), side);
+        race.clearEvents();
+        for (int i = 0; i < 300; i++) {
+            Vector3f direction = track.direction(kart.place.distance, new Vector3f());
+            kart.yaw = FastMath.atan2(direction.x, direction.z);
+            kart.velocity.set(5f * direction.x, kart.velocity.y, 5f * direction.z);
+            race.step();
+            assertTrue(kart.position.y > race.turntables().get(1).position.y - 0.6f, "fell from " + from + " side " + side);
+        }
+        assertTrue(race.events().stream().noneMatch(e -> e.type == RaceEvent.Type.FELL));
+    }
+
+    @Test
+    void twoFallsIntoDifferentPitsAreNotTheSame() {
+        Track temple = load("DrumTemple");
+        Race other = new Race(temple, 1);
+        Kart faller = other.addKart(KartStats.BALANCED, Ability.LANTERN_WINGS);
+        while (!other.isRunning()) {
+            other.step();
+        }
+        assertTrue(fallAt(other, faller, 0.786f) < 0f);
+        assertTrue(fallAt(other, faller, 0.826f) < 0f);
+        assertTrue(fallAt(other, faller, 0.826f) > 0f);
+    }
+
+    /** @return how far ahead of the pit the kart goes on */
+    private static float fallAt(Race race, Kart kart, float at) {
+        Track track = race.track();
+        float pit = at * track.length();
+        kart.progress = pit;
+        // Flew here from far away.
+        kart.placeAt(track, pit, 0f);
+        kart.grounded = false;
+        kart.position.y -= 3f;
+        for (int i = 0; i < 1200 && !(kart.rescued && kart.rescueTime <= 0f); i++) {
+            race.step();
+        }
+        assertTrue(kart.rescued);
+        kart.rescued = false;
+        float ahead = track.ahead(pit, kart.place.distance);
+        assertTrue(Math.abs(ahead) < 60f, "went on " + ahead + " away");
+        return ahead;
     }
 }

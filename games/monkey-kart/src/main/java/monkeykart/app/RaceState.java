@@ -126,6 +126,8 @@ public final class RaceState extends BaseAppState {
             scene.light();
         }
         if (paused) {
+            // The window may have changed its size.
+            updateDisplay(0f);
             return;
         }
         if (input != null && !player.finished) {
@@ -155,14 +157,18 @@ public final class RaceState extends BaseAppState {
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
         view.update(tpf, progress);
         chase.update(tpf, view.position(player));
-        display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
-        display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
+        updateDisplay(tpf);
         if (sounds != null) {
             sounds.update(tpf);
             Camera camera = getApplication().getCamera();
             getApplication().getListener().setLocation(camera.getLocation());
             getApplication().getListener().setRotation(camera.getRotation());
         }
+    }
+
+    private void updateDisplay(float tpf) {
+        display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
+        display.update(tpf, getApplication().getCamera().getWidth(), getApplication().getCamera().getHeight());
     }
 
     private void updateTrial(float tpf) {

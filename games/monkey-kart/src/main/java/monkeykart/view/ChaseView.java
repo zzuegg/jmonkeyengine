@@ -4,6 +4,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import monkeykart.race.Kart;
+import monkeykart.track.Surface;
 import monkeykart.track.Track;
 
 /** The camera behind a kart. */
@@ -47,6 +48,12 @@ public final class ChaseView {
         started = false;
     }
 
+    /** @return the height of the road beside the kart, which is much lower on one side of a bank */
+    private float edgeHeight() {
+        float edge = track.barrier(kart.place.distance);
+        return track.roadHeight(kart.place.distance, FastMath.clamp(kart.place.side, -edge, edge));
+    }
+
     /** Stays above the edge, instead of following the kart into walls and water. */
     private void watchFall(float tpf, Vector3f position) {
         watching = true;
@@ -68,7 +75,7 @@ public final class ChaseView {
             heading += 0.45f * FastMath.normalize(motion - heading, -FastMath.PI, FastMath.PI);
         }
         boolean falling = !kart.rescued && kart.rescueTime > 0f
-                || !kart.grounded && position.y < track.roadHeight(kart.place.distance, 0f) - FALL;
+                || !kart.grounded && kart.surface == Surface.NONE && position.y < edgeHeight() - FALL;
         if (falling && started) {
             watchFall(tpf, position);
             return;

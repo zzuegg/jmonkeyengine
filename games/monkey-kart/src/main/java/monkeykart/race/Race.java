@@ -115,7 +115,8 @@ public final class Race {
         easy = true;
         for (Turntable turntable : turntables) {
             if (turntable.teeth > 0) {
-                turntable.fence(fenceStart(turntable, -1f), fenceStart(turntable, 1f));
+                turntable.fence(fenceStart(turntable, -1f), neighbour(turntable, -1f) == null,
+                        fenceStart(turntable, 1f), neighbour(turntable, 1f) == null);
             }
         }
         slowTurntables(EASY_TURNING);
@@ -135,16 +136,36 @@ public final class Race {
 
     /** @return how far beside the road the fence of a gear begins, at its near side for -1 or its far side for 1 */
     private float fenceStart(Turntable turntable, float end) {
+        Turntable other = neighbour(turntable, end);
+        if (other == null) {
+            return Math.min(track.barrier(track.wrap(turntable.distance + end * turntable.reach())),
+                    0.9f * turntable.reach());
+        }
+        // Where the fences of the two meet.
+        float gap = track.ahead(turntable.distance, other.distance);
+        float along = (gap * gap + turntable.reach() * turntable.reach() - other.reach() * other.reach())
+                / (2f * Math.abs(gap));
+        return FastMath.sqrt(turntable.reach() * turntable.reach() - along * along);
+    }
+
+    /** @return the gear that touches another one, before it for -1 or behind it for 1, or null */
+    private Turntable neighbour(Turntable turntable, float end) {
         for (Turntable other : turntables) {
             float gap = track.ahead(turntable.distance, other.distance) * end;
             if (other.teeth > 0 && gap > 0f && gap < turntable.reach() + other.reach()) {
-                // Where the fences of the two meet.
-                float along = (gap * gap + turntable.reach() * turntable.reach() - other.reach() * other.reach())
-                        / (2f * gap);
-                return FastMath.sqrt(turntable.reach() * turntable.reach() - along * along);
+                return other;
             }
         }
-        return track.halfWidth(track.wrap(turntable.distance + end * turntable.reach())) + 0.3f;
+        return null;
+    }
+
+    private boolean isApron(float distance, float side) {
+        for (Turntable turntable : turntables) {
+            if (turntable.isApron(distance, side)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Adds a kart on the next free starting place. */
@@ -258,7 +279,7 @@ public final class Race {
             }
         }
         Surface surface = track.surface(distance, side);
-        if (surface == Surface.NONE && turntableAt(distance, side) != null
+        if (surface == Surface.NONE && (turntableAt(distance, side) != null || isApron(distance, side))
                 && height > track.roadHeight(distance, side) - 1.2f) {
             return Surface.ROAD;
         }

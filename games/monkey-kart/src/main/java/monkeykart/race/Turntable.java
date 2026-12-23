@@ -23,6 +23,9 @@ public final class Turntable {
     /** How far beside the road the fence around it begins, before and behind it, or 0 without a fence. */
     public float openBefore;
     public float openBehind;
+    /** Whether the road begins or ends there, instead of another gear. */
+    public boolean endsBefore;
+    public boolean endsBehind;
     /** How far it has turned. Positive is to the left. */
     public float angle;
     /** Radians per second. */
@@ -57,8 +60,11 @@ public final class Turntable {
      * Puts a fence around a gear and ground between its teeth.
      *
      * @param before where the fence begins, beside the middle of the road
+     * @param endsBefore whether to close the space up to the end of the road there
      */
-    void fence(float before, float behind) {
+    void fence(float before, boolean endsBefore, float behind, boolean endsBehind) {
+        this.endsBefore = endsBefore;
+        this.endsBehind = endsBehind;
         openBefore = before;
         openBehind = behind;
     }
@@ -159,6 +165,10 @@ public final class Turntable {
         float z = place.z - position.z;
         float gap = FastMath.sqrt(x * x + z * z);
         float room = reach() - size;
+        float inward = keepOnApron(place, velocity, x, z, size, bounce);
+        if (inward >= 0f) {
+            return inward;
+        }
         // Whoever is farther out is not on this gear.
         if (gap <= room || gap > room + 1f) {
             return -1f;
@@ -176,6 +186,41 @@ public final class Turntable {
         velocity.x -= x * outward * (1f + bounce);
         velocity.z -= z * outward * (1f + bounce);
         return outward;
+    }
+
+    /** Does the same along the straight rails between the road and the gear. */
+    private float keepOnApron(Vector3f place, Vector3f velocity, float x, float z, float size, float bounce) {
+        float sin = FastMath.sin(yaw);
+        float cos = FastMath.cos(yaw);
+        float along = x * sin + z * cos;
+        float open = along > 0f ? openBehind : openBefore;
+        if (!(along > 0f ? endsBehind : endsBefore) || Math.abs(along) > reach() || Math.abs(along) < apronStart(open)) {
+            return -1f;
+        }
+        float side = z * sin - x * cos;
+        float sign = Math.signum(side);
+        float outward = (velocity.z * sin - velocity.x * cos) * sign;
+        float excess = Math.abs(side) - open + size;
+        if (excess <= 0f || excess > 1f || outward <= 0f) {
+            return -1f;
+        }
+        place.x += cos * sign * excess;
+        place.z -= sin * sign * excess;
+        velocity.x += cos * sign * outward * (1f + bounce);
+        velocity.z -= sin * sign * outward * (1f + bounce);
+        return outward;
+    }
+
+    /** @return how far from the middle, along the road, the straight rails meet the round ones */
+    public float apronStart(float open) {
+        return FastMath.sqrt(Math.max(0f, reach() * reach() - open * open));
+    }
+
+    /** @return whether a place is on the still ground between the end of the road and a gear with a fence */
+    boolean isApron(float place, float side) {
+        float along = track.ahead(distance, place);
+        return track.roadAt(place) == 0 && Math.abs(along) <= reach()
+                && (along > 0f ? endsBehind && Math.abs(side) <= openBehind : endsBefore && Math.abs(side) <= openBefore);
     }
 
     /** @return the speed of the ground at a place, in the store */
