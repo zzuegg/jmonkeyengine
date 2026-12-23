@@ -47,6 +47,7 @@ import com.jme3.post.filters.ToneMapFilter;
 import com.jme3.scene.Spatial;
 import com.jme3.util.SkyFactory;
 import com.jme3.util.SkyFactory.EnvMapType;
+import com.jme3.water.ocean.Ocean;
 import com.jme3.water.ocean.OceanFilter;
 import com.jme3.water.ocean.OceanFloatControl;
 import com.jme3.water.ocean.OceanSpectrum;
@@ -57,7 +58,7 @@ import com.jme3.water.ocean.WaterType;
  */
 public class TestOcean extends SimpleApplication implements ActionListener {
 
-    private OceanFilter ocean;
+    private final Ocean ocean = new Ocean();
     private BitmapText info;
     private int waterType = WaterType.OpenOcean.ordinal();
 
@@ -73,9 +74,8 @@ public class TestOcean extends SimpleApplication implements ActionListener {
         rootNode.addLight(new DirectionalLight(sunDirection, new ColorRGBA(1.6f, 0.9f, 0.5f, 1f)));
         rootNode.addLight(new AmbientLight(ColorRGBA.White.mult(0.3f)));
 
-        ocean = new OceanFilter();
         FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
-        fpp.addFilter(ocean);
+        fpp.addFilter(new OceanFilter(ocean));
         fpp.addFilter(new ToneMapFilter(Vector3f.UNIT_XYZ.mult(11f)));
         fpp.addFilter(new FXAAFilter());
         viewPort.addProcessor(fpp);

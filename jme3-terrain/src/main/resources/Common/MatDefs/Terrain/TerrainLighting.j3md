@@ -2,6 +2,15 @@
 MaterialDef Terrain Lighting {
 
     MaterialParameters {
+        // Set by com.jme3.terrain.streaming.StreamingTerrain
+        Texture2D TerrainHeights
+        Vector4 TerrainPatch
+        Vector4 TerrainAtlas
+        Vector4 TerrainMorph
+        Vector4 TerrainCenter
+        Vector4 TerrainTexCoord
+        Vector4 TerrainOrigin
+
         Int BoundDrawBuffer
 
         // use tri-planar mapping
@@ -106,7 +115,32 @@ MaterialDef Terrain Lighting {
 
         // Use diffuse alpha when mixing
         Boolean useSpecularMapAsShininess
-        
+
+        // For shadows
+        Int FilterMode
+        Boolean HardwareShadows
+        Texture2D ShadowMap0
+        Texture2D ShadowMap1
+        Texture2D ShadowMap2
+        Texture2D ShadowMap3
+        // for point lights
+        Texture2D ShadowMap4
+        Texture2D ShadowMap5
+        Float ShadowIntensity
+        Vector4 Splits
+        Vector2 FadeInfo
+        Matrix4 LightViewProjectionMatrix0
+        Matrix4 LightViewProjectionMatrix1
+        Matrix4 LightViewProjectionMatrix2
+        Matrix4 LightViewProjectionMatrix3
+        // for point lights
+        Matrix4 LightViewProjectionMatrix4
+        Matrix4 LightViewProjectionMatrix5
+        Vector3 LightPos
+        Vector3 LightDir
+        Float PCFEdge
+        Float ShadowMapSize
+        Boolean BackfaceShadows : false
     }
 
     Technique {
@@ -124,6 +158,7 @@ MaterialDef Terrain Lighting {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             TRI_PLANAR_MAPPING : useTriPlanarMapping
             TERRAIN_GRID : isTerrainGrid
@@ -191,6 +226,7 @@ MaterialDef Terrain Lighting {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             TRI_PLANAR_MAPPING : useTriPlanarMapping
             TERRAIN_GRID : isTerrainGrid
@@ -245,7 +281,7 @@ MaterialDef Terrain Lighting {
 
     Technique PreShadow {
 
-        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PreShadow.vert
+        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPreShadow.vert
         FragmentShader GLSL300 GLSL150 GLSL100: Common/MatDefs/Shadow/PreShadow.frag
 
         WorldParameters {
@@ -254,6 +290,7 @@ MaterialDef Terrain Lighting {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DIFFUSEMAP_ALPHA : DiffuseMap
         }
@@ -270,7 +307,7 @@ MaterialDef Terrain Lighting {
 
   Technique PreNormalPass {
 
-        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/SSAO/normal.vert
+        VertexShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainNormal.vert
         FragmentShader GLSL300 GLSL150 GLSL100:   Common/MatDefs/SSAO/normal.frag
 
         WorldParameters {
@@ -280,6 +317,7 @@ MaterialDef Terrain Lighting {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             DIFFUSEMAP_ALPHA : DiffuseMap
         }
@@ -294,7 +332,7 @@ MaterialDef Terrain Lighting {
 
     Technique Glow {
 
-        VertexShader    GLSL300 GLSL150 GLSL100:   Common/MatDefs/Misc/Unshaded.vert
+        VertexShader    GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainGlow.vert
         FragmentShader  GLSL300 GLSL150 GLSL100: Common/MatDefs/Light/Glow.frag
 
         WorldParameters {
@@ -302,9 +340,41 @@ MaterialDef Terrain Lighting {
         }
 
         Defines {
+            STREAMING_TERRAIN : TerrainHeights
             BOUND_DRAW_BUFFER: BoundDrawBuffer
             HAS_GLOWMAP : GlowMap
             HAS_GLOWCOLOR : GlowColor
+        }
+    }
+
+    Technique PostShadow{
+        VertexShader     GLSL300 GLSL150 GLSL100:   Common/MatDefs/Terrain/TerrainPostShadow.vert
+        FragmentShader   GLSL300 GLSL150 GLSL100:   Common/MatDefs/Shadow/PostShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            ViewProjectionMatrix
+            ViewMatrix
+        }
+
+        Defines {
+            STREAMING_TERRAIN : TerrainHeights
+            BOUND_DRAW_BUFFER: BoundDrawBuffer
+            HARDWARE_SHADOWS : HardwareShadows
+            FILTER_MODE : FilterMode
+            PCFEDGE : PCFEdge
+            SHADOWMAP_SIZE : ShadowMapSize
+            FADE : FadeInfo
+            PSSM : Splits
+            POINTLIGHT : LightViewProjectionMatrix5
+            BACKFACE_SHADOWS: BackfaceShadows
+        }
+
+        ForcedRenderState {
+            Blend Modulate
+            DepthWrite Off   
+            PolyOffset -0.1 0  
         }
     }
 

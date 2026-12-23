@@ -1437,10 +1437,10 @@ public class GpuParticleEmitter extends Geometry {
             material.clearParam("NumForces");
             material.clearParam("Forces");
         }
-        simulation.step(renderManager);
+        simulation.step(renderManager, ring.getFirst(), ring.getCount());
         if (ribbonSegments > 0) {
             // the oldest point is always at least as old as the end of the trail
-            simulation.recordTrail(renderManager, time, ribbonInterval());
+            simulation.recordTrail(renderManager, time, ribbonInterval(), ring.getFirst(), ring.getCount());
         }
     }
 
