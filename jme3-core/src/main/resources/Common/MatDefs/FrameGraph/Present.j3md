@@ -4,6 +4,7 @@ MaterialDef Present {
         Int BoundDrawBuffer
         Texture2D Texture
         Texture2D DepthTexture
+        Boolean ReversedDepth
     }
 
     Technique {
@@ -16,6 +17,7 @@ MaterialDef Present {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             WRITE_DEPTH : DepthTexture
+            REVERSED_DEPTH : ReversedDepth
         }
     }
 }

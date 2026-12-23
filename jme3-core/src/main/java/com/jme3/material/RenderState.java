@@ -116,7 +116,28 @@ public class RenderState implements Cloneable, Savable {
         /**
          * The test always passes
          */
-        Always
+        Always;
+
+        /**
+         * Returns the test for a depth buffer in which near and far are swapped.
+         *
+         * @return the function that gives the same result (not null)
+         * @see com.jme3.renderer.Renderer#setReversedDepth(boolean)
+         */
+        public TestFunction mirrored() {
+            switch (this) {
+                case Less:
+                    return Greater;
+                case LessOrEqual:
+                    return GreaterOrEqual;
+                case Greater:
+                    return Less;
+                case GreaterOrEqual:
+                    return LessOrEqual;
+                default:
+                    return this;
+            }
+        }
     }
 
     /**

@@ -169,7 +169,6 @@ public class CascadedSunShadows extends RenderTechnique {
 
     private final Map<ViewPort, View> views = new WeakHashMap<>();
     private final LightList noLights = new LightList(new Geometry("Sun shadows"));
-    private final Matrix4f clipToView = new Matrix4f();
     private final Matrix4f viewToWorld = new Matrix4f();
     private ShadowCasterRenderer casterRenderer;
     private Material maskMaterial;
@@ -388,7 +387,6 @@ public class CascadedSunShadows extends RenderTechnique {
         this.renderManager = renderManager;
         casterRenderer = new ShadowCasterRenderer(assetManager);
         maskMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/SunShadowMask.j3md");
-        maskMaterial.setMatrix4("ClipToView", clipToView);
         maskMaterial.setMatrix4("ViewToWorld", viewToWorld);
     }
 
@@ -508,11 +506,8 @@ public class CascadedSunShadows extends RenderTechnique {
 
     private LightList updateMaskMaterial(PassContext context) {
         Camera camera = context.getCamera();
-        camera.getProjectionMatrix().invert(clipToView);
         camera.getViewMatrix().invert(viewToWorld);
-        maskMaterial.setMatrix4("ClipToView", clipToView);
         maskMaterial.setMatrix4("ViewToWorld", viewToWorld);
-        maskMaterial.setMatrix4("ViewToClip", camera.getProjectionMatrix());
         maskMaterial.setFloat("ContactShadowLength", contactShadowLength);
         noLights.clear();
         return noLights;

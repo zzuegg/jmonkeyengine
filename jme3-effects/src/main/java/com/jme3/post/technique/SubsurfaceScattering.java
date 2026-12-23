@@ -231,8 +231,7 @@ public class SubsurfaceScattering extends RenderTechnique {
         builder.addPass("Collect subsurface light").write(visible).onlyIf(objects::isScatteringLight)
                 .fullscreen(collect)
                 .texture("Light", light)
-                .texture("Depth", depth)
-                .prepare(this::updateCollect);
+                .texture("Depth", depth);
 
         FrameTexture[] parts = new FrameTexture[3];
         for (int i = 0; i < parts.length; i++) {
@@ -260,12 +259,6 @@ public class SubsurfaceScattering extends RenderTechnique {
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
-    private void updateCollect(PassContext context) {
-        Camera camera = context.getCamera();
-        collect.setVector4("DepthToDistance", ScreenSpaceReflections.getDepthToDistance(camera));
-        collect.setFloat("DistanceShift", PreviousCamera.getDistanceShift(camera));
-    }
-
     private void updateSpread(Material material, int samples, PassContext context) {
         Camera camera = context.getCamera();
         Matrix4f projection = camera.getProjectionMatrix();
@@ -273,7 +266,6 @@ public class SubsurfaceScattering extends RenderTechnique {
         float y = 2f / (Math.abs(projection.m11) * context.getHeight());
         material.setVector4("PixelSize", camera.isParallelProjection()
                 ? new Vector4f(0f, 0f, x, y) : new Vector4f(x, y, 0f, 0f));
-        material.setVector4("DepthToDistance", ScreenSpaceReflections.getDepthToDistance(camera));
         material.setInt("Samples", samples);
     }
 

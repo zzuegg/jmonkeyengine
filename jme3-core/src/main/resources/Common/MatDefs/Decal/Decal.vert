@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 uniform mat4 m_WorldToClip;
 
@@ -40,4 +41,8 @@ void main() {
     gl_Position = m_WorldToClip * vec4(position, 1.0);
     // Keeps the back when it is behind the far plane.
     gl_Position.z = min(gl_Position.z, gl_Position.w);
+    if (Depth_isReversed()) {
+        // The matrix is the one of the camera, which is always ordinary.
+        gl_Position.z = 0.5 * (gl_Position.w - gl_Position.z);
+    }
 }

@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.TextureKey;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
@@ -55,6 +56,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.LampShadows;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
@@ -80,6 +82,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Compares subsurface scattering with the exact profile, summed up over all pixels, and checks
@@ -120,12 +123,17 @@ class TestSubsurfaceScattering {
         return graph;
     }
 
-    private static Frame render(int width, int height, Consumer<SimpleApplication> setup) throws Exception {
+    private static Frame render(int width, int height, int count, Consumer<SimpleApplication> setup)
+            throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < count; i++) {
             steps.add(app -> { });
         }
-        return HdrRenderer.render(width, height, setup, steps).get(2);
+        return HdrRenderer.render(width, height, setup, steps).get(count - 1);
+    }
+
+    private static Frame render(int width, int height, Consumer<SimpleApplication> setup) throws Exception {
+        return render(width, height, 3, setup);
     }
 
     /**
@@ -480,6 +488,59 @@ class TestSubsurfaceScattering {
         // The head reflects parts of itself, with and without scattering.
         System.out.println("measure subsurface reflections " + changes[0] + " and " + changes[1]);
         assertEquals(changes[0], changes[1], 0.1 * changes[0], "Reflections change more on skin");
+    }
+
+    enum LightKind {
+        SUN_AND_PROBE, LAMP, AREA, BOUNCED
+    }
+
+    /**
+     * Without a way below the surface, all light has to leave where it came in. The picture is then
+     * the same as without scattering, so no kind of light may be missing or counted twice.
+     */
+    @ParameterizedTest
+    @EnumSource(LightKind.class)
+    void noLightGetsLost(LightKind kind) throws Exception {
+        Frame[] frames = new Frame[4];
+        for (int variant = 0; variant < 4; variant++) {
+            boolean scatters = variant > 0;
+            boolean reversed = variant == 2;
+            boolean hasLight = variant < 3;
+            // Bounced light takes a while.
+            frames[variant] = render(160, 120, kind == LightKind.BOUNCED ? 60 : 3, app -> {
+                Spatial head = setUpHead(app, scatters);
+                getMaterial(head).setFloat("SubsurfaceTranslucency", 0f);
+                getMaterial(head).setInt("SubsurfaceProfile", 6);
+                Material floor = createMaterial(app, new ColorRGBA(0.8f, 0.3f, 0.2f, 1f), 0f);
+                floor.clearParam("Subsurface");
+                add(app, new Box(4f, 0.1f, 4f), floor).setLocalTranslation(0f, -2f, 0f);
+                SubsurfaceScattering scattering = new SubsurfaceScattering();
+                scattering.setProfile(6, new SubsurfaceProfile(1e-5f, 1e-5f, 1e-5f, 0.1f));
+                FrameGraph graph = setPipeline(app, scattering);
+                graph.setReversedDepth(reversed);
+                if (!hasLight) {
+                    if (kind == LightKind.SUN_AND_PROBE) {
+                        app.getRootNode().getLocalLightList().clear();
+                    }
+                } else if (kind == LightKind.LAMP) {
+                    app.getRootNode().addLight(new PointLight(new Vector3f(2f, 2f, 4f), ColorRGBA.White.mult(30f), 50f));
+                    graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
+                    app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
+                } else if (kind == LightKind.AREA) {
+                    app.getRootNode().addLight(new AreaLight(AreaLight.Shape.Sphere, 1f, 1f,
+                            new Vector3f(2f, 1f, 4f), ColorRGBA.White.mult(10f)));
+                } else if (kind == LightKind.BOUNCED) {
+                    graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+                }
+            });
+            frames[variant].save("subsurface-" + kind + "-" + variant, 1f);
+        }
+        double lost = getDifference(frames[0], frames[1]);
+        double reversedDepth = getDifference(frames[1], frames[2]);
+        System.out.println("measure subsurface " + kind + " lost " + lost + ", reversed depth " + reversedDepth);
+        assertTrue(getDifference(frames[1], frames[3]) > 0.02, "The light does nothing");
+        assertTrue(lost < 0.003, "Light is missing or counted twice: " + lost);
+        assertTrue(reversedDepth < 0.001, "Reversed depth looks different: " + reversedDepth);
     }
 
     /** The passes are skipped as long as nothing scatters light, and then must start again. */

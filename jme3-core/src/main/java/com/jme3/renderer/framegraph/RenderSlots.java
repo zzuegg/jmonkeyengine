@@ -58,6 +58,10 @@ public final class RenderSlots {
      */
     public static final RenderSlot AMBIENT_OCCLUSION = new RenderSlot("AmbientOcclusion");
     /**
+     * Publishes {@link FrameKeys#GLOBAL_ILLUMINATION}, light that bounces between surfaces.
+     */
+    public static final RenderSlot GLOBAL_ILLUMINATION = new RenderSlot("GlobalIllumination");
+    /**
      * Renders the opaque scene, and publishes
      * {@link FrameKeys#SCENE_COLOR} and {@link FrameKeys#SCENE_DEPTH}.
      */
@@ -124,8 +128,9 @@ public final class RenderSlots {
     public static final RenderSlot FINISHING = new RenderSlot("Finishing");
 
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
-            GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, LIGHTING, SUBSURFACE_SCATTERING, SKY,
-            REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS,
+            GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LIGHTING,
+            SUBSURFACE_SCATTERING, SKY, REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY,
+            PARTICLES, VOLUMETRICS, EFFECTS,
             ANTI_ALIASING, EXPOSURE, BLOOM, TONE_MAPPING, FINISHING));
 
     private RenderSlots() {

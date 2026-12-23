@@ -13,10 +13,8 @@ MaterialDef Screen Space Reflections {
         Texture2D SceneColor
         Texture2D BlueNoise -LINEAR
         Matrix4 ViewProjection
-        Matrix4 InverseViewProjection
         Vector3 CameraLocation
         Vector3 CameraForward
-        Vector4 DepthToDistance
         Float DistanceShift
         Int Frame
         Int MaxSteps
@@ -28,6 +26,13 @@ MaterialDef Screen Space Reflections {
     Technique {
         VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/ScreenSpaceTrace.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            CameraPosition
+            DepthToDistance
+        }
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

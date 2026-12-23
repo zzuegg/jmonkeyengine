@@ -8,9 +8,11 @@ import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.Friend;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
@@ -32,28 +34,56 @@ public final class HarborRules extends WorldRules {
     /** How many lanterns have to be home for the first great lantern, the second and so on. */
     static final int[] GREAT = {0, 1, 2, 3, 5, 7, 10, 13, 17, 21, 26, 32, 40, 50, 60};
     private static final float WAKES_UP = 4;
+    /** The fog lies low. Whoever climbs or flies above it stays awake. */
+    private static final float FOG_TOP = 7;
+    /** How much faster he gets sleepy when he swims in the fog. */
+    private static final float COLD = 7;
+    /** A friend moves in once this many lanterns of the friend's world are home. */
+    private static final int MOVES_IN = 5;
+    private static final Set<String> BEFORE_THE_END = Set.of("wickmoth", "hushling", "home", "conductor", "lantern", "mango", "ring", "chime");
 
     private final boolean test;
+    private final Festival festival;
     private final LightField field = new LightField();
     private final List<Stand> stands = new ArrayList<>();
     private final List<Stand> lit = new ArrayList<>();
     private final List<HarborLantern> lanterns = new ArrayList<>();
     private final List<Wickmoth> moths = new ArrayList<>();
+    private final List<Mirror> mirrors = new ArrayList<>();
+    private final List<Musician> band = new ArrayList<>();
+    private Lighthouse lamp;
+    private Conductor conductor;
     private int great;
     private boolean striking;
     private HarborLantern held;
     private Stand last;
     private FogBankFilter fog;
+    private DaylightState daylight;
     private float sleepiness;
     private float yawn;
 
     public HarborRules(boolean test) {
+        this(test, null);
+    }
+
+    /** The harbor at the end of the game. */
+    public HarborRules(Festival festival) {
+        this(false, festival);
+    }
+
+    private HarborRules(boolean test, Festival festival) {
         this.test = test;
+        this.festival = festival;
     }
 
     @Override
     public Node scene(AssetManager assets) {
         return test ? new TestLevel(assets).build() : null;
+    }
+
+    @Override
+    public String music() {
+        return "Sounds/LanternHarbor.ogg";
     }
 
     @Override
@@ -67,14 +97,22 @@ public final class HarborRules extends WorldRules {
         daylight.setSun(new Vector3f(.45f, -.55f, .5f), new ColorRGBA(.26f, .36f, .62f, 1));
         daylight.setSkyColors(new ColorRGBA(.018f, .035f, .11f, 1), new ColorRGBA(.13f, .17f, .30f, 1), new ColorRGBA(.05f, .07f, .12f, 1));
         daylight.setClouds(new ColorRGBA(.20f, .25f, .40f, 1), new ColorRGBA(.06f, .08f, .16f, 1), .5f);
+        daylight.setSeaColors(new ColorRGBA(.010f, .055f, .080f, 1), new ColorRGBA(.004f, .012f, .030f, 1), new ColorRGBA(.16f, .22f, .36f, 1));
         daylight.setExposure(.3f);
-        fog = new FogBankFilter(-70, -40, 180, 256);
+        fog = test ? new FogBankFilter(-70, -40, 180, 256) : new FogBankFilter(-100, -100, 200, 256);
         fog.setLayer(-6, 6, 3.5f);
         fog.setColors(new ColorRGBA(.115f, .165f, .27f, 1), new ColorRGBA(.004f, .010f, .034f, 1), new ColorRGBA(.40f, .16f, .035f, 1));
         fog.setDensity(.23f, .003f);
         fog.setSteps(daylight.getQuality() == Quality.HIGH ? 28 : daylight.getQuality() == Quality.MEDIUM ? 20 : 12);
         fog.update(field);
         daylight.setAir(fog);
+        this.daylight = daylight;
+    }
+
+    /** At the end nobody is in danger, there is nothing left to do, and everyone is on the square. */
+    @Override
+    public boolean wants(Level.Marker marker) {
+        return festival == null || !BEFORE_THE_END.contains(marker.kind());
     }
 
     @Override
@@ -96,6 +134,24 @@ public final class HarborRules extends WorldRules {
             case "timber" -> new Timber(session, marker, field);
             case "fogstone", "mistray" -> new FogStone(session, marker, field);
             case "hushling" -> new Hushling(session, marker, this);
+            case "beacon" -> new Beacon(session, marker, field);
+            case "house" -> new Dwelling(session, marker, field);
+            case "dweller" -> new Villager(session, marker, field);
+            case "home" -> isHome(session, marker) ? new Friend(session, marker) : null;
+            case "ship" -> new Ship(marker);
+            case "mirror" -> {
+                Mirror m = new Mirror(session, marker, this);
+                mirrors.add(m);
+                yield m;
+            }
+            case "lamp" -> lamp = new Lighthouse(session, marker, field);
+            case "keeper" -> new Keeper(marker, this);
+            case "musician" -> {
+                Musician m = new Musician(session, marker);
+                band.add(m);
+                yield m;
+            }
+            case "conductor" -> conductor = new Conductor(session, marker, band);
             default -> null;
         };
     }
@@ -104,6 +160,9 @@ public final class HarborRules extends WorldRules {
     public void start(Session session) {
         for (Stand s : lit) {
             addLantern(session, s, -1);
+        }
+        for (Mirror m : mirrors) {
+            m.connect(stands, lamp);
         }
         // the great lanterns stand where they were left
         Map<String, String> notes = session.getProgress().getNotes();
@@ -116,15 +175,29 @@ public final class HarborRules extends WorldRules {
             addLantern(session, s, great++);
         }
         supply(session);
-        last = lanterns.isEmpty() ? null : lanterns.get(0).getStand();
-        session.getEffects().setDaylight(.22f);
         field.step(0);
+        if (!field.isLit(session.getLevel().getSpawn()) && !lanterns.isEmpty()) {
+            last = lanterns.get(0).getStand();                 // he must not wake up in the dark
+        }
+        session.getEffects().setDaylight(.22f);
+        if (festival != null) {
+            festival.start(session, field, band);
+        }
     }
 
     private void addLantern(Session session, Stand stand, int number) {
         HarborLantern l = new HarborLantern(session, field, stand, number);
         lanterns.add(l);
         session.add(l);
+    }
+
+    private static boolean isHome(Session session, Level.Marker marker) {
+        return session.getGame().getWorld(marker.text("world", "")).getLanterns().size() >= MOVES_IN;
+    }
+
+    /** The lamp of the lighthouse, or null in a level without one. */
+    Lighthouse getLamp() {
+        return lamp;
     }
 
     /** How many great lanterns the lanterns of all worlds make. */
@@ -165,6 +238,11 @@ public final class HarborRules extends WorldRules {
 
     @Override
     public void step(Session session, float dt) {
+        if (festival != null) {
+            festival.step(session, dt);
+            field.step(dt);
+            return;
+        }
         carry(session);
         supply(session);
         boolean strikes = session.getPlayer().isAttacking();
@@ -175,9 +253,12 @@ public final class HarborRules extends WorldRules {
         }
         striking = strikes;
         field.step(dt);
+        if (conductor != null) {
+            conductor.conduct(session, field.isLit(session.getPlayer().getPosition()));
+        }
         PlayerBody player = session.getPlayer();
-        boolean safe = field.isLit(player.getPosition()) || !session.isPlaying();
-        sleepiness = FastMath.clamp(sleepiness + (safe ? -WAKES_UP : 1) * dt, 0, AWAKE);
+        boolean safe = field.isLit(player.getPosition()) || player.getPosition().y > FOG_TOP || !session.isPlaying();
+        sleepiness = FastMath.clamp(sleepiness + (safe ? -WAKES_UP : player.getMove() == Move.SWIM ? COLD : 1) * dt, 0, AWAKE);
         yawn -= dt;
         if (sleepiness > AWAKE * .55f && yawn <= 0 && !safe) {
             yawn = 2.6f;
@@ -243,6 +324,26 @@ public final class HarborRules extends WorldRules {
         return held != null;
     }
 
+    /** The script word "conduct" points at whoever has to play next, until the band is done. */
+    @Override
+    public boolean follow(Session session, String[] words, InputFrame in) {
+        if (!words[0].equals("conduct")) {
+            return super.follow(session, words, in);
+        }
+        if (conductor.isListening() && !conductor.isPointing()) {
+            Vector3f to = conductor.getWanted().getPosition().subtract(session.getPlayer().getPosition());
+            float angle = session.getCameraYaw() - FastMath.atan2(to.x, to.z);
+            in.moveX = FastMath.sin(angle);
+            in.moveY = FastMath.cos(angle);
+        }
+        return conductor.isDone();
+    }
+
+    @Override
+    public float patience(String word) {
+        return word.equals("conduct") ? 60 : super.patience(word);
+    }
+
     @Override
     public void show(Session session, float alpha, float tpf) {
         if (fog != null) {
@@ -251,6 +352,9 @@ public final class HarborRules extends WorldRules {
             if (field.takeChanged()) {
                 fog.update(field);
             }
+        }
+        if (festival != null && daylight != null) {
+            festival.show(daylight, fog);
         }
     }
 

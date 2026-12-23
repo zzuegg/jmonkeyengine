@@ -2,6 +2,7 @@
     #define CUSTOM_FRAGMENT_OUTPUTS
 #endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
 #import "Common/ShaderLib/Subsurface.glsllib"
 
@@ -18,7 +19,6 @@
 
 uniform sampler2D m_Depth;
 uniform sampler2D m_GBufferMaterial;
-uniform vec4 m_DepthToDistance;
 uniform vec4 m_PixelSize;
 uniform int m_Samples;
 
@@ -50,9 +50,7 @@ struct Lights {
 };
 
 float getDistance(ivec2 pixel) {
-    float depth = texelFetch(m_Depth, pixel, 0).r;
-    return (m_DepthToDistance.x * depth + m_DepthToDistance.y)
-            / (m_DepthToDistance.z * depth + m_DepthToDistance.w);
+    return Depth_toDistance(texelFetch(m_Depth, pixel, 0).r);
 }
 
 /** Reads the average light of a square around a position. */

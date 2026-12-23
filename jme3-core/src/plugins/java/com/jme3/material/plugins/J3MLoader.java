@@ -703,7 +703,9 @@ public class J3MLoader implements AssetLoader {
             // is now done by TechniqueDef.
             technique.setShaderFile(technique.hashCode() + "", technique.hashCode() + "", "GLSL100", "GLSL100");
             techniqueDefs.add(technique);
-        }else if (shaderNames.containsKey(Shader.ShaderType.Vertex) && shaderNames.containsKey(Shader.ShaderType.Fragment)
+        }else if ((shaderNames.containsKey(Shader.ShaderType.Vertex)
+                        || shaderNames.containsKey(Shader.ShaderType.Mesh))
+                    && shaderNames.containsKey(Shader.ShaderType.Fragment)
                 || shaderNames.containsKey(Shader.ShaderType.Compute)
                 || shaderNames.containsKey(Shader.ShaderType.RayGeneration)) {
             if (shaderLanguages.size() > 1) {

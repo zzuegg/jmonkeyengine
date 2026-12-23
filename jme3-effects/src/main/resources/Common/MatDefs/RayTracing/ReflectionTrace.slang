@@ -2,6 +2,7 @@
  * Traces one ray from each pixel into a direction that its surface reflects light from. What the
  * ray hits is taken from the picture if it is visible there, and lit again otherwise.
  */
+import Common.ShaderLib.Depth;
 import Common.ShaderLib.Fullscreen;
 import Common.ShaderLib.GBuffer;
 import Common.ShaderLib.HitSurfaces;
@@ -198,7 +199,7 @@ float3 getSky(float3 direction, float3 ambient) {
         uint width;
         uint height;
         m_Depth.GetDimensions(width, height);
-        if (m_Depth.Load(int3(int2(place.xy * float2(width, height)), 0)).r >= 1.0) {
+        if (isDepthBackground(m_Depth.Load(int3(int2(place.xy * float2(width, height)), 0)).r)) {
             return m_SceneColor.SampleLevel(place.xy, 0).rgb;
         }
     }

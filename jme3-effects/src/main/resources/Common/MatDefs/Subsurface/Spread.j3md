@@ -14,8 +14,6 @@ MaterialDef Subsurface Spread {
         Texture2D Depth -LINEAR
         Texture2D GBufferMaterial -LINEAR
         Vector4Array SubsurfaceData
-        // From the depth buffer to distances: (x * depth + y) / (z * depth + w)
-        Vector4 DepthToDistance
         // The size of a pixel: xy * distance + zw
         Vector4 PixelSize
         // How many places are read on each side of a pixel
@@ -25,6 +23,10 @@ MaterialDef Subsurface Spread {
     Technique {
         VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/Subsurface/Spread.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
