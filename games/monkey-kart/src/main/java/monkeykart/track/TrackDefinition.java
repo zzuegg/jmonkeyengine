@@ -219,6 +219,24 @@ public final class TrackDefinition {
         public float scale = 1f;
         /** The height at which strings of bulbs hang between two of them, or 0. */
         public float lights;
+        /** The light that each of them gives, or null. */
+        public Lamp lamp;
+    }
+
+    /** Light all around a point. The low picture quality leaves it out. */
+    public static final class Lamp {
+        /** Metres above the foot of the model. */
+        public float height = 3f;
+        public float[] color = {1f, 0.45f, 0.14f};
+        public float brightness = 30f;
+        /** Metres after which nothing of it is left. */
+        public float radius = 16f;
+        /** How much brighter it gets with each beat of the music, as a part of its brightness. */
+        public float beat;
+        /** How high the fire is that burns there, in metres, or 0. It takes the place of the model's part "Flames". */
+        public float flame;
+        /** Metres above the foot of the model at which the fire begins. */
+        public float flameFoot;
     }
 
     /** One large model. */
