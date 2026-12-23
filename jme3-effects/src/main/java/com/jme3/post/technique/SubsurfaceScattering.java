@@ -86,8 +86,10 @@ import java.util.EnumSet;
  * Things to know:
  * <ul>
  * <li>Light through thin parts stops at shadows of
- * {@link com.jme3.renderer.framegraph.technique.CascadedSunShadows}. Other shadows also contain the
- * one that the object casts on its own back, so nothing shines through where they are used.</li>
+ * {@link com.jme3.renderer.framegraph.technique.CascadedSunShadows} and
+ * {@link com.jme3.renderer.framegraph.technique.LampShadows}. Other shadows also contain the one
+ * that the object casts on its own back, so nothing shines through where they are used.</li>
+ * <li>It takes some time even if no object uses it, so leave it out where it isn't needed.</li>
  * <li>Light maps are not spread.</li>
  * <li>Where objects with different profiles touch, light gets from one to the other.</li>
  * </ul>

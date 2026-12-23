@@ -32,6 +32,8 @@ vec3 wNormal;
     // Without the color of the surface, which the light gets when it leaves it.
     vec3 subsurfaceLight = vec3(0.0);
     vec3 transmittance = vec3(0.0);
+    // The way of the light through the object, or 0 if none gets through.
+    float wayThrough = 0.0;
     #define PBRLightingUtils_onDirectLight(light, surface, diffuse) \
             subsurfaceLight += light.fallOff * (diffuse + transmittance * light.color.rgb \
             * (Subsurface_getLightFromBehind(dot(surface.normal, light.dir)) / PI))
@@ -93,6 +95,18 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
     #ifdef LAMP_SHADOWS
         if (shadowMap > 0) {
             vec3 fromLight = wPosition - light1.xyz;
+            #ifdef SUBSURFACE
+                if (wayThrough > 0.0 && dot(fromLight, normal) >= 0.0) {
+                    // Only shadows on the other side stop light that shines through the object.
+                    float distance = length(fromLight);
+                    vec3 direction = fromLight / max(distance, 1e-6);
+                    if (distance > wayThrough) {
+                        light0.rgb *= LampShadows_getLight(shadowMap, direction * (distance - wayThrough),
+                                -direction, positionError);
+                    }
+                    return;
+                }
+            #endif
             // The light does not reach surfaces that are turned away or too far.
             light0.rgb *= dot(fromLight, normal) >= 0.0 || length(fromLight) * light1.w >= 1.0 ? 0.0
                     : LampShadows_getLight(shadowMap, fromLight, meshNormal, positionError);
@@ -207,9 +221,12 @@ void main() {
             surface.diffuseColor = vec3(0.0);
             if (data.translucency > 0.0) {
                 int profile = int(data.subsurfaceProfile + 0.5);
-                transmittance = Subsurface_getTransmittance(profile, data.subsurface,
-                        Subsurface_getThickness(profile, data.translucency),
+                float thickness = Subsurface_getThickness(profile, data.translucency);
+                transmittance = Subsurface_getTransmittance(profile, data.subsurface, thickness,
                         Subsurface_getThickness(profile, 0.0));
+                #ifdef LAMP_SHADOWS
+                    wayThrough = thickness * 1.5 + length(right - view.xyz);
+                #endif
             }
         }
     #endif

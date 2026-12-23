@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.TextureKey;
 import com.jme3.light.DirectionalLight;
+import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
@@ -52,6 +53,7 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
+import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
@@ -324,11 +326,13 @@ class TestSubsurfaceScattering {
      */
     @Test
     void lightShinesThroughThinWall() throws Exception {
-        float[][] middle = new float[4][];
-        for (int variant = 0; variant < 4; variant++) {
+        float[][] middle = new float[7][];
+        for (int variant = 0; variant < 7; variant++) {
             float translucency = variant == 0 ? 0f : 0.9f;
-            boolean shadows = variant >= 2;
-            boolean blocked = variant == 3;
+            // The last three are lit by a lamp instead of the sun.
+            boolean lamp = variant >= 4;
+            boolean shadows = variant == 2 || variant == 3 || variant >= 5;
+            boolean blocked = variant == 3 || variant == 6;
             Frame frame = render(160, 120, app -> {
                 app.getCamera().setLocation(new Vector3f(0f, 0f, 4f));
                 app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
@@ -339,9 +343,12 @@ class TestSubsurfaceScattering {
                 }
                 app.getRootNode().setShadowMode(ShadowMode.CastAndReceive);
                 DirectionalLight sun = new DirectionalLight(new Vector3f(0f, 0f, 1f), ColorRGBA.White.mult(4f));
-                app.getRootNode().addLight(sun);
+                app.getRootNode().addLight(lamp
+                        ? new PointLight(new Vector3f(0f, 0f, -6f), ColorRGBA.White.mult(144f), 100f) : sun);
                 FrameGraph graph = setPipeline(app, new SubsurfaceScattering());
-                if (shadows) {
+                if (shadows && lamp) {
+                    graph.setTechnique(RenderSlots.SHADOWS, new LampShadows());
+                } else if (shadows) {
                     graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
                 }
             });
@@ -355,11 +362,14 @@ class TestSubsurfaceScattering {
         double red = 4 / Math.PI * (0.25 * Math.exp(-0.5) + 0.75 * Math.exp(-0.5 / 3)
                 - 0.25 * Math.exp(-5) - 0.75 * Math.exp(-5 / 3.0));
         assertEquals(red, middle[1][0], 0.03, "Red light through a thin wall");
+        assertTrue(middle[4][0] > 0.5f, "No light of a lamp through a thin wall");
         assertTrue(middle[1][0] > middle[1][1] && middle[1][1] > 1.5f * middle[1][2], "Not red");
         for (int c = 0; c < 3; c++) {
             assertEquals(middle[1][c], middle[2][c], 0.02f, "The wall shadows itself");
             // Some light spreads from beside the shadow.
             assertEquals(0f, middle[3][c], 0.07f, "No shadow on the other side");
+            assertEquals(middle[4][c], middle[5][c], 0.02f, "The wall shadows itself from a lamp");
+            assertEquals(0f, middle[6][c], 0.07f, "No shadow of a lamp on the other side");
         }
     }
 
