@@ -94,6 +94,12 @@ uniform float m_Shininess;
   #define NORMAL_TYPE -1.0
 #endif
 
+#if defined(SUN_SHADOWS) && !defined(VERTEX_LIGHTING)
+    #import "Common/ShaderLib/SunShadows.glsllib"
+    varying vec3 sunShadowPosition;
+    varying vec3 sunShadowNormal;
+#endif
+
 void main(){
     #if !defined(VERTEX_LIGHTING)
         #if defined(NORMALMAP) || defined(PARALLAXMAP)
@@ -264,6 +270,11 @@ void main(){
             #endif
 
             vec2 light = computeLighting(normal, viewDir, lightDir.xyz, lightDir.w * spotFallOff , m_Shininess);
+            #ifdef SUN_SHADOWS
+                // The lights are in the space of the view.
+                light *= SunShadows_getLight(lightColor.w, lightData1.xyz * mat3(g_ViewMatrix),
+                        sunShadowPosition, sunShadowNormal);
+            #endif
 
             // Workaround, since it is not possible to modify varying variables
             vec4 SpecularSum2 = vec4(SpecularSum, 1.0);

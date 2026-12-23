@@ -183,6 +183,9 @@ MaterialDef PBR Lighting {
         ShaderStorageBufferObject VisibilityTiles
         Texture2D VisibilityTexture
         Int VisibilityMaterial
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -239,6 +242,8 @@ MaterialDef PBR Lighting {
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
             CLUSTERED_LIGHTS : ClusterLights
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -305,6 +310,8 @@ MaterialDef PBR Lighting {
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
             CLUSTERED_LIGHTS : ClusterLights
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 

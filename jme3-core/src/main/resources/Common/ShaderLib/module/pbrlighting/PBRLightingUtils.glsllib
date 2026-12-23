@@ -140,6 +140,9 @@
         #if defined(EXPOSUREMAP)
             uniform sampler2D m_SunLightExposureMap;
         #endif
+        #ifdef SUN_SHADOWS
+            #import "Common/ShaderLib/SunShadows.glsllib"
+        #endif
         #if defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY)
             varying vec4 vertColors;
         #endif
@@ -616,6 +619,11 @@
                     surface.brightestNonGlobalLightStrength = max(indoorLightStrength,
                             surface.brightestNonGlobalLightStrength);
                 }
+            #endif
+
+            #ifdef SUN_SHADOWS
+                directLighting *= SunShadows_getLight(lightType, lightPosition, surface.position,
+                        surface.geometryNormal);
             #endif
 
             surface.directLightContribution.rgb += directLighting * light.fallOff;

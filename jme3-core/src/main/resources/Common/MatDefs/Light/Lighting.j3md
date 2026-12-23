@@ -147,6 +147,9 @@ MaterialDef Phong Lighting {
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
 
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -189,6 +192,8 @@ MaterialDef Phong Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             CLUSTERED_LIGHTS : ClusterLights
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -244,6 +249,8 @@ MaterialDef Phong Lighting {
             FOG_EXPSQ : ExpSqFog
             CLUSTERED_LIGHTS : ClusterLights
 
+            SUN_SHADOWS : SunShadowMap
+
         }
     }
 
@@ -286,6 +293,8 @@ MaterialDef Phong Lighting {
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 
@@ -340,6 +349,8 @@ MaterialDef Phong Lighting {
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
+
+            SUN_SHADOWS : SunShadowMap
         }
     }
 

@@ -40,6 +40,7 @@ import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import java.util.Map;
@@ -107,6 +108,10 @@ public class ForwardTransparency extends RenderTechnique {
                 .modify(builder.get(FrameKeys.SCENE_DEPTH))
                 .execute(lights == null ? ForwardTransparency::draw
                         : context -> lights.render(context, ForwardTransparency::draw));
+        SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
+        if (shadows != null) {
+            shadows.bindToScene(pass);
+        }
         if (copy) {
             opaqueScene.bind(pass);
         }

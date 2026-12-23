@@ -263,6 +263,9 @@ MaterialDef PBR Terrain {
 
         // Alpha threshold for fragment discarding
         Float AlphaDiscardThreshold (AlphaTestFallOff)
+        // Shadows of the sun, set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
     }
 
     Technique {
@@ -376,6 +379,8 @@ MaterialDef PBR Terrain {
             TRI_PLANAR_MAPPING_11 : UseTriPlanarMapping_11
 
             DEBUG_VALUES_MODE : DebugValuesMode
+
+            SUN_SHADOWS : SunShadowMap
             
         }
     }
