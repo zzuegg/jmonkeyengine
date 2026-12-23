@@ -75,7 +75,7 @@ struct Probe {
      */
     float getDistance(float3 worldPosition) {
         if (isBox) {
-            float3 local = abs(mul(toLocal, worldPosition) - position) / scale;
+            float3 local = abs(mul(toLocal, worldPosition - position)) / scale;
             return max(max(local.x, local.y), local.z);
         }
         return length(worldPosition - position) * inverseRadius;

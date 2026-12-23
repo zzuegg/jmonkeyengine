@@ -56,10 +56,13 @@ final class Captive extends Entity {
         if (free < 0 && rules.isOpen(group)) {
             free = 0;
             composer.setCurrentAction("Victory");
-            session.getPlayer().learn(Ability.TAIL_HOOK);
-            session.getSounds().play(Sounds.Id.LANTERN, at, .8f, 0);
             session.getEffects().sparks(at.add(0, 1, 0), 30, 4, Props.GOLD);
-            session.hint("Kiki is free! Her mask lets you swing from hooks.");
+            if (session.getPlayer().getAbilities().contains(Ability.TAIL_HOOK)) {
+                session.getSounds().play(Sounds.Id.LANTERN, at, .8f, 0);
+                session.hint("Kiki is free!");
+            } else {
+                session.teach(Ability.TAIL_HOOK);              // its explanation must stay on the screen
+            }
         } else if (free >= 0) {
             free += dt;
         }

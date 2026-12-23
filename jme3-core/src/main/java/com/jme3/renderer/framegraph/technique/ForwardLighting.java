@@ -78,5 +78,8 @@ public class ForwardLighting extends RenderTechnique {
         }
         builder.publish(FrameKeys.SCENE_COLOR, color);
         builder.publish(FrameKeys.SCENE_DEPTH, depth);
+        if (lampShadows != null) {
+            lampShadows.observe(builder);
+        }
     }
 }

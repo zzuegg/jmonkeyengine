@@ -109,6 +109,27 @@ final class TileAllocator {
         free[level].set(square);
     }
 
+    /**
+     * Returns how many units of a square are free.
+     */
+    int getFreeArea(int position, int level) {
+        int square = (spread(position % UNITS) | spread(position / UNITS) << 1) >> 2 * level;
+        for (int i = level; i < LEVELS; i++) {
+            if (free[i].get(square >> 2 * (i - level))) {
+                return 1 << 2 * level;
+            }
+        }
+        int area = 0;
+        for (int i = 0; i < level; i++) {
+            int first = square << 2 * (level - i);
+            int end = square + 1 << 2 * (level - i);
+            for (int j = free[i].nextSetBit(first); j >= 0 && j < end; j = free[i].nextSetBit(j + 1)) {
+                area += 1 << 2 * i;
+            }
+        }
+        return area;
+    }
+
     /** Moves bit i to bit 2 * i. */
     private static int spread(int value) {
         int result = 0;

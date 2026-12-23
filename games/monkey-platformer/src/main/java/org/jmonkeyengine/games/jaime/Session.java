@@ -123,6 +123,7 @@ public final class Session implements PlayerListener {
     private Runnable offer;
     private World travel;
     private boolean won;
+    private boolean toldHooks;
     private boolean idle;
     private float cameraYaw;
     private float pause;
@@ -297,6 +298,16 @@ public final class Session implements PlayerListener {
         if (warned <= 0) {
             warned = 12;
             hint("Nothing but the horizon out here. A strong wind blows you back.");
+        }
+    }
+
+    /** Says once per visit what the rings are for, as long as he can't use them. */
+    public void tellAboutHooks() {
+        if (!toldHooks) {
+            toldHooks = true;
+            boolean here = level.getMarkers().stream().anyMatch(m -> m.kind().equals("captive"));
+            hint("This ring is for a hook. " + (here ? "Someone in a cage here has one."
+                    : "A friend in a later world will lend you one, so come back then."));
         }
     }
 

@@ -36,11 +36,14 @@ import com.jme3.app.state.AppState;
 import com.jme3.renderer.RenderManager;
 import com.jme3.system.AppSettings;
 import com.jme3.ui.UiState;
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.prefs.Preferences;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * An editor for the scenes of a game. It opens j3o files and all models that
@@ -50,9 +53,10 @@ import java.util.prefs.Preferences;
  */
 public class SceneEditor extends SimpleApplication {
 
+    private static final List<String> MISSING_FOLDERS = new ArrayList<>();
     private static final String FOLDER_KEY = "assetFolder";
 
-    private final Path folder;
+    private final List<Path> folders;
     private final String scene;
     private final List<Path> jars;
     private EditorWindow window;
@@ -60,14 +64,14 @@ public class SceneEditor extends SimpleApplication {
     /**
      * Creates the editor.
      *
-     * @param folder the folder with the assets of the game, or null to ask
+     * @param folders the folders with the assets of the game, or none to ask
      * @param scene the name of the scene to open, or null
      * @param jars the jars with the classes that the scenes need
      */
-    SceneEditor(Path folder, String scene, List<Path> jars) {
+    SceneEditor(List<Path> folders, String scene, List<Path> jars) {
         // No statistics, and no camera of its own.
         super(new AppState[0]);
-        this.folder = folder;
+        this.folders = folders;
         this.scene = scene;
         this.jars = jars;
     }
@@ -75,7 +79,8 @@ public class SceneEditor extends SimpleApplication {
     /**
      * Starts the editor.
      *
-     * @param args the folder with the assets, then the name of a scene in it.
+     * @param args the folder with the assets, or several with the separator of
+     *     the class path between them, then the name of a scene.
      *     Both can be left out. Before them, {@code --classes game.jar} adds
      *     the classes of the game, as often as needed
      */
@@ -90,12 +95,18 @@ public class SceneEditor extends SimpleApplication {
                 names.add(args[i]);
             }
         }
-        Path folder = names.isEmpty() ? lastFolder() : Path.of(names.get(0)).toAbsolutePath().normalize();
-        if (folder != null && !Files.isDirectory(folder)) {
-            System.err.println("There is no folder " + folder);
-            System.exit(1);
+        List<Path> folders = names.isEmpty() ? lastFolders() : new ArrayList<>();
+        if (!names.isEmpty()) {
+            for (String name : names.get(0).split(Pattern.quote(File.pathSeparator))) {
+                Path folder = Path.of(name).toAbsolutePath().normalize();
+                if (!Files.isDirectory(folder)) {
+                    System.err.println("There is no folder " + folder);
+                    System.exit(1);
+                }
+                folders.add(folder);
+            }
         }
-        SceneEditor editor = new SceneEditor(folder, names.size() > 1 ? names.get(1) : null, jars);
+        SceneEditor editor = new SceneEditor(folders, names.size() > 1 ? names.get(1) : null, jars);
         editor.setSettings(makeSettings(1600, 960));
         editor.setShowSettings(false);
         editor.start();
@@ -112,14 +123,32 @@ public class SceneEditor extends SimpleApplication {
         return settings;
     }
 
-    private static Path lastFolder() {
-        String last = preferences().get(FOLDER_KEY, null);
-        return last != null && Files.isDirectory(Path.of(last)) ? Path.of(last) : null;
+    /** Returns the folders that could not be opened again, for example because a drive is not connected. */
+    static List<String> getMissingFolders() {
+        return MISSING_FOLDERS;
     }
 
-    /** Opens this folder the next time. */
-    static void rememberFolder(Path folder) {
-        preferences().put(FOLDER_KEY, folder.toString());
+    private static List<Path> lastFolders() {
+        List<Path> result = new ArrayList<>();
+        for (String last : preferences().get(FOLDER_KEY, "").split(Pattern.quote(File.pathSeparator))) {
+            if (last.isEmpty()) {
+                continue;
+            }
+            if (Files.isDirectory(Path.of(last))) {
+                result.add(Path.of(last));
+            } else {
+                MISSING_FOLDERS.add(last);
+            }
+        }
+        return result;
+    }
+
+    /** Opens these folders the next time. */
+    static void rememberFolders(List<Path> folders) {
+        String all = folders.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
+        if (all.length() <= Preferences.MAX_VALUE_LENGTH) {
+            preferences().put(FOLDER_KEY, all);
+        }
     }
 
     private static Preferences preferences() {
@@ -137,7 +166,7 @@ public class SceneEditor extends SimpleApplication {
                 super.onEnable();
                 if (window == null) {
                     window = new EditorWindow(SceneEditor.this, this);
-                    window.start(folder, scene, jars);
+                    window.start(folders, scene, jars);
                 }
             }
         });

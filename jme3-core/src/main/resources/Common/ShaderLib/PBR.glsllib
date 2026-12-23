@@ -226,8 +226,7 @@ float renderProbe(vec3 viewDir, vec3 worldPos, vec3 normal, vec3 norm, float Rou
         #if NB_PROBES >= 2
             // probe blending
             // compute fragment position in probe local space
-            vec3 localPos = wToLocalRot * worldPos;
-            localPos -= probePos.xyz;
+            vec3 localPos = wToLocalRot * direction;
             // compute normalized distance field
             vec3 localDir = abs(localPos);
             localDir /= scale;

@@ -19,6 +19,8 @@ final class IslandScenery {
     /** The kinds of ground whose first layer is grass. */
     private static final Set<String> MEADOWS = Set.of("Nature/Ground", "Temple/Ground", "Monastery/Ground");
     private static final String GRASS = "Nature/Grass";
+    /** The radius of the basket of a travel lantern, with room for blades that lean over. */
+    private static final float BASKET = 1.3f;
 
     private IslandScenery() {
     }
@@ -47,6 +49,11 @@ final class IslandScenery {
         Geometry farTuft = firstGeometry(loader.loadModel("Models/Nature/GrassTuft_Far.gltf"));
         GrassField grass = new GrassField(tuft.getMesh(), farTuft.getMesh(), loader.material(GRASS, true));
         grass.setDistances(camera, quality.getGrassDetailDistance(), quality.getGrassDistance());
+        level.getScene().depthFirstTraversal(s -> {
+            if ("travel".equals(s.getUserData("kind"))) {
+                grass.keepFree(s.getWorldTranslation(), BASKET);
+            }
+        });
         level.getScene().attachChild(grass.grow(terrain));
         return level.getScene();
     }

@@ -121,6 +121,34 @@ public class UdpNetworkTest {
         return client;
     }
 
+    @Test
+    public void testOtherPacketsOnTheSamePort() throws Exception {
+        start();
+        List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        UdpSideChannel serverSide = UdpNetwork.getSideChannel(server);
+        assertEquals(port, serverSide.getPort());
+        serverSide.setReceiver((data, source) -> {
+            heard.add("server " + data[0]);
+            serverSide.send(new byte[]{8}, source);
+        });
+        InetSocketAddress address = new InetSocketAddress("127.0.0.1", port);
+        try (UdpClientSocket socket = new UdpClientSocket(settings)) {
+            socket.getSideChannel().setReceiver((data, source) -> heard.add("client " + data[0]));
+            socket.getSideChannel().send(new byte[]{7}, address);
+            waitFor(() -> heard.size() == 2);
+            assertEquals(java.util.Arrays.asList("server 7", "client 8"), heard);
+            assertThrows(IllegalArgumentException.class,
+                    () -> socket.getSideChannel().send(new byte[]{0x20, 1}, address));
+
+            Client client = socket.connect("test", 1,
+                    java.util.Arrays.asList(new InetSocketAddress("127.0.0.1", 9), address),
+                    UdpNetwork.getPublicKey(server));
+            clients.add(client);
+            client.start();
+            waitFor(client::isConnected);
+        }
+    }
+
     private static TextMessage text(String text, boolean reliable) {
         TextMessage m = new TextMessage();
         m.text = text;
