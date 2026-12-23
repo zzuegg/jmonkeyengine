@@ -41,6 +41,13 @@ import com.github.stephengold.joltjni.Vec3;
  */
 public abstract class JoltConstraint {
 
+    /**
+     * how thoroughly to solve groups of bodies that are linked by joints, since
+     * chains such as ragdolls would come apart with the default settings
+     */
+    private static final int VELOCITY_STEPS = 30;
+    private static final int POSITION_STEPS = 6;
+
     final JoltBody bodyA;
     final JoltBody bodyB;
     JoltWorld world;
@@ -128,6 +135,8 @@ public abstract class JoltConstraint {
         }
         if (constraint == null && complete) {
             constraint = create(bodyA.body, bodyB.body);
+            constraint.setNumVelocityStepsOverride(VELOCITY_STEPS);
+            constraint.setNumPositionStepsOverride(POSITION_STEPS);
             world.system.addConstraint(constraint);
             bodyA.activate();
             bodyB.activate();

@@ -32,6 +32,8 @@
 package com.jme3.bullet;
 
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.bullet.animation.DynamicAnimControl;
+import com.jme3.bullet.animation.RangeOfMotion;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.jme3.bullet.collision.PhysicsSweepTestResult;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
@@ -45,8 +47,10 @@ import com.jme3.bullet.collision.shapes.MeshCollisionShape;
 import com.jme3.bullet.collision.shapes.PlaneCollisionShape;
 import com.jme3.bullet.collision.shapes.SphereCollisionShape;
 import com.jme3.bullet.control.BetterCharacterControl;
+import com.jme3.bullet.control.KinematicRagdollControl;
 import com.jme3.bullet.joints.ConeJoint;
 import com.jme3.bullet.joints.HingeJoint;
+import com.jme3.bullet.joints.PhysicsJoint;
 import com.jme3.bullet.joints.Point2PointJoint;
 import com.jme3.bullet.joints.SixDofJoint;
 import com.jme3.bullet.joints.SliderJoint;
@@ -798,6 +802,89 @@ public class PhysicsBehaviorTest {
             highest = Math.max(highest, node.getLocalTranslation().y);
         }
         assertEquals(1.23f, highest, 0.05f);
+    }
+
+    // *************************************************************************
+    // ragdolls
+
+    @Test
+    public void testDynamicAnimControl() {
+        Node model = loadModel("Models/Sinbad/Sinbad.j3o");
+        DynamicAnimControl ragdoll = new DynamicAnimControl();
+        ragdoll.link("Waist", 1f, new RangeOfMotion(1f, -0.4f, 0.8f, -0.8f, 0.4f, -0.4f));
+        ragdoll.link("Chest", 1f, new RangeOfMotion(0.4f, 0f, 0.4f));
+        ragdoll.link("Neck", 1f, new RangeOfMotion(0.5f, 1f, 0.7f));
+        ragdoll.link("Clavicle.R", 1f, new RangeOfMotion(0.3f, -0.6f, 0f, 0f, 0.4f, -0.4f));
+        ragdoll.link("Humerus.R", 1f, new RangeOfMotion(1.6f, -0.8f, 1f, -1f, 1.6f, -1f));
+        ragdoll.link("Ulna.R", 1f, new RangeOfMotion(0f, 0f, 1f, -1f, 0f, -2f));
+        ragdoll.link("Thigh.R", 1f, new RangeOfMotion(0.4f, -1f, 0.4f, -0.4f, 1f, -0.5f));
+        ragdoll.link("Calf.R", 1f, new RangeOfMotion(2f, 0f, 0f, 0f, 0f, 0f));
+        model.addControl(ragdoll);
+        space.add(ragdoll);
+        update(model, 2);
+        PhysicsRigidBody torso = ragdoll.getTorsoLink().getRigidBody();
+        float height = torso.getPhysicsLocation().y;
+        update(model, 30);
+        assertEquals(height, torso.getPhysicsLocation().y, 0.1f); // the animation still holds it
+
+        ragdoll.setRagdollMode();
+        collapse(model);
+    }
+
+    @Test
+    public void testKinematicRagdollControl() {
+        Node model = loadModel("Models/Sinbad/SinbadOldAnim.j3o");
+        KinematicRagdollControl ragdoll = new KinematicRagdollControl(0.5f);
+        for (String bone : new String[]{"Root", "Waist", "Stomach", "Chest", "Neck", "Clavicle.L",
+            "Clavicle.R", "Humerus.L", "Humerus.R", "Ulna.L", "Ulna.R", "Hand.L", "Hand.R",
+            "Thigh.L", "Thigh.R", "Calf.L", "Calf.R", "Foot.L", "Foot.R"}) {
+            ragdoll.addBoneName(bone);
+        }
+        model.addControl(ragdoll);
+        space.add(ragdoll);
+        ragdoll.setRagdollMode();
+        collapse(model);
+    }
+
+    private static Node loadModel(String path) {
+        Node model = (Node) new DesktopAssetManager(true).loadModel(path);
+        new Node().attachChild(model);
+        return model;
+    }
+
+    private void update(Node model, int count) {
+        for (int i = 0; i < count; ++i) {
+            step(1);
+            space.distributeEvents();
+            model.getParent().updateLogicalState(STEP);
+            model.getParent().updateGeometricState();
+        }
+    }
+
+    /**
+     * Lets a ragdoll fall down, and checks that it neither comes apart nor
+     * keeps moving.
+     */
+    private void collapse(Node model) {
+        addFloor().setPhysicsLocation(new Vector3f(0f, -7f, 0f)); // surface at -6
+        update(model, 300);
+        for (PhysicsRigidBody body : space.getRigidBodyList()) {
+            if (body.getMass() > 0f && !body.getJoints().isEmpty()) {
+                float height = body.getPhysicsLocation().y;
+                assertTrue(height > -6.1f && height < -0.5f, "height " + height);
+                assertTrue(body.getLinearVelocity().length() < 4f);
+            }
+        }
+        assertFalse(space.getJointList().isEmpty());
+        for (PhysicsJoint joint : space.getJointList()) {
+            Vector3f pointA = toWorld(joint.getBodyA(), joint.getPivotA());
+            Vector3f pointB = toWorld(joint.getBodyB(), joint.getPivotB());
+            assertEquals(0f, pointA.distance(pointB), 0.2f); // the model is 10 units tall
+        }
+    }
+
+    private static Vector3f toWorld(PhysicsRigidBody body, Vector3f point) {
+        return body.getPhysicsRotation().mult(point).add(body.getPhysicsLocation());
     }
 
     // *************************************************************************
