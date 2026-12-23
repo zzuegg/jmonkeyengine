@@ -67,6 +67,8 @@ import com.jme3.plugins.json.JsonParser;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.mesh.IndexBuffer;
+import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.scene.plugins.gltf.GltfLoader.SkinBuffers;
 import com.jme3.texture.Texture;
 import com.jme3.util.ByteBufferUtils;
@@ -979,6 +981,88 @@ public class GltfUtils {
 
 
 
+    }
+
+    /**
+     * Gives each triangle of a mesh its own vertices and normals, as glTF requires for meshes without normals. The
+     * mesh becomes a list of triangles without an index. Does nothing if the mesh has no triangles.
+     *
+     * @param mesh the mesh (modified)
+     */
+    static void generateFlatNormals(Mesh mesh) {
+        VertexBuffer positions = mesh.getBuffer(VertexBuffer.Type.Position);
+        if (positions == null || !(positions.getData() instanceof FloatBuffer)
+                || mesh.getMode() != Mesh.Mode.Triangles && mesh.getMode() != Mesh.Mode.TriangleStrip
+                && mesh.getMode() != Mesh.Mode.TriangleFan) {
+            return;
+        }
+        // Converts strips and fans to a list of triangles.
+        IndexBuffer indices = mesh.getIndicesAsList();
+        int vertexCount = indices.size() / 3 * 3;
+        if (vertexCount <= 0) {
+            return;
+        }
+        // Tangents without normals must be ignored.
+        mesh.clearBuffer(VertexBuffer.Type.Tangent);
+
+        for (VertexBuffer buffer : mesh.getBufferList().getArray()) {
+            VertexBuffer.Type type = buffer.getBufferType();
+            if (type == VertexBuffer.Type.Index || buffer.getData() == null) {
+                continue;
+            }
+            Buffer data = VertexBuffer.createBuffer(buffer.getFormat(), buffer.getNumComponents(), vertexCount);
+            VertexBuffer expanded = new VertexBuffer(type);
+            expanded.setupData(buffer.getUsage(), buffer.getNumComponents(), buffer.getFormat(), data);
+            expanded.setNormalized(buffer.isNormalized());
+            for (int i = 0; i < vertexCount; i++) {
+                buffer.copyElement(indices.get(i), expanded, i);
+            }
+            mesh.clearBuffer(type);
+            mesh.setBuffer(expanded);
+        }
+        for (MorphTarget target : mesh.getMorphTargets()) {
+            for (Map.Entry<VertexBuffer.Type, FloatBuffer> entry : target.getBuffers().entrySet()) {
+                FloatBuffer source = entry.getValue();
+                FloatBuffer expanded = BufferUtils.createFloatBuffer(vertexCount * 3);
+                for (int i = 0; i < vertexCount * 3; i++) {
+                    expanded.put(i, source.get(indices.get(i / 3) * 3 + i % 3));
+                }
+                entry.setValue(expanded);
+            }
+        }
+        mesh.clearBuffer(VertexBuffer.Type.Index);
+        mesh.setMode(Mesh.Mode.Triangles);
+
+        FloatBuffer position = mesh.getFloatBuffer(VertexBuffer.Type.Position);
+        FloatBuffer normals = BufferUtils.createFloatBuffer(vertexCount * 3);
+        Vector3f a = new Vector3f();
+        Vector3f b = new Vector3f();
+        Vector3f c = new Vector3f();
+        for (int i = 0; i < vertexCount; i += 3) {
+            BufferUtils.populateFromBuffer(a, position, i);
+            BufferUtils.populateFromBuffer(b, position, i + 1);
+            BufferUtils.populateFromBuffer(c, position, i + 2);
+            Vector3f normal = b.subtractLocal(a).crossLocal(c.subtractLocal(a));
+            // Very small triangles have a tiny, but valid cross product.
+            float length = (float) Math.sqrt((double) normal.x * normal.x + (double) normal.y * normal.y
+                    + (double) normal.z * normal.z);
+            if (length > 0) {
+                normal.divideLocal(length);
+            } else {
+                normal.set(0, 0, 1);
+            }
+            for (int j = 0; j < 3; j++) {
+                BufferUtils.setInBuffer(normal, normals, i + j);
+            }
+        }
+        mesh.setBuffer(VertexBuffer.Type.Normal, 3, normals);
+        if (mesh.getBuffer(VertexBuffer.Type.BoneIndex) != null) {
+            mesh.clearBuffer(VertexBuffer.Type.BindPosePosition);
+            mesh.clearBuffer(VertexBuffer.Type.BindPoseNormal);
+            mesh.clearBuffer(VertexBuffer.Type.BindPoseTangent);
+            mesh.generateBindPose();
+        }
+        mesh.updateCounts();
     }
 
     public static void dumpMesh(Mesh m) {
