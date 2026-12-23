@@ -116,6 +116,14 @@ public class LwjglSlangCompilerTest {
     }
 
     @Test
+    public void testUsualEntryPoint() {
+        SlangProgram named = load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "", "GLSL330");
+        SlangProgram unnamed = load("Shaders/Test.slang", "Shaders/Test.slang", "", "GLSL330");
+        assertEquals(source(named, ShaderType.Fragment).getSource(),
+                source(unnamed, ShaderType.Fragment).getSource());
+    }
+
+    @Test
     public void testUniformLayout() {
         SlangProgram program = load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
                 "GLSL330");

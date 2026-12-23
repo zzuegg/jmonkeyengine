@@ -341,7 +341,7 @@ MaterialDef PBR Lighting {
         LightMode SinglePassAndImageBased
         
         VertexShader Slang : Common/MatDefs/Light/PBRLighting.slang
-        FragmentShader Slang : Common/MatDefs/Light/PBRLighting.slang#fragmentMain
+        FragmentShader Slang : Common/MatDefs/Light/PBRLighting.slang
 
         Defines {  
             BOUND_DRAW_BUFFER: BoundDrawBuffer       

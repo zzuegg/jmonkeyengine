@@ -303,9 +303,10 @@ public class GBufferObjects implements Predicate<Geometry> {
         }
         TechniqueDef technique = techniques.get(0);
         for (TechniqueDef other : techniques) {
-            if (other.isSupported(def.getAssetManager(), caps)) {
+            // The same choice as in Material.
+            if (other.isSupported(def.getAssetManager(), caps) && (!technique.isSupported(def.getAssetManager(), caps)
+                    || other.getWeight() > technique.getWeight())) {
                 technique = other;
-                break;
             }
         }
         List<String> names = new ArrayList<>();
