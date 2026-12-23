@@ -191,6 +191,22 @@ public final class RaceHost extends OnlineGame {
         lobbyChanged = true;
     }
 
+    /** Tells everybody when the race starts. Whoever calls this also has to start it. */
+    void setUntilStart(float seconds) {
+        untilStart = seconds;
+        lobbyChanged = true;
+    }
+
+    /** @return whether one of the players has finished the race */
+    boolean isAnybodyHome() {
+        return members.stream().anyMatch(member -> member.kart != null && member.kart.finished);
+    }
+
+    /** @return whether all players in the race have finished it */
+    boolean isEverybodyHome() {
+        return members.stream().allMatch(member -> member.kart == null || member.kart.finished);
+    }
+
     /** @return a driver that nobody has, the wanted one if possible */
     private Driver free(Driver wanted) {
         List<Driver> taken = drivers(members);
@@ -317,6 +333,7 @@ public final class RaceHost extends OnlineGame {
                 out.writeUTF(track);
                 out.writeFloat(difficulty);
                 out.writeBoolean(race != null);
+                out.writeFloat(untilStart);
                 out.writeByte(members.indexOf(receiver));
                 out.writeByte(members.size());
                 for (Member member : members) {
@@ -346,6 +363,7 @@ public final class RaceHost extends OnlineGame {
             throw new IllegalStateException("There already is a race");
         }
         number++;
+        racing = true;
         setup = RaceSetup.online(track, drivers(members), difficulty, seed);
         Track loaded = (Track) assets.loadAsset("Tracks/" + track + ".track");
         race = setup.createRace(loaded);
@@ -453,6 +471,7 @@ public final class RaceHost extends OnlineGame {
         gadgets.clear();
         world = null;
         race = null;
+        racing = false;
         kart = null;
         setup = null;
         for (Member member : members) {
@@ -474,6 +493,7 @@ public final class RaceHost extends OnlineGame {
             return;
         }
         dismissSilent(seconds);
+        countDown(seconds);
         if (race != null && !started) {
             waited += seconds;
             if (own.ready && (isEverybodyReady() || waited > LONGEST_WAIT)) {

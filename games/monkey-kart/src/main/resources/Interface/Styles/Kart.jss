@@ -63,6 +63,8 @@ button {
 .large .logo { font-size: 96px; }
 .choices { gap: 9px; width: 330sp; }
 .choices button { font-size: 27px; padding: 9px 24px; justify-content: start; }
+.choices .less { gap: 9px; margin: 8px 0 0 0; }
+.choices .less button { font-size: 20px; padding: 6px 16px; }
 
 /* ---------------------------------------------------------------- drivers */
 .drivers { grid-columns: 118px 118px 118px; gap: 12px; }
@@ -88,6 +90,7 @@ track-map { size: 230px 190px; }
 
 /* ---------------------------------------------------------------- results */
 .line { flex-direction: row; gap: 18px; width: 520sp; padding: 6px 14px; border-radius: 12px; font-size: 25px; }
+.line .small { white-space: nowrap; }
 .line .rank { width: 36sp; text-align: end; }
 .line .name { flex: 1; }
 .line.player { background: var(--mine); color: var(--accent); }
@@ -116,6 +119,7 @@ slider:focus-visible thumb { background: var(--accent); }
 .online radio-group.segmented { align-self: start; border-radius: 12px; padding: 4px; gap: 4px;
     & radio { width: 128sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
+.countdown { font-size: 104px; color: var(--accent); text-outline-width: 4; text-outline-color: #4a1d05; }
 .problem { border-color: #ff7a2e; padding: 10px 22px; margin: 10px 0 0 0; align-self: start; font-size: 21px; }
 .races { gap: 8px; min-height: 190px; }
 .races button { flex-direction: column; align-items: start; padding: 7px 18px; gap: 0; font-size: 22px; }
