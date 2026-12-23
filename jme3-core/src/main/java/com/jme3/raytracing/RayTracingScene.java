@@ -63,6 +63,7 @@ public class RayTracingScene extends NativeObject {
         private final Matrix4f transform = new Matrix4f();
         private int customId;
         private int mask = ALL;
+        private int hitGroup;
         private boolean opaque = true;
         private boolean faceCulled;
         private int index;
@@ -137,6 +138,28 @@ public class RayTracingScene extends NativeObject {
 
         public int getMask() {
             return mask;
+        }
+
+        /**
+         * Chooses the hit shaders of {@link Renderer#traceRays} that run for this
+         * instance. Ray queries don't use them.
+         *
+         * @param hitGroup the number of a hit group that all shaders have which trace
+         *     rays in this scene (default is 0)
+         * @see com.jme3.shader.Shader.ShaderSource#setGroup(int)
+         */
+        public void setHitGroup(int hitGroup) {
+            if (hitGroup < 0 || hitGroup >= 1 << 24) {
+                throw new IllegalArgumentException("hitGroup must be from 0 to 2^24 - 1: " + hitGroup);
+            }
+            if (this.hitGroup != hitGroup) {
+                this.hitGroup = hitGroup;
+                scene.setUpdateNeeded();
+            }
+        }
+
+        public int getHitGroup() {
+            return hitGroup;
         }
 
         /**

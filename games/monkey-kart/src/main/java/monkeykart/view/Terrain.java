@@ -42,7 +42,11 @@ final class Terrain {
         }
         System.arraycopy(permutation, 0, permutation, 256, 256);
 
-        int samples = (int) (track.length() / 3f);
+        int[] first = new int[track.sideRoadCount() + 2];
+        for (int r = 0; r <= track.sideRoadCount(); r++) {
+            first[r + 1] = first[r] + (int) ((r == 0 ? track.length() : track.sideRoadLength(r - 1)) / 3f);
+        }
+        int samples = first[first.length - 1];
         float[] x = new float[samples];
         float[] z = new float[samples];
         float[] edge = new float[samples];
@@ -55,8 +59,12 @@ final class Terrain {
         float x1 = -Float.MAX_VALUE;
         float z0 = Float.MAX_VALUE;
         float z1 = -Float.MAX_VALUE;
+        int road = 0;
         for (int i = 0; i < samples; i++) {
-            float d = i * track.length() / samples;
+            while (i >= first[road + 1]) {
+                road++;
+            }
+            float d = track.at(road, (i - first[road]) / (float) (first[road + 1] - first[road]));
             track.point(d, 0f, point);
             x[i] = point.x;
             z[i] = point.z;

@@ -1,0 +1,10 @@
+Material SignPaint : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 0.62 0.06 1.0
+        Metallic : 0
+        Roughness : .6
+        Emissive : 1.0 0.55 0.05 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.7
+    }
+}

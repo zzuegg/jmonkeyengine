@@ -53,6 +53,7 @@ import org.lwjgl.vulkan.VkSemaphoreWaitInfo;
 import org.lwjgl.vulkan.VkSubmitInfo2;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -392,11 +393,11 @@ final class VulkanCommands {
         fillBarrier(barriers.get(barrierCount++), image, level, levels, layer, layers, from, to, discard);
     }
 
-    private static void fillBarrier(VkImageMemoryBarrier2 barrier, VulkanImage image, int level, int levels,
+    private void fillBarrier(VkImageMemoryBarrier2 barrier, VulkanImage image, int level, int levels,
             int layer, int layers, VulkanImage.Use from, VulkanImage.Use to, boolean discard) {
         barrier.sType$Default()
-                .srcStageMask(from.stages).srcAccessMask(from.writeAccess)
-                .dstStageMask(to.stages).dstAccessMask(to.access)
+                .srcStageMask(withRays(from.stages)).srcAccessMask(from.writeAccess)
+                .dstStageMask(withRays(to.stages)).dstAccessMask(to.access)
                 .oldLayout(discard ? VK_IMAGE_LAYOUT_UNDEFINED : from.layout).newLayout(to.layout)
                 .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                 .image(image.handle)
@@ -427,13 +428,19 @@ final class VulkanCommands {
         image.setUse(level, levels, 0, image.layers, to);
     }
 
-    static void memoryBarrier(VkCommandBuffer commands, long srcStages, long srcAccess,
+    /** Shaders that rays run can use whatever compute shaders can. */
+    private long withRays(long stages) {
+        return device.rayTracingPipeline && (stages & VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT) != 0L
+                ? stages | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR : stages;
+    }
+
+    void memoryBarrier(VkCommandBuffer commands, long srcStages, long srcAccess,
             long dstStages, long dstAccess) {
         try (MemoryStack stack = stackPush()) {
             vkCmdPipelineBarrier2(commands, VkDependencyInfo.calloc(stack).sType$Default()
                     .pMemoryBarriers(VkMemoryBarrier2.calloc(1, stack).sType$Default()
-                            .srcStageMask(srcStages).srcAccessMask(srcAccess)
-                            .dstStageMask(dstStages).dstAccessMask(dstAccess)));
+                            .srcStageMask(withRays(srcStages)).srcAccessMask(srcAccess)
+                            .dstStageMask(withRays(dstStages)).dstAccessMask(dstAccess)));
         }
     }
 

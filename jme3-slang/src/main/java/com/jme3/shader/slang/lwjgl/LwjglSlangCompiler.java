@@ -31,7 +31,6 @@
  */
 package com.jme3.shader.slang.lwjgl;
 
-import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.shader.Shader.ShaderSource;
@@ -40,6 +39,9 @@ import com.jme3.shader.UniformBlockLayout;
 import com.jme3.shader.slang.SlangCompiler;
 import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangProgram;
+import com.jme3.shader.slang.SlangProgramMissingException;
+import com.jme3.shader.slang.SlangSources;
+import com.jme3.shader.slang.SlangVariants;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -52,6 +54,7 @@ import java.util.TreeMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.lwjgl.PointerBuffer;
+import org.lwjgl.Version;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
@@ -62,6 +65,14 @@ import org.lwjgl.system.MemoryUtil;
 public class LwjglSlangCompiler implements SlangCompiler {
 
     private static final Logger logger = Logger.getLogger(LwjglSlangCompiler.class.getName());
+
+    /**
+     * Everything that has an influence on the result: the Slang library, the
+     * code of this module that changes and translates its output, and LWJGL,
+     * which contains SPIRV-Cross.
+     */
+    private static final String VERSION = SlangLibrary.VERSION + "-" + SlangLibrary.TRANSLATOR
+            + "-lwjgl-" + Version.getVersion();
 
     private static final int TARGET_SPIRV = 6;
     private static final int GENERATE_SPIRV_DIRECTLY = 1 << 10;
@@ -84,42 +95,64 @@ public class LwjglSlangCompiler implements SlangCompiler {
      * Created on first use, and then kept, because starting it takes a while.
      */
     private SlangLibrary library;
-    private boolean isLoaded;
+    /**
+     * False if there is no compiler for this platform, or if it cannot start.
+     */
+    private volatile boolean isSupported = SlangLibrary.isAvailable();
 
     @Override
-    public synchronized boolean isSupported() {
-        if (!isLoaded) {
-            isLoaded = true;
-            if (SlangLibrary.isAvailable()) {
-                try {
-                    library = new SlangLibrary();
-                } catch (IOException | RuntimeException | LinkageError ex) {
-                    logger.log(Level.WARNING,
-                            "Cannot start the Slang compiler, so GLSL shaders are used.", ex);
-                }
+    public boolean isSupported() {
+        return isSupported;
+    }
+
+    @Override
+    public synchronized boolean start() {
+        if (library == null && isSupported) {
+            try {
+                SpirvReader.checkLibrary();
+                library = createLibrary();
+            } catch (IOException | RuntimeException | LinkageError ex) {
+                isSupported = false;
+                logger.log(Level.WARNING, "Cannot start the Slang compiler."
+                        + " Materials use their GLSL shaders.", ex);
             }
         }
         return library != null;
     }
 
+    /**
+     * Loads and starts the native library, which tests replace.
+     */
+    SlangLibrary createLibrary() throws IOException {
+        return new SlangLibrary();
+    }
+
+    @Override
+    public String getVersion() {
+        return VERSION;
+    }
+
     @Override
     public synchronized SlangProgram compile(AssetManager assetManager, SlangKey key) {
-        if (!isSupported()) {
-            throw new AssetLoadException("The Slang compiler cannot run on this platform.");
+        if (!start()) {
+            throw new SlangProgramMissingException("The Slang compiler cannot run on this computer,"
+                    + " and this program is not precompiled: " + SlangVariants.format(key));
         }
 
-        Map<ShaderType, byte[]> modules;
-        try (Compilation compilation = new Compilation(assetManager, key)) {
-            modules = compilation.run();
+        List<Stage> stages;
+        SlangSources files = new SlangSources();
+        try (Compilation compilation = new Compilation(assetManager, key, files)) {
+            stages = compilation.run();
         }
 
         String language = key.getTargetLanguage();
         List<ShaderSource> sources = new ArrayList<>();
         Map<String, UniformBlockLayout> blocks = new LinkedHashMap<>();
-        for (Map.Entry<ShaderType, byte[]> entry : modules.entrySet()) {
-            ShaderSource source = new ShaderSource(entry.getKey());
-            source.setName(key.getStages().get(entry.getKey()));
-            byte[] module = SpirvAttributes.simplify(entry.getValue());
+        for (Stage stage : stages) {
+            ShaderSource source = new ShaderSource(stage.type);
+            source.setName(stage.path);
+            source.setGroup(stage.group);
+            byte[] module = SpirvAttributes.simplify(stage.module);
             try (SpirvReader reader = new SpirvReader(source.getName(), module)) {
                 for (UniformBlockLayout block : reader.readUniformBlocks()) {
                     blocks.merge(block.getName(), block, LwjglSlangCompiler::merge);
@@ -135,7 +168,7 @@ public class LwjglSlangCompiler implements SlangCompiler {
             }
             sources.add(source);
         }
-        return new SlangProgram(sources, new ArrayList<>(blocks.values()));
+        return new SlangProgram(sources, new ArrayList<>(blocks.values()), files, getVersion());
     }
 
     /**
@@ -151,22 +184,40 @@ public class LwjglSlangCompiler implements SlangCompiler {
     }
 
     /**
+     * One entry point of a program.
+     */
+    private static final class Stage {
+        final ShaderType type;
+        final int group;
+        final String path;
+        byte[] module;
+
+        Stage(ShaderType type, int group, String path) {
+            this.type = type;
+            this.group = group;
+            this.path = path;
+        }
+    }
+
+    /**
      * The native objects of one compilation.
      */
     private final class Compilation implements AutoCloseable {
 
         private final AssetManager assetManager;
         private final SlangKey key;
+        private final SlangSources files;
         private final AssetFileSystem fileSystem;
         private final MemoryStack stack = MemoryStack.stackPush();
         private final PointerBuffer out = stack.callocPointer(1);
         private final PointerBuffer diagnostics = stack.callocPointer(1);
         private final Deque<Long> objects = new ArrayDeque<>();
 
-        Compilation(AssetManager assetManager, SlangKey key) {
+        Compilation(AssetManager assetManager, SlangKey key, SlangSources files) {
             this.assetManager = assetManager;
             this.key = key;
-            this.fileSystem = new AssetFileSystem(library, assetManager);
+            this.files = files;
+            this.fileSystem = new AssetFileSystem(library, assetManager, files);
         }
 
         @Override
@@ -178,20 +229,29 @@ public class LwjglSlangCompiler implements SlangCompiler {
             stack.pop();
         }
 
-        Map<ShaderType, byte[]> run() {
+        List<Stage> run() {
+            List<Stage> stages = new ArrayList<>();
+            for (Map.Entry<ShaderType, String> entry : key.getStages().entrySet()) {
+                String[] paths = SlangKey.splitPaths(entry.getValue());
+                for (int i = 0; i < paths.length; i++) {
+                    if (paths[i] != null) {
+                        stages.add(new Stage(entry.getKey(), i, paths[i]));
+                    }
+                }
+            }
             long session = createSession();
 
             Map<String, Long> modules = new LinkedHashMap<>();
-            for (String stagePath : key.getStages().values()) {
-                String file = SlangKey.getFile(stagePath);
+            for (Stage stage : stages) {
+                String file = SlangKey.getFile(stage.path);
                 if (!modules.containsKey(file)) {
                     modules.put(file, loadModule(session, file));
                 }
             }
             List<Long> components = new ArrayList<>(modules.values());
-            for (Map.Entry<ShaderType, String> stage : key.getStages().entrySet()) {
-                long module = modules.get(SlangKey.getFile(stage.getValue()));
-                components.add(findEntryPoint(module, stage.getKey(), stage.getValue()));
+            for (Stage stage : stages) {
+                long module = modules.get(SlangKey.getFile(stage.path));
+                components.add(findEntryPoint(module, stage.type, stage.path));
             }
 
             PointerBuffer array = stack.mallocPointer(components.size());
@@ -205,15 +265,11 @@ public class LwjglSlangCompiler implements SlangCompiler {
             check(SlangLibrary.link(composite, address(out), address(diagnostics)));
             long program = own(out.get(0));
 
-            Map<ShaderType, byte[]> result = new LinkedHashMap<>();
-            int index = 0;
-            for (ShaderType type : key.getStages().keySet()) {
-                check(SlangLibrary.getEntryPointCode(program, index, address(out),
-                        address(diagnostics)));
-                result.put(type, SlangLibrary.readBlob(own(out.get(0))));
-                index++;
+            for (int i = 0; i < stages.size(); i++) {
+                check(SlangLibrary.getEntryPointCode(program, i, address(out), address(diagnostics)));
+                stages.get(i).module = SlangLibrary.readBlob(own(out.get(0)));
             }
-            return result;
+            return stages;
         }
 
         private long createSession() {
@@ -249,8 +305,9 @@ public class LwjglSlangCompiler implements SlangCompiler {
         }
 
         private long loadModule(long session, String file) {
-            String text = assetManager.loadAsset(new AssetKey<String>(file));
-            ByteBuffer content = MemoryUtil.memUTF8(text, false);
+            byte[] bytes = files.load(assetManager, file);
+            ByteBuffer content = MemoryUtil.memAlloc(Math.max(bytes.length, 1));
+            content.put(bytes).flip();
             long blob = library.createBlob(content);
             MemoryUtil.memFree(content);
 

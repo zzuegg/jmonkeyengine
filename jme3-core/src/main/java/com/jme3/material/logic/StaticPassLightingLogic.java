@@ -49,6 +49,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.shader.DefineList;
 import com.jme3.shader.Shader;
 import com.jme3.shader.Uniform;
+import com.jme3.shader.UniformName;
 import com.jme3.shader.VarType;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -60,6 +61,8 @@ import java.util.EnumSet;
  */
 public final class StaticPassLightingLogic extends DefaultTechniqueDefLogic {
 
+    private static final UniformName AMBIENT_LIGHT_COLOR = UniformName.of("g_AmbientLightColor");
+    private static final UniformName LIGHT_DATA = UniformName.of("g_LightData");
     private static final String DEFINE_NUM_DIR_LIGHTS = "NUM_DIR_LIGHTS";
     private static final String DEFINE_NUM_POINT_LIGHTS = "NUM_POINT_LIGHTS";
     private static final String DEFINE_NUM_SPOT_LIGHTS = "NUM_SPOT_LIGHTS";
@@ -125,10 +128,10 @@ public final class StaticPassLightingLogic extends DefaultTechniqueDefLogic {
     }
 
     private void updateLightListUniforms(Matrix4f viewMatrix, Shader shader, LightList lights) {
-        Uniform ambientColor = shader.getUniform("g_AmbientLightColor");
+        Uniform ambientColor = shader.getUniform(AMBIENT_LIGHT_COLOR);
         ambientColor.setValue(VarType.Vector4, getAmbientColor(lights, true, ambientLightColor));
 
-        Uniform lightData = shader.getUniform("g_LightData");
+        Uniform lightData = shader.getUniform(LIGHT_DATA);
 
         int totalSize = tempDirLights.size() * 2
                 + tempPointLights.size() * 2

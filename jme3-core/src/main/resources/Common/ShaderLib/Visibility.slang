@@ -20,6 +20,22 @@ public struct Instance {
 public static const uint CULL_BACK_FACES = 1;
 /** The transform mirrors the object, which reverses the order of the corners. */
 public static const uint MIRRORED = 2;
+/** The material has holes where its opacity is low. */
+public static const uint MASKED = 4;
+
+/** What decides where a material has holes. */
+public struct Mask {
+    /** The number of the texture with the opacity, or NO_TEXTURE. */
+    public uint texture;
+    /** Pixels with less opacity are holes. */
+    public float threshold;
+    /** The opacity of the material, which is multiplied with that of the texture. */
+    public float opacity;
+    /** 1 to multiply the opacity of the vertices too. */
+    public uint usesVertexColor;
+};
+
+public static const uint NO_TEXTURE = 0xffffffff;
 
 /** A meshlet of one object that will be drawn. */
 public struct VisibleMeshlet {
@@ -105,7 +121,7 @@ public float largestScale(float4 rows[3]) {
 public static const uint ARGS_RETEST = 0;
 /** Work groups for the triangles of the first and second round. */
 public static const uint ARGS_TRIANGLES = 3;
-/** Indexed draws of the first and second round. */
+/** Indexed draws of the first and second round, for objects without holes. */
 public static const uint ARGS_DRAW = 9;
 public static const uint DRAW_INDEX_COUNT = 0;
 public static const uint DRAW_FIRST_INDEX = 2;
@@ -116,6 +132,8 @@ public static const uint COUNT_VISIBLE = 19;
 public static const uint COUNT_FIRST_ROUND = 20;
 /** The number of meshlets that seemed hidden in the first round. */
 public static const uint COUNT_HIDDEN = 21;
+/** Like ARGS_DRAW, for objects with holes. */
+public static const uint ARGS_DRAW_MASKED = 22;
 
 /** The size in pixels of the squares that materials are drawn in. */
 public static const int MATERIAL_TILE_SIZE = 16;

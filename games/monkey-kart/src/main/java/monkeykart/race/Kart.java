@@ -12,6 +12,10 @@ public final class Kart {
     /** Top speed of an average kart on the road, in metres per second. */
     public static final float TOP_SPEED = 27f;
     public static final float RADIUS = 0.85f;
+    /** How far beyond an open edge a kart can fly, in metres. */
+    private static final float OPEN_EDGE_ROOM = 9f;
+    /** How fast a kart is brought back over the barrier, in metres per second. */
+    private static final float RETURN_SPEED = 22f;
     /** Seconds of drifting for each boost level. */
     static final float[] DRIFT_LEVELS = {0.7f, 1.5f, 2.5f};
     private static final float[] DRIFT_BOOSTS = {0.7f, 1.2f, 1.9f};
@@ -27,6 +31,7 @@ public final class Kart {
 
     public final int index;
     public final KartStats stats;
+    public final Ability ability;
     public final KartInput input = new KartInput();
 
     public final Vector3f position = new Vector3f();
@@ -58,6 +63,16 @@ public final class Kart {
     /** While positive, the item box is still choosing. */
     public float itemRoll;
 
+    /** How full the lantern is, from 0 to 1. A full one gives one use of the ability. */
+    public float lantern;
+    /** While positive, the ability is at work. */
+    public float abilityTime;
+    /** The kart that the rope is tied to, or null. */
+    public Kart hooked;
+    /** While positive, a kart in front with Stripe Rush pulls this one along. */
+    public float draftTime;
+    float closeCallTime;
+
     /** Laps begun, 0 before the start line is crossed for the first time. */
     public int lap;
     /** Distance driven from the start line, which going backwards reduces. */
@@ -68,6 +83,8 @@ public final class Kart {
     /** The final place, or 0 while still racing. */
     public int finishPlace;
     public float bestLap = Float.MAX_VALUE;
+    /** The time of the lap that ended last. The first lap begins with the start signal. */
+    public float lastLap;
     float lapStart;
 
     private boolean driftHeld;
@@ -78,9 +95,10 @@ public final class Kart {
     private final Vector3f right = new Vector3f();
     private final Vector3f normal = new Vector3f();
 
-    Kart(int index, KartStats stats) {
+    public Kart(int index, KartStats stats, Ability ability) {
         this.index = index;
         this.stats = stats;
+        this.ability = ability;
     }
 
     /** @return the direction the kart points in on the ground plane */
@@ -100,6 +118,74 @@ public final class Kart {
 
     public boolean controllable() {
         return spinTime <= 0f && rescueTime <= 0f;
+    }
+
+    /** @return whether an ability is at work */
+    public boolean uses(Ability which) {
+        return ability == which && abilityTime > 0f;
+    }
+
+    /** @return whether the kart floats above the ground */
+    public boolean isHovering() {
+        return abilityTime > 0f && ability.height > 0f;
+    }
+
+    /** Fills the lantern. */
+    void light(Race race, float share) {
+        if (abilityTime > 0f || lantern >= 1f || finished) {
+            return;
+        }
+        lantern = Math.min(1f, lantern + share);
+        if (lantern >= 0.999f) {
+            lantern = 1f;
+            race.emit(RaceEvent.Type.ABILITY_READY, this, null, position, 1f);
+        }
+    }
+
+    void endAbility(Race race) {
+        if (abilityTime > 0f) {
+            abilityTime = 0f;
+            hooked = null;
+            race.emit(RaceEvent.Type.ABILITY_ENDED, this, null, position, 1f);
+        }
+    }
+
+    /** Swaps where two karts are and how they move. */
+    void trade(Track track, Kart other) {
+        float gap = track.ahead(place.distance, other.place.distance);
+        progress += gap;
+        other.progress -= gap;
+        swap(position, other.position);
+        swap(velocity, other.velocity);
+        swap(up, other.up);
+        float number = yaw;
+        yaw = other.yaw;
+        other.yaw = number;
+        number = place.distance;
+        place.distance = other.place.distance;
+        other.place.distance = number;
+        number = place.side;
+        place.side = other.place.side;
+        other.place.side = number;
+        number = lastSafeDistance;
+        lastSafeDistance = other.lastSafeDistance;
+        other.lastSafeDistance = number;
+        boolean ground = grounded;
+        grounded = other.grounded;
+        other.grounded = ground;
+        Surface under = surface;
+        surface = other.surface;
+        other.surface = under;
+        endDrift();
+        other.endDrift();
+    }
+
+    private static void swap(Vector3f a, Vector3f b) {
+        float x = a.x;
+        float y = a.y;
+        float z = a.z;
+        a.set(b);
+        b.set(x, y, z);
     }
 
     void placeAt(Track track, float distance, float side) {
@@ -135,7 +221,7 @@ public final class Kart {
 
     /** @return whether the hit had an effect */
     boolean hit(Race race) {
-        if (safeTime > 0f || chargeTime > 0f || rescueTime > 0f) {
+        if (uses(Ability.NOSE_BALLOON) || safeTime > 0f || chargeTime > 0f || rescueTime > 0f) {
             return false;
         }
         if (shield) {
@@ -148,6 +234,8 @@ public final class Kart {
         safeTime = SPIN_TIME + 1.5f;
         boostTime = 0f;
         endDrift();
+        endAbility(race);
+        light(race, 0.3f);
         velocity.x *= 0.45f;
         velocity.z *= 0.45f;
         race.emit(RaceEvent.Type.SPIN_OUT, this, null, position, 1f);
@@ -167,6 +255,12 @@ public final class Kart {
         slowTime = Math.max(0f, slowTime - dt);
         chargeTime = Math.max(0f, chargeTime - dt);
         safeTime = Math.max(0f, safeTime - dt);
+        draftTime = Math.max(0f, draftTime - dt);
+        closeCallTime = Math.max(0f, closeCallTime - dt);
+        if (abilityTime > 0f && abilityTime <= dt) {
+            endAbility(race);
+        }
+        abilityTime = Math.max(0f, abilityTime - dt);
 
         if (rescueTime > 0f) {
             rescueTime -= dt;
@@ -190,7 +284,10 @@ public final class Kart {
         float brake = active ? input.brake : 0f;
         float steer = active ? FastMath.clamp(input.steer, -1f, 1f) : 0f;
         steering += (steer - steering) * Math.min(1f, dt * 10f);
-        boolean driftPressed = active && input.drift;
+        boolean canDrift = !uses(Ability.LANTERN_WINGS) && !uses(Ability.ACORN_COPTER);
+        boolean driftPressed = active && input.drift && canDrift;
+        // A floating kart is driven like one on the road.
+        boolean driving = grounded || isHovering();
 
         forward(forward);
         right.set(-forward.z, 0f, forward.x);
@@ -207,13 +304,15 @@ public final class Kart {
                 && ahead > TOP_SPEED * 0.45f && spinTime <= 0f) {
             driftDirection = steer > 0f ? 1 : -1;
         }
-        boolean onSlowGround = surface == Surface.SHOULDER && chargeTime <= 0f && boostTime <= 0f;
+        boolean onSlowGround = surface == Surface.SHOULDER && chargeTime <= 0f && boostTime <= 0f
+                && !isHovering() && !uses(Ability.STRIPE_RUSH);
         if (driftDirection != 0) {
             if (!driftPressed) {
                 int level = driftLevel;
                 endDrift();
                 if (level > 0) {
                     boost(race, DRIFT_BOOSTS[level - 1]);
+                    light(race, 0.15f * level);
                     ahead = velocity.x * forward.x + velocity.z * forward.z;
                 }
             } else if (ahead < TOP_SPEED * 0.35f || spinTime > 0f) {
@@ -229,8 +328,8 @@ public final class Kart {
         }
         driftHeld = driftPressed;
 
-        float grip = grounded ? surface.grip() : 0.12f;
-        if (grounded) {
+        float grip = isHovering() ? 0.45f : grounded ? surface.grip() : 0.12f;
+        if (driving) {
             float top = TOP_SPEED * stats.speed * race.speedFactor(this);
             if (chargeTime > 0f) {
                 top *= 1.35f;
@@ -238,13 +337,29 @@ public final class Kart {
                 if (boostTime > 0f) {
                     top *= 1.32f;
                 } else {
-                    top *= surface.speed();
+                    top *= isHovering() ? 1f : surface.speed();
                 }
                 if (slowTime > 0f) {
                     top *= 0.6f;
                 }
             }
+            if (uses(Ability.STRIPE_RUSH)) {
+                top = Math.max(top, TOP_SPEED * 1.45f);
+            } else if (uses(Ability.LANTERN_WINGS)) {
+                top = Math.max(top, TOP_SPEED * 1.12f);
+            } else if (uses(Ability.ACORN_COPTER)) {
+                top = Math.max(top, TOP_SPEED * 1.1f);
+            } else if (draftTime > 0f) {
+                top *= 1.12f;
+            }
+            if (hooked != null) {
+                top = Math.max(top, hooked.speed() + 14f);
+            }
             float power = 15f * stats.acceleration * (boostTime > 0f || chargeTime > 0f ? 3f : 1f);
+            if (hooked != null || uses(Ability.STRIPE_RUSH)) {
+                power *= 3f;
+                throttle = active ? 1f : 0f;
+            }
             if (boostTime > 0f || chargeTime > 0f) {
                 throttle = Math.max(throttle, active ? 1f : 0f);
             }
@@ -275,11 +390,16 @@ public final class Kart {
                 turn = -turn;
             }
         }
-        turn *= stats.handling * (grounded ? 1f : 0.45f);
+        float agility = driving ? 1f : 0.45f;
+        if (uses(Ability.LANTERN_WINGS) || uses(Ability.NOSE_BALLOON)) {
+            agility = 0.8f;
+        }
+        turn *= stats.handling * agility;
         yaw -= turn * dt;
+        yaw += towardsHook(track) * dt;
         yaw = FastMath.normalize(yaw, -FastMath.PI, FastMath.PI);
 
-        if (grounded) {
+        if (driving) {
             // Tyres push the motion back towards where the kart points. Most of the energy is kept.
             float hold = (driftDirection != 0 ? 4.6f : 9.5f) * grip;
             float before = slip * slip;
@@ -301,12 +421,17 @@ public final class Kart {
         position.x += velocity.x * dt;
         position.z += velocity.z * dt;
         track.locate(position, before, place);
+        track.changeRoad(position, place, race.openRoads());
 
-        collideWithBarrier(race, track);
+        collideWithBarrier(race, track, dt);
         collideWithStep(race, track, before, sideBefore);
 
         progress += track.ahead(before, place.distance);
         surface = track.surface(place.distance, place.side);
+        if (isHovering()) {
+            hover(track, dt);
+            return;
+        }
         if (surface == Surface.NONE) {
             grounded = false;
         }
@@ -319,6 +444,7 @@ public final class Kart {
                 endDrift();
                 boostTime = 0f;
                 chargeTime = 0f;
+                endAbility(race);
                 race.emit(RaceEvent.Type.FELL, this, null, position, 1f);
                 return;
             }
@@ -350,7 +476,9 @@ public final class Kart {
                 }
                 if (airTime > 0.7f && controllable()) {
                     boost(race, 0.6f);
+                    light(race, 0.12f);
                 }
+                airTime = 0f;
             }
         }
         if (grounded) {
@@ -366,6 +494,34 @@ public final class Kart {
         }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();
+    }
+
+    /** Turns the kart to a line that passes beside the kart at the other end of the rope. */
+    private float towardsHook(Track track) {
+        if (hooked == null) {
+            return 0f;
+        }
+        track.direction(hooked.place.distance, normal);
+        float side = place.side >= hooked.place.side ? 2.3f : -2.3f;
+        if (Math.abs(hooked.place.side + side) > track.halfWidth(hooked.place.distance)) {
+            side = -side;
+        }
+        float ex = hooked.position.x - normal.z * side - position.x;
+        float ez = hooked.position.z + normal.x * side - position.z;
+        float error = FastMath.normalize(FastMath.atan2(ex, ez) - yaw, -FastMath.PI, FastMath.PI);
+        return FastMath.clamp(error * 5f, -2f, 2f);
+    }
+
+    /** Floats above the road, also where the road is missing. */
+    private void hover(Track track, float dt) {
+        float floor = surface == Surface.NONE ? track.roadHeight(place.distance, place.side)
+                : track.height(place.distance, place.side);
+        float wanted = FastMath.clamp((floor + ability.height - position.y) * 6f, -9f, 11f);
+        velocity.y += (wanted - velocity.y) * Math.min(1f, dt * 14f);
+        position.y = Math.max(floor + 0.05f, position.y + velocity.y * dt);
+        grounded = false;
+        airTime = 0f;
+        up.interpolateLocal(Vector3f.UNIT_Y, Math.min(1f, dt * 5f)).normalizeLocal();
     }
 
     private void fall(float dt) {
@@ -408,28 +564,30 @@ public final class Kart {
         }
     }
 
-    private void collideWithBarrier(Race race, Track track) {
-        if (track.isOpenEdge(place.distance)) {
+    private void collideWithBarrier(Race race, Track track, float dt) {
+        // Where there is no barrier, a flying kart still can not leave for good.
+        boolean open = track.isOpenEdge(place.distance);
+        float limit = track.barrier(place.distance) - RADIUS + (open ? OPEN_EDGE_ROOM : 0f);
+        float outside = Math.abs(place.side) - limit;
+        if (outside <= 0f) {
             return;
         }
-        float limit = track.barrier(place.distance) - RADIUS;
-        float excess = Math.abs(place.side) - limit;
-        if (excess <= 0f) {
-            return;
-        }
+        // One that comes back from beyond an open edge glides in instead of jumping.
+        float excess = outside > 0.5f ? Math.min(outside, RETURN_SPEED * dt) : outside;
         float sign = Math.signum(place.side);
         track.direction(place.distance, normal);
         float rightX = -normal.z;
         float rightZ = normal.x;
         position.x -= rightX * sign * excess;
         position.z -= rightZ * sign * excess;
-        place.side = sign * limit;
+        place.side -= sign * excess;
         float outward = (velocity.x * rightX + velocity.z * rightZ) * sign;
         if (outward > 0f) {
-            float push = outward * 1.3f * sign;
+            boolean onWall = uses(Ability.STRIPE_RUSH);
+            float push = outward * (onWall ? 1f : 1.3f) * sign;
             velocity.x -= rightX * push;
             velocity.z -= rightZ * push;
-            if (outward > 3f) {
+            if (outward > 3f && !onWall && !open) {
                 float scrub = Math.max(0.6f, 1f - outward * 0.02f);
                 velocity.x *= scrub;
                 velocity.z *= scrub;

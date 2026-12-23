@@ -18,14 +18,13 @@ uniform sampler2D m_PreviousSurface;
 uniform sampler2D m_PreviousSignal;
 uniform sampler2D m_PreviousLength;
 uniform sampler2D m_Depth;
-#ifdef HAS_VELOCITY
 uniform sampler2D m_Velocity;
-#endif
 uniform mat4 m_InverseViewProjection;
-uniform mat4 m_PreviousViewProjection;
 uniform vec3 m_PreviousLocation;
 uniform vec3 m_PreviousForward;
 uniform bool m_HistoryValid;
+/** Shift of the previous picture minus that of this one. */
+uniform vec2 m_JitterChange;
 uniform float m_MaxLength;
 
 const int RADIUS = 3;
@@ -111,12 +110,7 @@ void main() {
     vec4 world = m_InverseViewProjection * vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     world.xyz /= world.w;
     float expectedDistance = dot(world.xyz - m_PreviousLocation, m_PreviousForward);
-#ifdef HAS_VELOCITY
-    vec2 place = texCoord - texelFetch(m_Velocity, pixel, 0).rg;
-#else
-    vec4 clip = m_PreviousViewProjection * vec4(world.xyz, 1.0);
-    vec2 place = clip.xy / clip.w * 0.5 + 0.5;
-#endif
+    vec2 place = texCoord - texelFetch(m_Velocity, pixel, 0).rg + m_JitterChange;
 
     // What the surroundings look like now, and what they looked like in the history. Both
     // cover the same surface, so they differ only by noise unless something has changed.

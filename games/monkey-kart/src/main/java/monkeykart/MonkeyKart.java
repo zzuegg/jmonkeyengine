@@ -1,36 +1,63 @@
 package monkeykart;
 
 import com.jme3.app.SimpleApplication;
-import com.jme3.input.Joystick;
+import com.jme3.app.state.AppState;
 import com.jme3.input.JoystickButton;
-import com.jme3.input.JoystickConnectionListener;
 import com.jme3.input.KeyInput;
+import com.jme3.input.RawInputListenerAdapter;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
+import com.jme3.input.event.JoyButtonEvent;
 import com.jme3.system.AppSettings;
+import com.jme3.system.JmeSystem;
+import com.jme3.ui.UiState;
+import java.io.File;
+import java.nio.file.Path;
 import java.util.List;
+import monkeykart.app.Menus;
 import monkeykart.app.RaceSetup;
-import monkeykart.app.RaceState;
+import monkeykart.app.Records;
 import monkeykart.track.TrackLoader;
 
 /** Canopy Kart: monkeys race karts through the jungle. */
-public class MonkeyKart extends SimpleApplication implements ActionListener, JoystickConnectionListener {
+public class MonkeyKart extends SimpleApplication implements ActionListener {
 
-    private final RaceSetup setup;
+    private static final String PAUSE = "Game.Pause";
+    /** More than that of the user interface, which is 100. */
+    private static final int START_PRIORITY = 200;
 
-    public MonkeyKart(RaceSetup setup) {
-        super(new com.jme3.app.state.AppState[0]);
-        this.setup = setup;
+    private final RaceSetup first;
+    private final Path folder;
+    private Menus menus;
+
+    /**
+     * @param first a race to begin with, or null for the title
+     * @param folder where to keep records and options, or null to forget them
+     */
+    public MonkeyKart(RaceSetup first, Path folder) {
+        super(new AppState[0]);
+        this.first = first;
+        this.folder = folder;
     }
 
     public static void main(String[] args) {
-        MonkeyKart game = new MonkeyKart(RaceSetup.quickRace("LagoonLoop"));
+        MonkeyKart game = new MonkeyKart(null, recordsFolder());
         AppSettings settings = settings();
         settings.setResizable(true);
         settings.setVSync(true);
         settings.setUseJoysticks(true);
         game.setSettings(settings);
         game.start();
+    }
+
+    /** @return where to keep records and options, or null if there is no such place */
+    private static Path recordsFolder() {
+        try {
+            File storage = JmeSystem.getStorageFolder(JmeSystem.StorageFolderType.Internal);
+            return storage == null ? null : storage.toPath().resolve("CanopyKart");
+        } catch (UnsupportedOperationException e) {
+            return null;
+        }
     }
 
     public static AppSettings settings() {
@@ -44,46 +71,35 @@ public class MonkeyKart extends SimpleApplication implements ActionListener, Joy
     @Override
     public void simpleInitApp() {
         assetManager.registerLoader(TrackLoader.class, "track");
-        stateManager.attach(new RaceState(setup));
-        inputManager.addMapping("Game.Pause", new KeyTrigger(KeyInput.KEY_P));
-        inputManager.addMapping("Game.Again", new KeyTrigger(KeyInput.KEY_RETURN));
-        inputManager.addListener(this, "Game.Pause", "Game.Again");
-        Joystick[] joysticks = inputManager.getJoysticks();
-        if (joysticks != null) {
-            for (Joystick joystick : joysticks) {
-                onConnected(joystick);
+        if (inputManager.hasMapping(INPUT_MAPPING_EXIT)) {
+            // Escape opens the pause menu instead.
+            inputManager.deleteMapping(INPUT_MAPPING_EXIT);
+        }
+        UiState ui = new UiState();
+        menus = new Menus(ui, new Records(folder), tracks(), first);
+        stateManager.attachAll(ui, menus);
+        inputManager.addMapping(PAUSE, new KeyTrigger(KeyInput.KEY_P), new KeyTrigger(KeyInput.KEY_ESCAPE));
+        inputManager.addListener(this, PAUSE);
+        // Before the menus, which take all buttons of a gamepad while they are open.
+        inputManager.addRawInputListener(new RawInputListenerAdapter() {
+            @Override
+            public void onJoyButtonEvent(JoyButtonEvent event) {
+                if (event.isPressed() && JoystickButton.BUTTON_XBOX_START.equals(event.getButton().getLogicalId())) {
+                    menus.togglePause();
+                    event.setConsumed();
+                }
             }
-        }
-        inputManager.addJoystickConnectionListener(this);
+        }, START_PRIORITY);
     }
 
-    @Override
-    public void onConnected(Joystick joystick) {
-        JoystickButton start = joystick.getButton(JoystickButton.BUTTON_XBOX_START);
-        if (start != null) {
-            start.assignButton("Game.Pause");
-            start.assignButton("Game.Again");
-        }
-    }
-
-    @Override
-    public void onDisconnected(Joystick joystick) {
-        // The keyboard still works.
+    protected final Menus menus() {
+        return menus;
     }
 
     @Override
     public void onAction(String name, boolean pressed, float tpf) {
-        RaceState race = stateManager.getState(RaceState.class);
-        if (!pressed || race == null || !race.isInitialized()) {
-            return;
-        }
-        if (race.isDone()) {
-            if (name.equals("Game.Again")) {
-                stateManager.detach(race);
-                stateManager.attach(new RaceState(RaceSetup.quickRace(setup.track)));
-            }
-        } else if (name.equals("Game.Pause")) {
-            race.setPaused(!race.isPaused());
+        if (pressed) {
+            menus.togglePause();
         }
     }
 
