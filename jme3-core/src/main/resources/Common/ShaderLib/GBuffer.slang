@@ -5,6 +5,8 @@
 module GBuffer;
 
 public static const float GBUFFER_MODEL_STANDARD = 1;
+/** The light model of the Lighting material, see GBuffer.glsllib. */
+public static const float GBUFFER_MODEL_PHONG = 2;
 
 public struct GBufferSurface {
     public float3 baseColor;

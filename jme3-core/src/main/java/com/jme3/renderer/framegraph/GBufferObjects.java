@@ -43,6 +43,7 @@ import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.material.RenderState;
 import com.jme3.material.TechniqueDef;
+import com.jme3.math.ColorRGBA;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
@@ -68,6 +69,8 @@ import java.util.function.Predicate;
  * {@value #TECHNIQUE}, it is drawn without blending, and none of its material
  * parameters needs something that the G-buffer cannot hold. The technique lists such
  * parameters among its defines, with names that start with {@value #FORWARD_ONLY}.
+ * Of the Lighting material, objects whose ambient color is not a darker shade of their
+ * diffuse color are left out too.
  * <p>
  * In a scene graph, a light only lights the objects below the node it is attached
  * to, while a G-buffer has no nodes. Objects are therefore grouped by the lights they
@@ -262,7 +265,27 @@ public class GBufferObjects implements Predicate<Geometry> {
                 return false;
             }
         }
-        return true;
+        return material.getMaterialDef().getMaterialParam("UseMaterialColors") == null
+                || !Boolean.TRUE.equals(getValue(geometry, "UseMaterialColors"))
+                || canStoreAmbient(getValue(geometry, "Ambient"), getValue(geometry, "Diffuse"));
+    }
+
+    /**
+     * Tests the colors of the Lighting material. The G-buffer only has room for one number that
+     * tells how much ambient light the diffuse color reflects.
+     */
+    private static boolean canStoreAmbient(Object ambientColor, Object diffuseColor) {
+        ColorRGBA ambient = ambientColor instanceof ColorRGBA ? (ColorRGBA) ambientColor : ColorRGBA.Black;
+        ColorRGBA diffuse = diffuseColor instanceof ColorRGBA ? (ColorRGBA) diffuseColor : ColorRGBA.Black;
+        float brightest = Math.max(diffuse.r, Math.max(diffuse.g, diffuse.b));
+        float brightestAmbient = Math.max(ambient.r, Math.max(ambient.g, ambient.b));
+        if (brightest > 1f || brightestAmbient > brightest) {
+            return false;
+        }
+        float ratio = brightest > 0f ? brightestAmbient / brightest : 0f;
+        return Math.abs(ambient.r - diffuse.r * ratio) < 0.01f
+                && Math.abs(ambient.g - diffuse.g * ratio) < 0.01f
+                && Math.abs(ambient.b - diffuse.b * ratio) < 0.01f;
     }
 
     /**

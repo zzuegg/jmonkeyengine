@@ -299,8 +299,11 @@ class TestLampShadows {
 
     @Test
     void pointLightsInDeferredLighting() throws Exception {
-        comparePlaces("deferred", new DeferredLighting(), true,
-                new PointLight(POSITION, ColorRGBA.White.mult(20f), 30f), POSITION);
+        for (String def : new String[]{PBR, PHONG}) {
+            matDef = def;
+            comparePlaces("deferred-" + (def.equals(PBR) ? "pbr" : "phong"), new DeferredLighting(), true,
+                    new PointLight(POSITION, ColorRGBA.White.mult(def.equals(PBR) ? 20f : 1f), 30f), POSITION);
+        }
     }
 
     @Test
