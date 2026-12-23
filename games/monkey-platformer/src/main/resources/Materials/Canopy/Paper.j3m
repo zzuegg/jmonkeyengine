@@ -1,0 +1,6 @@
+Material Paper : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.80 0.70 0.52 1.0
+        Roughness : 0.9
+    }
+}

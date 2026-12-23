@@ -1,0 +1,7 @@
+Material Honey : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.95 0.42 0.03 1.0
+        Roughness : 0.07
+        Emissive : 0.42 0.15 0.008 1.0
+    }
+}
