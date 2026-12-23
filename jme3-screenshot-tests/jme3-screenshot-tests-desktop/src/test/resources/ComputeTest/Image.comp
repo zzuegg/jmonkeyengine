@@ -1,6 +1,6 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(std430) readonly buffer Colors {
+layout(std430) readonly buffer m_Colors {
     vec4 colors[8];
 };
 
