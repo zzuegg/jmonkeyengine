@@ -62,6 +62,9 @@ public class CalendarView extends ValueElement<LocalDate> {
     private static final int MONTHS = 1;
     private static final int YEARS = 2;
     private static final int CELLS = 12;
+    /** Years have four digits everywhere here. */
+    private static final LocalDate FIRST = LocalDate.of(1, 1, 1);
+    private static final LocalDate LAST = LocalDate.of(9999, 12, 31);
 
     private final Label title = new Label("");
     private final UiElement dayGrid = new UiElement("calendar-grid").addClass("days");
@@ -242,8 +245,12 @@ public class CalendarView extends ValueElement<LocalDate> {
         show(getValue() == null ? getToday() : getValue(), DAYS);
     }
 
+    static LocalDate limit(LocalDate day) {
+        return day.isBefore(FIRST) ? FIRST : day.isAfter(LAST) ? LAST : day;
+    }
+
     private LocalDate inRange(LocalDate day) {
-        return min != null && day.isBefore(min) ? min : max != null && day.isAfter(max) ? max : day;
+        return limit(min != null && day.isBefore(min) ? min : max != null && day.isAfter(max) ? max : day);
     }
 
     private void show(LocalDate day, int newLevel) {
@@ -265,7 +272,7 @@ public class CalendarView extends ValueElement<LocalDate> {
         return Math.floorDiv(cursor.getYear(), CELLS) * CELLS;
     }
 
-    private boolean isAllowed(LocalDate day) {
+    boolean isAllowed(LocalDate day) {
         return inRange(day).equals(day) && allowed.test(day);
     }
 
@@ -304,9 +311,7 @@ public class CalendarView extends ValueElement<LocalDate> {
     }
 
     private static LocalDate move(LocalDate day, int amount, ChronoUnit unit) {
-        LocalDate next = day.plus(amount, unit);
-        // Years have four digits everywhere here.
-        return next.getYear() < 1 || next.getYear() > 9999 ? day : next;
+        return day.plus(amount, unit);
     }
 
     private void key(KeyEvent e) {
@@ -374,7 +379,7 @@ public class CalendarView extends ValueElement<LocalDate> {
         cellGrid.setShown(level != DAYS);
         title.setText(level == DAYS ? nameOf(cursor.getMonth(), TextStyle.FULL_STANDALONE) + " " + cursor.getYear()
                 : level == MONTHS ? String.valueOf(cursor.getYear())
-                : firstYear() + " – " + (firstYear() + CELLS - 1));
+                : Math.max(1, firstYear()) + " – " + Math.min(9999, firstYear() + CELLS - 1));
         boolean focused = hasState("focus");
         if (level == DAYS) {
             for (int i = 0; i < 7; i++) {
@@ -400,7 +405,7 @@ public class CalendarView extends ValueElement<LocalDate> {
             UiElement cell = cells.get(i).getParentElement();
             boolean months = level == MONTHS;
             cells.get(i).setText(months ? nameOf(Month.of(i + 1), TextStyle.SHORT_STANDALONE)
-                    : String.valueOf(firstYear() + i));
+                    : limit(day).equals(day) ? String.valueOf(firstYear() + i) : "");
             cell.setState("today", isSame(day, getToday()));
             cell.setState("checked", !isMixed() && isSame(day, getValue()));
             cell.setState("disabled", !isReachable(day));

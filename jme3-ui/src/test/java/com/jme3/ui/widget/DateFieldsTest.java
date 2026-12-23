@@ -168,10 +168,12 @@ public class DateFieldsTest {
         focus(null);
         assertEquals(LocalTime.of(9, 5, 17), field.getValue(), "seconds that are not shown stay");
         focus(field);
-        // There is no hour 25.
+        // There is no hour 25, so the 5 is for the minutes.
         panel.type("25");
         panel.key(KeyInput.KEY_RETURN);
-        assertEquals(5, field.getValue().getHour());
+        assertEquals(LocalTime.of(2, 5, 17), field.getValue());
+        focus(null);
+        focus(field);
         field.setTwelveHours(true);
         panel.key(KeyInput.KEY_HOME);
         panel.type("1200a");
@@ -337,6 +339,20 @@ public class DateFieldsTest {
         panel.type("2300");
         assertEquals(LocalDateTime.of(2000, 1, 2, 5, 0), model.get());
         assertEquals("05:00", shown(field.getTimeField()));
+    }
+
+    @Test
+    public void arrowsSkipDaysThatCantBeChosen() {
+        DateField field = show(new DateField(LocalDate.of(2026, 12, 25)).setLocale(Locale.UK));
+        field.getCalendar().setAllowed(day -> day.getDayOfWeek().getValue() < 6);
+        focus(field);
+        panel.key(KeyInput.KEY_UP);
+        assertEquals(LocalDate.of(2026, 12, 28), field.getValue());
+        panel.key(KeyInput.KEY_DOWN);
+        assertEquals(LocalDate.of(2026, 12, 25), field.getValue());
+        field.getCalendar().setAllowed(day -> false);
+        panel.key(KeyInput.KEY_UP);
+        assertEquals(LocalDate.of(2026, 12, 25), field.getValue());
     }
 
     @Test

@@ -38,7 +38,7 @@ import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.event.TextEvent;
-import java.time.format.DateTimeParseException;
+import java.time.DateTimeException;
 import java.time.temporal.ChronoField;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalUnit;
@@ -119,8 +119,30 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
     /** Returns a value with the numbers that were typed. Those of the base are for the others. */
     abstract T compose(T base, List<Part> typed);
 
-    /** Reads a text in the format that is the same in all countries. */
+    /**
+     * Reads a pasted text, in the format that is the same in all countries or in
+     * that of this field. Returns null if it is not exactly that, because a wrong
+     * date is worse than none.
+     */
     abstract T parse(String text);
+
+    /** Returns the next value that can be shown and entered, on the way of the arrow keys, or null. */
+    T find(T next, int way) {
+        return next;
+    }
+
+    /** Tells whether the user can enter a value. */
+    boolean isAllowed(T next) {
+        return true;
+    }
+
+    final List<Part> getParts() {
+        return parts;
+    }
+
+    final String[] getHalves() {
+        return halves;
+    }
 
     final void part(Part part) {
         parts.add(part);
@@ -266,17 +288,20 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
     }
 
     private void paste(String text) {
+        T pasted;
         try {
-            T pasted = parse(text.trim());
+            pasted = parse(text.trim());
+        } catch (DateTimeException ex) {
+            // For example the 31st of June.
+            return;
+        }
+        if (pasted != null && isAllowed(pasted)) {
             forget();
+            finishEdit();
             edit(pasted);
             finishEdit();
-        } catch (DateTimeParseException ex) {
-            // In the order of this field, for example from a spreadsheet.
-            goTo(0);
-            enter(text.trim());
+            showParts();
         }
-        showParts();
     }
 
     private void erase() {
@@ -285,7 +310,7 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
             part.typed = -1;
             part.count = 0;
             fresh = true;
-        } else if (optional && getValue() != null) {
+        } else if (optional && (isMixed() || getValue() != null)) {
             forget();
             edit(null);
             finishEdit();
@@ -311,13 +336,17 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
         T next;
         try {
             next = (T) old.plus(amount, unit);
-        } catch (java.time.DateTimeException ex) {
+        } catch (DateTimeException ex) {
             // The end of all years.
             return old;
         }
-        // With a range, a time must not jump from its start to its end.
-        boolean around = next.compareTo(old) < 0 == amount > 0;
-        return around && (min != null || max != null) ? old : next;
+        if (next.compareTo(old) < 0 == amount > 0 && (min != null || max != null)) {
+            // With a range, a time must not jump from its start to its end.
+            T end = amount > 0 ? max : min;
+            return end == null ? old : end;
+        }
+        next = find(next, Integer.signum(amount));
+        return next == null ? old : next;
     }
 
     private void text(TextEvent e) {
@@ -328,11 +357,10 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
     private void enter(String text) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            Part part = parts.get(current);
-            if (part.field == ChronoField.AMPM_OF_DAY) {
-                enterHalf(part, c);
+            if (Character.isLetter(c)) {
+                enterHalf(c);
             } else if (Character.digit(c, 10) >= 0) {
-                enterDigit(part, Character.digit(c, 10));
+                enterDigit(Character.digit(c, 10));
             } else if (!fresh && current < parts.size() - 1) {
                 goTo(current + 1);
             }
@@ -340,27 +368,59 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
         showParts();
     }
 
-    private void enterHalf(Part part, char c) {
-        for (int i = 0; i < 2; i++) {
-            String name = halves[i];
-            boolean first = !name.isEmpty() && Character.toLowerCase(name.charAt(0)) == Character.toLowerCase(c);
-            // Languages whose words start alike have these.
-            boolean latin = Character.toLowerCase(c) == (i == 0 ? 'a' : 'p');
-            if (first && halves[0].charAt(0) != halves[1].charAt(0) || latin) {
-                part.typed = i;
+    /** Finds the half of the day that a word means, or returns -1. */
+    final int findHalf(String word) {
+        String start = word.toLowerCase(locale);
+        boolean first = !start.isEmpty() && halves[0].toLowerCase(locale).startsWith(start);
+        boolean second = !start.isEmpty() && halves[1].toLowerCase(locale).startsWith(start);
+        if (first != second) {
+            return first ? 0 : 1;
+        }
+        // Languages whose words start alike have these.
+        return start.startsWith("a") ? 0 : start.startsWith("p") ? 1 : -1;
+    }
+
+    /** Takes a letter for the half of the day, also if a number is entered now, as in "9p". */
+    private void enterHalf(char c) {
+        int half = findHalf(String.valueOf(c));
+        for (int i = 0; i < parts.size() && half >= 0; i++) {
+            if (parts.get(i).field == ChronoField.AMPM_OF_DAY) {
+                startTyping();
+                parts.get(i).typed = half;
+                current = i;
                 complete();
                 return;
             }
         }
     }
 
-    private void enterDigit(Part part, int digit) {
-        int largest = (int) part.field.range().getMaximum();
+    /** Ends what was done with the arrow keys, which is a step of its own for undoing. */
+    private void startTyping() {
+        if (!isTyping()) {
+            finishEdit();
+        }
+    }
+
+    private void enterDigit(int digit) {
+        if (parts.get(current).field == ChronoField.AMPM_OF_DAY) {
+            if (current == parts.size() - 1) {
+                return;
+            }
+            goTo(current + 1);
+        }
+        startTyping();
+        Part part = parts.get(current);
+        // Many people type 15 for 3 PM.
+        int largest = part.field == ChronoField.CLOCK_HOUR_OF_AMPM ? 19 : (int) part.field.range().getMaximum();
         int all = fresh || part.typed < 0 ? digit : part.typed * 10 + digit;
-        if (all > largest) {
-            // Such as 5 after 2 for hours.
-            all = digit;
-            fresh = true;
+        if (all > largest && part.digits <= 2) {
+            // Such as 5 after 2 for hours, which must be the next number then.
+            boolean last = current == parts.size() - 1;
+            complete();
+            if (!last) {
+                enterDigit(digit);
+            }
+            return;
         }
         part.count = fresh ? 1 : part.count + 1;
         part.typed = all;
@@ -404,6 +464,11 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
         }
         List<Part> typed = new ArrayList<>();
         for (Part part : parts) {
+            if (part.field == ChronoField.YEAR && part.count == 3) {
+                // Not finished, and hardly ever meant.
+                part.typed = -1;
+                part.count = 0;
+            }
             if (part.typed >= 0) {
                 typed.add(part);
             }
@@ -413,13 +478,19 @@ abstract class PartField<T extends Temporal & Comparable<? super T>> extends Val
             }
         }
         T base = getValue();
+        if (typed.isEmpty()) {
+            showParts();
+            return;
+        }
         if ((base == null || isMixed()) && typed.size() < parts.size()) {
             return;
         }
         T next = compose(base == null ? now() : base, typed);
         forget();
-        edit(next);
-        finishEdit();
+        if (isAllowed(next)) {
+            edit(next);
+            finishEdit();
+        }
         showParts();
     }
 

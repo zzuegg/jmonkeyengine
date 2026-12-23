@@ -32,7 +32,9 @@
 package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
+import com.jme3.math.Vector2f;
 import com.jme3.ui.UiElement;
+import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -43,6 +45,8 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A date. The user types day, month and year one after the other, changes them
@@ -52,6 +56,8 @@ import java.util.Locale;
  * "current".
  */
 public class DateField extends PartField<LocalDate> {
+
+    private static final Pattern TIME_BEHIND = Pattern.compile("(.*\\d)[T\\s]+\\d{1,2}:.*");
 
     private final Popup popup = new Popup();
     private final CalendarView calendar = new CalendarView(null);
@@ -76,6 +82,13 @@ public class DateField extends PartField<LocalDate> {
                 popup.close();
             } else {
                 open();
+            }
+        });
+        on(EventType.POINTER_DOWN, e -> {
+            // The user goes on with the numbers.
+            Vector2f p = e.getPoint(button);
+            if (popup.isOpen() && (p == null || p.x < 0)) {
+                popup.close();
             }
         });
         rebuild();
@@ -120,7 +133,7 @@ public class DateField extends PartField<LocalDate> {
 
     /**
      * Returns the calendar that opens below the field, for example to mark days in
-     * it.
+     * it. Days that can't be chosen there can't be typed either.
      *
      * @return the calendar (not null)
      */
@@ -203,7 +216,62 @@ public class DateField extends PartField<LocalDate> {
 
     @Override
     LocalDate parse(String text) {
-        return LocalDate.parse(text);
+        // A time behind the date does not matter.
+        Matcher time = TIME_BEHIND.matcher(text);
+        String[] numbers = (time.matches() ? time.group(1) : text).trim().split("\\s*[-/.\\s]\\s*");
+        if (numbers.length != 3) {
+            return null;
+        }
+        int[] order = {1, 2, 3};
+        for (int i = 0; i < 3; i++) {
+            if (!numbers[i].matches("\\d{1,4}")) {
+                return null;
+            }
+            ChronoField field = getParts().get(i).getField();
+            order[i] = field == ChronoField.YEAR ? 0 : field == ChronoField.MONTH_OF_YEAR ? 1 : 2;
+        }
+        if (numbers[0].length() == 4) {
+            order = new int[]{0, 1, 2};
+        }
+        int[] parts = new int[3];
+        for (int i = 0; i < 3; i++) {
+            parts[order[i]] = Integer.parseInt(numbers[i]);
+            if (order[i] == 0 && numbers[i].length() != 4) {
+                if (numbers[i].length() != 2) {
+                    return null;
+                }
+                parts[0] += 2000;
+            }
+        }
+        return LocalDate.of(parts[0], parts[1], parts[2]);
+    }
+
+    @Override
+    LocalDate find(LocalDate next, int way) {
+        LocalDate day = next;
+        for (int i = 0; i < 366; i++) {
+            if (!CalendarView.limit(day).equals(day)) {
+                return null;
+            }
+            if (isAllowed(day)) {
+                return day;
+            }
+            day = day.plusDays(way);
+        }
+        return null;
+    }
+
+    @Override
+    boolean isAllowed(LocalDate next) {
+        return calendar.isAllowed(accept(next));
+    }
+
+    @Override
+    protected void onValueChanged() {
+        super.onValueChanged();
+        if (popup.isOpen()) {
+            calendar.setValue(isMixed() ? null : getValue());
+        }
     }
 
     @Override

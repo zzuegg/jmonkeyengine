@@ -39,6 +39,8 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A time of the day. The user types hours and minutes one after the other, or
@@ -47,6 +49,10 @@ import java.util.Locale;
  * state "current".
  */
 public class TimeField extends PartField<LocalTime> {
+
+    /** A time in most forms, with an optional date or half of the day in front. */
+    private static final Pattern TIME = Pattern.compile("(?:\\d+-\\d+-\\d+[T ])?(\\p{L}[\\p{L}.]*)?\\s*(\\d{1,2})"
+            + "[:.](\\d{2})(?:[:.](\\d{2})(?:[.,]\\d+)?)?\\s*(\\p{L}[\\p{L}.]*)?");
 
     private boolean seconds;
     /** Whether there is a half of the day, or null for what is usual in the language. */
@@ -126,9 +132,10 @@ public class TimeField extends PartField<LocalTime> {
     void build(Locale language) {
         String pattern = clean(DateTimeFormatterBuilder.getLocalizedDateTimePattern(null, FormatStyle.SHORT,
                 IsoChronology.INSTANCE, language));
-        boolean twelve = halves != null ? halves : pattern.indexOf('a') >= 0 || pattern.indexOf('B') >= 0;
-        String between = pattern.indexOf('.') >= 0 ? "." : ":";
-        boolean first = pattern.indexOf('a') == 0;
+        boolean twelve = halves != null ? halves : pattern.matches(".*[aBb].*");
+        String between = pattern.replaceAll(".*[hHkK]([^hHkKm]+)m.*", "$1").trim();
+        between = between.length() == 1 ? between : ":";
+        boolean first = pattern.matches("[aBb].*");
         if (twelve && first) {
             part(new Part(ChronoField.AMPM_OF_DAY, ChronoUnit.HALF_DAYS, 2, "--"));
             between(" ");
@@ -159,13 +166,40 @@ public class TimeField extends PartField<LocalTime> {
             if (part.getField() == ChronoField.CLOCK_HOUR_OF_AMPM && number == 0) {
                 number = 12;
             }
+            if (part.getField() == ChronoField.CLOCK_HOUR_OF_AMPM && number > 12) {
+                // The half that is behind it can't be meant any more.
+                return compose(result.withHour(number), typed, number);
+            }
             result = result.with(part.getField(), number);
         }
         return result;
     }
 
+    private static LocalTime compose(LocalTime base, List<Part> typed, int hour) {
+        LocalTime result = base;
+        for (Part part : typed) {
+            boolean ofHour = part.getField() == ChronoField.CLOCK_HOUR_OF_AMPM
+                    || part.getField() == ChronoField.AMPM_OF_DAY;
+            result = ofHour ? result : result.with(part.getField(), part.getTyped());
+        }
+        return result.withHour(hour);
+    }
+
     @Override
     LocalTime parse(String text) {
-        return LocalTime.parse(text);
+        Matcher m = TIME.matcher(text);
+        if (!m.matches()) {
+            return null;
+        }
+        int hour = Integer.parseInt(m.group(2));
+        String word = m.group(1) != null ? m.group(1) : m.group(5);
+        if (word != null) {
+            int half = findHalf(word);
+            if (half < 0 || hour < 1 || hour > 12) {
+                return null;
+            }
+            hour = hour % 12 + half * 12;
+        }
+        return LocalTime.of(hour, Integer.parseInt(m.group(3)), m.group(4) == null ? 0 : Integer.parseInt(m.group(4)));
     }
 }

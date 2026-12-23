@@ -54,13 +54,19 @@ public class DateTimeField extends ValueElement<LocalDateTime> {
     public DateTimeField(LocalDateTime value) {
         super("date-time-field", value);
         add(date, time);
-        date.onChange(day -> edit(day == null ? null
+        date.onChange(day -> enter(day == null ? null
                 : day.atTime(time.getValue() == null ? LocalTime.MIDNIGHT : time.getValue())));
-        time.onChange(clock -> edit(clock == null ? null
+        time.onChange(clock -> enter(clock == null ? null
                 : clock.atDate(date.getValue() == null ? date.getCalendar().getToday() : date.getValue())));
         date.onFinish(this::finishEdit);
         time.onFinish(this::finishEdit);
         setValue(value);
+    }
+
+    private void enter(LocalDateTime next) {
+        edit(next);
+        // The range can have brought it back to the value from before.
+        onValueChanged();
     }
 
     /**
