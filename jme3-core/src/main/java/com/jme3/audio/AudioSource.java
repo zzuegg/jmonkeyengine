@@ -209,4 +209,14 @@ public interface AudioSource {
      */
     public boolean isPositional();
 
+    /**
+     * Returns how important this sound is when more sounds are playing than can
+     * be heard at once. Among equal priorities, the louder ones are heard.
+     *
+     * @return the priority (higher is more important, default=0)
+     */
+    public default int getPriority() {
+        return 0;
+    }
+
 }

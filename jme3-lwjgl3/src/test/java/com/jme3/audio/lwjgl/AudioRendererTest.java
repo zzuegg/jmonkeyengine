@@ -369,6 +369,114 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void importantSoundsAreHeardWhenAllChannelsAreBusy() {
+        AudioNode[] crowd = new AudioNode[64];
+        for (int i = 0; i < crowd.length; i++) {
+            crowd[i] = node(buffer(level(0f, 1f)));
+            crowd[i].setLooping(true);
+            crowd[i].play();
+        }
+        alc.render(0.1f);
+        AudioNode quiet = node(buffer(steps()));
+        quiet.setPriority(-1);
+        quiet.play();
+        assertEquals(AudioSource.Status.Playing, quiet.getStatus());
+        assertEquals(0f, loudest(alc.render(0.1f)), TOLERANCE);
+
+        AudioNode important = node(buffer(level(0.5f, 1f)));
+        important.setPriority(1);
+        important.play();
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+        for (AudioNode node : crowd) {
+            assertEquals(AudioSource.Status.Playing, node.getStatus());
+        }
+
+        // The quiet one goes on without being heard.
+        renderer.update(3.2f);
+        assertEquals(3.2f, quiet.getPlaybackTime(), 0.01f);
+        important.stop();
+        crowd[10].stop();
+        renderer.update(0f);
+        alc.render(0.05f);
+        assertEquals(0.4f, loudest(alc.render(0.1f)), TOLERANCE);
+        assertEquals(3.35f, quiet.getPlaybackTime(), 0.03f);
+    }
+
+    @Test
+    public void soundsGetChannelsWhenTheyBecomeLouder() {
+        for (int i = 0; i < 70; i++) {
+            AudioNode node = node(buffer(level(0.01f, 1f)));
+            node.setVolume(0.1f);
+            node.setLooping(true);
+            node.play();
+        }
+        AudioNode voice = node(buffer(level(0.5f, 9f)));
+        voice.setVolume(0f);
+        voice.play();
+        renderer.update(0.01f);
+        assertEquals(-1, voice.getChannel());
+
+        voice.setVolume(1f);
+        renderer.update(0.01f);
+        alc.render(0.05f);
+        assertEquals(0.56f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void instancesWaitForAChannelUntilTheyAreOver() {
+        AudioNode[] crowd = new AudioNode[64];
+        for (int i = 0; i < crowd.length; i++) {
+            crowd[i] = node(buffer(level(0f, 1f)));
+            crowd[i].setLooping(true);
+            crowd[i].setPriority(1);
+            crowd[i].play();
+        }
+        AudioNode shot = node(buffer(level(0.5f, 1f)));
+        shot.playInstance();
+        renderer.update(0.5f);
+        crowd[0].stop();
+        renderer.update(0f);
+        alc.render(0.05f);
+        assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
+        alc.render(0.5f);
+        assertEquals(0f, loudest(alc.render(0.1f)), TOLERANCE);
+
+        renderer.update(0f);
+        crowd[0].play();
+        shot.playInstance();
+        renderer.update(1.1f);
+        crowd[0].stop();
+        renderer.update(0f);
+        assertEquals(0f, loudest(alc.render(0.1f)), TOLERANCE);
+    }
+
+    @Test
+    public void pausedSoundsGiveTheirChannelToOthers() {
+        AudioNode paused = node(buffer(steps()));
+        paused.setTimeOffset(2.1f);
+        paused.setPriority(5);
+        paused.play();
+        alc.render(0.1f);
+        paused.pause();
+        AudioNode[] crowd = new AudioNode[64];
+        for (int i = 0; i < crowd.length; i++) {
+            crowd[i] = node(buffer(level(0f, 1f)));
+            crowd[i].setLooping(true);
+            crowd[i].play();
+        }
+        assertEquals(-1, paused.getChannel());
+        assertEquals(AudioSource.Status.Paused, paused.getStatus());
+        renderer.update(1f);
+        assertEquals(2.2f, paused.getPlaybackTime(), 0.03f);
+
+        paused.play();
+        alc.render(0.05f);
+        assertEquals(0.3f, loudest(alc.render(0.1f)), TOLERANCE);
+        paused.stop();
+        assertEquals(AudioSource.Status.Stopped, paused.getStatus());
+    }
+
+    @Test
     public void filtersCanChangeWhileSoundsPlay() {
         LowPassFilter filter = new LowPassFilter(1f, 1f);
         for (int i = 0; i < 2; i++) {

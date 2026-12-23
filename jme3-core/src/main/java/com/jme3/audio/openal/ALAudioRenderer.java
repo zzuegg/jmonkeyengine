@@ -116,9 +116,11 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private boolean supportDisconnect = false;
     private boolean devicePaused = false;
 
-    // Sounds which continue as soon as a device can be opened again,
-    // or null if the device isn't lost.
-    private List<InterruptedSound> interruptedSounds;
+    // Sounds that are playing or paused without a channel, because all of them
+    // are needed for more important ones or because the device is lost.
+    private final List<VirtualSound> virtualSounds = new ArrayList<>();
+    // Whether the device was lost and has to be opened again.
+    private boolean deviceLost;
     private int updatesUntilRestart;
     private boolean restartFailed;
     // Whether there is a new device on which the sounds can continue.
@@ -503,9 +505,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public float getSourcePlaybackTime(AudioSource src) {
         checkDead();
         synchronized (threadLock) {
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null) {
+                return virtual.time;
+            }
             if (audioDisabled) {
-                InterruptedSound sound = findInterruptedSound(src);
-                return sound == null ? 0 : sound.time;
+                return 0;
             }
 
             if (src.getChannel() < 0) {
@@ -550,12 +555,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void updateSourceParam(AudioSource src, AudioParam param) {
         checkDead();
         synchronized (threadLock) {
-            if (audioDisabled) {
-                InterruptedSound sound = findInterruptedSound(src);
-                if (sound != null && param == AudioParam.TimeOffset) {
-                    sound.time = src.getTimeOffset();
-                    sound.missedTime = 0;
-                }
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null && param == AudioParam.TimeOffset) {
+                virtual.time = src.getTimeOffset();
+            }
+            if (virtual != null || audioDisabled) {
+                // It gets the current parameters together with a channel.
                 return;
             }
 
@@ -1205,14 +1210,15 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * @return True if it is time to open another device.
      */
     private boolean checkDevice() {
-        if (interruptedSounds != null) {
+        if (deviceLost) {
             updatesUntilRestart--;
             return !deviceReopened && updatesUntilRestart <= 0;
         }
 
         if (isDeviceDisconnected()) {
             logger.log(Level.WARNING, "Audio device disconnected! Attempting to restart audio renderer...");
-            interruptedSounds = collectActiveSounds();
+            deviceLost = true;
+            collectActiveSounds();
             destroyOpenAL();
             audioDisabled = true;
             restartFailed = false;
@@ -1254,20 +1260,16 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         return ib.get(0) == 0;
     }
 
-    private List<InterruptedSound> collectActiveSounds() {
-        List<InterruptedSound> sounds = new ArrayList<>();
+    private void collectActiveSounds() {
         for (int i = 0; i < channels.length; i++) {
             AudioSource src = channelSources[i];
-            if (src == null) {
-                continue;
+            if (src != null) {
+                updatePlaybackTime(i);
+                int readPosition = streamQueues[i] == null ? 0 : streamQueues[i].end;
+                // The status remains, since the sound will continue.
+                virtualSounds.add(new VirtualSound(src, i != src.getChannel(), playbackTimes[i], readPosition));
             }
-
-            updatePlaybackTime(i);
-            int readPosition = streamQueues[i] == null ? 0 : streamQueues[i].end;
-            // The status remains, since the sound will continue.
-            sounds.add(new InterruptedSound(src, i != src.getChannel(), playbackTimes[i], readPosition));
         }
-        return sounds;
     }
 
     /**
@@ -1287,11 +1289,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Continues the interrupted sounds on the new device. Called from the
-     * render thread, which owns the positions of the sounds.
+     * Uses the new device, on which the sounds get channels again. Called from
+     * the render thread, which owns the positions of the sounds.
      */
     private void restartAudioRenderer() {
         deviceReopened = false;
+        deviceLost = false;
         audioDisabled = false;
         initOpenAL();
 
@@ -1305,33 +1308,155 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             setEnvironment(environment);
         }
 
-        List<InterruptedSound> sounds = interruptedSounds;
-        interruptedSounds = null;
-        for (InterruptedSound sound : sounds) {
-            try {
-                continueSound(sound);
-            } catch (RuntimeException ex) {
-                logger.log(Level.WARNING, "Can't continue " + sound.src + " on the new audio device.", ex);
+        for (VirtualSound sound : virtualSounds) {
+            if (!sound.instance) {
+                bindToChannel(sound.src, -1);
             }
         }
+        // Those that were paused get a channel when they are resumed.
         logger.info("Audio renderer restarted.");
     }
 
-    private void continueSound(InterruptedSound sound) {
+    /**
+     * Changes the channel of a sound that is playing or paused.
+     */
+    private static void bindToChannel(AudioSource src, int index) {
+        Status status = src.getStatus();
+        src.setStatus(Status.Stopped); // The channel can't be changed otherwise.
+        src.setChannel(index);
+        src.setStatus(status);
+    }
+
+    /**
+     * Gives the channels to the sounds that are the most important ones now.
+     */
+    private void continueVirtualSounds() {
+        while (!virtualSounds.isEmpty()) {
+            VirtualSound best = null;
+            for (VirtualSound sound : virtualSounds) {
+                if ((sound.instance || sound.src.getStatus() == Status.Playing)
+                        && (best == null || isMoreImportant(sound.src, best.src, 1f))) {
+                    best = sound;
+                }
+            }
+            if (best == null || !continueVirtualSound(best)) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Gives a channel to a sound that is playing without one.
+     *
+     * @return False if there is no channel for it.
+     */
+    private boolean continueVirtualSound(VirtualSound sound) {
+        int index = findChannel(sound.src);
+        if (index == -1) {
+            return false;
+        }
+
+        virtualSounds.remove(sound);
+        try {
+            continueSound(sound, index);
+        } catch (RuntimeException ex) {
+            logger.log(Level.WARNING, "Can't continue " + sound.src, ex);
+        }
+        return true;
+    }
+
+    /**
+     * Finds a channel for a sound, if necessary that of a less important sound.
+     *
+     * @return The channel, which plays nothing, or -1.
+     */
+    private int findChannel(AudioSource src) {
+        int index = newChannel();
+        if (index != -1) {
+            return index;
+        }
+
+        for (int i = 0; i < channels.length; i++) {
+            AudioSource other = channelSources[i];
+            // A stream would have to look for its position again.
+            if (other.getAudioData() instanceof AudioStream) {
+                continue;
+            }
+            if (i == other.getChannel() && other.getStatus() == Status.Paused) {
+                // It doesn't need the channel until it is resumed.
+                releaseChannel(i);
+                return i;
+            }
+            if (index == -1 || isMoreImportant(channelSources[index], other, 1f)) {
+                index = i;
+            }
+        }
+        // Without the factor, sounds of about the same volume would alternate.
+        if (index == -1 || !isMoreImportant(src, channelSources[index], 1.2f)) {
+            return -1;
+        }
+
+        releaseChannel(index);
+        return index;
+    }
+
+    /**
+     * Takes a sound from its channel. It continues without it.
+     */
+    private void releaseChannel(int index) {
+        AudioSource src = channelSources[index];
+        boolean instance = index != src.getChannel();
+        boolean finished = convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) == Status.Stopped;
+        float time = getChannelPlaybackTime(index, src.getAudioData());
+        clearChannel(index);
+
+        if (!instance) {
+            bindToChannel(src, -1);
+        }
+        if (!finished) {
+            virtualSounds.add(new VirtualSound(src, instance, time, 0));
+        } else if (!instance) {
+            src.setStatus(Status.Stopped);
+        }
+    }
+
+    private boolean isMoreImportant(AudioSource a, AudioSource b, float gainFactor) {
+        if (a.getPriority() != b.getPriority()) {
+            return a.getPriority() > b.getPriority();
+        }
+        return getGain(a) > getGain(b) * gainFactor;
+    }
+
+    /**
+     * Estimates how loud a sound is for the listener.
+     */
+    private float getGain(AudioSource src) {
+        float gain = src.getVolume();
+        if (src.isPositional() && listener != null) {
+            // The default distance model of OpenAL.
+            float distance = src.getPosition().distance(listener.getLocation());
+            distance = Math.max(src.getRefDistance(), Math.min(distance, src.getMaxDistance()));
+            if (distance > 0) {
+                gain *= src.getRefDistance() / distance;
+            }
+        }
+        return gain;
+    }
+
+    /**
+     * Continues a sound at its current time.
+     *
+     * @param sound The sound.
+     * @param index A channel that plays nothing.
+     */
+    private void continueSound(VirtualSound sound, int index) {
         AudioSource src = sound.src;
-        boolean paused = !sound.instance && src.getStatus() == Status.Paused;
         if (!sound.instance) {
             // Unless it can continue.
             src.setStatus(Status.Stopped);
-            src.setChannel(-1);
         }
 
         AudioData data = src.getAudioData();
-        int index = data == null ? -1 : newChannel();
-        if (index == -1) {
-            return;
-        }
-
         int sourceId = channels[index];
         channelSources[index] = src;
         try {
@@ -1361,11 +1486,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             throw ex;
         }
 
-        startSource(sourceId, src, paused);
-
+        al.alSourcePlay(sourceId);
         if (!sound.instance) {
             src.setChannel(index);
-            src.setStatus(paused ? Status.Paused : Status.Playing);
+            src.setStatus(Status.Playing);
         }
     }
 
@@ -1421,7 +1545,7 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      *
      * @return False if there is nothing left to play.
      */
-    private boolean seekStream(AudioStream stream, InterruptedSound sound, boolean looping) {
+    private boolean seekStream(AudioStream stream, VirtualSound sound, boolean looping) {
         if (stream.getUnqueuedBufferBytes() != sound.readPosition) {
             return true;
         }
@@ -1435,52 +1559,64 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * Ends the interrupted sounds that would be over by now. Nobody expects to
-     * hear them when a device returns much later.
+     * Continues the sounds without a channel, and ends those that are over.
      */
-    private void endMissedSounds(float tpf) {
-        for (Iterator<InterruptedSound> it = interruptedSounds.iterator(); it.hasNext();) {
-            InterruptedSound sound = it.next();
+    private void updateVirtualSounds(float tpf) {
+        for (Iterator<VirtualSound> it = virtualSounds.iterator(); it.hasNext();) {
+            VirtualSound sound = it.next();
             AudioSource src = sound.src;
             AudioData data = src.getAudioData();
-            if (!sound.instance && (src.isLooping() || src.getStatus() == Status.Paused)) {
+            if (!sound.instance && src.getStatus() == Status.Paused) {
                 continue;
             }
 
-            sound.missedTime += tpf * src.getPitch();
+            sound.time += tpf * src.getPitch();
             // The duration of some streams isn't known.
-            if (data == null || data.getDuration() > 0 && sound.time + sound.missedTime >= data.getDuration()) {
-                it.remove();
-                if (!sound.instance) {
-                    src.setStatus(Status.Stopped);
-                    src.setChannel(-1);
-                    if (data instanceof AudioStream && ((AudioStream) data).isSeekable()) {
-                        ((AudioStream) data).setTime(0);
-                    }
+            if (data != null && (data.getDuration() <= 0 || sound.time < data.getDuration())) {
+                continue;
+            }
+            if (data != null && !sound.instance && src.isLooping()) {
+                sound.time %= data.getDuration();
+                continue;
+            }
+
+            it.remove();
+            if (!sound.instance) {
+                src.setStatus(Status.Stopped);
+                src.setChannel(-1);
+                if (data instanceof AudioStream && ((AudioStream) data).isSeekable()) {
+                    ((AudioStream) data).setTime(0);
                 }
             }
         }
     }
 
     /**
-     * Remembers a sound that was started while the device is lost.
+     * Starts a sound without a channel.
      */
-    private boolean playWhenDeviceReturns(AudioSource src) {
-        if (interruptedSounds == null || src.getAudioData() == null) {
-            return false;
+    private void addVirtualSound(AudioSource src, boolean instance) {
+        float time = src.getTimeOffset();
+        int readPosition = 0;
+        AudioData data = src.getAudioData();
+        if (data instanceof AudioStream) {
+            // Streams start from wherever they are.
+            AudioStream stream = (AudioStream) data;
+            if (stream.isEOF() && stream.isSeekable()) {
+                stream.setTime(0);
+            }
+            readPosition = stream.getUnqueuedBufferBytes();
+            time = (float) readPosition / getBytesPerSecond(stream);
         }
-
-        // Streams start from wherever they are.
-        interruptedSounds.add(new InterruptedSound(src, false, src.getTimeOffset(), -1));
-        return true;
+        if (data.getDuration() > 0 && time >= data.getDuration()) {
+            time = 0;
+        }
+        virtualSounds.add(new VirtualSound(src, instance, time, readPosition));
     }
 
-    private InterruptedSound findInterruptedSound(AudioSource src) {
-        if (interruptedSounds != null) {
-            for (InterruptedSound sound : interruptedSounds) {
-                if (sound.src == src && !sound.instance) {
-                    return sound;
-                }
+    private VirtualSound findVirtualSound(AudioSource src) {
+        for (VirtualSound sound : virtualSounds) {
+            if (sound.src == src && !sound.instance) {
+                return sound;
             }
         }
         return null;
@@ -1490,12 +1626,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
      * Internal update logic called from the render thread within the lock.
      * Checks source statuses and reclaims finished channels.
      *
-     * @param tpf Time per frame (currently unused).
+     * @param tpf Time per frame, by which the sounds without a channel continue.
      */
     public void updateInRenderThread(float tpf) {
-        if (interruptedSounds != null) {
-            endMissedSounds(tpf);
-        }
+        updateVirtualSounds(tpf);
         if (deviceReopened) {
             restartAudioRenderer();
         }
@@ -1605,6 +1739,8 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                 }
             }
         }
+
+        continueVirtualSounds();
     }
 
     /**
@@ -1735,9 +1871,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
             }
 
             // Allocate a temporary channel
-            int index = newChannel();
+            int index = findChannel(src);
             if (index == -1) {
-                logger.log(Level.WARNING, "No channel available to play instance of {0}", src);
+                // It is heard when a channel gets free in time.
+                addVirtualSound(src, true);
                 return;
             }
 
@@ -1771,15 +1908,21 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void playSource(AudioSource src) {
         checkDead();
         synchronized (threadLock) {
-            if (audioDisabled) {
-                if (findInterruptedSound(src) != null || playWhenDeviceReturns(src)) {
-                    src.setStatus(Status.Playing);
-                }
+            if (audioDisabled && !deviceLost) {
                 return;
             }
 
             if (src.getStatus() == Status.Playing) {
                 // Already playing, do nothing.
+                return;
+            }
+
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null) {
+                src.setStatus(Status.Playing);
+                if (!deviceLost) {
+                    continueVirtualSound(virtual);
+                }
                 return;
             }
 
@@ -1791,10 +1934,10 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
                     return;
                 }
 
-                // Allocate a temporary channel
-                int index = newChannel();
+                int index = deviceLost ? -1 : findChannel(src);
                 if (index == -1) {
-                    logger.log(Level.WARNING, "No channel available to play instance of {0}", src);
+                    addVirtualSound(src, false);
+                    src.setStatus(Status.Playing);
                     return;
                 }
 
@@ -1838,10 +1981,11 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     public void pauseSource(AudioSource src) {
         checkDead();
         synchronized (threadLock) {
+            if (findVirtualSound(src) != null) {
+                src.setStatus(Status.Paused);
+                return;
+            }
             if (audioDisabled) {
-                if (findInterruptedSound(src) != null) {
-                    src.setStatus(Status.Paused);
-                }
                 return;
             }
 
@@ -1869,14 +2013,14 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     @Override
     public void stopSource(AudioSource src) {
         synchronized (threadLock) {
-            if (audioDisabled) {
-                InterruptedSound sound = findInterruptedSound(src);
-                if (sound != null) {
-                    interruptedSounds.remove(sound);
-                    src.setStatus(Status.Stopped);
-                    src.setChannel(-1);
-                    resetStream(src.getAudioData());
-                }
+            VirtualSound virtual = findVirtualSound(src);
+            if (virtual != null) {
+                virtualSounds.remove(virtual);
+                src.setStatus(Status.Stopped);
+                src.setChannel(-1);
+                resetStream(src.getAudioData());
+            }
+            if (virtual != null || audioDisabled) {
                 return;
             }
 
@@ -2053,21 +2197,19 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     }
 
     /**
-     * A sound that was playing or paused when the device was lost.
+     * A sound that is playing or paused, but which has no channel.
      */
-    private static class InterruptedSound {
+    private static class VirtualSound {
 
         private final AudioSource src;
         /** Whether it was started by playSourceInstance(). */
         private final boolean instance;
         /** The playback time in seconds. */
         private float time;
-        /** Up to where a stream was read, in bytes, or -1 if it wasn't playing. */
+        /** Up to where a stream was read, in bytes. */
         private final int readPosition;
-        /** How long the sound couldn't be heard, in seconds of the sound. */
-        private float missedTime;
 
-        InterruptedSound(AudioSource src, boolean instance, float time, int readPosition) {
+        VirtualSound(AudioSource src, boolean instance, float time, int readPosition) {
             this.src = src;
             this.instance = instance;
             this.time = time;

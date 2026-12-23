@@ -73,6 +73,10 @@ public class AudioNode extends Node implements AudioSource {
     protected float volume = 1;
     protected float pitch = 1;
     protected float timeOffset = 0;
+    /**
+     * How important the sound is if not all sounds can be heard.
+     */
+    protected int priority = 0;
     protected Filter dryFilter;
     protected AudioKey audioKey;
     protected transient AudioData data = null;
@@ -475,9 +479,26 @@ public class AudioNode extends Node implements AudioSource {
         }
     }
 
+    /**
+     * Alters how important this sound is. Only a limited number of sounds can be
+     * heard at once, usually 64. If more are playing, those with the highest
+     * priority are heard, and among them the loudest ones. The others continue
+     * silently, and can be heard as soon as they are important enough.
+     *
+     * @param priority the desired priority (higher is more important, default=0)
+     */
+    public void setPriority(int priority) {
+        this.priority = priority;
+    }
+
+    @Override
+    public int getPriority() {
+        return priority;
+    }
+
     @Override
     public float getPlaybackTime() {
-        if (channel >= 0)
+        if (channel >= 0 || status != AudioSource.Status.Stopped)
             return getRenderer().getSourcePlaybackTime(this);
         else
             return 0;
@@ -829,6 +850,7 @@ public class AudioNode extends Node implements AudioSource {
         oc.write(volume, "volume", 1);
         oc.write(pitch, "pitch", 1);
         oc.write(timeOffset, "time_offset", 0);
+        oc.write(priority, "priority", 0);
         oc.write(dryFilter, "dry_filter", null);
 
         oc.write(velocity, "velocity", null);
@@ -864,6 +886,7 @@ public class AudioNode extends Node implements AudioSource {
         volume = ic.readFloat("volume", 1);
         pitch = ic.readFloat("pitch", 1);
         timeOffset = ic.readFloat("time_offset", 0);
+        priority = ic.readInt("priority", 0);
         dryFilter = (Filter) ic.readSavable("dry_filter", null);
 
         velocity = (Vector3f) ic.readSavable("velocity", null);
