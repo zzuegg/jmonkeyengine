@@ -482,6 +482,56 @@ class TestReversedDepth {
         checkVisible(frames, names, "without lamp shadows", "lamp shadows");
     }
 
+    /**
+     * A shadow renderer on the view port draws the objects again after the graph, on the depth
+     * that the graph hands over. Rounding must not let parts of them lose. The wall faces the
+     * camera exactly, where offsets by the slope have no effect.
+     */
+    @Test
+    void oldShadowsAfterTheGraphHaveNoHoles() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            float distance = 1.5f * (float) Math.pow(1.08, i);
+            for (boolean reversed : new boolean[] {false, true}) {
+                steps.add(app -> {
+                    graph.setReversedDepth(reversed);
+                    app.getCamera().setLocation(new Vector3f(0f, 0f, distance));
+                });
+            }
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            createGraph(app);
+            DirectionalLight sun = new DirectionalLight(new Vector3f(-1f, 0f, -0.25f).normalizeLocal());
+            app.getRootNode().addLight(sun);
+            app.getRootNode().setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+            add(app, pbr(app.getAssetManager(), new Geometry("Wall", new Box(100f, 100f, 0.1f)), ColorRGBA.Gray),
+                    0f, 0f, -0.1f);
+            // Thin fins with long shadows, which cover more than half of the wall
+            for (int i = -30; i <= 30; i++) {
+                add(app, pbr(app.getAssetManager(), new Geometry("Fin", new Box(0.01f, 100f, 0.15f)),
+                        ColorRGBA.Gray), 2f * i + 0.5f, 0f, 0.15f);
+            }
+            DirectionalLightShadowRenderer shadows
+                    = new DirectionalLightShadowRenderer(app.getAssetManager(), 1024, 3);
+            shadows.setLight(sun);
+            app.getViewPort().addProcessor(shadows);
+            app.getCamera().lookAtDirection(Vector3f.UNIT_Z.negate(), Vector3f.UNIT_Y);
+        }, steps);
+        int total = 0;
+        int worst = 0;
+        for (int i = 0; i < frames.size(); i += 2) {
+            int different = countDifferent(frames.get(i), frames.get(i + 1));
+            total += different;
+            if (different > worst || i == 20) {
+                frames.get(i).save("old-shadows-ordinary", 1f);
+                frames.get(i + 1).save("old-shadows-reversed", 1f);
+                worst = Math.max(worst, different);
+            }
+        }
+        System.out.println("Nearby, old shadows: " + total + " values differ in all, at most " + worst + " in a frame");
+        assertTrue(worst < frames.get(0).rgba.length / 2000, "holes in shadows: " + worst);
+    }
+
     private static void addDecals(SimpleApplication app) {
         Material material = new Material(app.getAssetManager(), "Common/MatDefs/Decal/Decal.j3md");
         material.setColor("Color", new ColorRGBA(0.9f, 0.1f, 0.1f, 0.8f));
