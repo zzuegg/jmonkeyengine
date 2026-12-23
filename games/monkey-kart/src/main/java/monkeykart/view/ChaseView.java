@@ -12,6 +12,10 @@ public final class ChaseView {
     private static final float DISTANCE = 4.7f;
     private static final float HEIGHT = 2.15f;
     private static final float FIELD_OF_VIEW = 62f;
+    /** How far below the road a kart is lost. */
+    private static final float FALL = 1.5f;
+    /** How far down the camera follows a falling kart with its look. */
+    private static final float DEEPEST_LOOK = 3f;
 
     private final Camera camera;
     private final Kart kart;
@@ -25,6 +29,7 @@ public final class ChaseView {
     private float shake;
     private float shakeTime;
     private boolean started;
+    private boolean watching;
 
     public ChaseView(Camera camera, Kart kart, Track track) {
         this.camera = camera;
@@ -42,6 +47,16 @@ public final class ChaseView {
         started = false;
     }
 
+    /** Stays above the edge, instead of following the kart into walls and water. */
+    private void watchFall(float tpf, Vector3f position) {
+        watching = true;
+        focus.x += (position.x - focus.x) * (1f - FastMath.exp(-6f * tpf));
+        focus.z += (position.z - focus.z) * (1f - FastMath.exp(-6f * tpf));
+        float lowest = eye.y - HEIGHT - DEEPEST_LOOK;
+        focus.y += (Math.max(position.y, lowest) - focus.y) * (1f - FastMath.exp(-6f * tpf));
+        camera.lookAt(focus, Vector3f.UNIT_Y);
+    }
+
     /** @param position where the kart is drawn */
     public void update(float tpf, Vector3f position) {
         float heading = kart.yaw;
@@ -51,6 +66,17 @@ public final class ChaseView {
             // Looks partly where the kart goes, which opens the view into a drift.
             float motion = FastMath.atan2(velocity.x, velocity.z);
             heading += 0.45f * FastMath.normalize(motion - heading, -FastMath.PI, FastMath.PI);
+        }
+        boolean falling = !kart.rescued && kart.rescueTime > 0f
+                || !kart.grounded && position.y < track.roadHeight(kart.place.distance, 0f) - FALL;
+        if (falling && started) {
+            watchFall(tpf, position);
+            return;
+        }
+        if (watching) {
+            // The kart is back on the road, far away from where it fell.
+            watching = false;
+            started = false;
         }
         if (!started) {
             started = true;

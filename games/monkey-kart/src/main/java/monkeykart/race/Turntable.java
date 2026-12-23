@@ -20,12 +20,15 @@ public final class Turntable {
     public final int teeth;
     /** The direction of the road, which the angle starts from. */
     public final float yaw;
+    /** How far beside the road the fence around it begins, before and behind it, or 0 without a fence. */
+    public float openBefore;
+    public float openBehind;
     /** How far it has turned. Positive is to the left. */
     public float angle;
     /** Radians per second. */
     public float rate;
     final float distance;
-    private final float firstRate;
+    private float firstRate;
     private final float phase;
     private final Track track;
 
@@ -42,6 +45,31 @@ public final class Turntable {
         yaw = FastMath.atan2(direction.x, direction.z);
         rate = firstRate;
         angle = phase;
+    }
+
+    /** @param share how fast it turns, compared to what the track asks for */
+    void slowDown(float share) {
+        firstRate *= share;
+        rate *= share;
+    }
+
+    /**
+     * Puts a fence around a gear and ground between its teeth.
+     *
+     * @param before where the fence begins, beside the middle of the road
+     */
+    void fence(float before, float behind) {
+        openBefore = before;
+        openBehind = behind;
+    }
+
+    public boolean isFenced() {
+        return openBefore > 0f;
+    }
+
+    /** @return how far from the middle everything of it ends */
+    public float reach() {
+        return radius + (teeth > 0 ? TOOTH : 0f);
     }
 
     /** @return the rate that it has in a lap of the leader */
@@ -64,7 +92,7 @@ public final class Turntable {
     /** @return whether there is something of it to stand on at a place of the road */
     boolean covers(float place, float side) {
         float along = track.ahead(distance, place);
-        float reach = radius + (teeth > 0 ? TOOTH : 0f);
+        float reach = reach();
         if (Math.abs(along) > reach || track.roadAt(place) != 0) {
             return false;
         }
@@ -72,7 +100,7 @@ public final class Turntable {
         if (square <= radius * radius) {
             return true;
         }
-        return square <= reach * reach && isTooth(FastMath.atan2(-side, along));
+        return square <= reach * reach && (isFenced() || isTooth(FastMath.atan2(-side, along)));
     }
 
     /** @param direction seen from the middle, 0 along the road and positive to the left */
@@ -115,6 +143,39 @@ public final class Turntable {
             velocity.z += z * inward * (1f + bounce);
         }
         return Math.max(0f, inward);
+    }
+
+    /**
+     * Keeps something that wants to leave inside the fence, if there is one.
+     *
+     * @param bounce 0 to slide along it, 1 to come back as fast
+     * @return how fast it ran into the fence, or a negative number if it did not touch it
+     */
+    float keepIn(Vector3f place, Vector3f velocity, float size, float bounce) {
+        if (!isFenced() || place.y < position.y - 1.2f) {
+            return -1f;
+        }
+        float x = place.x - position.x;
+        float z = place.z - position.z;
+        float gap = FastMath.sqrt(x * x + z * z);
+        float room = reach() - size;
+        // Whoever is farther out is not on this gear.
+        if (gap <= room || gap > room + 1f) {
+            return -1f;
+        }
+        x /= gap;
+        z /= gap;
+        float outward = velocity.x * x + velocity.z * z;
+        float along = x * FastMath.sin(yaw) + z * FastMath.cos(yaw);
+        float beside = gap * FastMath.sqrt(Math.max(0f, 1f - along * along));
+        if (outward <= 0f || beside < (along > 0f ? openBehind : openBefore)) {
+            return -1f;
+        }
+        place.x += x * (room - gap);
+        place.z += z * (room - gap);
+        velocity.x -= x * outward * (1f + bounce);
+        velocity.z -= z * outward * (1f + bounce);
+        return outward;
     }
 
     /** @return the speed of the ground at a place, in the store */

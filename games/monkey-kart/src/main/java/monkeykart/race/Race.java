@@ -25,6 +25,7 @@ public final class Race {
     private static final float PARROT_SPEED = 38f;
     /** How much faster the music and everything that moves with it is on the last lap. */
     private static final float LAST_LAP_PACE = 1.122f;
+    private static final float EASY_TURNING = 0.35f;
     private static final float DRUM_REACH = 14f;
     private static final float GUM_REACH = 45f;
     private static final float GUM_TIME = 5f;
@@ -59,6 +60,7 @@ public final class Race {
     private Parcel parcel;
     private final List<Gong> gongs = new ArrayList<>();
     private final List<Turntable> turntables = new ArrayList<>();
+    private boolean easy;
 
     public Race(Track track, long seed) {
         this(track, seed, true);
@@ -106,6 +108,43 @@ public final class Race {
                 creatures.add(Creature.create(group, i, track));
             }
         }
+    }
+
+    /** Makes the race easier for beginners: gears turn slowly behind fences, and whoever falls is carried across. */
+    public void makeEasy() {
+        easy = true;
+        for (Turntable turntable : turntables) {
+            if (turntable.teeth > 0) {
+                turntable.fence(fenceStart(turntable, -1f), fenceStart(turntable, 1f));
+            }
+        }
+        slowTurntables(EASY_TURNING);
+    }
+
+    /** @param share how fast carousels and gears turn, compared to what the track asks for */
+    public void slowTurntables(float share) {
+        for (Turntable turntable : turntables) {
+            turntable.slowDown(share);
+        }
+    }
+
+    /** @return whether beginners get help */
+    public boolean isEasy() {
+        return easy;
+    }
+
+    /** @return how far beside the road the fence of a gear begins, at its near side for -1 or its far side for 1 */
+    private float fenceStart(Turntable turntable, float end) {
+        for (Turntable other : turntables) {
+            float gap = track.ahead(turntable.distance, other.distance) * end;
+            if (other.teeth > 0 && gap > 0f && gap < turntable.reach() + other.reach()) {
+                // Where the fences of the two meet.
+                float along = (gap * gap + turntable.reach() * turntable.reach() - other.reach() * other.reach())
+                        / (2f * gap);
+                return FastMath.sqrt(turntable.reach() * turntable.reach() - along * along);
+            }
+        }
+        return track.halfWidth(track.wrap(turntable.distance + end * turntable.reach())) + 0.3f;
     }
 
     /** Adds a kart on the next free starting place. */
@@ -324,7 +363,7 @@ public final class Race {
                 best = Math.max(best, other.progress);
             }
         }
-        float pace = 0.93f + 0.07f * driver.skill();
+        float pace = 0.875f + 0.125f * driver.skill();
         if (best == Float.NEGATIVE_INFINITY) {
             return pace;
         }

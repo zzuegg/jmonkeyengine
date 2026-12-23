@@ -295,4 +295,77 @@ class TurntableTest {
         }
         assertTrue(hits <= 2, hits + " of 10 hit the peel");
     }
+
+    @Test
+    void beginnersCannotLeaveTheGears() {
+        race.makeEasy();
+        for (int g = 1; g < race.turntables().size(); g++) {
+            Turntable gear = race.turntables().get(g);
+            if (gear.teeth == 0) {
+                continue;
+            }
+            for (int side = -1; side <= 1; side += 2) {
+                kart.placeAt(track, gear.distance, 0f);
+                // Straight to the side, as fast as karts get.
+                Vector3f direction = track.direction(gear.distance, new Vector3f());
+                kart.velocity.set(-direction.z, 0f, direction.x).multLocal(25f * side);
+                for (int i = 0; i < 240; i++) {
+                    race.step();
+                    assertTrue(kart.position.distance(gear.position) < gear.reach(), "gear " + g + " side " + side);
+                }
+                assertTrue(kart.grounded);
+            }
+        }
+    }
+
+    @Test
+    void theFencesLeaveTheWayAlongTheRoadOpen() {
+        race.makeEasy();
+        kart.placeAt(track, track.wrap(race.turntables().get(1).distance - 25f), 0f);
+        race.clearEvents();
+        Turntable last = race.turntables().get(4);
+        for (int i = 0; i < 1200 && track.ahead(last.distance, kart.place.distance) < last.reach() + 3f; i++) {
+            // Always along the road, but carried aside.
+            Vector3f direction = track.direction(kart.place.distance, new Vector3f());
+            kart.yaw = FastMath.atan2(direction.x, direction.z) + 0.03f * kart.place.side;
+            kart.velocity.set(kart.forward(new Vector3f())).multLocal(22f);
+            race.step();
+        }
+        assertTrue(track.ahead(last.distance, kart.place.distance) >= last.reach() + 3f, "the kart got stuck");
+        assertTrue(race.events().stream().noneMatch(e -> e.type == RaceEvent.Type.WALL_HIT || e.type == RaceEvent.Type.FELL));
+    }
+
+    /** Drops the kart beside the second gear. @return how far ahead of that gear it is when it is back */
+    private float fallAndReturn() {
+        Turntable gear = race.turntables().get(2);
+        // Reaches the pit from the road, which it goes back to.
+        kart.placeAt(track, track.wrap(race.turntables().get(1).distance - 30f), 0f);
+        race.step();
+        kart.progress += track.ahead(kart.place.distance, gear.distance);
+        kart.placeAt(track, gear.distance, gear.reach() + 2f);
+        kart.position.y -= 3f;
+        kart.grounded = false;
+        for (int i = 0; i < 1200 && !(kart.rescued && kart.rescueTime <= 0f); i++) {
+            race.step();
+        }
+        assertTrue(kart.rescued);
+        kart.rescued = false;
+        assertEquals(Surface.ROAD, race.surface(kart.place.distance, kart.place.side, kart.position.y));
+        return track.ahead(gear.distance, kart.place.distance);
+    }
+
+    @Test
+    void whoFallsTwiceIsCarriedAcross() {
+        assertTrue(fallAndReturn() < 0f);
+        assertTrue(fallAndReturn() > 0f);
+        // The next lap starts afresh.
+        kart.progress += track.length();
+        assertTrue(fallAndReturn() < 0f);
+    }
+
+    @Test
+    void beginnersAreCarriedAcrossAtOnce() {
+        race.makeEasy();
+        assertTrue(fallAndReturn() > 0f);
+    }
 }

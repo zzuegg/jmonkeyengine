@@ -22,7 +22,14 @@ public final class Kart {
     private static final float[] DRIFT_BOOSTS = {0.7f, 1.2f, 1.9f};
     private static final float GRAVITY = 26f;
     private static final float SPIN_TIME = 1.1f;
-    private static final float RESCUE_TIME = 1.6f;
+    /** How long a lost kart is out of sight. */
+    private static final float LOST_TIME = 0.64f;
+    /** How long it takes to lower a kart back onto the road, also when it is carried across the pit. */
+    private static final float LOWER_TIME = 0.96f;
+    private static final float CARRY_TIME = 2f;
+    /** Falls at the same place after which a kart is carried across. */
+    private static final int MOST_FALLS = 2;
+    private static final float SAME_PLACE = 120f;
     /** Karts drive over steps up to this height. Higher ones are walls. */
     private static final float STEP_HEIGHT = 0.35f;
     /** How fast drums throw karts up, on their beat and otherwise, and the least speed forward. */
@@ -62,6 +69,10 @@ public final class Kart {
     public float chargeTime;
     public float safeTime;
     public float rescueTime;
+    /** Where the kart fell last, and how often it did there. */
+    private float fellAt = Float.NEGATIVE_INFINITY;
+    private int falls;
+    private float lowerTime = LOWER_TIME;
     public boolean shield;
     public boolean rescued;
 
@@ -349,9 +360,10 @@ public final class Kart {
 
         if (rescueTime > 0f) {
             rescueTime -= dt;
-            if (!rescued && rescueTime < RESCUE_TIME * 0.6f) {
+            if (!rescued && rescueTime < lowerTime) {
                 rescued = true;
-                float target = track.rescuePoint(lastSafeDistance);
+                float target = lowerTime > LOWER_TIME ? track.pointAfterPit(lastSafeDistance)
+                        : track.rescuePoint(lastSafeDistance);
                 progress += track.ahead(place.distance, target);
                 placeAt(track, target, 0f);
                 safeTime = 2.5f;
@@ -535,7 +547,8 @@ public final class Kart {
     private void collideWithHub(Race race, Track track) {
         for (Turntable turntable : race.turntables()) {
             // The ground there never moves inwards, so the frame of the velocity does not matter.
-            float inward = turntable.keepOut(position, velocity, RADIUS, 0.3f);
+            float inward = Math.max(turntable.keepOut(position, velocity, RADIUS, 0.3f),
+                    turntable.keepIn(position, velocity, RADIUS, 0.1f));
             if (inward < 0f) {
                 continue;
             }
@@ -572,8 +585,7 @@ public final class Kart {
             fall(dt);
             if (position.y < track.definition().rescueHeight
                     || position.y < track.roadHeight(place.distance, 0f) - 14f) {
-                rescueTime = RESCUE_TIME;
-                rescued = false;
+                startRescue(race, track);
                 endDrift();
                 boostTime = 0f;
                 chargeTime = 0f;
@@ -632,6 +644,20 @@ public final class Kart {
         }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();
+    }
+
+    /** Whoever falls into the same pit again, or any beginner, goes on behind it. */
+    private void startRescue(Race race, Track track) {
+        falls = progress - fellAt < SAME_PLACE ? falls + 1 : 1;
+        fellAt = progress;
+        boolean carried = falls >= (race.isEasy() ? 1 : MOST_FALLS)
+                && track.pointAfterPit(lastSafeDistance) != lastSafeDistance;
+        lowerTime = carried ? CARRY_TIME : LOWER_TIME;
+        if (carried) {
+            falls = 0;
+        }
+        rescueTime = LOST_TIME + lowerTime;
+        rescued = false;
     }
 
     /** A drum throws the kart up, always far enough for the pit behind it. */
