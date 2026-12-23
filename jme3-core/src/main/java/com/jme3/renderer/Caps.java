@@ -33,6 +33,7 @@ package com.jme3.renderer;
 
 import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderSource;
+import com.jme3.shader.Shader.ShaderType;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.RenderBuffer;
 import com.jme3.texture.Image;
@@ -540,8 +541,54 @@ public enum Caps {
     /**
      * Supports techniques written in Slang.
      */
-    Slang
+    Slang,
+
+    /**
+     * Supports compute shaders.
+     */
+    ComputeShader,
+
+    /**
+     * Supports mesh and task shaders.
+     */
+    MeshShader,
+
+    /**
+     * Supports ray tracing pipelines and the shaders that run in them.
+     */
+    RayTracingPipeline
     ;
+
+    /**
+     * Returns the capability that a renderer needs in order to run a shader
+     * stage.
+     *
+     * @param type the shader stage (not null)
+     * @return the capability, or null if every renderer runs that stage
+     */
+    public static Caps forShaderType(ShaderType type) {
+        switch (type) {
+            case Geometry:
+                return GeometryShader;
+            case TessellationControl:
+            case TessellationEvaluation:
+                return TesselationShader;
+            case Compute:
+                return ComputeShader;
+            case Task:
+            case Mesh:
+                return MeshShader;
+            case RayGeneration:
+            case AnyHit:
+            case ClosestHit:
+            case Miss:
+            case Intersection:
+            case Callable:
+                return RayTracingPipeline;
+            default:
+                return null;
+        }
+    }
 
     /**
      * Returns true if given the renderer capabilities, the texture
@@ -714,6 +761,10 @@ public enum Caps {
      */
     public static boolean supports(Collection<Caps> caps, Shader shader) {
         for (ShaderSource source : shader.getSources()) {
+            Caps stageCap = forShaderType(source.getType());
+            if (stageCap != null && !caps.contains(stageCap)) {
+                return false;
+            }
             if (source.getByteCode() != null) {
                 if (!caps.contains(Caps.SpirV)) {
                     return false;

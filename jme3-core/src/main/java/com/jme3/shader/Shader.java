@@ -157,7 +157,7 @@ public final class Shader extends NativeObject {
          *
          * @see #setByteCode(byte[])
          */
-        public static final String SPIRV_LANGUAGE = "SPIRV100";
+        public static final String SPIRV_LANGUAGE = "SpirV";
 
         ShaderType sourceType;
         String language;
@@ -209,11 +209,22 @@ public final class Shader extends NativeObject {
             setUpdateNeeded();
         }
 
+        /**
+         * Sets the text of this source. If the source held byte code, that is
+         * dropped, and the language must be set again.
+         *
+         * @param source the source code (not null)
+         */
         public void setSource(String source) {
             if (source == null) {
                 throw new IllegalArgumentException("Shader source cannot be null");
             }
             this.source = source;
+            if (byteCode != null) {
+                // The language described the byte code that this text replaces.
+                byteCode = null;
+                language = null;
+            }
             setUpdateNeeded();
         }
 

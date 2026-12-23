@@ -31,9 +31,13 @@
  */
 package com.jme3.shader;
 
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.TechniqueDef;
 import com.jme3.renderer.Caps;
 import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import org.junit.jupiter.api.Test;
 
@@ -75,5 +79,41 @@ public class ShaderByteCodeTest {
         ShaderSource source = shader.getSources().iterator().next();
         assertNull(source.getByteCode());
         assertEquals("main", source.getEntryPoint());
+    }
+
+    @Test
+    public void testTextReplacesByteCode() {
+        ShaderSource source = new ShaderSource(ShaderType.Vertex);
+        source.setByteCode(new byte[4]);
+        source.setSource("void main(){}");
+
+        assertNull(source.getByteCode());
+        assertNull(source.getLanguage());
+    }
+
+    @Test
+    public void testStageNeedsCaps() {
+        Shader shader = new Shader();
+        shader.addByteCode(ShaderType.Mesh, "Test.slang", new byte[4], "main");
+
+        assertFalse(Caps.supports(EnumSet.of(Caps.SpirV), shader));
+        assertTrue(Caps.supports(EnumSet.of(Caps.SpirV, Caps.MeshShader), shader));
+    }
+
+    @Test
+    public void testTechniqueKeepsAddedStages() {
+        EnumMap<ShaderType, String> names = new EnumMap<>(ShaderType.class);
+        EnumMap<ShaderType, String> languages = new EnumMap<>(ShaderType.class);
+        for (ShaderType type : new ShaderType[]{ShaderType.Mesh, ShaderType.Fragment}) {
+            names.put(type, "Shaders/Test." + type.getExtension());
+            languages.put(type, ShaderSource.SPIRV_LANGUAGE);
+        }
+        TechniqueDef technique = new TechniqueDef("Test", 0);
+        technique.setShaderFile(names, languages);
+        assertEquals(EnumSet.of(Caps.SpirV, Caps.MeshShader), technique.getRequiredCaps());
+
+        TechniqueDef copy = BinaryExporter.saveAndLoad(new DesktopAssetManager(), technique);
+        assertEquals("Shaders/Test.mesh", copy.getShaderProgramName(ShaderType.Mesh));
+        assertEquals("SpirV", copy.getShaderProgramLanguage(ShaderType.Mesh));
     }
 }
