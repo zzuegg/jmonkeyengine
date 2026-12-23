@@ -125,6 +125,8 @@ public class LodControl extends AbstractControl implements Cloneable, JmeCloneab
         }
 
         super.setSpatial(spatial);
+        lastDistance = 0f;
+        lastLevel = 0;
         
         if(spatial != null) {
             Geometry geom = (Geometry) spatial;
