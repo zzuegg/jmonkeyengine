@@ -31,7 +31,10 @@
  */
 package com.jme3.audio;
 
+import com.jme3.app.LegacyApplication;
+import com.jme3.app.state.AppStateManager;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +43,7 @@ import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Tests the velocities that sources and the listener derive from their motion.
@@ -93,6 +97,32 @@ public class AudioVelocityTest {
         frame(0.1f);
 
         assertEquals(10f, node.getVelocity().x, 1e-3f);
+    }
+
+    @Test
+    public void motionInAFrameWithoutTimeIsNoVelocity() {
+        node.setLocalTranslation(1, 0, 0);
+        frame(0f);
+
+        assertEquals(new Vector3f(), node.getVelocity());
+    }
+
+    @Test
+    public void listenerMotionInAFrameWithoutTimeIsNoVelocity() {
+        Listener listener = new Listener();
+        Camera camera = new Camera(10, 10);
+        LegacyApplication app = mock(LegacyApplication.class);
+        when(app.getListener()).thenReturn(listener);
+        when(app.getCamera()).thenReturn(camera);
+        AudioListenerState state = new AudioListenerState();
+        state.initialize(new AppStateManager(app), app);
+
+        camera.setLocation(new Vector3f(1, 0, 0));
+        state.update(0f);
+        state.render(null);
+
+        assertEquals(new Vector3f(), listener.getVelocity());
+        assertEquals(new Vector3f(1, 0, 0), listener.getLocation());
     }
 
     private void frame(float tpf) {
