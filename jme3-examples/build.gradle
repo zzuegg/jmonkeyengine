@@ -400,6 +400,7 @@ dependencies {
     implementation project(':jme3-plugins-json')
     implementation project(':jme3-plugins-json-gson')
     implementation project(':jme3-terrain')
+    implementation project(':jme3-ui')
     implementation project(':jme3-awt-dialogs')
     implementation libs.jme3.testdata
     runtimeOnly libs.nifty.examples // for the "all/intro.xml" example GUI
