@@ -49,6 +49,7 @@ import com.jme3.renderer.vulkan.VulkanRenderer;
 import com.jme3.renderer.vulkan.VulkanSurface;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
+import com.jme3.system.JmeSystem;
 import com.jme3.system.SystemListener;
 import com.jme3.system.Timer;
 import com.jme3.util.BufferAllocatorFactory;
@@ -56,6 +57,7 @@ import com.jme3.util.BufferUtils;
 import com.jme3.util.LWJGLBufferAllocator;
 import com.jme3.util.LWJGLSaferAllocMemoryAllocator;
 
+import java.io.File;
 import java.nio.IntBuffer;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -169,6 +171,16 @@ public abstract class LwjglContext implements JmeContext {
                 : AppSettings.LWJGL_VULKAN.equals(settings.getRenderer());
     }
 
+    private static File vulkanCacheFolder() {
+        try {
+            File storage = JmeSystem.getStorageFolder(JmeSystem.StorageFolderType.Internal);
+            return storage == null ? null : new File(storage, "vulkan-cache");
+        } catch (UnsupportedOperationException exception) {
+            logger.log(Level.FINE, "Compiled shaders are not kept on disk.", exception);
+            return null;
+        }
+    }
+
     /**
      * Creates what connects the Vulkan renderer to the window.
      *
@@ -237,6 +249,7 @@ public abstract class LwjglContext implements JmeContext {
         if (first && isVulkan()) {
             VulkanRenderer vulkan = new VulkanRenderer(createVulkanSurface());
             vulkan.setDebugEnabled(settings.isGraphicsDebug());
+            vulkan.setCacheFolder(vulkanCacheFolder());
             this.renderer = vulkan;
         } else if (first) {
             GL gl;

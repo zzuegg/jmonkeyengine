@@ -36,10 +36,13 @@ import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.lwjgl.Version;
 import org.lwjgl.system.MemoryUtil;
 
 import static org.lwjgl.util.shaderc.Shaderc.*;
@@ -52,6 +55,8 @@ import static org.lwjgl.vulkan.VK13.VK_API_VERSION_1_3;
 final class VulkanShaderCompiler {
 
     private static final int MIN_VERSION = 150;
+    /** Has to be increased when the options of the compiler change. */
+    private static final int CACHE_VERSION = 1;
 
     /** The compiler ignores the extension that adds storage buffers to older versions. */
     private static final Pattern STORAGE_BUFFER = Pattern.compile("\\bbuffer\\s+\\w+\\s*\\{");
@@ -70,13 +75,12 @@ final class VulkanShaderCompiler {
             "\\buniform\\s+(?:(?:lowp|mediump|highp)\\s+)?\\w+\\s+(\\w+)\\s*(?:\\[[^\\]]*\\]\\s*)?=([^;]*);");
     private static final Pattern CONSTRUCTOR = Pattern.compile("\\w+\\s*\\(([^()]*)\\)");
 
-    private final long compiler;
+    /** The native compiler, or 0 until something is not in the cache. */
+    private long compiler;
+    private final VulkanCache cache;
 
-    VulkanShaderCompiler() {
-        compiler = shaderc_compiler_initialize();
-        if (compiler == MemoryUtil.NULL) {
-            throw new RendererException("Unable to initialize the shader compiler");
-        }
+    VulkanShaderCompiler(VulkanCache cache) {
+        this.cache = cache;
     }
 
     /**
@@ -89,10 +93,29 @@ final class VulkanShaderCompiler {
      * @return the SPIR-V module in native byte order
      */
     ByteBuffer compile(ShaderSource source, boolean srgb, boolean convertDepth) {
-        return compile(translate(source, srgb, convertDepth), source.getType(), source.getName());
+        String glsl = translate(source, srgb, convertDepth);
+        if (!cache.isEnabled()) {
+            return compile(glsl, source.getType(), source.getName());
+        }
+        MessageDigest digest = VulkanCache.digest();
+        digest.update((CACHE_VERSION + Version.getVersion() + source.getType() + '\n' + glsl)
+                .getBytes(StandardCharsets.UTF_8));
+        String name = "shader-" + VulkanCache.name(digest);
+        ByteBuffer code = cache.readBuffer(name);
+        if (code == null) {
+            code = compile(glsl, source.getType(), source.getName());
+            cache.writeBuffer(name, code);
+        }
+        return code;
     }
 
     private ByteBuffer compile(String glsl, ShaderType type, String name) {
+        if (compiler == MemoryUtil.NULL) {
+            compiler = shaderc_compiler_initialize();
+            if (compiler == MemoryUtil.NULL) {
+                throw new RendererException("Unable to initialize the shader compiler");
+            }
+        }
         long options = shaderc_compile_options_initialize();
         ByteBuffer text = MemoryUtil.memUTF8(glsl, false);
         ByteBuffer fileName = MemoryUtil.memUTF8(name == null ? type.name() : name);
@@ -275,6 +298,9 @@ final class VulkanShaderCompiler {
     }
 
     void destroy() {
-        shaderc_compiler_release(compiler);
+        if (compiler != MemoryUtil.NULL) {
+            shaderc_compiler_release(compiler);
+            compiler = MemoryUtil.NULL;
+        }
     }
 }

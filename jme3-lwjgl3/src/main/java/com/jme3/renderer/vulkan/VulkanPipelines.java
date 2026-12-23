@@ -35,6 +35,10 @@ import com.jme3.material.RenderState;
 import com.jme3.material.RenderState.BlendFunc;
 import com.jme3.renderer.RendererException;
 import com.jme3.shader.Shader.ShaderType;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
@@ -44,6 +48,15 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -88,6 +101,7 @@ final class VulkanPipelines {
         static final int MAX_INPUTS = 32;
         /** Integers for each vertex input: location, format, stride and instance step. */
         static final int INPUT_SIZE = 4;
+        private static final int FIXED_INTS = 14;
 
         VulkanProgram program;
         /** One of the VK_PRIMITIVE_TOPOLOGY_*_LIST values. */
@@ -252,6 +266,44 @@ final class VulkanPipelines {
                     && Arrays.equals(inputs, 0, inputCount * INPUT_SIZE, k.inputs, 0, inputCount * INPUT_SIZE);
         }
 
+        /** Returns everything except the program, for storing it. */
+        int[] toInts() {
+            int[] result = new int[FIXED_INTS + colorCount + inputCount * INPUT_SIZE];
+            int flags = (wireframe ? 1 : 0) | (colorWrite ? 2 : 0) | (alphaToCoverage ? 4 : 0) | (blend ? 8 : 0);
+            int[] fixed = {topologyClass, patchVertices, flags, srcColor, dstColor, srcAlpha, dstAlpha, colorOp,
+                alphaOp, samples, depthFormat, stencilFormat, colorCount, inputCount};
+            System.arraycopy(fixed, 0, result, 0, FIXED_INTS);
+            System.arraycopy(colorFormats, 0, result, FIXED_INTS, colorCount);
+            System.arraycopy(inputs, 0, result, FIXED_INTS + colorCount, inputCount * INPUT_SIZE);
+            return result;
+        }
+
+        /** Reverses {@link #toInts()}. */
+        static Key fromInts(int[] values, VulkanProgram program) {
+            Key key = new Key();
+            key.program = program;
+            key.topologyClass = values[0];
+            key.patchVertices = values[1];
+            key.wireframe = (values[2] & 1) != 0;
+            key.colorWrite = (values[2] & 2) != 0;
+            key.alphaToCoverage = (values[2] & 4) != 0;
+            key.blend = (values[2] & 8) != 0;
+            key.srcColor = values[3];
+            key.dstColor = values[4];
+            key.srcAlpha = values[5];
+            key.dstAlpha = values[6];
+            key.colorOp = values[7];
+            key.alphaOp = values[8];
+            key.samples = values[9];
+            key.depthFormat = values[10];
+            key.stencilFormat = values[11];
+            key.colorCount = values[12];
+            key.inputCount = values[13];
+            System.arraycopy(values, FIXED_INTS, key.colorFormats, 0, key.colorCount);
+            System.arraycopy(values, FIXED_INTS + key.colorCount, key.inputs, 0, key.inputCount * INPUT_SIZE);
+            return key;
+        }
+
         Key copy() {
             try {
                 Key copy = (Key) super.clone();
@@ -264,48 +316,237 @@ final class VulkanPipelines {
         }
     }
 
-    private final VulkanDevice device;
-    private final long cache;
-    private final Map<Key, Long> graphics = new HashMap<>();
-    private final Map<VulkanProgram, Long> compute = new HashMap<>();
-    private final Map<VulkanProgram, RayPipeline> rayTracing = new HashMap<>();
+    /** The pipelines that a shader needed before, in this or in an earlier run. */
+    private static final class Known {
+        long lastUsedDay;
+        final List<int[]> keys = new ArrayList<>();
+    }
 
-    VulkanPipelines(VulkanDevice device) {
+    private static final Logger logger = Logger.getLogger(VulkanPipelines.class.getName());
+    private static final int FILE_VERSION = 1;
+    private static final long DAY_MILLIS = 24L * 60 * 60 * 1000;
+    private static final long KEPT_DAYS = 90;
+    /** How long no new pipeline must have been needed before they are stored. */
+    private static final long SAVE_DELAY_NANOS = 5_000_000_000L;
+
+    private final VulkanDevice device;
+    private final VulkanCache files;
+    private final long cache;
+    /** The tasks are finished, or run in the background, or wait for a thread. */
+    private final Map<Key, FutureTask<Long>> graphics = new HashMap<>();
+    private final Map<VulkanProgram, FutureTask<Long>> compute = new HashMap<>();
+    /** Not among those that are created early, but the pipeline cache keeps their shaders. */
+    private final Map<VulkanProgram, RayPipeline> rayTracing = new HashMap<>();
+    /** What is stored on disk, by {@link VulkanProgram#contentName()}. */
+    private final Map<String, Known> known = new HashMap<>();
+    private final Map<VulkanProgram, Known> knownByProgram = new HashMap<>();
+    private final ThreadPoolExecutor background;
+    private boolean unsaved;
+    private long lastChange;
+
+    VulkanPipelines(VulkanDevice device, VulkanCache files) {
         this.device = device;
+        this.files = files;
+        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+        background = new ThreadPoolExecutor(threads, threads, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                task -> {
+                    Thread thread = new Thread(task, "Vulkan pipelines");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        background.allowCoreThreadTimeOut(true);
+        ByteBuffer data = files.readBuffer(fileName("pipelines"));
         try (MemoryStack stack = stackPush()) {
             LongBuffer lp = stack.mallocLong(1);
-            VulkanDevice.check(vkCreatePipelineCache(device.device,
-                    VkPipelineCacheCreateInfo.calloc(stack).sType$Default(), null, lp),
-                    "create the pipeline cache");
+            VkPipelineCacheCreateInfo info = VkPipelineCacheCreateInfo.calloc(stack).sType$Default();
+            if (vkCreatePipelineCache(device.device, info.pInitialData(data), null, lp) != VK_SUCCESS) {
+                VulkanDevice.check(vkCreatePipelineCache(device.device, info.pInitialData(null), null, lp),
+                        "create the pipeline cache");
+            }
             cache = lp.get(0);
+        }
+        if (!files.read(fileName("used"), this::readKnown)) {
+            known.clear();
+        }
+    }
+
+    private String fileName(String kind) {
+        return kind + '-' + device.pipelineCacheId;
+    }
+
+    /**
+     * Starts creating the pipelines that the program needed in earlier runs, so
+     * that they are ready when they are drawn with.
+     */
+    void prepare(VulkanProgram program) {
+        if (!files.isEnabled() || program.rayTracing) {
+            return;
+        }
+        Known usual = known.computeIfAbsent(program.contentName(), name -> new Known());
+        long today = System.currentTimeMillis() / DAY_MILLIS;
+        if (!usual.keys.isEmpty() && today - usual.lastUsedDay > 7) {
+            unsaved = true;
+        }
+        usual.lastUsedDay = today;
+        knownByProgram.put(program, usual);
+        if (program.compute) {
+            FutureTask<Long> task = new FutureTask<>(() -> createCompute(program));
+            compute.put(program, task);
+            background.execute(task);
+            return;
+        }
+        for (int[] values : usual.keys) {
+            Key key = Key.fromInts(values, program);
+            if (key.inputCount == program.inputs.size() && !graphics.containsKey(key)) {
+                for (int i = 0; i < key.colorCount; i++) {
+                    isBlendable(key.colorFormats[i]); // other threads can only look up what is known already
+                }
+                FutureTask<Long> task = new FutureTask<>(() -> create(key));
+                graphics.put(key, task);
+                background.execute(task);
+            }
         }
     }
 
     long get(Key key) {
-        Long pipeline = graphics.get(key);
-        if (pipeline == null) {
-            pipeline = create(key);
-            graphics.put(key.copy(), pipeline);
+        FutureTask<Long> task = graphics.get(key);
+        if (task == null) {
+            Key copy = key.copy();
+            task = new FutureTask<>(() -> create(copy));
+            graphics.put(copy, task);
+            Known usual = knownByProgram.get(key.program);
+            if (usual != null) {
+                usual.keys.add(copy.toInts());
+                unsaved = true;
+                lastChange = System.nanoTime();
+            }
         }
-        return pipeline;
+        return finish(task);
     }
 
     long getCompute(VulkanProgram program) {
-        Long pipeline = compute.get(program);
-        if (pipeline == null) {
-            try (MemoryStack stack = stackPush()) {
-                VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack)
-                        .sType$Default().layout(program.pipelineLayout);
-                fillStage(stack, info.stage(), program.stages[0]);
-                LongBuffer lp = stack.mallocLong(1);
-                VulkanDevice.check(vkCreateComputePipelines(device.device, cache, info, null, lp),
-                        "create a compute pipeline");
-                pipeline = lp.get(0);
-            }
-            compute.put(program, pipeline);
-        }
-        return pipeline;
+        return finish(compute.computeIfAbsent(program, p -> new FutureTask<>(() -> createCompute(p))));
     }
+
+    /** Returns the pipeline, which this thread creates itself if no other has started to. */
+    private static long finish(FutureTask<Long> task) {
+        task.run();
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return task.get();
+                } catch (InterruptedException exception) {
+                    interrupted = true;
+                } catch (ExecutionException exception) {
+                    throw exception.getCause() instanceof RendererException
+                            ? (RendererException) exception.getCause()
+                            : new RendererException("Can't create a pipeline: " + exception.getCause());
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private long createCompute(VulkanProgram program) {
+        try (MemoryStack stack = stackPush()) {
+            VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack)
+                    .sType$Default().layout(program.pipelineLayout);
+            fillStage(stack, info.stage(), program.stages[0]);
+            LongBuffer lp = stack.mallocLong(1);
+            VulkanDevice.check(vkCreateComputePipelines(device.device, cache, info, null, lp),
+                    "create a compute pipeline");
+            return lp.get(0);
+        }
+    }
+
+    // Files
+
+    /** Stores new pipelines in the background once the application has not needed any for a while. */
+    void saveIfNeeded() {
+        if (unsaved && System.nanoTime() - lastChange > SAVE_DELAY_NANOS) {
+            save(background);
+        }
+    }
+
+    private void save(Executor executor) {
+        unsaved = false;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            writeKnown(new DataOutputStream(bytes));
+        } catch (IOException exception) {
+            throw new AssertionError(exception); // can't happen in memory
+        }
+        executor.execute(() -> {
+            files.write(fileName("used"), bytes::writeTo);
+            ByteBuffer data = cacheData();
+            if (data != null) {
+                files.writeBuffer(fileName("pipelines"), data);
+                MemoryUtil.memFree(data);
+            }
+        });
+    }
+
+    private ByteBuffer cacheData() {
+        try (MemoryStack stack = stackPush()) {
+            PointerBuffer size = stack.mallocPointer(1);
+            if (vkGetPipelineCacheData(device.device, cache, size, null) != VK_SUCCESS || size.get(0) == 0) {
+                return null;
+            }
+            ByteBuffer data = MemoryUtil.memAlloc((int) size.get(0));
+            int result = vkGetPipelineCacheData(device.device, cache, size, data);
+            if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+                logger.log(Level.FINE, "Cannot read the pipeline cache: {0}", result);
+                MemoryUtil.memFree(data);
+                return null;
+            }
+            // Even if another thread has added to the cache since, this much is valid.
+            return data.limit((int) size.get(0));
+        }
+    }
+
+    private void writeKnown(DataOutputStream out) throws IOException {
+        long oldest = System.currentTimeMillis() / DAY_MILLIS - KEPT_DAYS;
+        known.values().removeIf(usual -> usual.lastUsedDay < oldest);
+        out.writeInt(FILE_VERSION);
+        out.writeInt(known.size());
+        for (Map.Entry<String, Known> entry : known.entrySet()) {
+            out.writeUTF(entry.getKey());
+            out.writeLong(entry.getValue().lastUsedDay);
+            out.writeInt(entry.getValue().keys.size());
+            for (int[] values : entry.getValue().keys) {
+                out.writeInt(values.length);
+                for (int value : values) {
+                    out.writeInt(value);
+                }
+            }
+        }
+    }
+
+    private void readKnown(DataInputStream in) throws IOException {
+        if (in.readInt() != FILE_VERSION) {
+            return;
+        }
+        int programs = in.readInt();
+        for (int i = 0; i < programs; i++) {
+            Known usual = new Known();
+            known.put(in.readUTF(), usual);
+            usual.lastUsedDay = in.readLong();
+            int count = in.readInt();
+            for (int k = 0; k < count; k++) {
+                int[] values = new int[in.readInt()];
+                for (int v = 0; v < values.length; v++) {
+                    values[v] = in.readInt();
+                }
+                usual.keys.add(values);
+            }
+        }
+    }
+
+    // Creation
 
     /** Where the GPU finds the shaders of a ray tracing pipeline. */
     static final class RayPipeline {
@@ -468,6 +709,10 @@ final class VulkanPipelines {
         info.sType$Default().stage(stage.flag).module(stage.module).pName(entryPoint);
     }
 
+    private boolean isBlendable(int format) {
+        return device.supportsImage(format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+    }
+
     private long create(Key key) {
         VulkanProgram program = key.program;
         if (program.compute || program.rayTracing) {
@@ -513,10 +758,8 @@ final class VulkanPipelines {
             int mask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT
                     | VK_COLOR_COMPONENT_A_BIT;
             for (int i = 0; i < key.colorCount; i++) {
-                boolean blendable = device.supportsImage(key.colorFormats[i],
-                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
                 boolean written = key.colorWrite && (program.fragmentOutputs >> i & 1) != 0;
-                attachments.get(i).blendEnable(key.blend && blendable)
+                attachments.get(i).blendEnable(key.blend && isBlendable(key.colorFormats[i]))
                         .srcColorBlendFactor(key.srcColor).dstColorBlendFactor(key.dstColor)
                         .colorBlendOp(key.colorOp)
                         .srcAlphaBlendFactor(key.srcAlpha).dstAlphaBlendFactor(key.dstAlpha)
@@ -595,31 +838,54 @@ final class VulkanPipelines {
 
     /** Destroys the pipelines of a program that is not used any more. */
     void remove(VulkanProgram program) {
-        for (Iterator<Map.Entry<Key, Long>> it = graphics.entrySet().iterator(); it.hasNext();) {
-            Map.Entry<Key, Long> entry = it.next();
+        for (Iterator<Map.Entry<Key, FutureTask<Long>>> it = graphics.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<Key, FutureTask<Long>> entry = it.next();
             if (entry.getKey().program == program) {
-                vkDestroyPipeline(device.device, entry.getValue(), null);
+                destroy(entry.getValue());
                 it.remove();
             }
         }
-        Long pipeline = compute.remove(program);
-        if (pipeline != null) {
-            vkDestroyPipeline(device.device, pipeline, null);
-        }
+        destroy(compute.remove(program));
+        knownByProgram.remove(program);
         RayPipeline rayPipeline = rayTracing.remove(program);
         if (rayPipeline != null) {
             destroy(rayPipeline);
         }
     }
 
+    private void destroy(FutureTask<Long> task) {
+        if (task == null) {
+            return;
+        }
+        if (background.remove(task) && !task.isDone()) {
+            return; // nobody has started it, so there is nothing to destroy
+        }
+        try {
+            vkDestroyPipeline(device.device, finish(task), null);
+        } catch (RendererException exception) {
+            logger.log(Level.FINE, "A pipeline was never created", exception);
+        }
+    }
+
     void destroy() {
-        for (long pipeline : graphics.values()) {
-            vkDestroyPipeline(device.device, pipeline, null);
-        }
-        for (long pipeline : compute.values()) {
-            vkDestroyPipeline(device.device, pipeline, null);
-        }
+        graphics.values().forEach(this::destroy);
+        compute.values().forEach(this::destroy);
         rayTracing.values().forEach(this::destroy);
+        background.shutdown();
+        boolean interrupted = false;
+        while (!background.isTerminated()) {
+            try {
+                background.awaitTermination(1, TimeUnit.MINUTES);
+            } catch (InterruptedException exception) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (unsaved) {
+            save(Runnable::run);
+        }
         vkDestroyPipelineCache(device.device, cache, null);
     }
 }
