@@ -266,7 +266,7 @@ public class WAVLoader implements AssetLoader {
                     break;
                 case i_data:
                     // Compute duration based on data chunk size
-                    duration = (float) (chunkSize / bytesPerSec);
+                    duration = (float) chunkSize / bytesPerSec;
 
                     if (stream) {
                         readDataChunkForStream(inOffset, chunkSize, audioStream);
