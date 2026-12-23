@@ -1112,94 +1112,91 @@ public final class Matrix4f implements Savable, Cloneable, java.io.Serializable 
             store = new Matrix4f();
         }
 
-        TempVars v = TempVars.get();
-        float[] m = v.matrixWrite;
-
-        m[0] = m00 * in2.m00
+        // Locals instead of fields, because store may be one of the factors.
+        float r00 = m00 * in2.m00
                 + m01 * in2.m10
                 + m02 * in2.m20
                 + m03 * in2.m30;
-        m[1] = m00 * in2.m01
+        float r01 = m00 * in2.m01
                 + m01 * in2.m11
                 + m02 * in2.m21
                 + m03 * in2.m31;
-        m[2] = m00 * in2.m02
+        float r02 = m00 * in2.m02
                 + m01 * in2.m12
                 + m02 * in2.m22
                 + m03 * in2.m32;
-        m[3] = m00 * in2.m03
+        float r03 = m00 * in2.m03
                 + m01 * in2.m13
                 + m02 * in2.m23
                 + m03 * in2.m33;
 
-        m[4] = m10 * in2.m00
+        float r10 = m10 * in2.m00
                 + m11 * in2.m10
                 + m12 * in2.m20
                 + m13 * in2.m30;
-        m[5] = m10 * in2.m01
+        float r11 = m10 * in2.m01
                 + m11 * in2.m11
                 + m12 * in2.m21
                 + m13 * in2.m31;
-        m[6] = m10 * in2.m02
+        float r12 = m10 * in2.m02
                 + m11 * in2.m12
                 + m12 * in2.m22
                 + m13 * in2.m32;
-        m[7] = m10 * in2.m03
+        float r13 = m10 * in2.m03
                 + m11 * in2.m13
                 + m12 * in2.m23
                 + m13 * in2.m33;
 
-        m[8] = m20 * in2.m00
+        float r20 = m20 * in2.m00
                 + m21 * in2.m10
                 + m22 * in2.m20
                 + m23 * in2.m30;
-        m[9] = m20 * in2.m01
+        float r21 = m20 * in2.m01
                 + m21 * in2.m11
                 + m22 * in2.m21
                 + m23 * in2.m31;
-        m[10] = m20 * in2.m02
+        float r22 = m20 * in2.m02
                 + m21 * in2.m12
                 + m22 * in2.m22
                 + m23 * in2.m32;
-        m[11] = m20 * in2.m03
+        float r23 = m20 * in2.m03
                 + m21 * in2.m13
                 + m22 * in2.m23
                 + m23 * in2.m33;
 
-        m[12] = m30 * in2.m00
+        float r30 = m30 * in2.m00
                 + m31 * in2.m10
                 + m32 * in2.m20
                 + m33 * in2.m30;
-        m[13] = m30 * in2.m01
+        float r31 = m30 * in2.m01
                 + m31 * in2.m11
                 + m32 * in2.m21
                 + m33 * in2.m31;
-        m[14] = m30 * in2.m02
+        float r32 = m30 * in2.m02
                 + m31 * in2.m12
                 + m32 * in2.m22
                 + m33 * in2.m32;
-        m[15] = m30 * in2.m03
+        float r33 = m30 * in2.m03
                 + m31 * in2.m13
                 + m32 * in2.m23
                 + m33 * in2.m33;
 
-        store.m00 = m[0];
-        store.m01 = m[1];
-        store.m02 = m[2];
-        store.m03 = m[3];
-        store.m10 = m[4];
-        store.m11 = m[5];
-        store.m12 = m[6];
-        store.m13 = m[7];
-        store.m20 = m[8];
-        store.m21 = m[9];
-        store.m22 = m[10];
-        store.m23 = m[11];
-        store.m30 = m[12];
-        store.m31 = m[13];
-        store.m32 = m[14];
-        store.m33 = m[15];
-        v.release();
+        store.m00 = r00;
+        store.m01 = r01;
+        store.m02 = r02;
+        store.m03 = r03;
+        store.m10 = r10;
+        store.m11 = r11;
+        store.m12 = r12;
+        store.m13 = r13;
+        store.m20 = r20;
+        store.m21 = r21;
+        store.m22 = r22;
+        store.m23 = r23;
+        store.m30 = r30;
+        store.m31 = r31;
+        store.m32 = r32;
+        store.m33 = r33;
         return store;
     }
 
