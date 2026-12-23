@@ -74,6 +74,9 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
         Uniform lightColor = shader.getUniform("g_LightColor");
         Uniform lightPos = shader.getUniform("g_LightPosition");
         Uniform ambientColor = shader.getUniform("g_AmbientLightColor");
+        // Fog belongs to the first pass only.
+        Uniform isFirstPass = shader.getUniform("g_IsFirstLightPass");
+        isFirstPass.setValue(VarType.Boolean, true);
         boolean isFirstLight = true;
         boolean isSecondLight = false;
         
@@ -92,6 +95,7 @@ public final class MultiPassLightingLogic extends DefaultTechniqueDefLogic {
                 isSecondLight = true;
             } else if (isSecondLight) {
                 ambientColor.setValue(VarType.Vector4, ColorRGBA.Black);
+                isFirstPass.setValue(VarType.Boolean, false);
                 // apply additive blending for 2nd and future lights
                 r.applyRenderState(ADDITIVE_LIGHT);
                 isSecondLight = false;
