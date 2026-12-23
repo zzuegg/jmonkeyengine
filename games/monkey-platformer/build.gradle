@@ -73,6 +73,15 @@ tasks.register('flyThrough', JavaExec) {
     args = (project.findProperty('fly') ?: '').tokenize()
 }
 
+// Goes to the sights of Shifting Dunes, saves pictures and, with "noise", counts flickering pixels.
+// Example: ../gradlew :monkey-platformer:dunesTour -Ptour="960 540 build/dunes pictures market"
+tasks.register('dunesTour', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.jaime.worlds.dunes.DunesTour'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = (project.findProperty('tour') ?: '').tokenize()
+}
+
 // Goes through the menus with the keyboard and saves a picture of each.
 // Example: ../gradlew :monkey-platformer:menuReview -Pmenus="1280 720 build/menus"
 tasks.register('menuReview', JavaExec) {

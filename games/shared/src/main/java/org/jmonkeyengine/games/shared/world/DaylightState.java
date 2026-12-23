@@ -165,7 +165,9 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
-     * Sets the light of the sun, for other times of the day. Has to be called before the state is attached.
+     * Sets the light of the sun, for other times of the day. While the state is attached this moves the sun, its
+     * shadows and the glow around it in the sky, as often as once per picture. The ambient light stays as it was when
+     * the state was attached, because baking it takes too long to do all the time.
      *
      * @param direction the direction that sunlight travels, of any length
      * @param color its color and strength; around 4.5 at noon
@@ -175,6 +177,15 @@ public class DaylightState extends BaseAppState {
         sunColor.set(color);
         float strongest = Math.max(Math.max(color.r, color.g), Math.max(color.b, 1e-4f));
         skyColors.put("SunColor", new ColorRGBA(color.r / strongest, color.g / strongest, color.b / strongest, 1f));
+        if (sun != null) {
+            sun.setDirection(sunDirection);
+            sun.setColor(sunColor);
+            sky.getMaterial().setVector3("SunDirection", sunDirection);
+            applySkyColors();
+        }
+        if (sea != null) {
+            sea.setLightDirection(sunDirection);
+        }
     }
 
     /**
@@ -187,7 +198,8 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
-     * Sets the colors of the sky, which also decide the ambient light. Has to be called before the state is attached.
+     * Sets the colors of the sky, which also decide the ambient light. While the state is attached this only changes
+     * the sky that is seen, see {@link #setSun}.
      *
      * @param zenith the color straight above
      * @param horizon the color at the horizon, which also colors distant clouds
@@ -197,6 +209,13 @@ public class DaylightState extends BaseAppState {
         skyColors.put("Zenith", zenith.clone());
         skyColors.put("Horizon", horizon.clone());
         skyColors.put("Sea", sea.clone());
+        applySkyColors();
+    }
+
+    private void applySkyColors() {
+        if (sky != null) {
+            skyColors.forEach(sky.getMaterial()::setColor);
+        }
     }
 
     /**

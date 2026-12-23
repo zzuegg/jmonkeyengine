@@ -1,0 +1,88 @@
+/*
+ * Reads the lights that reach a point from the textures of LightClusters.java:
+ *
+ *     #ifdef CLUSTERED_LIGHTS
+ *         ClusterRange lights = ClusteredLights_find(viewPosition);
+ *         for (int i = 0; i < lights.count; i++) {
+ *             vec4 light0, light1, light2;
+ *             ClusteredLights_read(ClusteredLights_getIndex(lights, i), light0, light1, light2);
+ *             ...
+ *         }
+ *     #endif
+ *
+ * Add them only in the first light pass (g_IsFirstLightPass). Forward+ lighting then
+ * leaves them out of g_LightData. A material takes part if its technique has the define
+ * CLUSTERED_LIGHTS : ClusterLights, and the material definition these parameters:
+ *
+ *     Texture2D ClusterLights -LINEAR
+ *     Texture2D ClusterIndices -LINEAR
+ *     Matrix4 ClusterMatrix
+ *     Vector4 ClusterInfo
+ */
+#ifndef __CLUSTERED_LIGHTS_MODULE__
+#define __CLUSTERED_LIGHTS_MODULE__
+
+#ifdef CLUSTERED_LIGHTS
+
+uniform sampler2D m_ClusterLights;
+uniform sampler2D m_ClusterIndices;
+// From the space of the camera to column * w, row * w, distance and w.
+uniform mat4 m_ClusterMatrix;
+// The scale and offset of the slices, the number of lights in all clusters, 1 for
+// slices of the same depth.
+uniform vec4 m_ClusterInfo;
+
+// These must match LightClusters.java.
+const ivec3 CLUSTER_COUNT = ivec3(16, 9, 24);
+const int CLUSTER_LIGHTS_PER_ROW = 256;
+const int CLUSTER_INDICES_PER_ROW = 2048;
+
+/** The lights that can reach a point. */
+struct ClusterRange {
+    int first;
+    int count;
+};
+
+int ClusteredLights_readIndex(int i) {
+    return int(texelFetch(m_ClusterIndices,
+            ivec2(i % CLUSTER_INDICES_PER_ROW, i / CLUSTER_INDICES_PER_ROW), 0).r + 0.5);
+}
+
+/**
+ * Finds the lights for a point in the space of the camera.
+ */
+ClusterRange ClusteredLights_find(vec3 viewPosition) {
+    vec4 position = m_ClusterMatrix * vec4(viewPosition, 1.0);
+    float depth = m_ClusterInfo.w > 0.5 ? position.z : log2(max(position.z, 1e-6));
+    vec3 cell = vec3(position.xy / max(position.w, 1e-6), depth * m_ClusterInfo.x + m_ClusterInfo.y);
+    ivec3 cluster = ivec3(clamp(cell, vec3(0.0), vec3(CLUSTER_COUNT) - 0.5));
+    int index = cluster.x + CLUSTER_COUNT.x * (cluster.y + CLUSTER_COUNT.y * cluster.z);
+    ClusterRange range;
+    range.first = ClusteredLights_readIndex(index * 2);
+    range.count = ClusteredLights_readIndex(index * 2 + 1) + int(m_ClusterInfo.z);
+    return range;
+}
+
+/**
+ * Returns the position of a light in the light texture.
+ *
+ * @param i 0 to range.count - 1
+ */
+int ClusteredLights_getIndex(ClusterRange range, int i) {
+    // Lights that reach most clusters come first and are not listed.
+    int globalCount = int(m_ClusterInfo.z);
+    return i < globalCount ? i : ClusteredLights_readIndex(range.first + i - globalCount);
+}
+
+/**
+ * Reads a light in the layout of g_LightData, in world space.
+ */
+void ClusteredLights_read(int index, out vec4 light0, out vec4 light1, out vec4 light2) {
+    ivec2 texel = ivec2((index % CLUSTER_LIGHTS_PER_ROW) * 3, index / CLUSTER_LIGHTS_PER_ROW);
+    light0 = texelFetch(m_ClusterLights, texel, 0);
+    light1 = texelFetch(m_ClusterLights, texel + ivec2(1, 0), 0);
+    light2 = texelFetch(m_ClusterLights, texel + ivec2(2, 0), 0);
+}
+
+#endif
+#endif

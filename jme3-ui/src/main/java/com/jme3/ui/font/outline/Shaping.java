@@ -239,7 +239,9 @@ final class Shaping {
                 later = new int[][] {find(substitutions, script, "rlig"),
                     find(substitutions, script, "calt", "rclt"), optional};
             } else {
-                int[] required = find(substitutions, script, "ccmp", "locl", "rlig", "calt", "rclt");
+                // Fonts for code make their ligatures, such as arrows, with "calt".
+                int[] required = ligatures ? find(substitutions, script, "ccmp", "locl", "rlig", "rclt", "calt")
+                        : find(substitutions, script, "ccmp", "locl", "rlig", "rclt");
                 first = IntStream.concat(IntStream.of(required), IntStream.of(optional))
                         .sorted().distinct().toArray();
                 later = new int[0][];

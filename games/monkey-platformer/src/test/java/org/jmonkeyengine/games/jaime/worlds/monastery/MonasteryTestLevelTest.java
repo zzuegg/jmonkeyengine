@@ -1,10 +1,14 @@
 package org.jmonkeyengine.games.jaime.worlds.monastery;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.math.Vector3f;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
+import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.junit.jupiter.api.Test;
 
@@ -97,6 +101,26 @@ class MonasteryTestLevelTest {
         assertFalse(rules.getWind().getStrokes().isEmpty());
         run.play("wait 27", 40);
         assertTrue(rules.getWind().getStrokes().isEmpty());
+    }
+
+    /** A fourth ribbon ends the oldest one as a whole, also when that one carries him: he falls, and nothing breaks. */
+    @Test
+    void theRibbonThatCarriesHimEndsAtOnce() {
+        run.play("wait .3; rise 0 5; paint 0 6 16; paint 8 6.5 24; paint 0 7 36; paint -9 7.5 26; paint 0 5 14; fold; wait .5", 30);
+        Wind wind = ((MonasteryRules) run.getSession().getRules()).getWind();
+        Stroke stroke = wind.getRiding();
+        assertNotNull(stroke, () -> "at " + player.getPosition() + " " + player.getMove());
+        stroke.hurry(wind.getNow());
+        boolean rode = true;
+        for (int i = 0; i < 60 && wind.getStrokes().contains(stroke); i++) {
+            rode = wind.getRiding() == stroke;
+            run.play("wait .1", 1);
+        }
+        assertTrue(rode, "he had left it before it ended");
+        assertFalse(wind.getStrokes().contains(stroke));
+        assertNotSame(stroke, wind.getRiding());
+        run.play("wait .5", 1);
+        assertNotEquals(Move.WIND, player.getMove());
     }
 
     @Test

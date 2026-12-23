@@ -141,7 +141,8 @@ public final class FrameGraphBuilder {
 
     /**
      * Tests whether any pass that was added so far reads a texture. This tells a
-     * technique whether the ones before it have used its results.
+     * technique whether the ones before it have used its results. Every pass counts, even one
+     * that the graph skips later because nothing uses its own results.
      *
      * @param texture the texture (not null)
      * @return true if a pass samples it

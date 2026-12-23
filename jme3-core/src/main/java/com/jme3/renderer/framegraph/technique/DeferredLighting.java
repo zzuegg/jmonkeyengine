@@ -48,7 +48,9 @@ import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
@@ -64,12 +66,12 @@ import java.util.List;
  * graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
  * </pre>
  * It uses the G-buffer of the technique in the geometry slot, such as
- * {@link GBufferGeometry}, and renders one itself if there is none. Ambient occlusion
- * and shadow masks need the G-buffer earlier, so they need such a technique.
+ * {@link GBufferGeometry}, and renders one itself in that place if there is none.
  * <p>
  * Objects that do not fit into the G-buffer look and work as before, because they are
  * drawn with their own materials afterwards. {@link GBufferObjects} describes which
- * these are. {@link FrameKeys#SHADOW_MASK} does not affect them.
+ * these are. {@link FrameKeys#SHADOW_MASK} does not affect them, but
+ * {@link FrameKeys#SUN_SHADOWS} does.
  * <p>
  * Give point and spot lights a radius. Lights without one are computed for all pixels.
  * <p>
@@ -88,7 +90,10 @@ public class DeferredLighting extends RenderTechnique {
     /** Used if no other technique fills a G-buffer. */
     private final GBufferObjects ownObjects = new GBufferObjects();
     private boolean usesOwnObjects;
+    private GBufferObjects objects;
     private LightClusters clusters;
+    /** For objects that are not in the G-buffer. */
+    private ClusteredLights forwardLights;
     private Material material;
     private final LightList indirectLights = new LightList(new Geometry("Deferred lighting"));
     private RenderManager renderManager;
@@ -103,6 +108,7 @@ public class DeferredLighting extends RenderTechnique {
         this.renderManager = renderManager;
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/DeferredLighting.j3md");
         clusters = new LightClusters();
+        forwardLights = new ClusteredLights();
     }
 
     @Override
@@ -110,15 +116,25 @@ public class DeferredLighting extends RenderTechnique {
         if (usesOwnObjects) {
             ownObjects.update(viewPort, renderManager);
         }
+        // Not known before the graph was built. Then all objects are looked at.
+        forwardLights.update(viewPort, renderManager, objects == null ? null : objects.negate());
+    }
+
+    @Override
+    protected void declare(Requirements requirements) {
+        // Early, so that shadows and ambient occlusion can use it.
+        requirements.after(RenderSlots.GEOMETRY, builder -> {
+            usesOwnObjects = builder.find(FrameKeys.GBUFFER_OBJECTS) == null;
+            if (usesOwnObjects) {
+                GBufferGeometry.addPass(builder, ownObjects);
+            }
+        });
     }
 
     @Override
     protected void build(FrameGraphBuilder builder) {
-        usesOwnObjects = builder.find(FrameKeys.GBUFFER_OBJECTS) == null;
-        if (usesOwnObjects) {
-            GBufferGeometry.addPass(builder, ownObjects);
-        }
         GBufferObjects objects = builder.get(FrameKeys.GBUFFER_OBJECTS);
+        this.objects = objects;
         FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
         FrameTexture color = builder.createTexture("SceneColor",
                 TextureDesc.screen(builder.getColorFormat()));
@@ -136,6 +152,10 @@ public class DeferredLighting extends RenderTechnique {
         if (occlusion != null) {
             pass.texture("AmbientOcclusion", occlusion);
         }
+        FrameTexture bentNormals = builder.find(FrameKeys.BENT_NORMALS);
+        if (bentNormals != null) {
+            pass.texture("BentNormals", bentNormals);
+        }
         FrameTexture shadowMask = builder.find(FrameKeys.SHADOW_MASK);
         Light[] shadowLights = shadowMask == null ? null : builder.get(FrameKeys.SHADOW_LIGHTS);
         if (shadowMask != null) {
@@ -149,8 +169,14 @@ public class DeferredLighting extends RenderTechnique {
         }
         pass.lights(context -> prepareLights(context, objects, shadowLights));
 
-        builder.addPass("Forward objects").modify(color).modify(depth)
-                .execute(context -> context.renderQueue(Bucket.Opaque, objects.negate()));
+        FramePass forward = builder.addPass("Forward objects").modify(color).modify(depth)
+                .execute(context -> forwardLights.render(context,
+                        c -> c.renderQueue(Bucket.Opaque, objects.negate())));
+        builder.publish(FrameKeys.CLUSTERED_LIGHTS, forwardLights);
+        SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
+        if (shadows != null) {
+            shadows.bindToScene(forward);
+        }
         builder.publish(FrameKeys.SCENE_COLOR, color);
     }
 
@@ -178,6 +204,9 @@ public class DeferredLighting extends RenderTechnique {
     protected void cleanup(RenderManager renderManager) {
         clusters.dispose();
         clusters = null;
+        forwardLights.cleanup();
+        forwardLights = null;
+        objects = null;
         material = null;
     }
 }

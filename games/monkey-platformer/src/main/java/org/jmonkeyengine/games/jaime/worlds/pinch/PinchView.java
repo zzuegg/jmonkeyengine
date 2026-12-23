@@ -44,7 +44,10 @@ final class PinchView {
         float speed = tpf > 0 ? (walkedNow - walked) / tpf : 0;
         walked = walkedNow;
         switch (act) {
-            case WAIT -> puppet.play("Idle", .3f);
+            case WAIT -> {
+                puppet.play(pinch.isBare() ? "Flee" : "Idle", .3f);
+                puppet.setSpeed(pinch.isBare() ? .5f : 1);
+            }
             case STAND -> {
                 if (pinch.getSwing() >= 0) {
                     puppet.play("TallSlam", .1f);
@@ -81,7 +84,7 @@ final class PinchView {
             }
             case BEATEN -> puppet.play("Beaten", .1f);
         }
-        boolean naked = act == BigPinch.Act.POP || act == BigPinch.Act.FLEE || act == BigPinch.Act.BEATEN;
+        boolean naked = pinch.isBare();
         for (int i = 0; i < worn.length; i++) {
             worn[i].setCullHint(!naked && i == Math.min(pinch.getRound(), 3) - 1 ? CullHint.Inherit : CullHint.Always);
         }
