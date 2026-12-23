@@ -7,6 +7,8 @@ module GBuffer;
 public static const float GBUFFER_MODEL_STANDARD = 1;
 /** The light model of the Lighting material, see GBuffer.glsllib. */
 public static const float GBUFFER_MODEL_PHONG = 2;
+/** The first of 8 models, one for each profile of surfaces that light gets into. */
+public static const float GBUFFER_MODEL_SUBSURFACE = 8;
 
 public struct GBufferSurface {
     public float3 baseColor;
@@ -23,6 +25,12 @@ public struct GBufferSurface {
     public float excludedDecalLayers;
     /** Light that is added as it is, including baked light. */
     public float3 emission;
+    /** Strength of the scattering below the surface, 0 for none. */
+    public float subsurface;
+    /** 0 where the object is thick, 1 where it is very thin. */
+    public float translucency;
+    /** 0 to 7. */
+    public float subsurfaceProfile;
 
     public __init(float3 normal) {
         this.normal = normal;
@@ -34,6 +42,9 @@ public struct GBufferSurface {
         shadingModel = GBUFFER_MODEL_STANDARD;
         excludedDecalLayers = 0;
         emission = 0;
+        subsurface = 0;
+        translucency = 0;
+        subsurfaceProfile = 0;
     }
 
     /**
@@ -94,6 +105,20 @@ float3 packEmission(float3 emission, float2 pixel) {
     return clamp(emission, 0, 64000) * (1 + noise * float3(0.0110, 0.0110, 0.0221));
 }
 
+bool isSubsurface(float4 material) {
+    return fmod(round(material.w * 255), 16) >= GBUFFER_MODEL_SUBSURFACE;
+}
+
+/** Returns how metallic a surface is, from the texture with the material. */
+public float getMetallic(float4 material) {
+    return isSubsurface(material) ? 0 : material.x;
+}
+
+/** Returns what a surface reflects from the front where it is not metallic (F0). */
+public float getReflectance(float4 material) {
+    return isSubsurface(material) ? 0.04 : material.z * material.z;
+}
+
 /**
  * Packs a surface.
  *
@@ -105,6 +130,14 @@ public GBufferOutput packGBuffer(GBufferSurface surface, float2 pixel) {
     output.normal = float4(packNormal(surface.normal), 0, 0);
     output.material = float4(surface.metallic, surface.roughness, sqrt(saturate(surface.reflectance)),
             (surface.shadingModel + surface.excludedDecalLayers * 16) / 255);
+    // Light does not get into metal. There is no room for both, so it fades out early.
+    float subsurface = surface.subsurface * saturate(1 - 2 * surface.metallic);
+    // Weaker scattering would be stored as 0.
+    if (subsurface * 255 >= 0.5) {
+        output.material = float4(surface.translucency, surface.roughness, subsurface,
+                (GBUFFER_MODEL_SUBSURFACE + clamp(surface.subsurfaceProfile, 0, 7)
+                + surface.excludedDecalLayers * 16) / 255);
+    }
     output.emissive = float4(packEmission(surface.emission, pixel), 1);
     return output;
 }
