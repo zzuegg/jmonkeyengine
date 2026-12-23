@@ -169,6 +169,16 @@ radio-group.segmented { background: var(--surface-sunken); border-color: #5a2c0e
 .pair button { flex: 1; }
 
 /* the controls */
-.controls { flex-direction: row; flex-wrap: wrap; width: 800sp; column-gap: 40px; row-gap: 7px; }
-.control { flex-direction: row; justify-content: space-between; width: 380sp; font-size: 19px; }
-.control .key { color: var(--accent); }
+.controls { gap: 2px; }
+.control { flex-direction: row; gap: 6px; align-items: center; font-size: 19px; }
+.control .what { width: 236sp; }
+.control .device { width: 326sp; font-size: 18px; color: var(--text-dim); }
+.control .press { width: 160sp; min-height: 26sp; padding: 1px 6px 2px 6px; border-width: 2px; border-radius: 14px; font-size: 17px; justify-content: center; box-shadow: none; }
+.control .press:empty { opacity: 0.6; }
+.control .press:listening { background: var(--accent); color: var(--on-accent); }
+.controls .note { font-size: 18px; color: var(--accent); height: 24sp; margin: 3px 0 0 0; }
+/* the page is as high as the screen, and its buttons leave room for the names of keys in the corner */
+.panel.tall { padding: 10px 34px 14px 34px; gap: 5px; }
+.tall .heading { font-size: 34px; }
+.tall .pair button { flex: 0 0 auto; width: 250sp; min-height: 42sp; padding: 5px 16px 6px 16px; font-size: 22px; }
+.tip { font-size: 17px; color: var(--text-dim); }
