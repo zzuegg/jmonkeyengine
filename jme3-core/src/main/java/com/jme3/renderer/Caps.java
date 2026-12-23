@@ -559,6 +559,12 @@ public enum Caps {
     RayTracingPipeline,
 
     /**
+     * Converts sRGB textures to linear colors when a shader reads them, so
+     * lighting is computed with linear colors.
+     */
+    LinearizedTextures,
+
+    /**
      * Supports {@link Format#ASTC_4x4} and the other low dynamic range ASTC
      * compressed formats.
      */

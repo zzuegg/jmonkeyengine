@@ -62,6 +62,11 @@ public class MatParamTexture extends MatParam {
         this.colorSpace = colorSpace;
     }
 
+    MatParamTexture(VarType type, MatParam definition, Texture texture, ColorSpace colorSpace) {
+        super(type, definition, texture);
+        this.colorSpace = colorSpace;
+    }
+
     /**
      * Serialization only. Do not use.
      */

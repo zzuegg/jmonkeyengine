@@ -1,0 +1,168 @@
+/*
+ * Copyright (c) 2009-2026 jMonkeyEngine
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * * Redistributions of source code must retain the above copyright
+ *   notice, this list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright
+ *   notice, this list of conditions and the following disclaimer in the
+ *   documentation and/or other materials provided with the distribution.
+ *
+ * * Neither the name of 'jMonkeyEngine' nor the names of its contributors
+ *   may be used to endorse or promote products derived from this software
+ *   without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.jme3.atmosphere;
+
+import com.jme3.asset.AssetManager;
+import com.jme3.export.InputCapsule;
+import com.jme3.export.JmeExporter;
+import com.jme3.export.JmeImporter;
+import com.jme3.export.OutputCapsule;
+import com.jme3.material.Material;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FrameTexture;
+import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.TextureDesc;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.io.IOException;
+
+/**
+ * Fades distant objects into the sky of an {@link Atmosphere}. This is the
+ * {@link AerialPerspectiveFilter} for a frame graph:
+ *
+ * <pre>
+ * graph.setTechnique(RenderSlots.ATMOSPHERE, new AerialPerspectiveTechnique(sky.getAtmosphere()));
+ * </pre>
+ */
+public class AerialPerspectiveTechnique extends RenderTechnique {
+
+    private Atmosphere atmosphere;
+    private float maxDistance = 96f;
+    private AssetManager assetManager;
+    /** A graph can serve several view ports. */
+    private final Map<ViewPort, View> views = new WeakHashMap<>();
+
+    private static class View {
+        private AerialPerspective aerialPerspective;
+        private Material material;
+    }
+
+    /**
+     * Creates a technique.
+     *
+     * @param atmosphere the atmosphere to use, for example
+     *     {@link AtmosphereState#getAtmosphere()} (not null, alias created)
+     */
+    public AerialPerspectiveTechnique(Atmosphere atmosphere) {
+        if (atmosphere == null) {
+            throw new IllegalArgumentException("The atmosphere must not be null.");
+        }
+        this.atmosphere = atmosphere;
+    }
+
+    /**
+     * For serialization only. Do not use.
+     */
+    protected AerialPerspectiveTechnique() {
+    }
+
+    /**
+     * Returns the distance after which the air gets no denser.
+     *
+     * @return the distance (in kilometers)
+     */
+    public float getMaxDistance() {
+        return maxDistance;
+    }
+
+    /**
+     * Sets the distance after which the air gets no denser.
+     *
+     * @param distance the desired distance (in kilometers, &gt;0, default=96)
+     */
+    public void setMaxDistance(float distance) {
+        if (!(distance > 0f)) {
+            throw new IllegalArgumentException("The distance must be positive: " + distance);
+        }
+        this.maxDistance = distance;
+    }
+
+    @Override
+    protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        this.assetManager = assetManager;
+    }
+
+    @Override
+    protected void build(FrameGraphBuilder builder) {
+        View view = views.computeIfAbsent(builder.getViewPort(), viewPort -> {
+            View created = new View();
+            created.aerialPerspective = new AerialPerspective(assetManager, atmosphere);
+            created.material = new Material(assetManager, "Common/MatDefs/Atmosphere/AerialPerspective.j3md");
+            return created;
+        });
+        FrameTexture result = builder.createTexture("SceneWithAir", TextureDesc.screen(builder.getColorFormat()));
+        // Without a target, so that it can render its own small texture
+        builder.addPass("Update air").keep().execute(context -> update(view, context));
+        builder.addPass("Add air").write(result).fullscreen(view.material)
+                .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
+                .texture("DepthTexture", builder.get(FrameKeys.SCENE_DEPTH));
+        builder.publish(FrameKeys.SCENE_COLOR, result);
+    }
+
+    private void update(View view, PassContext context) {
+        Camera camera = context.getViewPort().getCamera();
+        view.aerialPerspective.setMaxDistance(maxDistance);
+        view.aerialPerspective.update(context.getRenderManager(), camera);
+        view.aerialPerspective.applyTo(view.material);
+        view.aerialPerspective.applyRaysTo(view.material);
+        ViewRays.applyDepthTo(view.material, camera);
+    }
+
+    @Override
+    protected void cleanup(RenderManager renderManager) {
+        for (View view : views.values()) {
+            view.aerialPerspective.cleanup();
+        }
+        views.clear();
+    }
+
+    @Override
+    public void write(JmeExporter ex) throws IOException {
+        super.write(ex);
+        OutputCapsule oc = ex.getCapsule(this);
+        oc.write(atmosphere, "atmosphere", null);
+        oc.write(maxDistance, "maxDistance", 96f);
+    }
+
+    @Override
+    public void read(JmeImporter im) throws IOException {
+        super.read(im);
+        InputCapsule ic = im.getCapsule(this);
+        atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
+        maxDistance = ic.readFloat("maxDistance", 96f);
+    }
+}
