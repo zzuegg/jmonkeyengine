@@ -36,27 +36,41 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.terrain.Terrain;
+import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.streaming.StreamingTerrain;
 import com.jme3.terrain.streaming.TerrainWeightSource;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.image.ImageRaster;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.util.function.UnaryOperator;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Lets plants grow where a texture layer of a {@link StreamingTerrain} is strong, such as grass
  * where the ground is painted green. Unlike an {@link ImageMask}, it loads only what is needed,
  * from the terrain's {@link TerrainWeightSource}.
+ *
+ * <p>For a {@link TerrainQuad}, it reads the alpha maps of the material, and always the newest
+ * ones. After painting them, call {@link Vegetation#refresh(float, float, float, float)}.
  */
 public class TerrainLayerMask implements VegetationMask, Savable {
 
+    private static final Logger logger = Logger.getLogger(TerrainLayerMask.class.getName());
     /** In bytes */
     private static final int MAX_CACHE_SIZE = 32 << 20;
 
-    private StreamingTerrain terrain;
+    private Terrain terrain;
     private int layer;
-    private volatile Reader reader;
+    private volatile VegetationMask reader;
 
     /**
      * For serialization only. Do not use.
@@ -85,19 +99,64 @@ public class TerrainLayerMask implements VegetationMask, Savable {
     }
 
     /**
+     * Creates a mask that reads the alpha maps of a material, such as PBRTerrain, TerrainLighting
+     * or Terrain. Layers that the material doesn't have are empty.
+     *
+     * @param terrain the terrain (alias created)
+     * @param layer the index of the layer: 0 to 3 for the channels of the first alpha map, 4 to
+     *     7 for those of the second one, and so on
+     */
+    public TerrainLayerMask(TerrainQuad terrain, int layer) {
+        if (layer < 0) {
+            throw new IllegalArgumentException("There is no layer " + layer + ".");
+        }
+        this.terrain = terrain;
+        this.layer = layer;
+    }
+
+    /**
+     * Returns the terrain whose layer it reads.
+     *
+     * @return the terrain
+     */
+    public Terrain getTerrain() {
+        return terrain;
+    }
+
+    /**
+     * Returns the layer.
+     *
+     * @return the index of the layer
+     */
+    public int getLayer() {
+        return layer;
+    }
+
+    private static VegetationMask createReader(Terrain terrain, int layer) {
+        return terrain instanceof StreamingTerrain ? new Reader((StreamingTerrain) terrain, layer)
+                : new QuadReader((TerrainQuad) terrain, layer);
+    }
+
+    /**
      * Reads the place of the terrain. Other threads must not do this, since it can change the
      * scene graph.
      */
     void prepare() {
-        reader = new Reader(terrain, layer);
+        reader = createReader(terrain, layer);
     }
 
     /**
      * Returns a mask for the same layer of another terrain, or this one if it stays the same.
      */
-    TerrainLayerMask replaceTerrain(UnaryOperator<StreamingTerrain> replacement) {
-        StreamingTerrain other = replacement.apply(terrain);
-        return other == terrain ? this : new TerrainLayerMask(other, layer);
+    TerrainLayerMask replaceTerrain(UnaryOperator<Terrain> replacement) {
+        Terrain other = replacement.apply(terrain);
+        if (other == terrain) {
+            return this;
+        }
+        TerrainLayerMask result = new TerrainLayerMask();
+        result.terrain = other;
+        result.layer = layer;
+        return result;
     }
 
     /**
@@ -107,34 +166,122 @@ public class TerrainLayerMask implements VegetationMask, Savable {
      */
     @Override
     public float getDensity(float x, float z) {
-        Reader current = reader;
+        VegetationMask current = reader;
         if (current == null) {
             // used without a Vegetation node
-            current = new Reader(terrain, layer);
+            current = createReader(terrain, layer);
             reader = current;
         }
-        try {
-            return current.read(x, z);
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
+        return current.getDensity(x, z);
     }
 
     @Override
     public void write(JmeExporter ex) throws IOException {
         OutputCapsule capsule = ex.getCapsule(this);
-        capsule.write(terrain, "terrain", null);
+        capsule.write((Savable) terrain, "terrain", null);
         capsule.write(layer, "layer", 0);
     }
 
     @Override
     public void read(JmeImporter im) throws IOException {
         InputCapsule capsule = im.getCapsule(this);
-        terrain = (StreamingTerrain) capsule.readSavable("terrain", null);
+        terrain = (Terrain) capsule.readSavable("terrain", null);
         layer = capsule.readInt("layer", 0);
     }
 
-    private static class Reader {
+    /**
+     * Reads the alpha map of a material. Its first row is at the largest Z.
+     */
+    private static class QuadReader implements VegetationMask {
+
+        private final Vector3f translation;
+        private final float sizeX;
+        private final float sizeZ;
+        /** The alpha map, or null if the layer is the same everywhere */
+        private Image image;
+        /** The pixels, if they have one byte for each channel */
+        private ByteBuffer bytes;
+        /** Reads all other formats */
+        private ImageRaster raster;
+        private final int channel;
+        private float everywhere;
+
+        QuadReader(TerrainQuad terrain, int layer) {
+            translation = terrain.getWorldTranslation().clone();
+            int cells = terrain.getTotalSize() - 1;
+            sizeX = cells * terrain.getWorldScale().x;
+            sizeZ = cells * terrain.getWorldScale().z;
+            channel = layer % 4;
+
+            Material material = terrain.getMaterial();
+            Object map = null;
+            boolean exists = false;
+            if (material != null) {
+                String suffix = layer < 4 ? "" : "_" + layer / 4;
+                map = material.getParamValue("AlphaMap" + suffix);
+                if (map == null && layer < 4) {
+                    map = material.getParamValue("Alpha");
+                }
+                String picture = "AlbedoMap_" + layer;
+                exists = material.getMaterialDef().getMaterialParam(picture) == null
+                        || material.getParamValue(picture) != null;
+            }
+            // Without a map, a material shows only its first layer.
+            everywhere = exists && map == null && layer == 0 ? 1f : 0f;
+            if (exists && map instanceof Texture && ((Texture) map).getImage() != null) {
+                image = ((Texture) map).getImage();
+                try {
+                    if (image.getFormat() == Image.Format.RGBA8) {
+                        bytes = image.getData(0);
+                    } else {
+                        raster = ImageRaster.create(image, 0, 0, false);
+                    }
+                } catch (UnsupportedOperationException exception) {
+                    logger.log(Level.WARNING, "Plants can't read the alpha map of "
+                            + terrain.getName() + ", so they grow everywhere.", exception);
+                    image = null;
+                    everywhere = 1f;
+                }
+            }
+        }
+
+        @Override
+        public float getDensity(float worldX, float worldZ) {
+            float u = (worldX - translation.x) / sizeX + 0.5f;
+            float v = 0.5f - (worldZ - translation.z) / sizeZ;
+            if (!(u >= 0f && u <= 1f && v >= 0f && v <= 1f)) {
+                return 0f;
+            }
+            if (image == null) {
+                return everywhere;
+            }
+            float imageX = u * image.getWidth() - 0.5f;
+            float imageY = v * image.getHeight() - 0.5f;
+            int column = (int) Math.floor(imageX);
+            int row = (int) Math.floor(imageY);
+            float bottom = FastMath.interpolateLinear(imageX - column,
+                    getValue(column, row), getValue(column + 1, row));
+            float top = FastMath.interpolateLinear(imageX - column,
+                    getValue(column, row + 1), getValue(column + 1, row + 1));
+            return FastMath.interpolateLinear(imageY - row, bottom, top);
+        }
+
+        private float getValue(int column, int row) {
+            int x = Math.max(0, Math.min(column, image.getWidth() - 1));
+            int y = Math.max(0, Math.min(row, image.getHeight() - 1));
+            if (bytes != null) {
+                return (bytes.get(4 * (y * image.getWidth() + x) + channel) & 0xFF) / 255f;
+            }
+            // A raster keeps the pixel that it reads, so only one thread may use it.
+            synchronized (raster) {
+                ColorRGBA color = raster.getPixel(x, y);
+                return channel == 0 ? color.r : channel == 1 ? color.g : channel == 2 ? color.b
+                        : color.a;
+            }
+        }
+    }
+
+    private static class Reader implements VegetationMask {
 
         private final Vector3f translation;
         private final Vector3f scale;
@@ -165,7 +312,16 @@ public class TerrainLayerMask implements VegetationMask, Savable {
             });
         }
 
-        float read(float worldX, float worldZ) throws IOException {
+        @Override
+        public float getDensity(float worldX, float worldZ) {
+            try {
+                return read(worldX, worldZ);
+            } catch (IOException exception) {
+                throw new UncheckedIOException(exception);
+            }
+        }
+
+        private float read(float worldX, float worldZ) throws IOException {
             double x = ((double) worldX - translation.x) / scale.x * samplesPerCell;
             double z = ((double) worldZ - translation.z) / scale.z * samplesPerCell;
             if (halfSize > 0 && !(Math.abs(x) <= halfSize && Math.abs(z) <= halfSize)) {
