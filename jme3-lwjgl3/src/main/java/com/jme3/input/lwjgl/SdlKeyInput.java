@@ -33,14 +33,23 @@ package com.jme3.input.lwjgl;
 
 import com.jme3.input.KeyInput;
 import com.jme3.input.RawInputListener;
+import com.jme3.input.event.InputEvent;
 import com.jme3.input.event.KeyInputEvent;
+import com.jme3.input.event.TextEditingEvent;
+import com.jme3.input.event.TextInputEvent;
+import com.jme3.math.Vector2f;
 import com.jme3.system.lwjgl.LwjglWindow;
 import java.util.ArrayDeque;
 import java.util.Queue;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.lwjgl.sdl.SDL_Event;
 import org.lwjgl.sdl.SDL_KeyboardEvent;
+import org.lwjgl.sdl.SDL_Rect;
+import org.lwjgl.system.MemoryStack;
 
+import static org.lwjgl.sdl.SDLClipboard.*;
+import static org.lwjgl.sdl.SDLError.*;
 import static org.lwjgl.sdl.SDLKeyboard.*;
 import static org.lwjgl.sdl.SDLScancode.*;
 import static org.lwjgl.sdl.SDLEvents.*;
@@ -53,11 +62,13 @@ public class SdlKeyInput implements KeyInput, SdlEventListener {
 
     private static final Logger LOGGER = Logger.getLogger(SdlKeyInput.class.getName());
 
-    private final Queue<KeyInputEvent> keyInputEvents = new ArrayDeque<>();
+    private final Queue<InputEvent> keyInputEvents = new ArrayDeque<>();
     private final LwjglWindow context;
 
     private RawInputListener listener;
     private boolean initialized;
+    private boolean textInputActive;
+    private int[] textInputArea;
 
     public SdlKeyInput(final LwjglWindow context) {
         this.context = context;
@@ -76,8 +87,10 @@ public class SdlKeyInput implements KeyInput, SdlEventListener {
         if (!context.isRenderable()) {
             return;
         }
-        // nothing to do here
-
+        // Text input belongs to a window.
+        if (textInputActive) {
+            startTextInput();
+        }
     }
 
     @Override
@@ -94,7 +107,91 @@ public class SdlKeyInput implements KeyInput, SdlEventListener {
             final KeyInputEvent keyEvent = new KeyInputEvent(jmeKey, keyChar, key.down(), key.repeat());
             keyEvent.setTime(key.timestamp());
             keyInputEvents.add(keyEvent);
+        } else if (type == SDL_EVENT_TEXT_INPUT) {
+            if (event.text().windowID() == context.getWindowId()) {
+                addTextEvent(new TextInputEvent(event.text().textString()), event.text().timestamp());
+            }
+        } else if (type == SDL_EVENT_TEXT_EDITING) {
+            if (event.edit().windowID() == context.getWindowId()) {
+                addTextEvent(createEditingEvent(event.edit().textString(), event.edit().start(),
+                        event.edit().length()), event.edit().timestamp());
+            }
         }
+    }
+
+    private void addTextEvent(InputEvent event, long time) {
+        event.setTime(time);
+        keyInputEvents.add(event);
+    }
+
+    /**
+     * SDL counts code points, but the positions in a string are chars. They are
+     * negative if they aren't known.
+     */
+    private static TextEditingEvent createEditingEvent(String text, int start, int length) {
+        int numCodePoints = text.codePointCount(0, text.length());
+        int first = start < 0 ? numCodePoints : Math.min(start, numCodePoints);
+        int last = Math.min(first + Math.max(length, 0), numCodePoints);
+        int firstChar = text.offsetByCodePoints(0, first);
+        return new TextEditingEvent(text, firstChar, text.offsetByCodePoints(0, last) - firstChar);
+    }
+
+    @Override
+    public boolean startTextInput() {
+        textInputActive = true;
+        if (context.isRenderable()) {
+            if (!SDL_StartTextInput(context.getWindowHandle())) {
+                LOGGER.log(Level.WARNING, "Can't start text input: {0}", SDL_GetError());
+            }
+            updateTextInputArea();
+        }
+        return true;
+    }
+
+    @Override
+    public void stopTextInput() {
+        textInputActive = false;
+        textInputArea = null;
+        if (context.isRenderable()) {
+            SDL_StopTextInput(context.getWindowHandle());
+        }
+    }
+
+    @Override
+    public void setTextInputArea(int x, int y, int width, int height, int caretOffset) {
+        textInputArea = new int[]{x, y, width, height, caretOffset};
+        if (textInputActive && context.isRenderable()) {
+            updateTextInputArea();
+        }
+    }
+
+    private void updateTextInputArea() {
+        if (textInputArea == null) {
+            return;
+        }
+
+        // From pixels with the origin at the bottom to window coordinates with the origin at the top.
+        Vector2f scale = context.getMouseInputScale(null);
+        int top = context.getSettings().getHeight() - textInputArea[1] - textInputArea[3];
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            SDL_Rect.Buffer area = SDL_Rect.calloc(1, stack);
+            area.x(Math.round(textInputArea[0] / scale.x));
+            area.y(Math.round(top / scale.y));
+            area.w(Math.round(textInputArea[2] / scale.x));
+            area.h(Math.round(textInputArea[3] / scale.y));
+            SDL_SetTextInputArea(context.getWindowHandle(), area, Math.round(textInputArea[4] / scale.x));
+        }
+    }
+
+    @Override
+    public String getClipboardText() {
+        String text = SDL_GetClipboardText();
+        return text == null ? "" : text;
+    }
+
+    @Override
+    public boolean setClipboardText(String text) {
+        return SDL_SetClipboardText(text);
     }
 
     @Override
@@ -116,7 +213,14 @@ public class SdlKeyInput implements KeyInput, SdlEventListener {
             return;
         }
         while (!keyInputEvents.isEmpty()) {
-            listener.onKeyEvent(keyInputEvents.poll());
+            InputEvent event = keyInputEvents.poll();
+            if (event instanceof KeyInputEvent) {
+                listener.onKeyEvent((KeyInputEvent) event);
+            } else if (event instanceof TextInputEvent) {
+                listener.onTextInput((TextInputEvent) event);
+            } else {
+                listener.onTextEditing((TextEditingEvent) event);
+            }
         }
     }
 
