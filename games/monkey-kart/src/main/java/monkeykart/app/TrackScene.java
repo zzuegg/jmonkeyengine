@@ -75,6 +75,8 @@ final class TrackScene {
         graph = quality == Quality.LOW ? null
                 : WorldGraph.create(app.getAssetManager(), app.getRenderer(), view.sun(), quality);
         filters = graph == null ? createFilters() : null;
+        // Without a graph every lamp makes everything slower that it reaches.
+        view.setLampsLit(graph != null);
         if (graph != null) {
             CascadedSunShadows shadows = graph.getTechnique(CascadedSunShadows.class);
             shadows.setDistance(SHADOW_DISTANCE);

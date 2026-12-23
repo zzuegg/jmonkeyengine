@@ -227,6 +227,7 @@ MaterialDef Phong Lighting {
             GLOBAL_ILLUMINATION : IlluminationMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
+            MESH_VARYINGS
         }
     }
 
@@ -288,6 +289,7 @@ MaterialDef Phong Lighting {
             GLOBAL_ILLUMINATION : IlluminationMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
+            MESH_VARYINGS
 
         }
     }
@@ -335,6 +337,7 @@ MaterialDef Phong Lighting {
             SUN_SHADOWS : SunShadowMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
+            MESH_VARYINGS
         }
     }
 
@@ -393,6 +396,7 @@ MaterialDef Phong Lighting {
             SUN_SHADOWS : SunShadowMap
             SUN_LIGHT_MAP : SunLightMap
             FOG_GRID : FogGrid
+            MESH_VARYINGS
         }
     }
 

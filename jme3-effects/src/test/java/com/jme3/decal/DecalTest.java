@@ -40,6 +40,7 @@ import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
 import com.jme3.collision.CollisionResults;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.export.binary.BinaryImporter;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightList;
@@ -64,6 +65,8 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.NullRenderer;
 import com.jme3.util.TangentBinormalGenerator;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -196,7 +199,7 @@ class DecalTest {
         assertEquals(ColorRGBA.White, decal.getColor());
         assertSame(material, shared.getMaterial());
         assertNotSame(material, full.getMaterial());
-        assertTrue(shared.sequence > decal.sequence);
+        assertTrue(shared.sequence.compareTo(decal.sequence) > 0);
         assertNotSame(full.materialOrder, decal.materialOrder);
     }
 
@@ -237,6 +240,73 @@ class DecalTest {
         again.attachChildAt(again.getChild("Decal 1").clone(false), 0);
         again.getChild(0).setName("Copy");
         assertEquals("Copy", drawOrder(again).get(7));
+    }
+
+    private static byte[] save(Node scene) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        BinaryExporter.getInstance().save(scene, out);
+        return out.toByteArray();
+    }
+
+    /** The asset manager uses the same importer for all files, and hands out clones that share the materials. */
+    @Test
+    void filesLoadedLaterAreOnTop() throws IOException {
+        Node older = new Node("Older");
+        older.attachChild(new Decal("A", material, 1f, 1f, 1f));
+        Node newer = new Node("Newer");
+        newer.attachChild(new Decal("B", new Material(assetManager, Decal.MATERIAL), 1f, 1f, 1f));
+        byte[] olderFile = save(older);
+        byte[] newerFile = save(newer);
+
+        BinaryImporter importer = BinaryImporter.getInstance();
+        importer.setAssetManager(assetManager);
+        Node scene = new Node("Scene");
+        scene.attachChild(((Node) importer.load(newerFile)).clone(false));
+        scene.attachChild(new Decal("Between", new Material(assetManager, Decal.MATERIAL), 1f, 1f, 1f));
+        scene.attachChild(((Node) importer.load(olderFile)).clone(false));
+        List<String> expected = List.of("B", "Between", "A");
+        assertEquals(expected, drawOrder(scene));
+        assertEquals(expected, drawOrder(BinaryExporter.saveAndLoad(assetManager, scene)));
+
+        // Nobody has asked for the order of the first one before the next one is loaded.
+        Node direct = new Node("Direct");
+        direct.attachChild((Node) importer.load(newerFile));
+        direct.attachChild(new Decal("Between", new Material(assetManager, Decal.MATERIAL), 1f, 1f, 1f));
+        direct.attachChild((Node) importer.load(olderFile));
+        assertEquals(expected, drawOrder(direct));
+    }
+
+    /** What is read first is not always the oldest of its file. */
+    @Test
+    void wholeCopyIsOnTopOfWhatExists() {
+        Node scene = new Node("Scene");
+        Decal[] decals = new Decal[4];
+        for (int i = 0; i < decals.length; i++) {
+            decals[i] = new Decal("Decal " + i, new Material(assetManager, Decal.MATERIAL), 1f, 1f, 1f);
+        }
+        for (int i = decals.length - 1; i >= 0; i--) {
+            scene.attachChild(decals[i]);
+        }
+        Node loaded = BinaryExporter.saveAndLoad(assetManager, scene);
+        Node copy = (Node) scene.clone(true);
+        for (Spatial child : loaded.getChildren()) {
+            child.setName("Loaded " + child.getName());
+        }
+        for (Spatial child : copy.getChildren()) {
+            child.setName("Copied " + child.getName());
+        }
+        Node all = new Node("All");
+        all.attachChild(copy);
+        all.attachChild(loaded);
+        all.attachChild(scene);
+        List<String> expected = new ArrayList<>();
+        for (String prefix : new String[]{"", "Loaded ", "Copied "}) {
+            for (int i = 0; i < decals.length; i++) {
+                expected.add(prefix + "Decal " + i);
+            }
+        }
+        assertEquals(expected, drawOrder(all));
+        assertEquals(expected, drawOrder(BinaryExporter.saveAndLoad(assetManager, all)));
     }
 
     @Test

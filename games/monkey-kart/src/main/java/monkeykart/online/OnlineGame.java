@@ -20,7 +20,7 @@ import monkeykart.view.Driver;
 public abstract class OnlineGame {
 
     /** Both sides need the same. Must grow whenever the messages, the {@link Fields} or the rules change. */
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     public static final String GAME = "Canopy Kart";
     public static final int MOST_PLAYERS = RaceSetup.FIELD;
     private static final int LONGEST_NAME = 16;
@@ -50,6 +50,8 @@ public abstract class OnlineGame {
     String track;
     float difficulty = 0.5f;
     boolean racing;
+    /** Seconds, or -1 if somebody has to start the race. */
+    float untilStart = -1f;
     /** The number of the race, to tell the things of two races apart. */
     int number;
     RaceSetup setup;
@@ -76,6 +78,17 @@ public abstract class OnlineGame {
 
     public float difficulty() {
         return difficulty;
+    }
+
+    /** @return the seconds until the race starts by itself, or -1 if the host starts it */
+    public float untilStart() {
+        return untilStart;
+    }
+
+    void countDown(float seconds) {
+        if (untilStart > 0f && !racing) {
+            untilStart = Math.max(0f, untilStart - seconds);
+        }
     }
 
     /** @return whether the others race without this player, who came too late */

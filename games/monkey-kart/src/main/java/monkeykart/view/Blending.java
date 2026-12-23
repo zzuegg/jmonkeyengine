@@ -42,6 +42,11 @@ final class Blending {
             case "MatDefs/BoostPad.j3md":
                 cover(material);
                 break;
+            case "MatDefs/Flame.j3md":
+                material.getAdditionalRenderState().setBlendMode(BlendMode.Custom);
+                material.getAdditionalRenderState().setCustomBlendFactors(BlendFunc.One,
+                        BlendFunc.One_Minus_Src_Alpha, BlendFunc.Zero, BlendFunc.One);
+                break;
             case "MatDefs/Mist.j3md":
                 // The more it covers, the less of the shadows on the ground below should be seen.
                 cover(material);

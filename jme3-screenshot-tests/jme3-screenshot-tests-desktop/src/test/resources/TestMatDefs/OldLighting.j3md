@@ -1,0 +1,61 @@
+// Like definitions of games for 3.10: the shaders of the Lighting material, with vertex shaders of
+// their own. Those are the official ones of 3.10.
+MaterialDef Old Lighting {
+
+    MaterialParameters {
+        Boolean UseMaterialColors
+        Color Ambient
+        Color Diffuse
+        Color Specular
+        Float Shininess : 1
+        Float AlphaDiscardThreshold
+        Texture2D DiffuseMap
+        Texture2D NormalMap -LINEAR
+    }
+
+    Technique {
+        LightMode SinglePass
+
+        VertexShader   GLSL300 GLSL150 : TestMatDefs/OldSPLighting.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Light/SPLighting.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            NormalMatrix
+            WorldViewMatrix
+            ViewMatrix
+            ViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+        }
+
+        Defines {
+            MATERIAL_COLORS : UseMaterialColors
+            DIFFUSEMAP : DiffuseMap
+            NORMALMAP : NormalMap
+        }
+    }
+
+    Technique {
+        LightMode MultiPass
+
+        VertexShader   GLSL300 GLSL150 : TestMatDefs/OldLighting.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Light/Lighting.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            NormalMatrix
+            WorldViewMatrix
+            ViewMatrix
+            ViewProjectionMatrix
+            CameraPosition
+            WorldMatrix
+        }
+
+        Defines {
+            MATERIAL_COLORS : UseMaterialColors
+            DIFFUSEMAP : DiffuseMap
+            NORMALMAP : NormalMap
+        }
+    }
+}

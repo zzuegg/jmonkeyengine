@@ -1,0 +1,6 @@
+Material Flame : MatDefs/Flame.j3md {
+    MaterialParameters {
+        Core : 1.05 0.50 0.09
+        Tip : 0.60 0.10 0.006
+    }
+}
