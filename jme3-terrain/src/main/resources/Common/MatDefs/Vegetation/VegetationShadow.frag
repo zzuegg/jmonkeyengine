@@ -18,8 +18,9 @@ void main() {
         ImpostorSample impostor = Impostor_read();
         vec3 position = Impostor_getPosition(impostor);
         // slightly in front of what was drawn before
-        gl_FragDepth = Impostor_getDepth(position) - 1e-6;
-        float clipZ = (g_ViewProjectionMatrix * vec4(position, 1.0)).z;
+        float depth = Impostor_getDepth(position);
+        gl_FragDepth = Impostor_isDepthReversed() ? depth * 1.00001 : depth - 1e-6;
+        float clipZ = Depth_toOrdinaryClipZ(g_ViewProjectionMatrix * vec4(position, 1.0));
         Shadow_setCoordinates(vec4(position, 1.0), impostor.normal, clipZ);
     #endif
     #ifdef VEGETATION_HAS_ALPHA
@@ -30,9 +31,15 @@ void main() {
         }
     #endif
 
-    // Light shines through leaves, so their back can be in the shadow too.
-    #if !defined(BACKFACE_SHADOWS) && !defined(TRANSLUCENCY) && !defined(BLADES)
-        if (nDotL > 0.0) {
+    // Light shines through leaves, so their back can be in the shadow too. The two sides of
+    // leaves that are cut out of a texture are often mixed up.
+    #if !defined(BACKFACE_SHADOWS) && !defined(TRANSLUCENCY) && !defined(BLADES) && !defined(VEGETATION_ALPHA)
+        float facing = nDotL;
+        #if !defined(IMPOSTOR) && !defined(FIXED_NORMALS)
+            // The light on the back is that of a surface that faces the other way.
+            facing *= gl_FrontFacing ? 1.0 : -1.0;
+        #endif
+        if (facing > 0.0) {
             discard;
         }
     #endif

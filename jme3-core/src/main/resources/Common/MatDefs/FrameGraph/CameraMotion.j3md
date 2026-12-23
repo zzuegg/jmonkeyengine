@@ -3,7 +3,6 @@ MaterialDef Camera Motion {
     MaterialParameters {
         Int BoundDrawBuffer
         Texture2D Depth
-        Matrix4 ClipToView
         Matrix4 ViewToClip
         Matrix4 ViewToPreviousClip
         Vector4 PreviousClipOffset
@@ -12,6 +11,11 @@ MaterialDef Camera Motion {
     Technique {
         VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
         FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/CameraMotion.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

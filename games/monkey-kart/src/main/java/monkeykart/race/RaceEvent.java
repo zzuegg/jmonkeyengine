@@ -24,7 +24,15 @@ public final class RaceEvent {
         /** The value is 1 when carousels and gears turn in their first direction again, otherwise -1. */
         TURNED_AROUND,
         /** The weight of a giant clock has hit a kart. */
-        PENDULUM_HIT
+        PENDULUM_HIT,
+        /** A bird is on its way to this kart. */
+        PARCEL_SENT,
+        /** With a value of 1 from another kart, and 0 from the bird. */
+        PARCEL_TAKEN,
+        PARCEL_GIVEN, PARCEL_BURST,
+        /** Another kart is tied to this one. */
+        GUMMED,
+        GUM_TORN
     }
 
     public final Type type;

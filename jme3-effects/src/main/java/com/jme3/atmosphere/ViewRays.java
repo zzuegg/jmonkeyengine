@@ -33,7 +33,6 @@ package com.jme3.atmosphere;
 
 import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
-import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 
 /**
@@ -63,16 +62,5 @@ final class ViewRays {
         material.setVector3("RayCorner", corner.clone());
         material.setVector3("RayRight", right.clone());
         material.setVector3("RayUp", up.clone());
-    }
-
-    /**
-     * Passes the coefficients that convert a depth buffer's values to view depth.
-     */
-    static void applyDepthTo(Material material, Camera camera) {
-        float near = camera.getFrustumNear();
-        float far = camera.getFrustumFar();
-        material.setVector4("DepthToView", camera.isParallelProjection()
-                ? new Vector4f(near, far - near, 1f, 0f)
-                : new Vector4f(near * far, 0f, far, near - far));
     }
 }

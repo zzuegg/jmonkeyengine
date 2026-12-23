@@ -10,6 +10,9 @@ import monkeykart.track.TrackDefinition;
 /** Drives a kart with the same controls as a player. */
 public final class ComputerDriver {
 
+    /** How far from the middle of a gear the best line is, as a share of its radius. Closer in, it throws karts off. */
+    private static final float GEAR_LINE = 0.5f;
+
     private final Race race;
     private final Kart kart;
     private final float skill;
@@ -29,6 +32,8 @@ public final class ComputerDriver {
     private int decidedRoad;
     private boolean takesRoad;
     private float reversing;
+    /** The kart that should get the parcel, or null. */
+    private Kart prey;
 
     ComputerDriver(Race race, Kart kart, float skill, long seed) {
         this.race = race;
@@ -86,6 +91,7 @@ public final class ComputerDriver {
         float room = Math.max(0.5f, track.barrier(ahead) - 2.2f - look * look * Math.abs(bend) / 4f);
         side = FastMath.clamp(side, -room, room);
         side = aimForTurntable(track, side, look);
+        side = playWithParcel(track, side, half);
         side = avoid(track, side, half);
         side = staySafeOnTurntable(track, side, look);
         side = aimForRamp(track, side);
@@ -246,6 +252,17 @@ public final class ComputerDriver {
                 result = p.place.side + away * 2.6f;
             }
         }
+        for (Projectile p : race.projectiles()) {
+            float gap = track.ahead(kart.place.distance, p.place.distance);
+            if (p.type == ItemType.ECHO_MASK && p.owner != kart && gap > 0f && gap < 14f + 30f * skill
+                    && sameRoad(track, p.place.distance) && Math.abs(p.place.side - result) < 2.8f) {
+                float away = kart.place.side >= p.place.side ? 1f : -1f;
+                if (Math.abs(p.place.side + away * 2.8f) > half * 0.85f) {
+                    away = -away;
+                }
+                result = p.place.side + away * 2.8f;
+            }
+        }
         for (Creature creature : race.creatures()) {
             float gap = track.ahead(kart.place.distance, creature.danger.distance);
             // Drivers cut it close at a snapvine, which often misses.
@@ -265,7 +282,7 @@ public final class ComputerDriver {
         }
         for (Kart other : race.karts()) {
             float gap = track.ahead(kart.place.distance, other.place.distance);
-            if (other != kart && gap > 0.5f && gap < 7f && sameRoad(track, other.place.distance)
+            if (other != kart && other != prey && gap > 0.5f && gap < 7f && sameRoad(track, other.place.distance)
                     && other.speed() < kart.speed() + 0.5f
                     && Math.abs(other.place.side - kart.place.side) < 1.7f) {
                 float away = kart.place.side >= other.place.side ? 1f : -1f;
@@ -273,6 +290,61 @@ public final class ComputerDriver {
             }
         }
         return FastMath.clamp(result, -half * 0.85f, half * 0.85f);
+    }
+
+    /** Whoever has the parcel wants to touch somebody, and everybody else wants to be far away at the end. */
+    private float playWithParcel(Track track, float side, float half) {
+        prey = null;
+        Parcel parcel = race.parcel();
+        if (parcel == null || !parcel.isDelivered()) {
+            return side;
+        }
+        float room = half * 0.85f;
+        if (parcel.holder != kart) {
+            Kart holder = parcel.holder;
+            float gap = track.ahead(kart.place.distance, holder.place.distance);
+            if (Math.abs(gap) < 9f && sameRoad(track, holder.place.distance)
+                    && Math.abs(holder.place.side - side) < 3.5f) {
+                float away = kart.place.side >= holder.place.side ? 3.5f : -3.5f;
+                if (Math.abs(holder.place.side + away) > room) {
+                    away = -away;
+                }
+                return holder.place.side + away;
+            }
+            return side;
+        }
+        float shortest = 22f;
+        for (Kart other : race.karts()) {
+            float gap = track.ahead(kart.place.distance, other.place.distance);
+            if (other != kart && !other.finished && other.rescueTime <= 0f && Math.abs(gap) < shortest
+                    && sameRoad(track, other.place.distance)) {
+                shortest = Math.abs(gap);
+                prey = other;
+            }
+        }
+        if (prey == null) {
+            return side;
+        }
+        if (track.ahead(kart.place.distance, prey.place.distance) < -1.5f && parcel.fuse < 4f + 4f * skill
+                && canWait(track)) {
+            // Waits for whoever is behind.
+            kart.input.throttle = 0f;
+        }
+        return FastMath.clamp(prey.place.side, -room, room);
+    }
+
+    /** @return whether nothing lies ahead that needs speed */
+    private boolean canWait(Track track) {
+        float distance = kart.place.distance;
+        if (kart.speed() < 12f || !kart.grounded || isOnGears(track, distance + 20f)) {
+            return false;
+        }
+        for (float d = 0f; d < 50f; d += 4f) {
+            if (track.isGap(distance + d) || track.isOpenEdge(distance + d)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @return whether something is where the driver wants to be, or on the way there */
@@ -327,7 +399,7 @@ public final class ComputerDriver {
                 float reach = turntable.radius + 0.5f * Turntable.TOOTH;
                 float along = (look - gap) / reach;
                 if (Math.abs(along) <= 1f) {
-                    return turntable.direction(race) * 0.3f * turntable.radius * (1f - along * along);
+                    return turntable.direction(race) * GEAR_LINE * turntable.radius * (1f - along * along);
                 }
                 if (along > -2f && along < 1.8f) {
                     // On the way to the first gear or from the last one.
@@ -522,8 +594,11 @@ public final class ComputerDriver {
             case PARROT:
                 input.useItem = kart.rank > 1 || itemDelay < -9f;
                 break;
+            case ECHO_MASK:
+                input.useItem = race.canUse(kart, kart.item) && (behind > 6f && behind < 60f || itemDelay < -9f);
+                break;
             default:
-                input.useItem = true;
+                input.useItem = race.canUse(kart, kart.item);
                 break;
         }
     }

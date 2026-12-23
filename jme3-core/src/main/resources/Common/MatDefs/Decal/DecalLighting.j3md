@@ -7,7 +7,7 @@ MaterialDef Decal Lighting {
         Texture2D DecalColor
         Texture2D DecalNormal
         Texture2D DecalMaterial
-        Matrix4 ClipToView
+        Matrix4 ViewToClip
         Matrix3 ViewToWorld
         // set by CascadedSunShadows, see SunShadows.glsllib and SunLightMap.glsllib
         Texture2D SunShadowMap -LINEAR
@@ -24,6 +24,7 @@ MaterialDef Decal Lighting {
 
         WorldParameters {
             CameraPosition
+            DepthToDistance
         }
 
         Defines {

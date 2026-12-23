@@ -1,0 +1,28 @@
+// The sides of the cubes that RasterProbeSource draws.
+const float FACE_SIZE = 32.0;
+
+/**
+ * Returns the texel that shows a direction, relative to the lower left corner of six sides
+ * next to each other. Z is the length of the direction along the view of that side.
+ */
+vec3 ProbeCube_getTexel(vec3 direction) {
+    vec3 a = abs(direction);
+    vec3 forward;
+    float face;
+    if (a.x >= a.y && a.x >= a.z) {
+        face = direction.x > 0.0 ? 0.0 : 1.0;
+        forward = vec3(sign(direction.x), 0.0, 0.0);
+    } else if (a.y >= a.z) {
+        face = direction.y > 0.0 ? 2.0 : 3.0;
+        forward = vec3(0.0, sign(direction.y), 0.0);
+    } else {
+        face = direction.z > 0.0 ? 4.0 : 5.0;
+        forward = vec3(0.0, 0.0, sign(direction.z));
+    }
+    vec3 up = abs(forward.y) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 right = cross(forward, up);
+    float depth = dot(direction, forward);
+    vec2 place = vec2(dot(direction, right), dot(direction, up)) / depth;
+    vec2 texel = clamp((place * 0.5 + 0.5) * FACE_SIZE, vec2(0.0), vec2(FACE_SIZE - 0.01));
+    return vec3(texel.x + face * FACE_SIZE, texel.y, depth);
+}

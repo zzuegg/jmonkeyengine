@@ -30,7 +30,7 @@ MaterialDef Decal {
         Texture2D SurfaceMaterial
         Texture2D ExclusionMask
         Matrix4 WorldToClip
-        Matrix4 ClipToView
+        Matrix4 ViewToClip
         Matrix3 ViewToWorld
     }
 
@@ -39,6 +39,7 @@ MaterialDef Decal {
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/Decal/Decal.frag
 
         WorldParameters {
+            DepthToDistance
         }
 
         Defines {

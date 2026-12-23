@@ -19,6 +19,8 @@ public uniform float3 g_CameraDirection;
 public uniform float4 g_ViewPort;
 public uniform float2 g_Resolution;
 public uniform float2 g_FrustumNearFar;
+/** Use it through Common.ShaderLib.Depth. */
+public uniform float4 g_DepthToDistance;
 public uniform float g_Time;
 
 /** Returns whether the camera has a parallel projection. */

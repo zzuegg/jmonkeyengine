@@ -58,6 +58,10 @@ public final class RenderSlots {
      */
     public static final RenderSlot AMBIENT_OCCLUSION = new RenderSlot("AmbientOcclusion");
     /**
+     * Publishes {@link FrameKeys#GLOBAL_ILLUMINATION}, light that bounces between surfaces.
+     */
+    public static final RenderSlot GLOBAL_ILLUMINATION = new RenderSlot("GlobalIllumination");
+    /**
      * Renders the opaque scene, and publishes
      * {@link FrameKeys#SCENE_COLOR} and {@link FrameKeys#SCENE_DEPTH}.
      */
@@ -95,13 +99,19 @@ public final class RenderSlots {
      */
     public static final RenderSlot VOLUMETRICS = new RenderSlot("Volumetrics");
     /**
-     * Effects on the HDR image, such as depth of field and motion blur.
+     * Effects on the HDR image before anti-aliasing. What they add should follow the
+     * jitter of the camera.
      */
     public static final RenderSlot EFFECTS = new RenderSlot("Effects");
     /**
      * Anti-aliasing and upscaling.
      */
     public static final RenderSlot ANTI_ALIASING = new RenderSlot("AntiAliasing");
+    /**
+     * Blurs what is not in focus. Comes after anti-aliasing, so that small highlights do
+     * not flicker as large disks. The image can then be larger than the depth buffer.
+     */
+    public static final RenderSlot DEPTH_OF_FIELD = new RenderSlot("DepthOfField");
     /**
      * Measures how bright the scene is, and publishes {@link FrameKeys#EXPOSURE}.
      */
@@ -120,9 +130,9 @@ public final class RenderSlots {
     public static final RenderSlot FINISHING = new RenderSlot("Finishing");
 
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
-            GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, LIGHTING, SKY, REFLECTIONS, ATMOSPHERE,
-            CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, EXPOSURE,
-            BLOOM, TONE_MAPPING, FINISHING));
+            GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LIGHTING, SKY,
+            REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS,
+            ANTI_ALIASING, DEPTH_OF_FIELD, EXPOSURE, BLOOM, TONE_MAPPING, FINISHING));
 
     private RenderSlots() {
     }

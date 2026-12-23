@@ -49,6 +49,7 @@ import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -140,7 +141,7 @@ class TestTemporalAntiAliasing {
     }
 
     /** The scene at a point in time. */
-    private void move(SimpleApplication app, int time, boolean cameraMoves) {
+    private void move(SimpleApplication app, float time, boolean cameraMoves) {
         turning.setLocalRotation(new Quaternion().fromAngles(0.3f, time * 0.03f, 0f));
         flying.setLocalTranslation(time * 0.12f - 3f, 2f, 1f);
         if (cameraMoves) {
@@ -165,7 +166,12 @@ class TestTemporalAntiAliasing {
         return Math.sqrt(sum / (a.width * a.height * 3));
     }
 
-    private void run(String name, int time, boolean moves, double allowed, double allowedFlicker) throws Exception {
+    private void run(String name, int time, float speed, double allowed, double allowedFlicker) throws Exception {
+        run(name, time, speed, 1f, allowed, allowedFlicker);
+    }
+
+    private void run(String name, int time, float speed, float scale, double allowed, double allowedFlicker)
+            throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < REFERENCE_FRAMES; i++) {
             int shift = i;
@@ -176,12 +182,16 @@ class TestTemporalAntiAliasing {
                 }
             });
         }
-        steps.add(app -> graph.setTechnique(RenderSlots.ANTI_ALIASING, null));
-        for (int i = time - 40; i <= time; i++) {
+        steps.add(app -> {
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, null);
+            graph.setRenderScale(scale);
+        });
+        int frames = scale < 1f ? 100 : 40;
+        for (int i = time - frames; i <= time; i++) {
             int now = i;
             steps.add(app -> {
-                move(app, moves ? now : time, true);
-                if (now == time - 40) {
+                move(app, time + (now - time) * speed, true);
+                if (now == time - frames) {
                     graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
                 }
             });
@@ -200,7 +210,7 @@ class TestTemporalAntiAliasing {
             } else if (step == REFERENCE_FRAMES) {
                 kept[0] = frame;
             } else {
-                if (step > REFERENCE_FRAMES + 32) {
+                if (step > REFERENCE_FRAMES + frames - 8) {
                     flicker[0] = Math.max(flicker[0], difference(kept[1], frame));
                 }
                 kept[1] = frame;
@@ -288,11 +298,95 @@ class TestTemporalAntiAliasing {
 
     @Test
     void standingStill() throws Exception {
-        run("still", 20, false, 0.4, 0.003);
+        run("still", 20, 0f, 0.4, 0.003);
+    }
+
+    @Test
+    void upscalingWhileStandingStill() throws Exception {
+        run("still-two-thirds", 20, 0f, 2f / 3f, 0.4, 0.003);
+        run("still-half", 20, 0f, 0.5f, 0.4, 0.003);
+    }
+
+    @Test
+    void upscalingWhileMoving() throws Exception {
+        run("moving-two-thirds", 40, 1f, 2f / 3f, 1.05, 1.0);
+        run("moving-half", 40, 1f, 0.5f, 1.05, 1.0);
+    }
+
+    /**
+     * A bright wire must keep its light, although many frames have no sample of it. A thin
+     * transparent spark that flies past, and a wire that disappears, must not stay visible.
+     */
+    @Test
+    void upscalingThinLines() throws Exception {
+        Geometry[] lines = new Geometry[2];
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            int now = i;
+            steps.add(app -> {
+                if (now == 60) {
+                    lines[1] = add(app.getRootNode(), lines[0].getMaterial().clone(), new Box(0.01f, 0.5f, 0.01f),
+                            0f, 0f, 0f);
+                    lines[1].setQueueBucket(RenderQueue.Bucket.Transparent);
+                }
+                if (now >= 60 && now < 90) {
+                    lines[1].setLocalTranslation((now - 60) * 0.05f + 0.3f, 0f, 0f);
+                } else if (now == 90) {
+                    lines[1].removeFromParent();
+                } else if (now == 120) {
+                    lines[0].removeFromParent();
+                }
+            });
+        }
+        double[] light = new double[150];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            app.getViewPort().setBackgroundColor(new ColorRGBA(0.05f, 0.05f, 0.05f, 1f));
+            Material bright = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            bright.setColor("Color", new ColorRGBA(4f, 4f, 4f, 1f));
+            lines[0] = add(app.getRootNode(), bright, new Box(0.006f, 1f, 0.006f), -1f, 0f, 0f);
+            app.getCamera().setLocation(new Vector3f(0f, 0f, 5f));
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setRenderScale(0.5f);
+            graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+            app.getViewPort().setPipeline(graph);
+        }, steps, new Consumer<HdrRenderer.Frame>() {
+            private int step;
+
+            @Override
+            public void accept(HdrRenderer.Frame frame) {
+                // The wire is on the left side, the spark on the right one.
+                boolean right = step >= 60 && step < 120;
+                for (int y = HEIGHT / 2 - 40; y < HEIGHT / 2 + 40; y++) {
+                    for (int x = right ? WIDTH / 2 : 0; x < (right ? WIDTH : WIDTH / 2); x++) {
+                        light[step] += frame.rgba[(y * WIDTH + x) * 4] - 0.05;
+                    }
+                }
+                step++;
+            }
+        });
+        double smallest = Double.MAX_VALUE;
+        double largest = 0;
+        for (int i = 40; i < 60; i++) {
+            smallest = Math.min(smallest, light[i]);
+            largest = Math.max(largest, light[i]);
+        }
+        System.out.printf("thin lines: light of the wire %.1f to %.1f, of the spark %.1f, then %.1f, %.1f after 4 and "
+                + "12 frames, of the removed wire %.1f, %.1f, %.1f after 4, 12 and 24 frames%n", smallest, largest,
+                light[80], light[94], light[102], light[124], light[132], light[144]);
+        assertTrue(smallest > largest * 0.75, "the wire flickers: " + smallest + " to " + largest);
+        assertTrue(light[102] < largest * 0.05, "the spark stays: " + light[102]);
+        assertTrue(light[144] < largest * 0.05, "the removed wire stays: " + light[144]);
+    }
+
+    @Test
+    void upscalingWhileMovingSlowly() throws Exception {
+        run("slow", 40, 0.1f, 1f, 0.7, 1.0);
+        run("slow-two-thirds", 40, 0.1f, 2f / 3f, 0.8, 1.0);
+        run("slow-half", 40, 0.1f, 0.5f, 0.75, 1.0);
     }
 
     @Test
     void moving() throws Exception {
-        run("moving", 40, true, 1.05, 1.0);
+        run("moving", 40, 1f, 1.05, 1.0);
     }
 }

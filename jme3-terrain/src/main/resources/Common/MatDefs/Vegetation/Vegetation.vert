@@ -72,6 +72,7 @@ varying vec4 Color;
 #endif
 
 #ifdef SHADOW_RECEIVER
+    #import "Common/ShaderLib/Depth.glsllib"
     #import "Common/MatDefs/Vegetation/ShadowCoordinates.glsllib"
 #endif
 
@@ -225,6 +226,6 @@ void main() {
         fogDistance = distance(g_CameraPosition, position);
     #endif
     #ifdef SHADOW_RECEIVER
-        Shadow_setCoordinates(vec4(position, 1.0), wNormal, gl_Position.z);
+        Shadow_setCoordinates(vec4(position, 1.0), wNormal, Depth_toOrdinaryClipZ(gl_Position));
     #endif
 }

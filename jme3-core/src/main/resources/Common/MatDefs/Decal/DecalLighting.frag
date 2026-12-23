@@ -28,7 +28,7 @@ layout(location = 1) out vec4 outBumps;
 
 vec3 getDirectionToCamera() {
     // All lines of sight are parallel with a parallel projection.
-    return normalize(m_ClipToView[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0)
+    return normalize(m_ViewToClip[2][3] == 0.0 ? m_ViewToWorld * vec3(0.0, 0.0, 1.0)
             : g_CameraPosition - wPosition);
 }
 

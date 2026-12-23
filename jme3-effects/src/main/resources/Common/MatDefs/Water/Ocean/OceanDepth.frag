@@ -1,4 +1,5 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 // Adds the surface of the water to the depth of the scene.
 
@@ -17,9 +18,11 @@ void main() {
     if (hit > 0.0) {
         float z = hit / length(m_RayCorner + texCoord.x * m_RayAcross + texCoord.y * m_RayUp);
         z = max(z, m_NearFar.x);
-        float surface = m_NearFar.y * (z - m_NearFar.x) / (z * (m_NearFar.y - m_NearFar.x));
         // The sea goes on behind the far plane, but it is not sky.
-        depth = min(depth, min(surface, 0.9999998));
+        float surface = Depth_fromDistance(z);
+        if (Depth_isNearer(surface, depth)) {
+            depth = surface;
+        }
     }
     gl_FragColor = vec4(1.0);
     gl_FragDepth = depth;

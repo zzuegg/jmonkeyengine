@@ -167,7 +167,7 @@ final class DecalRenderer {
     private int drawnCount;
 
     private final Matrix4f worldToClip = new Matrix4f();
-    private final Matrix4f clipToView = new Matrix4f();
+    private final Matrix4f viewToClip = new Matrix4f();
     private final Matrix3f viewToWorld = new Matrix3f();
     private final MatParamOverride depth = new MatParamOverride(VarType.Texture2D, "DepthTexture", null);
     private final MatParamOverride depthSamples = new MatParamOverride(VarType.Int, "NumSamplesDepth", null);
@@ -177,7 +177,7 @@ final class DecalRenderer {
     private final MatParamOverride[] overrides = {
         depth, depthSamples, normals, flags, mask,
         new MatParamOverride(VarType.Matrix4, WORLD_TO_CLIP, worldToClip),
-        new MatParamOverride(VarType.Matrix4, "ClipToView", clipToView),
+        new MatParamOverride(VarType.Matrix4, "ViewToClip", viewToClip),
         new MatParamOverride(VarType.Matrix3, "ViewToWorld", viewToWorld)
     };
 
@@ -233,7 +233,7 @@ final class DecalRenderer {
         Matrix4f view = new Matrix4f(camera.getViewMatrix());
         view.setTranslation(0f, 0f, 0f);
         camera.getProjectionMatrix().mult(view, worldToClip);
-        camera.getProjectionMatrix().invert(clipToView);
+        viewToClip.set(camera.getProjectionMatrix());
         view.toRotationMatrix(viewToWorld);
         viewToWorld.transposeLocal();
     }
@@ -350,7 +350,7 @@ final class DecalRenderer {
      * @return the lights to draw it with
      */
     LightList prepareLighting(DecalQueue queue) {
-        lightingMaterial.setMatrix4("ClipToView", clipToView);
+        lightingMaterial.setMatrix4("ViewToClip", viewToClip);
         lightingMaterial.setParam("ViewToWorld", viewToWorld);
         queue.getLights(lights);
         return lights;

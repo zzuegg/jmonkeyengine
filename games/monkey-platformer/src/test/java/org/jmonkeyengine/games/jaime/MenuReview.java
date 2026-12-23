@@ -57,6 +57,8 @@ public final class MenuReview extends SimpleApplication {
         Storage storage = new Storage(folder);
         Options options = new Options();
         options.quality = Quality.LOW;
+        options.textScale = Float.parseFloat(System.getProperty("text", "1"));
+        options.highContrast = Boolean.getBoolean("contrast");
         storage.save(options);
         Progress progress = new Progress();
         progress.setLastWorld("MangoCove");

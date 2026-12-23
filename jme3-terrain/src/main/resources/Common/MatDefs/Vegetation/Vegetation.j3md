@@ -130,6 +130,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -223,6 +224,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -248,6 +250,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -280,6 +283,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -299,6 +303,7 @@ MaterialDef Vegetation {
             POINTLIGHT : LightViewProjectionMatrix5
             BACKFACE_SHADOWS : BackfaceShadows
             TRANSLUCENCY : Translucency
+            FIXED_NORMALS : FixedNormals
             SHADOW_RECEIVER
         }
 
@@ -319,6 +324,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {
@@ -372,6 +378,7 @@ MaterialDef Vegetation {
             ProjectionMatrix
             CameraPosition
             Resolution
+            DepthToDistance
         }
 
         Defines {

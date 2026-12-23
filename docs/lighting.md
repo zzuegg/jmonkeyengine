@@ -59,8 +59,8 @@ public class LightingGame extends SimpleApplication {
 ```
 
 Give `setTechnique` alternatives after the first technique, like `ForwardLighting` here. The graph uses the first one
-that the computer supports. If it supports none, the slot stays empty. The `LIGHTING` slot must never be empty, so end
-its list with `ForwardLighting`, which works everywhere.
+that the computer supports. If it supports none, the slot stays empty. Only the `LIGHTING` slot then gets
+`ForwardLighting`, which works everywhere.
 
 The slots have a fixed order, whatever the order of your calls is. Techniques within one slot run in the order in which
 you added them. You can change the graph while the game runs:
@@ -79,12 +79,13 @@ System.out.println(graph.describe(viewPort));                         // after t
 | Slot | Techniques |
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
-| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `RayTracedShadows` |
+| `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point and spot lights, `RayTracedShadows` |
+| `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
-| `ANTI_ALIASING` | `TemporalAntiAliasing` |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
@@ -105,6 +106,31 @@ lights and light probes. All others are drawn with their own shaders, without re
 
 `jme3test.light.TestDeferredLighting` switches between them, with 300 lights.
 
+Shadows for these lights are one more line. The maps are kept until a lamp or an object near it moves, so hundreds of
+lamps are possible. Objects need the shadow mode `Cast` or `CastAndReceive`:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
+```
+
+### Lights with a size
+
+An `AreaLight` is a rectangle, a disk, a ball or a tube. Its reflections have its shape, and light near it is soft. Use it
+for windows, screens, ceiling panels and neon tubes, with `DeferredLighting` or `ForwardPlusLighting`:
+
+<!-- given: Node rootNode -->
+```java
+AreaLight window = new AreaLight(AreaLight.Shape.Rectangle, 2f, 1.5f);
+window.setPosition(new Vector3f(0f, 2f, -3f));
+window.setDirection(Vector3f.UNIT_Z, Vector3f.UNIT_Y);
+window.setColor(ColorRGBA.White.mult(4f)); // the brightness of the area
+rootNode.addLight(window);
+```
+
+The light itself is invisible. Add a mesh with the material `Unshaded` and the same color if players can see it. Area
+lights have no shadows. `jme3test.light.TestAreaLights` shows all shapes.
+
 ### Reflections
 
 <!-- given: FrameGraph graph -->
@@ -115,6 +141,18 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
 what is in the picture. Light probes fill in the rest, so they should look like the surroundings.
+
+### Bounced light
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+```
+
+Light reflected by walls and floors, light of glowing objects and light of the sky, without anything to prepare. Lights
+and objects can move, and no ray tracing is needed. Only objects that `DeferredLighting` lights itself receive it. Walls
+should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
 
 ### Fog
 
@@ -129,7 +167,8 @@ mist.setDensity(0.2f);
 rootNode.attachChild(mist);
 ```
 
-With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. The fog ends 100 units from the
+With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
+lamps, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
 camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
 
 ### Ray tracing
@@ -137,6 +176,20 @@ camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), ca
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
 graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
 `-Djme.vulkan.rayTracing=false`.
+
+### More frames per second with upscaling
+
+`TemporalAntiAliasing` can make the full picture from several frames with fewer pixels. All techniques before it then have
+much less to do. Text and the GUI keep the full resolution:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setRenderScale(0.67f); // of the width and height, so less than half of the pixels
+graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+```
+
+Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
+thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
 
 ## Filters and shadow renderers that you already use
 
@@ -244,7 +297,7 @@ part in fewer techniques:
   the last one.
 * Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and
   `ScreenSpaceReflections` in such worlds.
-* Point and spot lights only have shadows through `ProcessorTechnique` or ray tracing.
+* Area lights have no shadows, and only light objects with the materials `PBRLighting` and `Lighting`.
 * Multisampling has no effect once the graph has techniques that need the scene as a texture, such as bloom. Use
   `TemporalAntiAliasing`.
 * Transparent objects get no `VolumetricLight` fog yet. They also show no reflections of these techniques, and can

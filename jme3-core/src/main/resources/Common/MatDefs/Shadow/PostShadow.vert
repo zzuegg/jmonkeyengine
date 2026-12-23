@@ -2,6 +2,7 @@
 #import "Common/ShaderLib/Instancing.glsllib"
 #import "Common/ShaderLib/Skinning.glsllib"
 #import "Common/ShaderLib/MorphAnim.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 
 uniform mat4 m_LightViewProjectionMatrix0;
 uniform mat4 m_LightViewProjectionMatrix1;
@@ -39,6 +40,7 @@ attribute vec3 inPosition;
 #ifndef BACKFACE_SHADOWS
     attribute vec3 inNormal;
     varying float nDotL;
+    varying float vMirrored;
 #endif
 
 #ifdef DISCARD_ALPHA
@@ -75,7 +77,7 @@ void main(){
     vec3 lightDir;
 
     #if defined(PSSM) || defined(FADE)
-        shadowPosition = gl_Position.z;
+        shadowPosition = Depth_toOrdinaryClipZ(gl_Position);
     #endif  
 
     #ifndef POINTLIGHT
@@ -121,5 +123,7 @@ void main(){
             #endif
         #endif
         nDotL = dot(normal, lightDir);
+        // A mirrored scale swaps the front and back of triangles.
+        vMirrored = sign(dot(axisX, crossYZ));
     #endif
 }
