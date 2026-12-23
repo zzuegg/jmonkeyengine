@@ -1238,7 +1238,7 @@ public class GltfLoader implements AssetLoader {
                     VertexBuffer.Format.Byte);
 
             String extension = mimeType.split("/")[1];
-            TextureKey key = new TextureKey("image" + sourceIndex + "." + extension, flip);
+            TextureKey key = createTextureKey("image" + sourceIndex + "." + extension, flip);
             try (BufferedInputStream bis = new BufferedInputStream(new BufferInputStream(data))) {
                 result = (Texture2D) info.getManager().loadAssetFromStream(key, bis);
             }
@@ -1248,18 +1248,25 @@ public class GltfLoader implements AssetLoader {
             ByteBuffer data = BufferUtils.createByteBuffer(Base64.getDecoder().decode(uriInfo[1]));
             String headerInfo = uriInfo[0].split(";")[0];
             String extension = headerInfo.split("/")[1];
-            TextureKey key = new TextureKey("image" + sourceIndex + "." + extension, flip);
+            TextureKey key = createTextureKey("image" + sourceIndex + "." + extension, flip);
             try (BufferedInputStream bis = new BufferedInputStream(new BufferInputStream(data))) {
                 result = (Texture2D) info.getManager().loadAssetFromStream(key, bis);
             }
         } else {
             // external file image
             String decoded = decodeUri(uri);
-            TextureKey key = new TextureKey(info.getKey().getFolder() + decoded, flip);
+            TextureKey key = createTextureKey(info.getKey().getFolder() + decoded, flip);
             Texture tex = info.getManager().loadTexture(key);
             result = (Texture2D) tex;
         }
         return result;
+    }
+
+    private static TextureKey createTextureKey(String name, boolean flip) {
+        TextureKey key = new TextureKey(name, flip);
+        // Renderers can't create missing mipmaps for compressed textures, but the loader can.
+        key.setGenerateMips("ktx2".equalsIgnoreCase(key.getExtension()));
+        return key;
     }
 
     public void readAnimation(int animationIndex) throws IOException {
