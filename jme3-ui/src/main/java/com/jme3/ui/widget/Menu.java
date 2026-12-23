@@ -44,9 +44,15 @@ import java.util.function.Function;
 /**
  * A list of actions that opens on demand, with menus inside of menus. Style
  * sheets call it "menu", and what is in it "menu-item" and "separator". The
- * text of a shortcut has the class "shortcut".
+ * text of a shortcut has the class "shortcut". A menu inside of this one stays
+ * open while the pointer crosses other items on the way to it.
  */
 public class Menu extends Popup {
+
+    /** How long the pointer can stop on the way to the open child, in seconds. */
+    private static final float PATIENCE = 0.3f;
+    /** How far the pointer can stray from the way, because hands and pixels are not exact. */
+    private static final float SLACK = 4;
 
     /** Follows an action while it is shown. */
     static final class ActionText extends Label {
@@ -80,6 +86,13 @@ public class Menu extends Popup {
 
     private Menu parentMenu;
     private Menu openChild;
+    /** Where the pointer was last on the item of the open child, or null. */
+    private Vector2f wayStart;
+    /** What the item under the pointer does if the pointer is not on its way to the open child, or null. */
+    private Runnable waiting;
+    private float waited;
+    /** The smallest distance to the open child so far. */
+    private float closest;
 
     /**
      * Creates an empty menu.
@@ -87,6 +100,7 @@ public class Menu extends Popup {
     public Menu() {
         addType("menu");
         on(EventType.KEY_DOWN, this::key);
+        on(EventType.POINTER_MOVE, this::moved);
     }
 
     /**
@@ -108,7 +122,7 @@ public class Menu extends Popup {
             item.add(new ActionText(action, a -> a.getShortcut() == null ? "" : a.getShortcut().toString())
                     .addClass("shortcut"));
         }
-        item.on(EventType.POINTER_ENTER, e -> closeChild());
+        onEnter(item, this::closeChild);
         item.onClick(e -> closeAll());
         item.getInteraction().setAction(action);
         return this;
@@ -135,7 +149,12 @@ public class Menu extends Popup {
     public Menu addMenu(String text, Menu child) {
         UiElement item = item(new UiElement("mark"), new Label(text));
         item.add(new Icon("chevron-right"));
-        item.on(EventType.POINTER_ENTER, e -> openChild(child, item, false));
+        onEnter(item, () -> openChild(child, item, false));
+        item.on(EventType.POINTER_MOVE, e -> {
+            if (openChild == child) {
+                wayStart = e.getPoint(this);
+            }
+        });
         item.onClick(e -> {
             e.consume();
             openChild(child, item, true);
@@ -163,9 +182,76 @@ public class Menu extends Popup {
         UiElement item = new UiElement("menu-item");
         item.add(mark, text.css("flex: 1"));
         item.getInteraction().setFocusable(true);
-        item.on(EventType.POINTER_ENTER, e -> input().setFocus(item, false));
         add(item);
         return item;
+    }
+
+    private void onEnter(UiElement item, Runnable action) {
+        item.on(EventType.POINTER_ENTER, e -> {
+            arrived();
+            Runnable enter = () -> {
+                waiting = null;
+                input().setFocus(item, false);
+                action.run();
+            };
+            boolean another = openChild != null && openChild.getAnchor() != item;
+            if (another && isOnTheWay(e.getPoint(this))) {
+                if (waiting == null) {
+                    waited = 0;
+                    closest = Float.POSITIVE_INFINITY;
+                }
+                waiting = enter;
+            } else {
+                enter.run();
+            }
+        });
+    }
+
+    /** The pointer is in this menu, so the one around it has nothing to wait for. */
+    private void arrived() {
+        if (parentMenu != null) {
+            parentMenu.waiting = null;
+        }
+    }
+
+    private void moved(PointerEvent e) {
+        arrived();
+        if (waiting != null && !isOnTheWay(e.getPoint(this))) {
+            waiting.run();
+        }
+    }
+
+    /** Tells whether a point is between where the pointer left the item of the open child, and that child. */
+    private boolean isOnTheWay(Vector2f point) {
+        if (point == null || wayStart == null || openChild == null || !openChild.isOpen()
+                || openChild.getWidth() <= 0) {
+            return false;
+        }
+        Vector2f start = openChild.convertPoint(0, 0, this);
+        Vector2f end = openChild.convertPoint(openChild.getWidth(), openChild.getHeight(), this);
+        float edge = start.x + end.x > getWidth() ? start.x : end.x;
+        float done = (point.x - wayStart.x) / (edge - wayStart.x);
+        if (!(done > 0 && done <= 1)) {
+            return false;
+        }
+        float distance = Math.abs(edge - point.x);
+        if (distance <= closest - 1) {
+            closest = distance;
+            waited = 0;
+        }
+        return point.y >= wayStart.y + (start.y - wayStart.y) * done - SLACK
+                && point.y <= wayStart.y + (end.y - wayStart.y) * done + SLACK;
+    }
+
+    @Override
+    public void update(float tpf) {
+        super.update(tpf);
+        if (waiting != null) {
+            waited += tpf;
+            if (waited > PATIENCE) {
+                waiting.run();
+            }
+        }
     }
 
     private UiInput input() {
@@ -175,6 +261,7 @@ public class Menu extends Popup {
     private void openChild(Menu child, UiElement item, boolean takeFocus) {
         if (openChild != child || !child.isOpen()) {
             closeChild();
+            waiting = null;
             openChild = child;
             child.parentMenu = this;
             child.open(item, Side.BESIDE);
@@ -189,6 +276,7 @@ public class Menu extends Popup {
             openChild.close();
             openChild = null;
         }
+        wayStart = null;
     }
 
     /** Gives the keyboard to the first item. */
@@ -204,6 +292,9 @@ public class Menu extends Popup {
     }
 
     private void key(KeyEvent e) {
+        // The keyboard decides now, and not where the pointer was going.
+        waiting = null;
+        arrived();
         if (e.getKeyCode() == KeyInput.KEY_LEFT && parentMenu != null) {
             e.consume();
             close();
@@ -220,6 +311,7 @@ public class Menu extends Popup {
 
     @Override
     public void close() {
+        waiting = null;
         closeChild();
         super.close();
     }
