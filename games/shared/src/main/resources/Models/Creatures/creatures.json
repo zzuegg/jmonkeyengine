@@ -54,6 +54,17 @@
       "vineDistance": 0,
       "color": "#ffffff",
       "clipSpeed": 1
+    },
+    {
+      "name": "Howler",
+      "title": "Howler",
+      "model": "Models/Creatures/Howler/Howler.gltf",
+      "height": 1.183,
+      "radius": 0.215,
+      "kartScale": 1,
+      "vineDistance": 0.18,
+      "color": "#c8682c",
+      "clipSpeed": 1.086
     }
   ]
 }

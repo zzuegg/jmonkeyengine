@@ -166,6 +166,9 @@ class Export:
             for joint, move in moved.items():
                 samplers.append(dict(input=full, output=g.add(f4((m.J[joint] - m.J[PARENT[joint]] + move) * m.size), "VEC3"), interpolation="LINEAR"))
                 channels.append(dict(sampler=len(samplers) - 1, target=dict(node=INDEX[joint], path="translation")))
+            for joint, scale in m.swell(name, times).items():
+                samplers.append(dict(input=full, output=g.add(f4(np.repeat(scale[:, None], 3, 1)), "VEC3"), interpolation="LINEAR"))
+                channels.append(dict(sampler=len(samplers) - 1, target=dict(node=INDEX[joint], path="scale")))
             out.append(dict(name=name, samplers=samplers, channels=channels))
         return out
 
