@@ -82,6 +82,7 @@ public class TextureArray extends Texture {
         arrayImage.setMipMapSizes(mipMapSizes);
         
         for (Image img : images) {
+            img.loadAllLevels();
             if (img.getHeight() != height || img.getWidth() != width) {
                 throw new IllegalArgumentException("Images in texture array must have same dimensions");
             }

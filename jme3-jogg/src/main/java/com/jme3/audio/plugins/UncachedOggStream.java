@@ -78,6 +78,9 @@ public class UncachedOggStream implements PhysicalOggStream {
         }
         if (op.isEos()){
             eos = true;
+        }
+        if (op.isEos() || op.getAbsoluteGranulePosition() >= 0) {
+            // The last page is missing in files that were cut off.
             lastPage = op;
         }
 
