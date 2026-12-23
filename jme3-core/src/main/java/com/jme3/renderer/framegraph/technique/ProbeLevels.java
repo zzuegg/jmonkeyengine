@@ -119,6 +119,7 @@ final class ProbeLevels {
     private final float[] urgency;
     private final boolean[] relevant;
     private final long[] captureTime;
+    private final long[] outdatedTime;
     private final ArrayDeque<ProbeScene.Change> waitingChanges = new ArrayDeque<>();
     private boolean started;
     private boolean stepped;
@@ -149,6 +150,7 @@ final class ProbeLevels {
         urgency = new float[tiles];
         relevant = new boolean[tiles];
         captureTime = new long[tiles];
+        outdatedTime = new long[tiles];
         moved = new int[tiles];
         outdated = new Selection(maxSelected);
         others = new Selection(maxSelected);
@@ -256,6 +258,7 @@ final class ProbeLevels {
     void refresh() {
         for (int i = 0; i < urgency.length; i++) {
             urgency[i] = captured[i] ? 1f : 0f;
+            outdatedTime[i] = time;
         }
     }
 
@@ -361,6 +364,9 @@ final class ProbeLevels {
         if (!(distance > reach)) {
             // An object without bounds changes everything.
             double size = change.radius < distance ? change.radius / distance : 1;
+            if (!isOutdated(tile)) {
+                outdatedTime[tile] = time;
+            }
             urgency[tile] = (float) Math.max(urgency[tile], size);
         }
     }
@@ -429,10 +435,10 @@ final class ProbeLevels {
             score += UNSEEN;
         }
         if (captured[tile]) {
-            double age = time - captureTime[tile];
             // Not so much that others never get their turn.
-            score = isOutdated(tile) ? score - URGENCY * urgency[tile] - Math.min(age * 0.2, IRRELEVANT / 4)
-                    : REFRESH - age;
+            double waited = Math.min((time - outdatedTime[tile]) * 0.2, IRRELEVANT / 4);
+            score = isOutdated(tile) ? score - URGENCY * urgency[tile] - waited
+                    : REFRESH - (time - captureTime[tile]);
         }
         return relevant[tile] ? score : score + IRRELEVANT;
     }

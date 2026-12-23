@@ -467,7 +467,8 @@ class TestGlobalIllumination {
     void followsMovingObjects() throws Exception {
         PathTracedBoxes scene = createRoom();
         Node wall = new Node("Wall");
-        int settle = 200;
+        // Until all probes are ready.
+        int settle = 300;
         int moving = 120;
         int resting = 180;
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
