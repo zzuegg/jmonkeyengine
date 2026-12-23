@@ -143,7 +143,10 @@
         #if defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY)
             varying vec4 vertColors;
         #endif
-        #if defined(STATIC_SUN_EXPOSURE) || defined(STATIC_SUN_INTENSITY)
+        #ifdef STATIC_SUN_EXPOSURE
+            uniform float m_StaticSunExposure;
+            #define m_StaticSunIntensity m_StaticSunExposure
+        #elif defined(STATIC_SUN_INTENSITY)
             uniform float m_StaticSunIntensity;
         #endif
         
