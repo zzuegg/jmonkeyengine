@@ -515,6 +515,7 @@ color-button {
 
 chart { min-height: 60px; }
 chart-legend { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+legend-gap { flex: 1; }
 legend-item {
     flex-direction: row;
     align-items: center;
