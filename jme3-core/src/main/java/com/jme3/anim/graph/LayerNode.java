@@ -201,7 +201,7 @@ public class LayerNode extends PoseNode {
 
     @Override
     protected boolean canUpdateInParallel() {
-        return base.canUpdateInParallel() && overlay.canUpdateInParallel();
+        return getClass() == LayerNode.class && base.canUpdateInParallel() && overlay.canUpdateInParallel();
     }
 
     @Override

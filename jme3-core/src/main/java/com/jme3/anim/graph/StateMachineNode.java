@@ -250,6 +250,9 @@ public class StateMachineNode extends PoseNode {
 
     @Override
     protected boolean canUpdateInParallel() {
+        if (getClass() != StateMachineNode.class) {
+            return false;
+        }
         for (PoseNode node : nodes) {
             if (!node.canUpdateInParallel()) {
                 return false;

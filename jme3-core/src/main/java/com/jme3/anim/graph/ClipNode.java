@@ -174,7 +174,7 @@ public class ClipNode extends PoseNode {
 
     @Override
     protected boolean canUpdateInParallel() {
-        return true;
+        return getClass() == ClipNode.class;
     }
 
     @Override

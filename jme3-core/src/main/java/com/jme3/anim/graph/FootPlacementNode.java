@@ -67,6 +67,7 @@ public class FootPlacementNode extends IkNode {
      * how far the hips move, in world units
      */
     private transient float hipsOffset;
+    private transient float previousOriginHeight;
     private transient boolean restarted;
     private transient ModelPose modelPose = new ModelPose();
 
@@ -105,9 +106,12 @@ public class FootPlacementNode extends IkNode {
      * Changes how much higher or lower than the model's origin the ground may
      * be.
      *
-     * @param height the largest difference (in world units, default=0.4)
+     * @param height the largest difference (in world units, &gt;0, default=0.4)
      */
     public void setMaxStep(float height) {
+        if (!(height > 0f)) {
+            throw new IllegalArgumentException("The height must be greater than 0.");
+        }
         this.maxStep = height;
     }
 
@@ -155,7 +159,7 @@ public class FootPlacementNode extends IkNode {
      */
     @Override
     protected boolean canUpdateInParallel() {
-        return probe == null && super.canUpdateInParallel();
+        return getClass() == FootPlacementNode.class && probe == null && getInput().canUpdateInParallel();
     }
 
     @Override
@@ -200,22 +204,26 @@ public class FootPlacementNode extends IkNode {
         modelPose.use(pose);
         float originHeight = toWorld(Vector3f.ZERO, new Vector3f()).y;
         float follow = restarted ? 1f : ModelPose.follow(tpf, smoothingTime);
+        float originMovement = restarted ? 0f : originHeight - previousOriginHeight;
+        previousOriginHeight = originHeight;
         restarted = false;
 
         float lowest = Float.POSITIVE_INFINITY;
+        float compensation = 0f;
         for (Foot foot : feet) {
-            findGround(foot, originHeight, follow);
+            compensation += findGround(foot, originHeight, originMovement, follow) / feet.length;
             lowest = Math.min(lowest, foot.offset);
         }
         // Without this, both legs would bend when all of the ground is higher.
         float wantedHips = FastMath.clamp(lowest, -maxStep, maxStep);
+        hipsOffset = FastMath.clamp(hipsOffset - compensation, -maxStep, maxStep);
         hipsOffset += (wantedHips - hipsOffset) * follow;
 
         moveHips(hipsOffset * effect);
         for (Foot foot : feet) {
             Vector3f target = foot.worldPosition.add(0f, foot.offset * effect, 0f);
             toArmature(target, target);
-            foot.solver.solve(modelPose, target, null, defaultBend);
+            foot.solver.solve(modelPose, target, null, 0f, defaultBend);
 
             // Turn the foot from flat ground to the real ground.
             ModelPose.scaleAngle(foot.tmpRotation.set(foot.tilt), effect);
@@ -235,7 +243,13 @@ public class FootPlacementNode extends IkNode {
         modelPose.move(hips, offset);
     }
 
-    private void findGround(Foot foot, float originHeight, float follow) {
+    /**
+     * Updates the offset and tilt of a foot.
+     *
+     * @param originMovement how far the model's origin moved up
+     * @return how much of that movement the foot must not follow
+     */
+    private float findGround(Foot foot, float originHeight, float originMovement, float follow) {
         int joint = foot.solver.getEnd();
         modelPose.getRotation(joint, foot.rotation);
         toWorld(modelPose.getPosition(joint, new Vector3f()), foot.worldPosition);
@@ -248,6 +262,13 @@ public class FootPlacementNode extends IkNode {
             normal = foot.normal;
             wantedOffset = Math.min(maxStep, wantedOffset + findStepAtToes(foot, originHeight));
         }
+        // When the character steps up a stair at once, a foot that stands on the
+        // previous one must stay there. In an elevator, it moves along.
+        float groundHeight = originHeight + wantedOffset;
+        float compensation = originMovement - (groundHeight - foot.groundHeight);
+        compensation = FastMath.clamp(compensation, Math.min(0f, originMovement), Math.max(0f, originMovement));
+        foot.groundHeight = groundHeight;
+        foot.offset = FastMath.clamp(foot.offset - compensation, -maxStep, maxStep);
         foot.offset += (wantedOffset - foot.offset) * follow;
 
         // A foot in the air keeps the rotation of the animation.
@@ -257,6 +278,7 @@ public class FootPlacementNode extends IkNode {
         ModelPose.arc(Vector3f.UNIT_Y, normal, foot.tmpRotation);
         ModelPose.scaleAngle(ModelPose.limitAngle(foot.tmpRotation, maxFootAngle), contact);
         foot.tilt.nlerp(foot.tmpRotation, follow);
+        return compensation;
     }
 
     /**
@@ -335,6 +357,10 @@ public class FootPlacementNode extends IkNode {
          * the smoothed height of the ground, relative to the model's origin
          */
         private float offset;
+        /**
+         * the height of the ground in the world, at the last update
+         */
+        private float groundHeight;
         /**
          * the smoothed rotation from flat ground to the real ground
          */

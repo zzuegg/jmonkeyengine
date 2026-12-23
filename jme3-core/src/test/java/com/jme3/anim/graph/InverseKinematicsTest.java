@@ -31,10 +31,13 @@
  */
 package com.jme3.anim.graph;
 
+import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.AnimTrack;
 import com.jme3.anim.Armature;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.TransformTrack;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.material.Material;
@@ -338,6 +341,8 @@ public class InverseKinematicsTest {
         assertClose(new Vector3f(0.3f, 1.5f, 0.4f), point, 1e-4f);
         assertClose(Vector3f.UNIT_Y, normal, 1e-4f);
         assertFalse(probe.findGround(new Vector3f(0.3f, 2f, 0.4f), 0.4f, point, normal));
+        // inside of the box: its bottom isn't ground
+        assertFalse(probe.findGround(new Vector3f(0.3f, 1f, 0.4f), 1f, point, normal));
         assertFalse(probe.findGround(new Vector3f(3f, 2f, 0.4f), 10f, point, normal));
     }
 
@@ -370,6 +375,112 @@ public class InverseKinematicsTest {
     public void testChainNeedsConnectedJoints() {
         play(new ChainIkNode(rest(), "tail0", "head"));
         assertThrows(IllegalArgumentException.class, () -> model.updateLogicalState(0.1f));
+    }
+
+    @Test
+    public void testPoleAndRotationFade() {
+        LimbIkNode node = new LimbIkNode(rest(), "footL");
+        play(node);
+        node.setFadeTime(1f);
+        model.updateLogicalState(0.1f);
+        Vector3f knee = position("shinL");
+        node.setTarget(new Vector3f(0.1f, 0.12f, 0f));
+        node.setPole(new Vector3f(3f, 0.5f, 0f));
+        node.setTargetRotation(new Quaternion().fromAngles(0f, 0f, 1.5f));
+        model.updateLogicalState(0.05f);
+        assertClose(knee, position("shinL"), 0.01f);
+        model.updateLogicalState(1f);
+        knee = position("shinL");
+        Vector3f axis = world(model, "footL").getRotation().mult(Vector3f.UNIT_X);
+        assertTrue(knee.x > 0.15f, "" + knee);
+
+        node.setTarget(null);
+        node.setPole(null);
+        node.setTargetRotation(null);
+        model.updateLogicalState(0.05f);
+        assertClose(knee, position("shinL"), 0.01f);
+        assertClose(axis, world(model, "footL").getRotation().mult(Vector3f.UNIT_X), 0.03f);
+    }
+
+    @Test
+    public void testRootMotionIsIncluded() {
+        Joint hips = joints.get(0);
+        AnimClip clip = new AnimClip("walk");
+        clip.setTracks(new AnimTrack[]{new TransformTrack(hips, new float[]{0f, 1f},
+            new Vector3f[]{new Vector3f(0f, 1f, 0f), new Vector3f(0f, 1f, 1f)}, null, null)});
+        model.getControl(AnimComposer.class).addAnimClip(clip);
+        placeModel();
+        LimbIkNode node = new LimbIkNode(new ClipNode("walk"), "footL");
+        AnimationGraphControl control = play(node);
+        control.setRootMotion("hips", false);
+        Vector3f target = model.localToWorld(new Vector3f(0.1f, 0.3f, 0.3f), null);
+        node.setTarget(target);
+        for (int i = 0; i < 4; ++i) {
+            model.updateLogicalState(0.1f);
+            assertClose(target, position("footL"), 1e-3f);
+        }
+        assertTrue(model.getLocalTranslation().distance(new Vector3f(5f, 2f, -3f)) > 0.4f);
+    }
+
+    @Test
+    public void testLookAtSurvivesScaleOfZero() {
+        LookAtNode node = new LookAtNode(rest(), "head");
+        play(node);
+        node.setTarget(new Vector3f(1f, 1.7f, 5f));
+        model.setLocalScale(0f);
+        model.updateLogicalState(0.1f);
+        model.setLocalScale(1f);
+        model.updateLogicalState(0.1f);
+        assertTrue(lookDirection().x > 0.1f);
+    }
+
+    @Test
+    public void testFeetStayWhenCharacterStepsUp() {
+        FootPlacementNode node = new FootPlacementNode(rest(), "hips", "footL", "footR");
+        play(node);
+        node.setGroundProbe(ground(0.2f, 0f, Vector3f.UNIT_Y));
+        model.updateLogicalState(0.1f);
+        Vector3f hips = position("hips");
+        model.setLocalTranslation(0f, 0.2f, 0f);
+        model.updateLogicalState(0.01f);
+        assertClose(new Vector3f(0.1f, 0.3f, 0f), position("footL"), 2e-3f);
+        assertClose(new Vector3f(-0.1f, 0.1f, 0f), position("footR"), 2e-3f);
+        assertClose(hips, position("hips"), 1e-3f);
+
+        // An elevator carries the feet along.
+        model.setLocalTranslation(0f, 0.5f, 0f);
+        node.setGroundProbe(ground(0.5f, 0.3f, Vector3f.UNIT_Y));
+        model.updateLogicalState(0.01f);
+        assertClose(new Vector3f(-0.1f, 0.4f, 0f), position("footR"), 2e-3f);
+        assertThrows(IllegalArgumentException.class, () -> node.setMaxStep(0f));
+    }
+
+    @Test
+    public void testStraightChainStaysStraight() {
+        ChainIkNode node = new ChainIkNode(rest(), "tail0", "tail4");
+        play(node);
+        node.setTarget(new Vector3f(0f, 1f, -0.9f));
+        model.updateLogicalState(0.1f);
+        assertClose(new Vector3f(0f, 1f, -0.5f), position("tail2"), 1e-4f);
+        node.setTarget(new Vector3f(0f, 1f, -2f));
+        model.updateLogicalState(0.1f);
+        assertClose(new Vector3f(0f, 1f, -0.5f), position("tail2"), 1e-4f);
+    }
+
+    @Test
+    public void testUnknownNodesDoNotRunInParallel() {
+        AnimationGraphControl control = play(new LookAtNode(rest(), "head"));
+        assertFalse(control.canUpdateInParallel(), "not bound yet");
+        model.updateLogicalState(0.1f);
+        assertTrue(control.canUpdateInParallel());
+        control.addListener((c, clip, event, weight) -> { });
+        assertFalse(control.canUpdateInParallel());
+
+        model = createCharacter();
+        control = play(new LookAtNode(rest(), "head") {
+        });
+        model.updateLogicalState(0.1f);
+        assertFalse(control.canUpdateInParallel());
     }
 
     @Test

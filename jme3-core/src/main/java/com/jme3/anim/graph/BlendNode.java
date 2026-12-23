@@ -164,6 +164,9 @@ public abstract class BlendNode extends PoseNode {
 
     @Override
     protected boolean canUpdateInParallel() {
+        if (getClass() != BlendSpace1D.class && getClass() != BlendSpace2D.class) {
+            return false;
+        }
         for (PoseNode input : inputs) {
             if (!input.canUpdateInParallel()) {
                 return false;

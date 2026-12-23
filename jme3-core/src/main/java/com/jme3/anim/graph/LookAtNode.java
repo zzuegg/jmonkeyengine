@@ -158,6 +158,11 @@ public class LookAtNode extends IkNode {
     }
 
     @Override
+    protected boolean canUpdateInParallel() {
+        return getClass() == LookAtNode.class && getInput().canUpdateInParallel();
+    }
+
+    @Override
     protected void bind(AnimationContext context) {
         super.bind(context);
         joints = new int[jointNames.length];
@@ -180,7 +185,7 @@ public class LookAtNode extends IkNode {
         modelPose.getPosition(joints[0], position);
         modelPose.getRotation(joints[0], rotation).mult(localForward, direction);
         Vector3f toTarget = toArmature(goal, new Vector3f()).subtractLocal(position);
-        if (toTarget.lengthSquared() > 1e-8f) {
+        if (Vector3f.isValidVector(toTarget) && toTarget.lengthSquared() > 1e-8f) {
             Quaternion wanted = ModelPose.limitAngle(ModelPose.arc(direction, toTarget, rotation), maxAngle);
             // The weight fades in at the start, so there is no need to turn slowly.
             turn.nlerp(wanted, restarted ? 1f : ModelPose.follow(tpf, smoothingTime));

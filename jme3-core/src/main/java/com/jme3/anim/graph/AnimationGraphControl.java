@@ -42,7 +42,6 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.math.Transform;
-import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
@@ -53,6 +52,7 @@ import com.jme3.scene.control.Control;
 import com.jme3.scene.control.ParallelControl;
 import com.jme3.util.clone.Cloner;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -112,9 +112,9 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
     private Pose pose;
     private SkinningControl skinningControl;
     /**
-     * true if the clips only animate this model
+     * the clips, to find out what they animate
      */
-    private boolean clipsInParallel;
+    private List<ClipAction> clipActions = new ArrayList<>();
 
     /**
      * Serialization-only. Do not use.
@@ -316,9 +316,9 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         Set<String> usedClips = new HashSet<>();
         root.collectClips(usedClips);
         clips.keySet().retainAll(usedClips);
-        clipsInParallel = true;
+        clipActions.clear();
         for (AnimClip clip : clips.values()) {
-            clipsInParallel &= new ClipAction(clip).canInterpolateInParallel(spatial);
+            clipActions.add(new ClipAction(clip));
         }
         PoseLayout layout = new PoseLayout(armature, clips.values(), restSpatials, restWeights);
 
@@ -369,11 +369,19 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
      */
     @Override
     public boolean canUpdateInParallel() {
-        return getClass() == AnimationGraphControl.class
-                && context != null
-                && clipsInParallel
-                && listeners.isEmpty()
-                && root.canUpdateInParallel();
+        if (getClass() != AnimationGraphControl.class || context == null
+                || !listeners.isEmpty() || !root.canUpdateInParallel()) {
+            return false;
+        }
+        if (!(spatial instanceof Node) && isAfterSkinning()) {
+            return false; // Objects attached to joints aren't below a geometry.
+        }
+        for (ClipAction action : clipActions) {
+            if (!action.canInterpolateInParallel(spatial)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -382,27 +390,22 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
             bind();
         }
         Spatial armatureSpatial = skinningControl == null ? spatial : skinningControl.getSpatial();
-        context.setArmatureToWorld(armatureSpatial.getWorldTransform());
+        boolean moving = applyingRootMotion && rootMotionJoint != null;
+        context.setPlacement(spatial, armatureSpatial, moving);
         root.update(context, tpf * speed, 1f);
         root.evaluate(context, pose);
         context.getLayout().apply(pose);
         pose.getRootMotion(rootMotion);
-        if (applyingRootMotion && rootMotionJoint != null) {
-            applyRootMotion();
+        if (moving) {
+            Transform local = spatial.getLocalTransform().clone();
+            AnimationContext.applyRootMotion(rootMotion, local);
+            spatial.setLocalTransform(local);
         }
         if (isAfterSkinning()) {
             // Without this, the mesh would be one frame late.
             skinningControl.getArmature().update();
         }
         context.deliverEvents(this, listeners);
-    }
-
-    private void applyRootMotion() {
-        Vector3f movement = rootMotion.getTranslation().clone();
-        movement.multLocal(spatial.getLocalScale());
-        spatial.getLocalRotation().multLocal(movement);
-        spatial.setLocalTranslation(movement.addLocal(spatial.getLocalTranslation()));
-        spatial.setLocalRotation(spatial.getLocalRotation().mult(rootMotion.getRotation()).normalizeLocal());
     }
 
     /**
@@ -439,6 +442,7 @@ public class AnimationGraphControl extends AbstractControl implements ParallelCo
         rootMotion = new Transform();
         listeners = new CopyOnWriteArrayList<>();
         context = null;
+        clipActions = new ArrayList<>();
         pose = null;
         skinningControl = null;
         Map<String, AnimationParameter> originalParameters = parameters;

@@ -52,6 +52,11 @@ public class LimbIkNode extends IkNode {
     private Vector3f pole;
     private Vector3f defaultBend = new Vector3f(0f, 0f, 1f);
 
+    /**
+     * the last settings while there was a target, for fading out
+     */
+    private transient Vector3f usedPole;
+    private transient Quaternion usedRotation;
     private transient LimbSolver solver;
     private transient ModelPose modelPose = new ModelPose();
     private transient Vector3f goal = new Vector3f();
@@ -131,6 +136,11 @@ public class LimbIkNode extends IkNode {
     }
 
     @Override
+    protected boolean canUpdateInParallel() {
+        return getClass() == LimbIkNode.class && getInput().canUpdateInParallel();
+    }
+
+    @Override
     protected void bind(AnimationContext context) {
         super.bind(context);
         solver = new LimbSolver(context.getLayout(), findJoint(context, endJointName));
@@ -150,10 +160,15 @@ public class LimbIkNode extends IkNode {
 
         Vector3f position = toArmature(goal, new Vector3f());
         position.interpolateLocal(animated, 1f - effect);
-        solver.solve(modelPose, position, pole == null ? null : toArmature(pole, localPole), defaultBend);
+        if (target != null) {
+            usedPole = pole;
+            usedRotation = targetRotation;
+        }
+        solver.solve(modelPose, position, usedPole == null ? null : toArmature(usedPole, localPole),
+                effect, defaultBend);
 
-        if (targetRotation != null) {
-            toArmature(targetRotation, goalRotation);
+        if (usedRotation != null) {
+            toArmature(usedRotation, goalRotation);
             endRotation.nlerp(goalRotation, effect);
         }
         modelPose.setRotation(end, endRotation);
@@ -166,6 +181,8 @@ public class LimbIkNode extends IkNode {
         targetRotation = cloner.clone(targetRotation);
         pole = cloner.clone(pole);
         defaultBend = cloner.clone(defaultBend);
+        usedPole = null;
+        usedRotation = null;
         solver = null;
         modelPose = new ModelPose();
         goal = goal.clone();

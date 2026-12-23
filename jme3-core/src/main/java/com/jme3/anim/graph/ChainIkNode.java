@@ -35,6 +35,7 @@ import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.util.clone.Cloner;
@@ -114,6 +115,11 @@ public class ChainIkNode extends IkNode {
     }
 
     @Override
+    protected boolean canUpdateInParallel() {
+        return getClass() == ChainIkNode.class && getInput().canUpdateInParallel();
+    }
+
+    @Override
     protected void bind(AnimationContext context) {
         super.bind(context);
         PoseLayout layout = context.getLayout();
@@ -160,10 +166,13 @@ public class ChainIkNode extends IkNode {
         Vector3f wanted = toArmature(goal, new Vector3f());
         wanted.interpolateLocal(positions[last], 1f - effect);
         Vector3f root = positions[0].clone();
+        float tolerance = 1e-4f * totalLength;
+        if (positions[last].distance(wanted) <= tolerance) {
+            return;
+        }
         leaveStraightLine(root, wanted, totalLength);
 
         // FABRIK: drag the chain to the target and back to its root, in turns.
-        float tolerance = 1e-4f * totalLength;
         for (int n = 0; n < iterations && positions[last].distance(wanted) > tolerance; ++n) {
             positions[last].set(wanted);
             for (int i = last - 1; i >= 0; --i) {
@@ -195,6 +204,10 @@ public class ChainIkNode extends IkNode {
         if (axis.length() < 1e-6f * totalLength) {
             axis.set(positions[positions.length - 1]).subtractLocal(root);
         }
+        float slack = totalLength - wanted.distance(root);
+        if (slack <= 0f) {
+            return; // It stays straight.
+        }
         axis.normalizeLocal();
         float aside = 0f;
         for (Vector3f position : positions) {
@@ -202,7 +215,7 @@ public class ChainIkNode extends IkNode {
         }
         if (aside < 1e-3f * totalLength) {
             Vector3f side = axis.cross(Math.abs(axis.y) < 0.9f ? Vector3f.UNIT_Y : Vector3f.UNIT_X);
-            side.normalizeLocal().multLocal(0.01f * totalLength);
+            side.normalizeLocal().multLocal(Math.min(0.01f * totalLength, 0.5f * FastMath.sqrt(slack * totalLength)));
             for (int i = 1; i < positions.length - 1; ++i) {
                 positions[i].addLocal(side);
             }

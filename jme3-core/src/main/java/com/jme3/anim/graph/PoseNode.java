@@ -112,6 +112,9 @@ public abstract class PoseNode implements Savable, JmeCloneable {
      * the model, so that several models can be updated at the same time. See
      * {@link com.jme3.scene.control.ParallelControl}.
      *
+     * <p>Subclasses of nodes that return true have to do so again themselves,
+     * after checking everything they add.
+     *
      * @return true if they do, false (default) if they may use anything else
      */
     protected boolean canUpdateInParallel() {

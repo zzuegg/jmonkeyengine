@@ -84,10 +84,11 @@ final class LimbSolver {
      * @param target where the end should be (not null, unaffected)
      * @param pole a position toward which to bend the limb, or null to bend it
      * the same way as now
+     * @param poleWeight how much to turn the limb toward the pole, from 0 to 1
      * @param fallbackBend the direction to bend a limb that is straight (not
      * null, unaffected)
      */
-    void solve(ModelPose pose, Vector3f target, Vector3f pole, Vector3f fallbackBend) {
+    void solve(ModelPose pose, Vector3f target, Vector3f pole, float poleWeight, Vector3f fallbackBend) {
         pose.getPosition(upper, a);
         pose.getPosition(lower, b);
         pose.getPosition(end, c);
@@ -110,13 +111,9 @@ final class LimbSolver {
         pose.rotate(upper, ModelPose.arc(direction, goal, rotation));
         rotation.multLocal(b.subtractLocal(a)).addLocal(a);
 
-        findBend(pole, fallbackBend);
+        findBend(fallbackBend);
         if (pole != null) {
-            // Turn around the axis of the limb until it bends toward the pole.
-            perpendicular(b.subtract(a, tmp));
-            if (tmp.length() > 1e-3f * length) {
-                turnAroundGoal(pose);
-            }
+            turnToPole(pose, pole, poleWeight);
         }
 
         // Bend or stretch it by the law of cosines.
@@ -139,14 +136,7 @@ final class LimbSolver {
     /**
      * Calculates the unit vector toward which the middle joint sticks out.
      */
-    private void findBend(Vector3f pole, Vector3f fallbackBend) {
-        if (pole != null) {
-            perpendicular(pole.subtract(a, bend));
-            if (bend.length() > 1e-4f) {
-                bend.normalizeLocal();
-                return;
-            }
-        }
+    private void findBend(Vector3f fallbackBend) {
         float upperLength = b.subtract(a, bend).length();
         perpendicular(bend);
         if (bend.length() < 0.01f * upperLength) {
@@ -158,12 +148,20 @@ final class LimbSolver {
         bend.normalizeLocal();
     }
 
-    private void turnAroundGoal(ModelPose pose) {
+    /**
+     * Turns the limb around its axis until it bends toward the pole.
+     */
+    private void turnToPole(ModelPose pose, Vector3f pole, float weight) {
+        perpendicular(pole.subtract(a, tmp));
+        if (tmp.length() < 1e-4f) {
+            return;
+        }
         // The signed angle also works for opposite directions.
-        float x = tmp.dot(bend);
-        float y = goal.dot(tmp.cross(bend, direction));
-        rotation.fromAngleNormalAxis(FastMath.atan2(y, x), goal);
+        float x = bend.dot(tmp);
+        float y = goal.dot(bend.cross(tmp, direction));
+        rotation.fromAngleNormalAxis(FastMath.atan2(y, x) * weight, goal);
         pose.rotate(upper, rotation);
+        rotation.multLocal(bend);
         rotation.multLocal(b.subtractLocal(a)).addLocal(a);
     }
 

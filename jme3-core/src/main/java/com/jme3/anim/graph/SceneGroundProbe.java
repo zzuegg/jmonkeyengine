@@ -39,7 +39,8 @@ import com.jme3.scene.Spatial;
 
 /**
  * Finds the ground with rays against the triangles of a part of the scene. That
- * part must not contain the character itself.
+ * part must not contain the character itself. Triangles seen from behind are
+ * ignored, such as the bottom of a box in which the ray starts.
  */
 public class SceneGroundProbe implements GroundProbe {
 
@@ -64,15 +65,16 @@ public class SceneGroundProbe implements GroundProbe {
         ray.setLimit(maxDistance);
         results.clear();
         ground.collideWith(ray, results);
-        CollisionResult closest = results.getClosestCollision();
-        if (closest == null || closest.getDistance() > maxDistance) {
-            return false;
+        for (CollisionResult result : results) { // sorted by distance
+            if (result.getDistance() > maxDistance) {
+                break;
+            }
+            if (result.getContactNormal().y > 0f) {
+                storePoint.set(result.getContactPoint());
+                storeNormal.set(result.getContactNormal()).normalizeLocal();
+                return true;
+            }
         }
-        storePoint.set(closest.getContactPoint());
-        storeNormal.set(closest.getContactNormal()).normalizeLocal();
-        if (storeNormal.y < 0f) {
-            storeNormal.negateLocal(); // a triangle seen from behind
-        }
-        return true;
+        return false;
     }
 }

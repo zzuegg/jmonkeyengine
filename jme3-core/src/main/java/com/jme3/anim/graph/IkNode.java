@@ -198,11 +198,6 @@ public abstract class IkNode extends PoseNode {
     }
 
     @Override
-    protected boolean canUpdateInParallel() {
-        return input.canUpdateInParallel();
-    }
-
-    @Override
     protected void collectClips(Set<String> store) {
         input.collectClips(store);
     }
@@ -231,14 +226,16 @@ public abstract class IkNode extends PoseNode {
     @Override
     protected void evaluate(AnimationContext context, Pose store) {
         input.evaluate(context, store);
-        if (currentWeight <= 0f) {
+        context.getArmatureToWorld(store, armatureToWorld);
+        Vector3f scale = armatureToWorld.getScale();
+        boolean isVisible = scale.x != 0f && scale.y != 0f && scale.z != 0f;
+        if (currentWeight <= 0f || !isVisible) {
             solving = false;
         } else {
             if (!solving) {
                 restart();
             }
             solving = true;
-            armatureToWorld.set(context.getArmatureToWorld());
             // smooth start and end
             float effect = currentWeight * currentWeight * (3f - 2f * currentWeight);
             solve(store, effect, elapsed);
