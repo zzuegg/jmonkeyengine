@@ -542,6 +542,89 @@ def rhythm(out):
     save(out, "Stomp", thud, .9)
 
 
+def gong_sound(f=98.0, seconds=3.2):
+    """A bronze disc: many partials without a simple ratio, the high ones rising after the hit."""
+    t = times(seconds)
+    source = np.random.default_rng(71)
+    x = np.zeros(len(t))
+    for k, a, decay, rise in ((1, 1, .9, 0), (1.48, .7, 1.1, .02), (2.06, .8, 1.3, .03), (2.74, .55, 1.7, .05),
+                              (3.41, .5, 2.0, .08), (4.13, .38, 2.4, .10), (5.27, .32, 2.9, .14), (6.61, .24, 3.6, .16),
+                              (8.2, .18, 4.4, .18), (10.4, .12, 5.6, .2)):
+        shape = np.minimum(1, t / (rise + .002)) * np.exp(-decay * t)
+        x += a * np.sin(2 * np.pi * f * k * t + source.uniform(0, 6.28)) * shape
+        x += a * .5 * np.sin(2 * np.pi * f * k * 1.006 * t + source.uniform(0, 6.28)) * shape
+    x += noise(seconds, 900, 7000, 72) * np.exp(-9 * t) * np.minimum(1, t / .03) * .5
+    return fade(soft(x * .5, 1.3), .001, .4)
+
+
+def harp(f, seconds):
+    """A softer pluck that rings longer."""
+    t = times(max(seconds, 1.1))
+    x = sum(np.sin(2 * np.pi * f * k * t) * np.exp(-(1.6 + 1.1 * k) * t) / k ** 1.5 for k in range(1, 7))
+    return fade(x * .7, .002, .08)
+
+
+def switchyard(out):
+    """The music of the Canopy Switchyard: a morning in the tree tops in G, 116 beats a minute."""
+    song = Song(128, 116)
+    first = [("G2", ["G3", "B3", "D4", "A4"]), ("E2", ["E3", "B3", "D4", "G4"]), ("C2", ["G3", "C4", "E4", "B4"]),
+             ("D2", ["F#3", "A3", "D4", "E4"])]
+    second = [("E2", ["G3", "B3", "E4", "F#4"]), ("C2", ["E3", "G3", "C4", "D4"]), ("G2", ["D3", "G3", "B3", "A4"]),
+              ("A2", ["E3", "A3", "C#4", "G4"]), ("C2", ["G3", "C4", "E4", "A4"]), ("D2", ["A3", "D4", "F#4", "C5"]),
+              ("B1", ["F#3", "B3", "D4", "A4"]), ("E2", ["G#3", "B3", "D4", "E4"])]
+    order = first * 2 + second + first * 2 + second
+    for bar, (root, notes) in enumerate(order):
+        at = bar * 4
+        quiet = bar < 4
+        # The harp climbs and falls through the chord in threes against the four beats.
+        for i in range(16):
+            step = (i * 3 + bar) % 8
+            note = notes[step if step < 4 else 7 - step]
+            song.add(harp(hz(note) * (2 if i % 6 == 5 else 1), .9), at + i / 4, .15 + .05 * (i % 3 == 0), -.5 + .06 * i)
+        for beat, k, length in ((0, 1, 1.4), (1.5, 1.5, .5), (2.5, 2, .9), (3.5, 1, .4)):
+            song.add(bass(hz(root) * k, length * song.beat + .1), at + beat, .38)
+        if not quiet:
+            for beat in (0, 2.5) if bar % 2 else (0, 1.5, 2):
+                song.add(kick(), at + beat, .5)
+            for i in range(8):
+                song.add(shaker(.07, 1.0 if i % 2 else .5), at + i / 2, .15, .4)
+            for i, beat in enumerate((.75, 1, 1.75, 2.25, 3, 3.25, 3.75)):
+                song.add(log_drum(hz(notes[i % 4]) * 2), at + beat, .13, .55 - .15 * i)
+            for beat in (1, 3):
+                song.add(conga(300, slap=.6), at + beat, .24, -.25)
+        if bar % 8 == 0:
+            song.add(gong_sound(98, 4.5), at, .20, .1)
+        if 8 <= bar < 16 or bar >= 24:
+            for note in notes[:3]:
+                song.add(choir(hz(note), 3.7 * song.beat), at, .10, .25)
+    tune = [(0, "D5", 1.5), (1.5, "E5", .5), (2, "G5", 2), (4, "B5", 1), (5, "A5", .5), (5.5, "G5", 1), (6.5, "E5", 1.5),
+            (8, "G5", 1), (9, "E5", .5), (9.5, "D5", 1), (10.5, "E5", 1.5), (12, "A5", 1.5), (13.5, "F#5", .5), (14, "D5", 2),
+            (16, "D5", .5), (16.5, "G5", .5), (17, "B5", 1), (18, "D6", 1.5), (19.5, "B5", .5), (20, "E6", 1.5),
+            (21.5, "D6", .5), (22, "B5", 2), (24, "C6", 1), (25, "B5", .5), (25.5, "G5", 1), (26.5, "E5", 1),
+            (27.5, "G5", .5), (28, "A5", 1), (29, "B5", .5), (29.5, "A5", 2)]
+    middle = [(0, "E6", 2), (2, "D6", 1), (3, "B5", 1), (4, "C6", 1.5), (5.5, "B5", .5), (6, "G5", 2), (8, "D6", 2),
+              (10, "B5", 1), (11, "D6", 1), (12, "C#6", 1.5), (13.5, "B5", .5), (14, "A5", 2), (16, "C6", 1), (17, "E6", 1),
+              (18, "G6", 1.5), (19.5, "E6", .5), (20, "F#6", 1.5), (21.5, "D6", .5), (22, "A5", 2), (24, "B5", 1.5),
+              (25.5, "D6", .5), (26, "F#6", 2), (28, "E6", 1.5), (29.5, "D6", .5), (30, "B5", 2)]
+    for start, melody, voice in ((0, tune, "flute"), (32, middle, "flute"), (64, tune, "both"), (96, middle, "both")):
+        for at, note, length in melody:
+            song.add(flute(hz(note), length * song.beat * .95), start + at, .24, .12)
+            if voice == "both":
+                song.add(marimba(hz(note), length * song.beat), start + at, .22, -.3)
+                song.add(marimba(hz(note) / 2, length * song.beat), start + at, .14, -.1)
+    song.room(.26, 1.8)
+    save(out, "Music/CanopySwitchyard", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.15), .8, 5)
+
+
+def bridges(out):
+    """A gong, and a bridge that rises or sinks."""
+    save(out, "Gong", gong_sound(), .9)
+    t = times(1.1)
+    creak = np.sign(np.sin(2 * np.pi * np.cumsum(30 + 25 * np.sin(np.pi * t / 1.1)) / RATE)) * noise(1.1, 200, 1500, 73)
+    rumble = noise(1.1, 50, 320, 74) * 1.4
+    save(out, "Bridge", fade((creak * .5 + rumble) * np.sin(np.pi * t / 1.1) ** .6, .02, .15), .7)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -556,3 +639,7 @@ if __name__ == "__main__":
         temple(sys.argv[1])
     if "rhythm" in only:
         rhythm(sys.argv[1])
+    if "switchyard" in only or not only or "music" in only:
+        switchyard(sys.argv[1])
+    if "bridges" in only:
+        bridges(sys.argv[1])

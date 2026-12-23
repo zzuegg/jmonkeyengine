@@ -72,12 +72,18 @@ public final class ComputerDriver {
         float bend = averageCurvature(track, ahead, 14f);
         float half = track.halfWidth(ahead);
 
-        float side = FastMath.clamp(bend * 28f, -0.62f, 0.62f) * (0.5f + 0.5f * skill)
+        // Narrow roads leave less room to cut a bend.
+        float inside = 0.62f * Math.min(1f, (half - 2f) / 5f);
+        float side = FastMath.clamp(bend * 28f, -inside, inside) * (0.5f + 0.5f * skill)
                 + (preference + wander) * 0.55f;
         side = FastMath.clamp(side, -0.75f, 0.75f) * half;
+        // The way to a place ahead cuts the bend, which narrow roads have no room for.
+        float room = Math.max(0.5f, track.barrier(ahead) - 2.2f - look * look * Math.abs(bend) / 4f);
+        side = FastMath.clamp(side, -room, room);
         side = avoid(track, side, half);
         side = aimForRamp(track, side);
         side = aimForTiles(track, side);
+        side = aimForGong(track, side);
         if (track.roadAt(track.wrap(ahead)) == 0) {
             side = aimForFork(track, side);
         }
@@ -253,6 +259,35 @@ public final class ComputerDriver {
         float edge = track.definition().sideRoads.get(decidedRoad - 1).fromSide
                 * track.halfWidth(track.mainDistance(fork));
         return side + (edge - side) * FastMath.clamp((60f - gap) / 35f, 0f, 1f);
+    }
+
+    /** Drives through a gong to spoil the way of those behind, or leaves it alone. */
+    private float aimForGong(Track track, float side) {
+        for (Gong gong : race.gongs()) {
+            float gap = track.ahead(kart.place.distance, gong.place.distance);
+            if (gap < 0f || gap > 30f || !sameRoad(track, gong.place.distance)) {
+                continue;
+            }
+            if (track.roadAt(gong.place.distance) == 0 || isFollowed(track)) {
+                return gong.place.side;
+            }
+            float room = Gong.REACH + 0.5f;
+            if (Math.abs(side - gong.place.side) < room) {
+                return gong.place.side + (gong.place.side > 0f ? -room : room);
+            }
+        }
+        return side;
+    }
+
+    /** @return whether somebody is close enough behind to want the same bridge */
+    private boolean isFollowed(Track track) {
+        for (Kart other : race.karts()) {
+            float gap = track.ahead(other.place.distance, kart.place.distance);
+            if (other != kart && gap > 5f && gap < 60f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Chooses the tile that will be on when the kart gets there. */
