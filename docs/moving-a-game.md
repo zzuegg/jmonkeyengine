@@ -9,7 +9,7 @@ This fork is not on Maven Central, so your game has to use its source. Clone it 
 parts are not on the `master` branch, which follows the official engine, but on the branch with these guides:
 
 ```bash
-git clone --depth 1 -b claude/project-thread-vt3pkg https://github.com/zzuegg/jmonkeyengine.git
+git clone --depth 1 -b inhouse https://github.com/zzuegg/jmonkeyengine.git
 ```
 
 Keep `--depth 1`. The build takes its version from the tags in the repository, and with all of them it picks an old

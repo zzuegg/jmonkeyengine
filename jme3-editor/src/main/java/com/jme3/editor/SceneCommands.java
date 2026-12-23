@@ -162,6 +162,15 @@ final class SceneCommands {
         return add(geometry, standOn(geometry, world));
     }
 
+    /** Adds a terrain around the middle of the scene. */
+    boolean addTerrain(int cells, float cell, TerrainShaper.Ground ground) {
+        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", new ColorRGBA(0.32f, 0.36f, 0.22f, 1));
+        material.setFloat("Metallic", 0);
+        material.setFloat("Roughness", 0.9f);
+        return add(TerrainShaper.create("Terrain", cells, cell, ground, material, System.nanoTime()), new Vector3f());
+    }
+
     /**
      * Adds a decal.
      *

@@ -13,6 +13,16 @@
  */
 module GlobalIllumination;
 
+/**
+ * Maps a direction to a square, see Octahedron.glsllib.
+ */
+public float2 encodeOctahedron(float3 direction) {
+    float3 n = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+    float2 signs = float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    float2 p = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * signs;
+    return p * 0.5 + 0.5;
+}
+
 #ifdef GLOBAL_ILLUMINATION
 Sampler2D m_IlluminationMap;
 Sampler2D m_IlluminationDistance;
@@ -23,16 +33,6 @@ static const float LIGHT_TILE = 8.0;
 static const float LIGHT_INNER = 6.0;
 static const float DISTANCE_TILE = 16.0;
 static const float DISTANCE_INNER = 14.0;
-
-/**
- * Maps a direction to a square, see Octahedron.glsllib.
- */
-float2 encodeOctahedron(float3 direction) {
-    float3 n = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
-    float2 signs = float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-    float2 p = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * signs;
-    return p * 0.5 + 0.5;
-}
 
 float2 getPlace(float2 tile, float3 direction, float size, float inner) {
     return (tile + (1.0 + encodeOctahedron(direction) * inner) / size) * m_IlluminationData[2].xy;

@@ -55,6 +55,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
 import com.jme3.texture.FrameBuffer;
@@ -80,6 +81,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -110,6 +112,10 @@ public final class EditorPictures {
     private SceneEditor editor;
     private String scene;
     private int wait = 30;
+    /** The heights of the terrain around a stroke. */
+    private float[] before;
+    private float[] after;
+    private Vector2f held;
     private Throwable failure;
 
     private EditorPictures(Path pictures, List<Path> assets) {
@@ -173,6 +179,9 @@ public final class EditorPictures {
                 break;
             case "decal":
                 planDecal();
+                break;
+            case "terrain":
+                planTerrain();
                 break;
             case "material":
                 planMaterial();
@@ -601,6 +610,71 @@ public final class EditorPictures {
         picture("d4-plain");
     }
 
+    private void planTerrain() {
+        menu("Add", "Light", "Sun");
+        menu("Add", "Terrain...");
+        picture("t1-panel");
+        step(() -> clickText("Add", 0));
+        step(() -> expect(terrain().getTotalSize() == 257, "There is no terrain"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, 60, 110));
+            editor.getWindow().getView().lookAt(new Vector3f());
+        });
+        picture("t2-hills");
+        step(() -> clickText("Raise", 0));
+        step(() -> before = terrain().getHeightMap());
+        step(() -> hold(new Vector3f(0, height(0, 0), 0), 0));
+        step(() -> wait = 40);
+        picture("t3-raising");
+        step(this::release);
+        step(() -> expect(height(0, 0) > before[128 * 257 + 128] + 2, "The hill is " + height(0, 0)));
+        step(() -> after = terrain().getHeightMap());
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(Arrays.equals(before, terrain().getHeightMap()), "Undo has left something"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL | KeyEvent.SHIFT));
+        step(() -> expect(Arrays.equals(after, terrain().getHeightMap()), "Redo has made something else"));
+        step(() -> clickText("Flatten", 0));
+        step(() -> hold(new Vector3f(30, height(30, 0), 0), 0));
+        step(() -> wait = 40);
+        step(this::release);
+        picture("t4-flat-place");
+        step(() -> key(KeyInput.KEY_ESCAPE, 0));
+        // Writing the backup must not disturb the picture.
+        step(() -> editor.getWindow().autosaveSoon());
+        step(() -> write("Scenes/Hills.j3o"));
+        step(() -> editor.getWindow().open("Scenes/Hills.j3o"));
+        step(() -> {
+            editor.getWindow().getView().getCamera().setLocation(new Vector3f(0, 60, 110));
+            editor.getWindow().getView().lookAt(new Vector3f());
+        });
+        picture("t5-opened");
+        step(() -> expectSavedUnchanged("Scenes/Hills.j3o"));
+        step(() -> key(KeyInput.KEY_F5, 0));
+        step(() -> wait = 30);
+        picture("t6-playing");
+    }
+
+    /** Presses the button on a point of the scene. */
+    private void hold(Vector3f world, int modifiers) {
+        held = inWindow(world);
+        input().setModifiers(modifiers);
+        input().pointerMoved(held.x, held.y);
+        input().pointerButton(PointerEvent.PRIMARY, true, held.x, held.y);
+    }
+
+    private void release() {
+        input().pointerButton(PointerEvent.PRIMARY, false, held.x, held.y);
+        input().setModifiers(0);
+    }
+
+    private TerrainQuad terrain() {
+        return editor.getWindow().getDocument().getTerrains().get(0).getTerrain();
+    }
+
+    private float height(float x, float z) {
+        return terrain().getHeight(new Vector2f(x, z));
+    }
+
     /** Two pictures in one file: a round sign and an arrow. */
     private static void drawSigns(Path file) {
         BufferedImage image = new BufferedImage(512, 256, BufferedImage.TYPE_INT_ARGB);
@@ -637,12 +711,17 @@ public final class EditorPictures {
             from = from == null || next.getWorldTranslation().x < from.getWorldTranslation().x ? next : from;
         }
         expect(from != null, "There is no " + asset);
+        Vector2f end = inWindow(world);
+        Vector3f start = from.localToWorld(new Vector3f(from.getWidth() / 2, -from.getHeight() / 2, 0), null);
+        drag(new Vector2f(start.x, start.y), end.x - start.x, end.y - start.y);
+    }
+
+    private Vector2f inWindow(Vector3f world) {
         SceneView view = editor.getWindow().getView();
         Vector3f to = view.getCamera().getScreenCoordinates(world);
         float scale = view.getCamera().getWidth() / view.getWidth();
-        Vector3f start = from.localToWorld(new Vector3f(from.getWidth() / 2, -from.getHeight() / 2, 0), null);
         Vector3f end = view.localToWorld(new Vector3f(to.x / scale, to.y / scale - view.getHeight(), 0), null);
-        drag(new Vector2f(start.x, start.y), end.x - start.x, end.y - start.y);
+        return new Vector2f(end.x, end.y);
     }
 
     private void clickSwitch(String name) {

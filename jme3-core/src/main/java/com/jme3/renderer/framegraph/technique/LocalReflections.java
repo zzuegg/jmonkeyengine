@@ -38,6 +38,8 @@ import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.light.Light;
+import com.jme3.light.LightList;
 import com.jme3.light.LightProbe;
 import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.material.Material;
@@ -77,7 +79,7 @@ import java.util.WeakHashMap;
 
 /**
  * Lets each room reflect itself. For {@link RenderSlots#LOCAL_REFLECTIONS}, together with
- * {@link DeferredLighting}:
+ * {@link DeferredLighting} or {@link ForwardPlusLighting}:
  * <pre>
  * graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, new LocalReflections());
  * </pre>
@@ -94,8 +96,10 @@ import java.util.WeakHashMap;
  * An area should end at the inner sides of the walls. If the areas of two rooms touch in the
  * middle of a thin wall, a little light of the next room shows on the floor at its foot.
  * <p>
- * Objects that deferred lighting draws with their own materials, and transparent ones, use
- * the closest probes as before.
+ * Objects that are drawn with their own materials, such as transparent ones, need the material
+ * PBRLighting or one with the same parameters, and the lighting techniques above. The others
+ * use the closest probes as before, and so do objects below nodes with light probes of their
+ * own.
  */
 public class LocalReflections extends RenderTechnique {
 
@@ -286,7 +290,7 @@ public class LocalReflections extends RenderTechnique {
 
     @Override
     public boolean isSupported(Renderer renderer) {
-        return GBufferGeometry.isGBufferSupported(renderer)
+        return ClusteredLights.isSupported(renderer)
                 && renderer.getCaps().contains(Caps.HalfFloatColorBufferRGBA);
     }
 
@@ -301,10 +305,9 @@ public class LocalReflections extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         GBufferObjects objects = builder.find(FrameKeys.GBUFFER_OBJECTS);
-        if (objects == null) {
-            return;
+        if (objects != null) {
+            objects.setProbesPerPixel(true);
         }
-        objects.setProbesPerPixel(true);
         if (map == null) {
             createMap(8);
         }
@@ -314,9 +317,31 @@ public class LocalReflections extends RenderTechnique {
         // The texture is drawn to with a frame buffer of its own, because it can grow.
         builder.addPass("Local reflections").keep().execute(context -> {
             result.setBlendDistance(blendDistance);
-            update(context, view, objects.getLightProbes());
+            if (!result.isUsed()) {
+                return;
+            }
+            // Those of the objects in the G-buffer go first. Without any, all other objects need them too.
+            List<LightProbe> all = objects == null || objects.size() == 0
+                    ? findProbes(context.getViewPort()) : objects.getLightProbes();
+            result.setAvailable(all);
+            update(context, view, all);
         });
         builder.publish(FrameKeys.LOCAL_REFLECTIONS, result);
+    }
+
+    /** Finds the probes that light a whole scene. */
+    private static List<LightProbe> findProbes(ViewPort viewPort) {
+        List<LightProbe> result = new ArrayList<>();
+        for (Spatial scene : viewPort.getScenes()) {
+            LightList lights = scene.getWorldLightList();
+            for (int i = 0; i < lights.size(); i++) {
+                Light light = lights.get(i);
+                if (light instanceof LightProbe && light.isEnabled() && ((LightProbe) light).isReady()) {
+                    result.add((LightProbe) light);
+                }
+            }
+        }
+        return result;
     }
 
     private int getCellWidth() {

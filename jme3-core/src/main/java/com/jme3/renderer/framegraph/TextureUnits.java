@@ -157,6 +157,8 @@ public final class TextureUnits {
         return override.isEnabled() && isTexture(override)
                 && definition.getMaterialParam(override.getName()) != null
                 && !contains(except, override.getName())
+                // It takes the place of light probes, which are counted.
+                && !override.getName().equals(ReflectionProbes.MAP_PARAM)
                 && !isOverridden(overrides, index + 1, override.getName());
     }
 

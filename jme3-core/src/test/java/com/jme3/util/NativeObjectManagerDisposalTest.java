@@ -33,6 +33,11 @@ package com.jme3.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,6 +108,29 @@ public class NativeObjectManagerDisposalTest {
         resource.setId(id);
         manager.registerObject(resource);
         return resource;
+    }
+
+    @Test
+    void disposingAfterAResetDoesNotWarn() {
+        NativeObjectManager.UNSAFE = true;
+        NativeObjectManager manager = new NativeObjectManager();
+        Resource resource = register(manager, 1);
+        manager.resetObjects();
+        List<LogRecord> records = new ArrayList<>();
+        Logger logger = Logger.getLogger(NativeObjectManager.class.getName());
+        logger.setFilter(record -> {
+            records.add(record);
+            return false;
+        });
+        try {
+            resource.dispose();
+            manager.deleteUnused(renderer);
+        } finally {
+            logger.setFilter(null);
+        }
+        assertEquals(0, records.stream().filter(record -> record.getLevel() == Level.WARNING).count());
+        assertEquals(0, resource.counts.nativeDeletes);
+        assertEquals(1, resource.counts.bufferDeletes);
     }
 
     @Test
