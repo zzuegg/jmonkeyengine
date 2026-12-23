@@ -82,6 +82,19 @@ public class AudioVelocityTest {
         assertEquals(new Vector3f(), node.getVelocity());
     }
 
+    @Test
+    public void motionWhileSilentDoesNotCount() {
+        node.setChannel(-1);
+        node.setLocalTranslation(500, 0, 0);
+        frame(0.1f);
+
+        node.setChannel(0);
+        node.setLocalTranslation(501, 0, 0);
+        frame(0.1f);
+
+        assertEquals(10f, node.getVelocity().x, 1e-3f);
+    }
+
     private void frame(float tpf) {
         root.updateLogicalState(tpf);
         root.updateGeometricState();
