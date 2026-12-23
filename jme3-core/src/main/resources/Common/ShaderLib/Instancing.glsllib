@@ -71,9 +71,10 @@ vec3 TransformWorldNormal(vec3 vec) {
     vec3 cofactorX = cross(axisY, axisZ);
     vec3 normal = vec.x * cofactorX + vec.y * cross(axisZ, axisX) + vec.z * cross(axisX, axisY);
     float side = dot(axisX, cofactorX) < 0.0 ? -1.0 : 1.0;
-    // Meshes without tangents have vectors of length 0.
+    // Without a size along an axis, some normals have no direction. Meshes without tangents
+    // have vectors of length 0.
     float size = length(normal);
-    return size > 0.0 ? normal * (side / size) : normal;
+    return size > 0.0 ? normal * (side / size) : vec;
 }
 
 vec3 TransformNormal(vec3 vec)

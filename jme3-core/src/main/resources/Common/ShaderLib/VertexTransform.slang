@@ -206,11 +206,11 @@ public struct VertexTransform {
      * back of its triangles.
      */
     public bool isMirrored() {
-        float3 origin = toWorld(float3(0, 0, 0));
-        float3 axisX = toWorld(float3(1, 0, 0)) - origin;
-        float3 axisY = toWorld(float3(0, 1, 0)) - origin;
-        float3 axisZ = toWorld(float3(0, 0, 1)) - origin;
-        return dot(cross(axisX, axisY), axisZ) < 0;
+#ifdef INSTANCING
+        return dot(cross(inInstanceData[0].xyz, inInstanceData[1].xyz), inInstanceData[2].xyz) < 0;
+#else
+        return determinant((float3x3) g_WorldMatrix) < 0;
+#endif
     }
 
     /**
@@ -250,9 +250,10 @@ public struct VertexTransform {
         float3 result = normal.x * cofactorX + normal.y * cross(axisZ, axisX)
                 + normal.z * cross(axisX, axisY);
         float side = dot(axisX, cofactorX) < 0 ? -1 : 1;
-        // Meshes without tangents have vectors of length 0.
+        // Without a size along an axis, some normals have no direction. Meshes
+        // without tangents have vectors of length 0.
         float size = length(result);
-        return size > 0 ? result * (side / size) : result;
+        return size > 0 ? result * (side / size) : normal;
 #else
         return normalize(mul(g_WorldNormalMatrix, normal));
 #endif
