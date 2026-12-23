@@ -1868,6 +1868,10 @@ public final class GLRenderer implements Renderer {
     }
 
     public void updateShaderSourceData(ShaderSource source) {
+        if (source.getByteCode() != null) {
+            throw new RendererException("This renderer cannot use SPIR-V byte code: " + source);
+        }
+
         int id = source.getId();
         if (id == -1) {
             // Create id

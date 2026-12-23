@@ -128,10 +128,8 @@ public abstract class ShaderGenerator {
      * @return the code of the generated vertex shader
      */
     protected String buildShader(List<ShaderNode> shaderNodes, ShaderGenerationInfo info, ShaderType type) {
-        if (type == ShaderType.TessellationControl ||
-            type == ShaderType.TessellationEvaluation ||
-            type == ShaderType.Geometry) {
-            // TODO: Those are not supported.
+        if (type != ShaderType.Vertex && type != ShaderType.Fragment) {
+            // TODO: The other stages are not supported.
             // Too much code assumes that type is either Vertex or Fragment
             return null;
         }

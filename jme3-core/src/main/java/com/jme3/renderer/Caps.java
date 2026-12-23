@@ -530,7 +530,17 @@ public enum Caps {
     /**
      * Supports debugging capabilities
      */
-    GLDebug
+    GLDebug,
+
+    /**
+     * Accepts compiled SPIR-V modules as shader sources.
+     */
+    SpirV,
+
+    /**
+     * Supports techniques written in Slang.
+     */
+    Slang
     ;
 
     /**
@@ -704,6 +714,12 @@ public enum Caps {
      */
     public static boolean supports(Collection<Caps> caps, Shader shader) {
         for (ShaderSource source : shader.getSources()) {
+            if (source.getByteCode() != null) {
+                if (!caps.contains(Caps.SpirV)) {
+                    return false;
+                }
+                continue;
+            }
             if (source.getLanguage().startsWith("GLSL")) {
                 int ver = Integer.parseInt(source.getLanguage().substring(4));
                 switch (ver) {
