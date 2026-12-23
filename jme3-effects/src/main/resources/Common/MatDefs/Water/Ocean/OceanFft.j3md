@@ -1,0 +1,31 @@
+MaterialDef Ocean Inverse FFT Step {
+
+    MaterialParameters {
+        Texture2D SourceA -LINEAR
+        Texture2D SourceB -LINEAR
+        Int Size
+        // Length of the transforms that are already done
+        Int Done
+        // Number of transforms that this step joins into one
+        Int Radix
+        Boolean Vertical
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Water/Ocean/OceanFft.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            VERTICAL : Vertical
+        }
+
+        RenderState {
+            DepthTest Off
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
