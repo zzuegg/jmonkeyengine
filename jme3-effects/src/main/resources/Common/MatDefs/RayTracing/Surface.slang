@@ -4,13 +4,13 @@
  */
 module Surface;
 
+import Common.ShaderLib.Depth;
 import Common.ShaderLib.RayTracing;
 
 public Sampler2D m_Depth;
 #ifdef HAS_NORMALS
 public Sampler2D m_Normals;
 #endif
-uniform float4x4 m_InverseViewProjection;
 /** For parallel cameras, a point in front of the near plane, so that all distances are positive. */
 public uniform float3 m_CameraLocation;
 uniform float3 m_CameraForward;
@@ -35,14 +35,13 @@ public struct Surface {
 
 /** Returns the point that a depth value of a pixel stands for. */
 public float3 getPosition(int2 pixel, float2 size, float depth) {
-    float4 clip = float4((float2(pixel) + 0.5) / size * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    float4 world = mul(m_InverseViewProjection, clip);
-    return world.xyz / world.w;
+    return depthToWorldPosition(depth, (float2(pixel) + 0.5) / size);
 }
 
 /** Returns the direction towards the camera, which is the same everywhere for parallel cameras. */
 float3 getViewDirection(int2 pixel, float2 size) {
-    return normalize(getPosition(pixel, size, 0.0) - getPosition(pixel, size, 1.0));
+    float near = isDepthReversed() ? 1.0 : 0.0;
+    return normalize(getPosition(pixel, size, near) - getPosition(pixel, size, 1.0 - near));
 }
 
 /**
@@ -80,7 +79,7 @@ public Surface getSurface(int2 pixel) {
     float2 size = float2(width, height);
     float depth = m_Depth.Load(int3(pixel, 0)).r;
     Surface surface = {};
-    if (depth >= 1.0) {
+    if (isDepthBackground(depth)) {
         return surface;
     }
     float3 position = getPosition(pixel, size, depth);

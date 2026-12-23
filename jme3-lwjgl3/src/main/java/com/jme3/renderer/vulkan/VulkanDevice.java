@@ -187,6 +187,7 @@ final class VulkanDevice {
     final int colorSampleCounts;
     final int depthSampleCounts;
     final float maxSamplerAnisotropy;
+    final float maxSamplerLodBias;
     final float maxLineWidth;
     final float timestampPeriod;
     final int uniformAlignment;
@@ -300,6 +301,7 @@ final class VulkanDevice {
             depthSampleCounts = limits.framebufferDepthSampleCounts()
                     & limits.sampledImageDepthSampleCounts();
             maxSamplerAnisotropy = limits.maxSamplerAnisotropy();
+            maxSamplerLodBias = limits.maxSamplerLodBias();
             maxLineWidth = limits.lineWidthRange(1);
             timestampPeriod = limits.timestampPeriod();
             uniformAlignment = (int) limits.minUniformBufferOffsetAlignment();

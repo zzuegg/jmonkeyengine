@@ -87,6 +87,7 @@ final class VulkanTarget {
     // Clears that were requested but not recorded yet.
     boolean clearColor;
     boolean clearDepth;
+    float clearDepthValue = 1f;
     boolean clearStencil;
     final float[] clearValue = new float[4];
 

@@ -10,6 +10,7 @@
  *   Texture2D MotionDepth
  *   Texture2D PreviousMatrices -LINEAR
  *   Vector4Array MotionData
+ *   Float MotionDepthStep
  *
  * and this technique, with the usual vertex shader of the material:
  *

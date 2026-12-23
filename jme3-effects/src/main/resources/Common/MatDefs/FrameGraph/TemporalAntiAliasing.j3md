@@ -11,6 +11,10 @@ MaterialDef Temporal Anti Aliasing {
         Boolean HistoryValid
         Vector2 Jitter
         Vector2 Resolution
+        // Only if the result has more pixels than the scene
+        Vector2 SceneResolution
+        // How fast thin lines are forgotten in each frame that does not see them
+        Float LineFade
         Float MaxLength
     }
 
@@ -18,8 +22,13 @@ MaterialDef Temporal Anti Aliasing {
         VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/TemporalAntiAliasing.frag
 
+        WorldParameters {
+            DepthToDistance
+        }
+
         Defines {
             HISTORY_VALID : HistoryValid
+            UPSCALING : SceneResolution
         }
     }
 }

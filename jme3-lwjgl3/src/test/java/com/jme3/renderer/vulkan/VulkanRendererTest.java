@@ -624,6 +624,56 @@ public class VulkanRendererTest {
         }
     }
 
+    /** Clip space goes from 1 at the near plane to 0 at the far plane. */
+    @Test
+    public void reversedDepthKeepsTheNearestSurface() {
+        FrameBuffer frameBuffer = frameBuffer(Format.RGBA8, 1);
+        frameBuffer.setDepthTarget(FrameBufferTarget.newTarget(Format.Depth32F));
+        String fragment = "out vec4 color;\nvoid main() { color = vec4(COLOR, 1.0); }";
+        Shader red = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, fragment.replace("COLOR", "1, 0, 0"));
+        Shader green = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, fragment.replace("COLOR", "0, 1, 0"));
+        Shader blue = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, fragment.replace("COLOR", "0, 0, 1"));
+        RenderState state = new RenderState();
+        state.setFaceCullMode(RenderState.FaceCullMode.Off);
+        // The second time, the clear is recorded in the middle of a render pass.
+        for (int i = 0; i < 2; i++) {
+            renderer.setFrameBuffer(frameBuffer);
+            renderer.setViewPort(0, 0, SIZE, SIZE);
+            renderer.setReversedDepth(true);
+            renderer.clearBuffers(true, true, false);
+            drawAt(green, 0.001f, state);
+            drawAt(red, 0.0001f, state);
+            assertPixel(0, 255, 0, frameBuffer);
+            // Beyond the near plane, and beyond the far plane
+            renderer.setViewPort(0, 0, SIZE, SIZE);
+            drawAt(red, 1.1f, state);
+            drawAt(red, -0.1f, state);
+            assertPixel(0, 255, 0, frameBuffer);
+            renderer.setViewPort(0, 0, SIZE, SIZE);
+            drawAt(blue, 0.9f, state);
+            drawAt(red, 0.5f, state);
+        }
+        assertPixel(0, 0, 255, frameBuffer);
+
+        // The same pipelines without it
+        renderer.setReversedDepth(false);
+        renderer.setViewPort(0, 0, SIZE, SIZE);
+        renderer.clearBuffers(true, true, false);
+        drawAt(green, -0.9f, state);
+        drawAt(red, 0.5f, state);
+        assertPixel(0, 255, 0, frameBuffer);
+        frameBuffer.dispose();
+    }
+
+    private static void drawAt(Shader shader, float z, RenderState state) {
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(Type.Position, 3, new float[]{-1, -1, z, 3, -1, z, -1, 3, z});
+        mesh.updateCounts();
+        renderer.applyRenderState(state);
+        renderer.setShader(shader);
+        renderer.renderMesh(mesh, 0, 1, null);
+    }
+
     @Test
     public void changedMeshesDontAffectEarlierDraws() {
         Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\nin vec4 inColor;\nout vec4 color;\n"

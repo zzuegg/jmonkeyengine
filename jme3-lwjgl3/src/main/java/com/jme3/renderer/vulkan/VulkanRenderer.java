@@ -38,12 +38,14 @@ import com.jme3.raytracing.RayTracingMesh;
 import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
+import com.jme3.renderer.PixelReader;
 import com.jme3.renderer.RenderContext;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.RendererException;
 import com.jme3.renderer.Statistics;
 import com.jme3.renderer.TextureUnitException;
 import com.jme3.renderer.opengl.GLFence;
+import com.jme3.renderer.opengl.TextureUtil;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.shader.Shader;
@@ -79,8 +81,10 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -231,6 +235,7 @@ public final class VulkanRenderer implements Renderer {
     private int viewportHeight;
     private float depthRangeStart;
     private float depthRangeEnd = 1f;
+    private boolean reversedDepth;
     private boolean clipEnabled;
     private int clipX;
     private int clipY;
@@ -238,6 +243,8 @@ public final class VulkanRenderer implements Renderer {
     private int clipHeight;
     private boolean alphaToCoverage;
     private int defaultAnisotropicFilter = 1;
+    /** In steps of 1 / {@link #LOD_STEPS}. */
+    private int textureLodBias;
     private boolean linearizeSrgbImages;
     private boolean mainFrameBufferSrgb;
 
@@ -283,6 +290,8 @@ public final class VulkanRenderer implements Renderer {
     private int recordedIndexType;
 
     private final List<Long> queryPools = new ArrayList<>();
+    /** The readers that have buffers. */
+    private final Set<VulkanPixelReader> pixelReaders = new HashSet<>();
     private int nextQuery;
     private int activeQuery = -1;
 
@@ -367,7 +376,7 @@ public final class VulkanRenderer implements Renderer {
                 Caps.IntegerIndexBuffer, Caps.Srgb, Caps.SeamlessCubemap, Caps.UniformBufferObject,
                 Caps.ShaderStorageBufferObject, Caps.UnpackRowLength, Caps.TextureLevelStreaming));
         caps.addAll(EnumSet.of(Caps.HalfFloatTexture, Caps.HalfFloatTextureFilter, Caps.TextureShadowCompare,
-                Caps.Rgba8, Caps.Depth32, Caps.SrgbWriteControl,
+                Caps.Rgba8, Caps.Depth32, Caps.ReversedDepth, Caps.SrgbWriteControl,
                 Caps.FloatColorBufferR, Caps.FloatColorBufferRG, Caps.FloatColorBufferRGB,
                 Caps.FloatColorBufferRGBA, Caps.HalfFloatColorBufferR, Caps.HalfFloatColorBufferRG,
                 Caps.HalfFloatColorBufferRGB, Caps.HalfFloatColorBufferRGBA));
@@ -472,6 +481,8 @@ public final class VulkanRenderer implements Renderer {
         depthTest = false;
         depthWrite = true;
         depthCompare = VK_COMPARE_OP_LESS;
+        reversedDepth = false;
+        pipelineKey.reversedDepth = false;
         cullMode = VK_CULL_MODE_NONE;
         polyOffset = false;
         lineWidth = 1f;
@@ -561,6 +572,10 @@ public final class VulkanRenderer implements Renderer {
         }
         device.waitIdle();
         objects.deleteAllObjects(this);
+        for (VulkanPixelReader reader : pixelReaders) {
+            reader.destroy();
+        }
+        pixelReaders.clear();
         currentFrameBuffer = null;
         mainOverride = null;
         target = null;
@@ -605,6 +620,16 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public void setBackgroundColor(ColorRGBA color) {
         backgroundColor.set(color);
+    }
+
+    @Override
+    public void setReversedDepth(boolean reversed) {
+        if (reversed != reversedDepth) {
+            reversedDepth = reversed;
+            pipelineKey.reversedDepth = reversed;
+            pipelineDirty = true;
+            dynamicStateDirty = true;
+        }
     }
 
     @Override
@@ -766,6 +791,21 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
+    private static int mirror(int compareOp) {
+        switch (compareOp) {
+            case VK_COMPARE_OP_LESS:
+                return VK_COMPARE_OP_GREATER;
+            case VK_COMPARE_OP_LESS_OR_EQUAL:
+                return VK_COMPARE_OP_GREATER_OR_EQUAL;
+            case VK_COMPARE_OP_GREATER:
+                return VK_COMPARE_OP_LESS;
+            case VK_COMPARE_OP_GREATER_OR_EQUAL:
+                return VK_COMPARE_OP_LESS_OR_EQUAL;
+            default:
+                return compareOp;
+        }
+    }
+
     private void recordDynamicState(VkCommandBuffer cmd) {
         if (!dynamicStateDirty) {
             return;
@@ -775,7 +815,8 @@ public final class VulkanRenderer implements Renderer {
             vkCmdSetViewport(cmd, 0, VkViewport.calloc(1, stack)
                     .x(viewportX).y(viewportY).width(Math.max(1, viewportWidth))
                     .height(Math.max(1, viewportHeight))
-                    .minDepth(depthRangeStart).maxDepth(depthRangeEnd));
+                    .minDepth(reversedDepth ? 1f - depthRangeEnd : depthRangeStart)
+                    .maxDepth(reversedDepth ? 1f - depthRangeStart : depthRangeEnd));
             VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
             fillClipRect(scissor.get(0));
             vkCmdSetScissor(cmd, 0, scissor);
@@ -784,9 +825,10 @@ public final class VulkanRenderer implements Renderer {
         vkCmdSetLineWidth(cmd, device.wideLines ? FastMath.clamp(lineWidth, 1f, device.maxLineWidth) : 1f);
         vkCmdSetDepthTestEnable(cmd, depthTest);
         vkCmdSetDepthWriteEnable(cmd, depthWrite);
-        vkCmdSetDepthCompareOp(cmd, depthCompare);
+        vkCmdSetDepthCompareOp(cmd, reversedDepth ? mirror(depthCompare) : depthCompare);
         vkCmdSetDepthBiasEnable(cmd, polyOffset);
-        vkCmdSetDepthBias(cmd, polyOffset ? polyOffsetUnits : 0f, 0f, polyOffset ? polyOffsetFactor : 0f);
+        float bias = !polyOffset ? 0f : reversedDepth ? -1f : 1f;
+        vkCmdSetDepthBias(cmd, bias * polyOffsetUnits, 0f, bias * polyOffsetFactor);
         vkCmdSetStencilTestEnable(cmd, stencilTest);
         for (int i = 0; i < 2; i++) {
             int face = i == 0 ? VK_STENCIL_FACE_FRONT_BIT : VK_STENCIL_FACE_BACK_BIT;
@@ -841,7 +883,10 @@ public final class VulkanRenderer implements Renderer {
                 t.clearValue[2] = backgroundColor.b;
                 t.clearValue[3] = backgroundColor.a;
             }
-            t.clearDepth |= depth;
+            if (depth) {
+                t.clearDepth = true;
+                t.clearDepthValue = reversedDepth ? 0f : 1f;
+            }
             t.clearStencil |= stencilBuffer;
             return;
         }
@@ -863,7 +908,8 @@ public final class VulkanRenderer implements Renderer {
                         backgroundColor.r, backgroundColor.g, backgroundColor.b, backgroundColor.a);
             }
             if (depthAspect != 0) {
-                clears.get(colorCount).aspectMask(depthAspect).clearValue().depthStencil().set(1f, 0);
+                clears.get(colorCount).aspectMask(depthAspect).clearValue().depthStencil()
+                        .set(reversedDepth ? 0f : 1f, 0);
             }
             vkCmdClearAttachments(commands.main(), clears, rect);
         }
@@ -1008,7 +1054,7 @@ public final class VulkanRenderer implements Renderer {
                 .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
                 .storeOp(use == VulkanImage.Use.DepthReadOnly
                         ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE);
-        info.clearValue().depthStencil().set(1f, 0);
+        info.clearValue().depthStencil().set(t.clearDepthValue, 0);
         return info;
     }
 
@@ -1513,6 +1559,66 @@ public final class VulkanRenderer implements Renderer {
         // Pixels of the main frame buffer are returned as the screen shows them.
         boolean encodeSrgb = fb == null && mainOverride != null && linearizeSrgbImages && !mainOverride.isSrgb()
                 && (format == Image.Format.RGBA8 || format == Image.Format.BGRA8);
+        int source = target().colors.get(0).image.format.linearFormat;
+        VulkanBuffer buffer = copyPixels(null);
+        try {
+            commands.submitAndWait();
+            forgetRecordedState();
+            VulkanPixels.read(source, buffer.address, format, byteBuf, viewportWidth * viewportHeight, encodeSrgb);
+        } finally {
+            buffer.destroy();
+        }
+    }
+
+    @Override
+    public PixelReader createPixelReader() {
+        return new VulkanPixelReader(this);
+    }
+
+    VulkanCommands commands() {
+        return commands;
+    }
+
+    /** Remembers which readers have to free their buffers before the device is destroyed. */
+    void setUsed(VulkanPixelReader reader, boolean used) {
+        if (used) {
+            pixelReaders.add(reader);
+        } else {
+            pixelReaders.remove(reader);
+        }
+    }
+
+    /**
+     * Records commands that copy all pixels of a frame buffer. It does not become the current
+     * one.
+     *
+     * @param buffer the buffer to use if it is large enough, or null
+     * @return the buffer with the pixels
+     */
+    VulkanBuffer copyPixels(FrameBuffer fb, VulkanBuffer buffer) {
+        FrameBuffer previous = currentFrameBuffer;
+        int x = viewportX;
+        int y = viewportY;
+        int width = viewportWidth;
+        int height = viewportHeight;
+        setFrameBuffer(fb);
+        setViewPort(0, 0, fb.getWidth(), fb.getHeight());
+        VulkanBuffer result = copyPixels(buffer);
+        setFrameBuffer(previous);
+        setViewPort(x, y, width, height);
+        return result;
+    }
+
+    /** Returns the VkFormat of the pixels that {@link #copyPixels(FrameBuffer, VulkanBuffer)} copies. */
+    int getPixelFormat(FrameBuffer fb) {
+        if (isOutdated(fb)) {
+            updateFrameBuffer(fb);
+        }
+        return targets.get(fb.getId()).colors.get(0).image.format.linearFormat;
+    }
+
+    /** Records commands that copy the pixels in the view port of the current frame buffer. */
+    private VulkanBuffer copyPixels(VulkanBuffer buffer) {
         VulkanTarget t = target();
         flushClears();
         endRendering();
@@ -1528,9 +1634,13 @@ public final class VulkanRenderer implements Renderer {
         }
         int width = Math.min(viewportWidth, t.width - viewportX);
         int height = Math.min(viewportHeight, t.height - viewportY);
-        int pixels = viewportWidth * viewportHeight;
-        VulkanBuffer buffer = new VulkanBuffer(device, (long) pixels * image.format.bytesPerBlock,
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VulkanBuffer.Memory.Readback);
+        long size = (long) viewportWidth * viewportHeight * image.format.bytesPerBlock;
+        if (buffer == null || buffer.size < size) {
+            if (buffer != null) {
+                commands.whenUnused(buffer::destroy);
+            }
+            buffer = new VulkanBuffer(device, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VulkanBuffer.Memory.Readback);
+        }
         try (MemoryStack stack = stackPush()) {
             commands.transition(image, level, 1, layer, 1, VulkanImage.Use.CopySource, false);
             commands.flushBarriers();
@@ -1543,12 +1653,8 @@ public final class VulkanRenderer implements Renderer {
                     buffer.handle, region);
             commands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
-            commands.submitAndWait();
-            forgetRecordedState();
-            VulkanPixels.read(image.format.linearFormat, buffer.address, format, byteBuf, pixels, encodeSrgb);
-        } finally {
-            buffer.destroy();
         }
+        return buffer;
     }
 
     // Images
@@ -2062,6 +2168,9 @@ public final class VulkanRenderer implements Renderer {
             // Each value needs another sampler, so there are only some steps.
             key |= clamp((int) Math.ceil((tex.getImage().getMinLod() - gpu.firstLevel) * LOD_STEPS), 0, 127) << 17;
         }
+        if (textureLodBias != 0 && (key & 32) != 0 && TextureUtil.takesLodBias(tex)) {
+            key |= (textureLodBias & 127) << 24;
+        }
         return key | clamp(anisotropy, 1, clamp((int) device.maxSamplerAnisotropy, 1, 31)) << 12;
     }
 
@@ -2089,7 +2198,10 @@ public final class VulkanRenderer implements Renderer {
                         .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                         .compareEnable((key & 3) != 0)
                         .compareOp((key & 3) == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL)
-                        .minLod((float) (key >>> 17) / LOD_STEPS)
+                        .minLod((float) (key >> 17 & 127) / LOD_STEPS)
+                        // The shift to the left and back keeps the sign.
+                        .mipLodBias(FastMath.clamp((float) (key << 1 >> 25) / LOD_STEPS,
+                                -device.maxSamplerLodBias, device.maxSamplerLodBias))
                         // A quarter selects the first level, but still allows different min and mag filters.
                         .maxLod((key & 32) != 0 ? VK_LOD_CLAMP_NONE : 0.25f);
                 LongBuffer lp = stack.mallocLong(1);
@@ -3027,7 +3139,7 @@ public final class VulkanRenderer implements Renderer {
                     prepareImage(image, VulkanImage.Use.Sampled);
                 }
             } else {
-                key = samplerKey(texture, image) & ~3; // never compares
+                key = samplerKey(texture, image) & ~3 & 0xffffff; // never compares, and shaders choose the level
             }
             gpuTable.put(i, image, sampler(key));
         }
@@ -3583,6 +3695,19 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public int getDefaultAnisotropicFilter() {
         return defaultAnisotropicFilter;
+    }
+
+    @Override
+    public void setTextureLodBias(float bias) {
+        if (!(bias >= -4f && bias < 4f)) {
+            throw new IllegalArgumentException("bias must be from -4 to less than 4: " + bias);
+        }
+        textureLodBias = Math.max(Math.round(bias * LOD_STEPS), -4 * LOD_STEPS);
+    }
+
+    @Override
+    public float getTextureLodBias() {
+        return (float) textureLodBias / LOD_STEPS;
     }
 
     @Override

@@ -112,6 +112,14 @@ public enum UniformBinding {
      * Type: vec2
      */
     FrustumNearFar("vec2"),
+
+    /**
+     * Turns a value d of the depth buffer into the distance to the camera, measured
+     * along its direction: (X + Y * d) / (Z + W * d). This also works for a reversed
+     * depth buffer. Use it through Common/ShaderLib/Depth.glsllib.
+     * Type: vec4
+     */
+    DepthToDistance("vec4"),
     
     /**
      * The width and height of the camera.

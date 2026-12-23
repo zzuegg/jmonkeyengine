@@ -1476,7 +1476,7 @@ public class GpuParticleEmitter extends Geometry {
         }
         updateSimulationSettings();
         Material material = simulation.getMaterial();
-        simulation.setDepth(collisionEnabled ? sceneDepth : null, depthSamples, camera, simToWorld());
+        simulation.setDepth(renderManager, collisionEnabled ? sceneDepth : null, depthSamples, camera, simToWorld());
 
         Vector3f carried = new Vector3f();
         if (inheritedVelocity != 0f && pendingTime > 0) {
@@ -1523,7 +1523,7 @@ public class GpuParticleEmitter extends Geometry {
         }
         updateSimulationSettings();
         Material material = simulation.getMaterial();
-        simulation.setDepth(null, 1, camera, simToWorld());
+        simulation.setDepth(renderManager, null, 1, camera, simToWorld());
         material.setVector3("InheritedVelocity", Vector3f.ZERO);
         material.setMatrix4("EmitterFrom", emitterFrom);
         material.setMatrix4("EmitterTo", emitterFrom);
@@ -1779,6 +1779,9 @@ public class GpuParticleEmitter extends Geometry {
                     if (probe == null && ((LightProbe) light).isReady()) {
                         probe = (LightProbe) light;
                     }
+                    break;
+                case Area:
+                    // Not supported
                     break;
                 default:
                     strongest.add(light);
