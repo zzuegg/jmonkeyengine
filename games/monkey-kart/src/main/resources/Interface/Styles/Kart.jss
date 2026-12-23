@@ -108,3 +108,17 @@ slider:focus-visible thumb { background: var(--accent); }
 .control .what { width: 280sp; }
 .control .key { width: 210sp; color: var(--accent); }
 .loading { align-items: end; justify-content: end; background: #14241a; }
+
+/* ----------------------------------------------------------------- online */
+.online { width: 500sp; }
+.online .wrap { width: 440sp; }
+.online text-field { width: 260sp; }
+.online radio-group.segmented { align-self: start; border-radius: 12px; padding: 4px; gap: 4px;
+    & radio { width: 128sp; font-size: 20px; padding: 6px 0; border-radius: 9px; text-align: center; }
+    & radio:checked { background: var(--accent); color: var(--on-accent); } }
+.problem { border-color: #ff7a2e; padding: 10px 22px; margin: 10px 0 0 0; align-self: start; }
+.races { gap: 8px; min-height: 190px; }
+.races button { flex-direction: column; align-items: start; padding: 7px 18px; gap: 0; font-size: 22px; }
+.races button:focus-visible .small { color: var(--on-accent); }
+.lobby button { font-size: 20px; padding: 8px 18px; }
+.small-tracks { gap: 7px; }

@@ -36,7 +36,7 @@ public class HeldControls extends RawInputListenerAdapter {
     }
 
     /** Forgets everything, when a gamepad is gone or the window has lost the keyboard. */
-    void clear() {
+    public void clear() {
         keys.clear();
         buttons.clear();
     }

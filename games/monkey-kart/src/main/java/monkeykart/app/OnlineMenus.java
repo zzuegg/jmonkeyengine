@@ -1,17 +1,22 @@
 package monkeykart.app;
 
+import com.jme3.network.Server;
+import com.jme3.network.discovery.DirectorySettings;
+import com.jme3.network.discovery.GameDirectory;
+import com.jme3.network.discovery.GameInfo;
+import com.jme3.network.discovery.GameListing;
+import com.jme3.network.discovery.HostedGame;
+import com.jme3.network.discovery.JoinAttempt;
+import com.jme3.network.discovery.JoinException;
+import com.jme3.network.discovery.Visibility;
 import com.jme3.network.transport.TransportSettings;
 import com.jme3.network.transport.UdpNetwork;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.widget.Button;
 import com.jme3.ui.widget.Label;
-import com.jme3.ui.widget.TextInput;
-import java.io.IOException;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
+import com.jme3.ui.widget.RadioGroup;
+import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -24,22 +29,37 @@ import monkeykart.race.Race;
 final class OnlineMenus {
 
     private static final Logger LOG = Logger.getLogger(OnlineMenus.class.getName());
-    static final int PORT = 24642;
+    private static final int MOST_LISTED = 5;
+    /** How often the list of races is looked at, in seconds. */
+    private static final float LOOK = 0.5f;
+    private static final String TRACK = "track";
+    private static final String RACING = "racing";
 
     private final Menus menus;
     private final Records records;
     private final List<String> tracks;
+    /** Finds races. Null until the first visit, because it talks to the network. */
+    private GameDirectory directory;
+    /** Whether relays are known, so that players can meet on the internet. */
+    private boolean hasRelays;
     private OnlineGame game;
+    /** Null for a guest. */
+    private Server server;
+    private HostedGame hosted;
+    private JoinAttempt attempt;
     /** The race that is shown or loading, or null. */
     private Race shownRace;
     /** Why the last game has ended, or null. */
     private String problem;
-    /** What the lobby shows, which is only rebuilt when this changes. */
-    private String shownLobby;
+    /** What the lobby or the list shows, which is only rebuilt when this changes. */
+    private String shownState;
+    private UiElement list;
     private UiElement players;
     private Label choice;
     private Label notice;
+    private boolean isConnecting;
     private boolean inLobby;
+    private float untilLook;
 
     OnlineMenus(Menus menus, Records records, List<String> tracks) {
         this.menus = menus;
@@ -54,90 +74,206 @@ final class OnlineMenus {
 
     // ---- finding each other
 
+    private void openDirectory() {
+        if (directory != null) {
+            return;
+        }
+        DirectorySettings settings = new DirectorySettings(OnlineGame.GAME, OnlineGame.VERSION);
+        for (String relay : records.text("relays", "").split(",")) {
+            if (!relay.isBlank()) {
+                settings.addRelay(relay.strip());
+                hasRelays = true;
+            }
+        }
+        for (String stun : records.text("stun", "").split(",")) {
+            if (!stun.isBlank()) {
+                settings.addStunServer(stun.strip());
+            }
+        }
+        directory = new GameDirectory(settings);
+    }
+
     /** The page on which to host or to join. */
     void showEntrance() {
+        openDirectory();
+        directory.startSearch();
         inLobby = false;
-        TextInput name = new TextInput(records.text("name", menus.driver().label));
-        name.setPlaceholder("Your name");
+        shownState = null;
+        untilLook = 0f;
+        TextField name = new TextField(records.text("name", menus.driver().label));
         name.onChange(value -> records.setText("name", value));
-        TextInput address = new TextInput(records.text("address", ""));
-        address.setPlaceholder("Address of the host");
-        address.onChange(value -> records.setText("address", value));
-        Runnable join = () -> join(address.getValue());
-        address.onSubmit(value -> join.run());
+        RadioGroup<Visibility> visibility = new RadioGroup<>(visibility());
+        visibility.option(Visibility.LOCAL, "Nearby").option(Visibility.PRIVATE, "With a code");
+        if (hasRelays) {
+            visibility.option(Visibility.PUBLIC, "Everybody");
+        }
+        visibility.onChange(value -> records.setText("visibility", value.name()));
+        visibility.addClass("segmented");
         Button host = menus.button("Host a race", this::host);
         host.addClass("primary");
-        Button enter = menus.button("Join", join);
-        UiElement content = Menus.panel().addClass("online").add(Menus.label("Race online", "heading"));
-        if (problem != null) {
-            content.add(Menus.label(problem, "wrap", "problem"));
+        TextField code = new TextField("");
+        code.setPlaceholder("Code");
+        code.onSubmit(this::join);
+        list = new UiElement().addClass("races");
+        UiElement open = Menus.panel().addClass("online").add(Menus.label("Open races", "ability"), list,
+                Menus.row(code, menus.button("Join", () -> join(code.getValue()))));
+        UiElement own = Menus.panel().addClass("online").add(
+                new UiElement().addClass("setting").add(Menus.label("Your name"), name),
+                Menus.label("Who can join your race?", "small"), visibility, host);
+        if (hasRelays) {
+            own.add(Menus.label("Players from the internet who join learn your internet address.", "small", "wrap"));
         }
-        content.add(new UiElement().addClass("setting").add(Menus.label("Your name"), name), host,
-                Menus.label("Or join somebody who hosts a race:", "small"), Menus.row(address, enter),
-                Menus.row(menus.button("Back", this::back)).css("margin: 10px 0 0 0"));
+        own.add(Menus.row(menus.button("Back", this::back)).css("margin: 10px 0 0 0"));
+        UiElement content = Menus.page("choice").add(Menus.label("Race online", "heading"));
+        if (problem != null) {
+            content.add(Menus.panel().addClass("problem").add(Menus.label(problem)));
+        }
+        content.add(Menus.row(own, open).css("gap: 22px; align-items: start; margin: 14px 0 0 0"));
         problem = null;
-        menus.open(Menus.page("shade").add(content), this::back, host);
+        menus.showDriver();
+        menus.open(content, this::back, host);
+        fillList();
+    }
+
+    private Visibility visibility() {
+        try {
+            Visibility wanted = Visibility.valueOf(records.text("visibility", Visibility.LOCAL.name()));
+            return wanted == Visibility.PUBLIC && !hasRelays ? Visibility.LOCAL : wanted;
+        } catch (IllegalArgumentException e) {
+            return Visibility.LOCAL;
+        }
+    }
+
+    private void fillList() {
+        List<GameListing> games = directory.getGames();
+        StringBuilder state = new StringBuilder("races");
+        for (GameListing each : games) {
+            state.append(each.getId()).append(each.getInfo());
+        }
+        if (state.toString().equals(shownState)) {
+            return;
+        }
+        shownState = state.toString();
+        int focused = -1;
+        for (int i = 0; i < list.getQuantity(); i++) {
+            focused = ((UiElement) list.getChild(i)).hasState("focus") ? i : focused;
+        }
+        list.detachAllChildren();
+        for (GameListing each : games.subList(0, Math.min(MOST_LISTED, games.size()))) {
+            GameInfo info = each.getInfo();
+            Button button = menus.button("", () -> join(directory.join(each)));
+            String track = info.get(TRACK);
+            button.add(Menus.label(OnlineGame.cleanName(info.getTitle()), "name"), Menus.label(
+                    (tracks.contains(track) ? menus.load(track).definition().name : "") + "  "
+                    + (info.isFull() ? "full" : info.getPlayers() + " of " + info.getMaxPlayers())
+                    + (info.get(RACING) != null ? ", racing" : "") + (each.isLocal() ? ", nearby" : ""), "small"));
+            button.setEnabled(!info.isFull());
+            list.add(button);
+        }
+        if (games.isEmpty()) {
+            list.add(Menus.label(hasRelays && !directory.isOnline()
+                    ? "Looking for races. The internet can't be reached so far."
+                    : "Looking for races. Host one, or type the code of a friend.", "small", "wrap"));
+        } else if (focused >= 0) {
+            menus.focus((UiElement) list.getChild(Math.min(focused, list.getQuantity() - 1)));
+        }
     }
 
     private void back() {
         records.save();
+        directory.stopSearch();
         menus.chooseDriver(RaceSetup.Mode.ONLINE);
     }
 
     private String name() {
-        return records.text("name", menus.driver().label);
+        return OnlineGame.cleanName(records.text("name", menus.driver().label));
     }
 
     private void host() {
         records.save();
+        directory.stopSearch();
         RaceHost.prepareNetwork();
         TransportSettings settings = new TransportSettings();
-        settings.setMaxConnections(OnlineGame.MOST_PLAYERS);
+        // Somebody more, to tell that the race is full.
+        settings.setMaxConnections(OnlineGame.MOST_PLAYERS + 4);
         try {
-            game = new RaceHost(UdpNetwork.createServer(OnlineGame.GAME, OnlineGame.VERSION, PORT, settings),
-                    menus.getApplication().getAssetManager(), name(), menus.driver(), menus.track());
+            server = UdpNetwork.createServer(OnlineGame.GAME, OnlineGame.VERSION, 0, settings);
+            game = new RaceHost(server, menus.getApplication().getAssetManager(), name(), menus.driver(),
+                    menus.track());
+            hosted = directory.host(server, info(), visibility());
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "Can't host", e);
-            fail("Hosting did not work. Is another race open on this computer?");
+            close();
+            fail("Hosting does not work on this computer.");
             return;
         }
         chooseLevel();
         showLobby();
     }
 
-    private void join(String address) {
-        String target = address.strip();
-        if (target.isEmpty()) {
-            fail("Type the address that the host sees in the lobby.");
+    /** @return what others see of this race in the list */
+    private GameInfo info() {
+        GameInfo info = new GameInfo(name() + "'s race", game.players().size(), OnlineGame.MOST_PLAYERS)
+                .with(TRACK, game.track());
+        return game.race() == null ? info : info.with(RACING, "yes");
+    }
+
+    private void join(String code) {
+        if (code.isBlank()) {
+            fail("Type the code that the host sees in the lobby.");
             return;
         }
+        join(directory.join(code.strip()));
+    }
+
+    private void join(JoinAttempt next) {
         records.save();
-        int port = PORT;
-        int colon = target.lastIndexOf(':');
-        if (colon > 0 && target.indexOf(':') == colon) {
-            try {
-                port = Integer.parseInt(target.substring(colon + 1));
-            } catch (NumberFormatException e) {
-                fail("The number after the colon is wrong.");
-                return;
-            }
-            target = target.substring(0, colon);
-        }
-        RaceGuest.prepareNetwork();
-        try {
-            game = new RaceGuest(UdpNetwork.connectToServer(OnlineGame.GAME, OnlineGame.VERSION, target, port,
-                    new TransportSettings()), menus.getApplication().getAssetManager(), name(), menus.driver());
-        } catch (IOException | RuntimeException e) {
-            LOG.log(Level.INFO, "Can't connect", e);
-            fail("There is no computer with this address.");
-            return;
-        }
+        attempt = next;
+        isConnecting = true;
         Button cancel = menus.button("Cancel", this::leave);
         menus.open(Menus.page("shade").add(Menus.panel().add(Menus.label("Connecting...", "heading"),
                 Menus.row(cancel))), this::leave, cancel);
     }
 
+    /** Goes on when the other computer has answered. */
+    private void finishAttempt() {
+        JoinAttempt done = attempt;
+        attempt = null;
+        try {
+            RaceGuest.prepareNetwork();
+            game = new RaceGuest(done.getClient(), menus.getApplication().getAssetManager(), name(),
+                    menus.driver());
+            directory.stopSearch();
+        } catch (JoinException e) {
+            LOG.log(Level.INFO, "Can't join", e);
+            fail(explain(e.getReason()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail(explain(JoinException.Reason.CANCELED));
+        }
+    }
+
+    private static String explain(JoinException.Reason reason) {
+        switch (reason) {
+            case NOT_FOUND:
+                return "There is no open race with this code.";
+            case OFFLINE:
+                return "The internet can't be reached.";
+            case NO_ANSWER:
+                return "The host does not answer.";
+            case FULL:
+                return "This race is full.";
+            case UNREACHABLE:
+                return "The routers let no direct connection through. Try it the other way round: you host.";
+            case REFUSED:
+                return "The host did not let you in. You both need the same version of the game.";
+            default:
+                return "Joining was canceled.";
+        }
+    }
+
     private void fail(String reason) {
+        isConnecting = false;
         problem = reason;
         showEntrance();
     }
@@ -146,7 +282,8 @@ final class OnlineMenus {
 
     void showLobby() {
         inLobby = true;
-        shownLobby = null;
+        isConnecting = false;
+        shownState = null;
         players = new UiElement().addClass("narrow");
         choice = Menus.label("", "ability");
         notice = Menus.label("", "wrap");
@@ -197,10 +334,13 @@ final class OnlineMenus {
             state.append(player.name()).append('/').append(player.driver()).append('\n');
         }
         state.append(game.track()).append(game.difficulty()).append(game.isRaceOfOthers()).append(game.self());
-        if (state.toString().equals(shownLobby)) {
+        if (hosted != null) {
+            state.append(hosted.getCode()).append(hosted.getProblem());
+        }
+        if (state.toString().equals(shownState)) {
             return;
         }
-        shownLobby = state.toString();
+        shownState = state.toString();
         players.detachAllChildren();
         List<? extends OnlineGame.Player> all = game.players();
         for (int i = 0; i < OnlineGame.MOST_PLAYERS; i++) {
@@ -216,33 +356,36 @@ final class OnlineMenus {
         boolean isHost = game instanceof RaceHost;
         choice.setText(isHost ? "What to race" : menus.load(game.track()).definition().name + ", "
                 + Menus.levelName(game.difficulty()));
-        notice.setText(isHost ? "Others join with this address: " + addresses()
+        notice.setText(isHost ? invitation()
                 : game.isRaceOfOthers() ? "The others are racing. You are part of the next race."
                 : "The host starts the race.");
     }
 
-    /** @return where other computers in the same network find this one */
-    private static String addresses() {
-        List<String> found = new ArrayList<>();
-        try {
-            for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (network.isUp() && !network.isLoopback() && !network.isVirtual()) {
-                    for (InetAddress address : Collections.list(network.getInetAddresses())) {
-                        if (address instanceof Inet4Address) {
-                            found.add(address.getHostAddress());
-                        }
-                    }
-                }
-            }
-        } catch (IOException e) {
-            LOG.log(Level.INFO, "Can't list the addresses", e);
+    private String invitation() {
+        String trouble = hosted.getProblem();
+        String code = hosted.getCode();
+        String text;
+        switch (hosted.getVisibility()) {
+            case LOCAL:
+                text = "Players in your network find this race in their list.";
+                break;
+            case PRIVATE:
+                text = code == null ? "The code comes in a moment." : "Others join with the code " + code;
+                break;
+            default:
+                text = "Everybody finds this race in the list.";
+                break;
         }
-        return found.isEmpty() ? "localhost" : String.join(" or ", found);
+        if (trouble != null) {
+            LOG.log(Level.FINE, "Trouble with hosting: {0}", trouble);
+            text += hosted.getVisibility() == Visibility.LOCAL ? "" : " Players from the internet may not get in.";
+        }
+        return text;
     }
 
     // ---- what happens meanwhile
 
-    /** Lets the others leave as well if this player hosts. */
+    /** Goes back to the page on which to host or to join. The others have to leave as well if this player hosts. */
     void leave() {
         boolean wasRacing = shownRace != null;
         close();
@@ -253,18 +396,49 @@ final class OnlineMenus {
         }
     }
 
+    /** Ends everything that has to do with others. */
     void close() {
         inLobby = false;
+        isConnecting = false;
         shownRace = null;
+        if (attempt != null) {
+            attempt.cancel();
+            attempt = null;
+        }
+        if (hosted != null) {
+            hosted.close();
+            hosted = null;
+        }
         if (game != null) {
             game.close();
             game = null;
+        }
+        server = null;
+    }
+
+    /** Closes also what looks for races, when the program ends. */
+    void dispose() {
+        close();
+        if (directory != null) {
+            directory.close();
+            directory = null;
         }
     }
 
     /** @param isShown whether the race is on the screen, which then moves the game on itself */
     void update(float tpf, boolean isShown) {
+        untilLook -= tpf;
+        boolean looks = untilLook <= 0f;
+        if (looks) {
+            untilLook = LOOK;
+        }
+        if (attempt != null && attempt.isDone()) {
+            finishAttempt();
+        }
         if (game == null) {
+            if (looks && list != null && list.getParent() != null && !isConnecting) {
+                fillList();
+            }
             return;
         }
         if (!isShown) {
@@ -273,18 +447,51 @@ final class OnlineMenus {
         if (game.failure() != null) {
             problem = game.failure();
             leave();
-        } else if (game.race() != shownRace) {
+            return;
+        }
+        if (looks && hosted != null && !info().toString().equals(hosted.getInfo().toString())) {
+            hosted.setInfo(info());
+        }
+        if (game.race() != shownRace) {
             shownRace = game.race();
             inLobby = false;
             if (shownRace != null) {
-                menus.start(() -> new RaceState(game, records));
+                menus.start(() -> new RaceState(game, records, menus.held()));
             } else {
                 menus.backToMenu(this::showLobby);
             }
         } else if (inLobby) {
             fillLobby();
-        } else if (shownRace == null && !isShown && players == null && game.self() >= 0) {
+        } else if (isConnecting && game.self() >= 0) {
             showLobby();
         }
+    }
+
+    // ---- while racing
+
+    /** The page on top of a race, which goes on meanwhile. */
+    void showPause(Runnable resume) {
+        Button go = menus.button("Continue", resume);
+        go.addClass("primary");
+        UiElement content = Menus.panel().add(Menus.label("The race goes on", "heading"), go);
+        if (game instanceof RaceHost) {
+            content.add(menus.button("Back to the lobby", ((RaceHost) game)::endRace));
+        }
+        content.add(menus.button("Controls", () -> menus.showControls(() -> showPause(resume))),
+                menus.button("Options", () -> menus.showOptions(() -> showPause(resume))),
+                menus.button(game instanceof RaceHost ? "Close the race for all" : "Leave", this::leave));
+        menus.open(Menus.page("shade").add(content), resume, go);
+    }
+
+    /** @return what comes after the results, the first button being the one that most players want */
+    List<UiElement> afterRace() {
+        List<UiElement> next = new ArrayList<>();
+        if (game instanceof RaceHost) {
+            next.add(menus.button("Back to the lobby", ((RaceHost) game)::endRace).addClass("primary"));
+            return next;
+        }
+        next.add(menus.button("Leave", this::leave));
+        next.add(Menus.label("The host takes everybody back to the lobby.", "small"));
+        return next;
     }
 }

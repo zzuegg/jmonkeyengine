@@ -142,7 +142,7 @@ public abstract class OnlineGame {
     }
 
     /** @return a name that is safe to show */
-    static String cleanName(String name) {
+    public static String cleanName(String name) {
         String clean = name.replaceAll("[\\p{Cntrl}\\p{Cf}\\p{Co}\\p{Cn}]", "").strip();
         if (clean.codePointCount(0, clean.length()) > LONGEST_NAME) {
             clean = clean.substring(0, clean.offsetByCodePoints(0, LONGEST_NAME)).strip();

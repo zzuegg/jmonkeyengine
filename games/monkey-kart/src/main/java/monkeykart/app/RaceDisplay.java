@@ -45,6 +45,7 @@ final class RaceDisplay {
     private static final ColorRGBA CLOSED_ROAD = new ColorRGBA().setAsSrgb(0.45f, 0.38f, 0.34f, 0.8f);
     private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
     private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
+    private static final String WAITING = "WAITING FOR THE OTHERS";
     private static final String TOUCH = "TOUCH SOMEONE!";
     private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
 
@@ -327,6 +328,21 @@ final class RaceDisplay {
         }
         message.setText(words);
         messageTime = 2.4f;
+    }
+
+    /** @param isWaiting whether somebody is still loading, so that the race can't begin */
+    void setWaiting(boolean isWaiting) {
+        if (isWaiting) {
+            message.setText(WAITING);
+            messageTime = 0.5f;
+        } else if (message.getText().equals(WAITING)) {
+            messageTime = 0f;
+        }
+    }
+
+    /** @return the size of a unit of this display in pixels */
+    float scale() {
+        return node.getLocalScale().x;
     }
 
     static String formatTime(float seconds) {

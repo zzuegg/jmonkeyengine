@@ -63,7 +63,8 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
     private float triggerGas;
     private float triggerBrake;
 
-    PlayerInput(InputManager input) {
+    /** @param held what is held already, which does not have to be pressed again */
+    PlayerInput(InputManager input, HeldControls held) {
         this.input = input;
         key(LEFT, KeyInput.KEY_LEFT, KeyInput.KEY_A);
         key(RIGHT, KeyInput.KEY_RIGHT, KeyInput.KEY_D);
@@ -81,6 +82,19 @@ final class PlayerInput implements ActionListener, AnalogListener, JoystickConne
         }
         input.addJoystickConnectionListener(this);
         input.addListener(this, ALL);
+        left = isHeld(held, JoystickButton.BUTTON_XBOX_DPAD_LEFT, KeyInput.KEY_LEFT, KeyInput.KEY_A);
+        right = isHeld(held, JoystickButton.BUTTON_XBOX_DPAD_RIGHT, KeyInput.KEY_RIGHT, KeyInput.KEY_D);
+        gas = isHeld(held, JoystickButton.BUTTON_XBOX_A, KeyInput.KEY_UP, KeyInput.KEY_W);
+        brake = isHeld(held, JoystickButton.BUTTON_XBOX_B, KeyInput.KEY_DOWN, KeyInput.KEY_S);
+    }
+
+    private static boolean isHeld(HeldControls held, String button, int... keys) {
+        for (int key : keys) {
+            if (held.keys().contains(key)) {
+                return true;
+            }
+        }
+        return held.buttons().contains(button);
     }
 
     private void key(String action, int... keys) {

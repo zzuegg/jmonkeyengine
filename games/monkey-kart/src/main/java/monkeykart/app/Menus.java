@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import monkeykart.MonkeyKart;
 import monkeykart.race.Ability;
 import monkeykart.race.Kart;
@@ -64,6 +65,9 @@ public final class Menus extends BaseAppState {
     /** Whether the points of the cup have taken the place of the results. */
     private boolean inStandings;
 
+    private final OnlineMenus online;
+    private final HeldControls held;
+
     private AudioNode move;
     private AudioNode select;
     private AudioNode music;
@@ -71,12 +75,15 @@ public final class Menus extends BaseAppState {
     /**
      * @param tracks the asset names of the tracks
      * @param first a race to begin with, or null for the title
+     * @param held what the player holds already when a race begins
      */
-    public Menus(UiState ui, Records records, List<String> tracks, RaceSetup first) {
+    public Menus(UiState ui, Records records, List<String> tracks, RaceSetup first, HeldControls held) {
         this.ui = ui;
         this.records = records;
         this.tracks = tracks;
         this.first = first;
+        this.held = held;
+        online = new OnlineMenus(this, records, tracks);
     }
 
     @Override
@@ -136,6 +143,7 @@ public final class Menus extends BaseAppState {
     protected void cleanup(Application app) {
         // Also when the window was closed while a page with settings was open.
         records.save();
+        online.dispose();
         close();
         if (music != null) {
             music.stop();
@@ -167,6 +175,12 @@ public final class Menus extends BaseAppState {
     public void update(float tpf) {
         fitWindow();
         pageAge += tpf;
+        if (work == null) {
+            online.update(tpf, race != null && race.isInitialized());
+        } else if (online.game() != null) {
+            // The others do not wait while this computer loads.
+            online.game().update(tpf);
+        }
         if (work != null) {
             // The words that something is loading have to be drawn first.
             workDelay--;
@@ -205,7 +219,11 @@ public final class Menus extends BaseAppState {
             resume();
         } else if (page == null) {
             race.setPaused(true);
-            showPause();
+            if (online.game() != null) {
+                online.showPause(this::resume);
+            } else {
+                showPause();
+            }
         }
     }
 
@@ -234,7 +252,7 @@ public final class Menus extends BaseAppState {
      * @param back what the escape key and the cancel button do, or null for nothing
      * @param chosen what the arrow keys start from
      */
-    private void open(UiElement next, Runnable back, UiElement chosen) {
+    void open(UiElement next, Runnable back, UiElement chosen) {
         close();
         page = next;
         pageAge = 0f;
@@ -258,25 +276,25 @@ public final class Menus extends BaseAppState {
         }
     }
 
-    private static UiElement page(String style) {
+    static UiElement page(String style) {
         return new UiElement().addClass("page", style);
     }
 
-    private static UiElement panel() {
+    static UiElement panel() {
         return new UiElement().addClass("panel");
     }
 
-    private static UiElement row(UiElement... parts) {
+    static UiElement row(UiElement... parts) {
         return new UiElement().addClass("row").add(parts);
     }
 
-    private static Label label(String text, String... styles) {
+    static Label label(String text, String... styles) {
         Label label = new Label(text);
         label.addClass(styles);
         return label;
     }
 
-    private Button button(String text, Runnable action) {
+    Button button(String text, Runnable action) {
         Button button = new Button(text);
         button.onClick(event -> {
             if (pageAge > SAFE_TIME || race == null) {
@@ -309,6 +327,11 @@ public final class Menus extends BaseAppState {
 
     private void showTitleSoon() {
         cup = null;
+        backToMenu(this::showTitle);
+    }
+
+    /** Leaves the race and brings back the scene behind the menus. */
+    void backToMenu(Runnable next) {
         loading(() -> {
             leaveRace();
             // The old race is only gone in the next frame.
@@ -317,13 +340,51 @@ public final class Menus extends BaseAppState {
                 if (music != null) {
                     music.play();
                 }
-                showTitle();
+                next.run();
             };
             workDelay = 2;
         });
     }
 
-    private Track load(String name) {
+    HeldControls held() {
+        return held;
+    }
+
+    Driver driver() {
+        return driver;
+    }
+
+    String track() {
+        return track;
+    }
+
+    void setTrack(String chosen) {
+        track = chosen;
+    }
+
+    /** @return how good the rivals are */
+    float skill() {
+        return SKILLS[level];
+    }
+
+    static String levelName(float skill) {
+        int best = 0;
+        for (int i = 1; i < SKILLS.length; i++) {
+            best = Math.abs(SKILLS[i] - skill) < Math.abs(SKILLS[best] - skill) ? i : best;
+        }
+        return LEVELS[best];
+    }
+
+    /** Shows the driver of the player behind the page. */
+    void showDriver() {
+        backdrop.showDriver(driver);
+    }
+
+    void focus(UiElement element) {
+        ui.getInput().setFocus(element, !pointing);
+    }
+
+    Track load(String name) {
         return (Track) getApplication().getAssetManager().loadAsset("Tracks/" + name + ".track");
     }
 
@@ -334,6 +395,7 @@ public final class Menus extends BaseAppState {
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
                 button("Time trial", () -> chooseDriver(RaceSetup.Mode.TIME_TRIAL)),
+                button("Race online", () -> chooseDriver(RaceSetup.Mode.ONLINE)),
                 button("Controls", () -> showControls(this::showTitle)),
                 button("Options", () -> showOptions(this::showTitle)),
                 button("Quit", () -> getApplication().stop()));
@@ -346,7 +408,7 @@ public final class Menus extends BaseAppState {
         open(page, null, go);
     }
 
-    private void showOptions(Runnable back) {
+    void showOptions(Runnable back) {
         Slider musicVolume = new Slider(0f, 1f, 0.05f, records.musicVolume());
         musicVolume.onChange(value -> {
             records.setNumber("music", value);
@@ -394,7 +456,7 @@ public final class Menus extends BaseAppState {
     }
 
     /** What the keys and the buttons of a gamepad do in a race. */
-    private void showControls(Runnable back) {
+    void showControls(Runnable back) {
         UiElement table = new UiElement().addClass("controls");
         for (String[] line : PlayerInput.CONTROLS) {
             table.add(new UiElement().addClass("control")
@@ -423,7 +485,7 @@ public final class Menus extends BaseAppState {
 
     // ---------------------------------------------------------------- choices
 
-    private void chooseDriver(RaceSetup.Mode wanted) {
+    void chooseDriver(RaceSetup.Mode wanted) {
         mode = wanted;
         UiElement grid = new UiElement().addClass("drivers").css("display: grid");
         Label name = label("", "heading");
@@ -454,6 +516,8 @@ public final class Menus extends BaseAppState {
             records.setDriver(driver);
             if (mode == RaceSetup.Mode.CUP) {
                 chooseLevel();
+            } else if (mode == RaceSetup.Mode.ONLINE) {
+                online.showEntrance();
             } else {
                 chooseTrack();
             }
@@ -516,7 +580,7 @@ public final class Menus extends BaseAppState {
     }
 
     /** @return the buttons for how good the rivals are */
-    private UiElement levels(Runnable changed) {
+    UiElement levels(Runnable changed) {
         UiElement levels = new UiElement().addClass("segments");
         List<Button> buttons = new ArrayList<>();
         for (int i = 0; i < LEVELS.length; i++) {
@@ -666,6 +730,10 @@ public final class Menus extends BaseAppState {
     }
 
     private void start(RaceSetup setup) {
+        start(() -> new RaceState(setup, records, held));
+    }
+
+    void start(Supplier<RaceState> next) {
         loading(() -> {
             if (music != null) {
                 music.stop();
@@ -675,7 +743,7 @@ public final class Menus extends BaseAppState {
                 backdrop = null;
             }
             leaveRace();
-            race = new RaceState(setup, records);
+            race = next.get();
             getStateManager().attach(race);
             // The race takes its time to load during the next frame, behind this page.
             work = () -> {
@@ -720,18 +788,20 @@ public final class Menus extends BaseAppState {
         resultLines = new UiElement().css("gap: 3px");
         Button again = cup == null ? button("Once more", this::again) : button("Next", this::finishCupRace);
         again.addClass("primary");
+        boolean isOnline = race.setup().mode == RaceSetup.Mode.ONLINE;
+        List<UiElement> after = isOnline ? online.afterRace() : List.of(again);
         String title = "Results";
         if (race.setup().mode == RaceSetup.Mode.TIME_TRIAL) {
             title = race.isNewRecord() ? "New record!" : "Time trial";
         } else if (race.player().finishPlace == 1) {
             title = "You won!";
         }
-        UiElement buttons = row(again).css("margin: 10px 0 0 0");
-        if (cup == null) {
+        UiElement buttons = row(after.toArray(new UiElement[0])).css("margin: 10px 0 0 0");
+        if (cup == null && !isOnline) {
             buttons.add(button("Menu", this::showTitleSoon));
         }
         UiElement content = panel().add(label(title, "heading"), resultLines, buttons);
-        open(page("shade").add(content), null, again);
+        open(page("shade").add(content), null, after.get(0));
         fillResults();
     }
 
@@ -757,7 +827,7 @@ public final class Menus extends BaseAppState {
         }
         for (Kart kart : race.race().standings()) {
             String time = kart.finished ? RaceDisplay.formatTime(kart.finishTime) : "...";
-            line(kart.rank + ".", race.view().driver(kart).label,
+            line(kart.rank + ".", race.nameOf(kart),
                     cup == null ? time : time + "   +" + Cup.pointsFor(kart.rank), kart == player);
         }
     }
