@@ -64,6 +64,7 @@ public class GltfModelKey extends ModelKey {
     private static Map<String, ExtensionLoader> extensionLoaders = new HashMap<>();
     private boolean keepSkeletonPose = false;
     private ExtrasLoader extrasLoader;
+    private boolean streamTextures = false;
 
     /**
      * The flag indicating whether the loader should perform stricter consistency checks of the supported glTF
@@ -180,6 +181,28 @@ public class GltfModelKey extends ModelKey {
         this.extrasLoader = extrasLoader;
     }
     
+    /**
+     * Returns whether only the small mipmap levels of the textures are loaded at first.
+     *
+     * @return true if textures are streamed
+     * @see #setStreamTextures(boolean)
+     */
+    public boolean isStreamTextures() {
+        return streamTextures;
+    }
+
+    /**
+     * Loads only the small mipmap levels of the textures at first, which needs a
+     * {@link com.jme3.texture.TextureStreamer} for the larger ones. This works for
+     * textures in separate KTX2 files. Others are loaded completely.
+     *
+     * @param streamTextures true to stream textures (default=false)
+     * @see com.jme3.asset.TextureKey#setStreamed(boolean)
+     */
+    public void setStreamTextures(boolean streamTextures) {
+        this.streamTextures = streamTextures;
+    }
+
     @Override
     public boolean equals(Object object) {
         if (object == null) {
@@ -197,6 +220,7 @@ public class GltfModelKey extends ModelKey {
             return false;
         }
         return keepSkeletonPose == other.keepSkeletonPose
+                && streamTextures == other.streamTextures
                 && materialAdaptersEnabled == other.materialAdaptersEnabled;
     }
 
@@ -206,6 +230,7 @@ public class GltfModelKey extends ModelKey {
         hash = 37 * hash + materialAdapters.hashCode();
         hash = 37 * hash + Objects.hashCode(extrasLoader);
         hash = 37 * hash + (keepSkeletonPose ? 1 : 0);
+        hash = 37 * hash + (streamTextures ? 1 : 0);
         hash = 37 * hash + (materialAdaptersEnabled ? 1 : 0);
         return hash;
     }

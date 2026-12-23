@@ -31,17 +31,22 @@
  */
 package com.jme3.water.ocean;
 
+import com.jme3.atmosphere.Atmosphere;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
 import com.jme3.light.DirectionalLight;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.texture.Texture;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -66,11 +71,15 @@ public class Ocean implements Savable {
     private float shoreFoamDepth = 0.5f;
     private float refractionStrength = 1f;
     private float hazeDistance = 15_000f;
+    private Atmosphere atmosphere;
     private float causticsStrength = 0.7f;
     private boolean reflectObjects = true;
     private float reflectionScale = 0.5f;
+    private float shadowDistance = 0f;
+    private int shadowMapSize = 1024;
     private Texture foamTexture;
 
+    private final List<Geometry> dryVolumes = new ArrayList<>();
     private DirectionalLight sun;
     private Spatial reflectionScene;
     private final Set<Object> viewsThisFrame = Collections.newSetFromMap(new WeakHashMap<>());
@@ -280,13 +289,38 @@ public class Ocean implements Savable {
     }
 
     /**
-     * Sets the distance at which the sea has mostly faded into the sky.
+     * Sets the distance at which the sea has mostly faded into the sky. This has
+     * no effect while there is an {@link #setAtmosphere(Atmosphere) atmosphere}.
      *
      * @param distance the distance (in world units, &gt;0, default=15000)
      */
     public void setHazeDistance(float distance) {
         requirePositive(distance, "hazeDistance");
         hazeDistance = distance;
+    }
+
+    /**
+     * @return the atmosphere that dims the distant sea (the pre-existing
+     * instance), or null for a simple haze
+     */
+    public Atmosphere getAtmosphere() {
+        return atmosphere;
+    }
+
+    /**
+     * Gives the distant sea the same air as the sky and the land.
+     * <p>
+     * Draw the ocean after the air over the rest of the scene has been added:
+     * a frame graph does so by itself. In a filter chain, add an
+     * {@link com.jme3.atmosphere.AerialPerspectiveFilter} before the
+     * {@link OceanFilter}.
+     *
+     * @param atmosphere the atmosphere, for example
+     * {@link com.jme3.atmosphere.AtmosphereState#getAtmosphere()} (alias
+     * created), or null for a simple haze (default=null)
+     */
+    public void setAtmosphere(Atmosphere atmosphere) {
+        this.atmosphere = atmosphere;
     }
 
     /**
@@ -365,6 +399,90 @@ public class Ocean implements Savable {
     }
 
     /**
+     * @return how far from the eye there are shadows on the sea (in world
+     * units), or 0 for no shadows
+     */
+    public float getShadowDistance() {
+        return shadowDistance;
+    }
+
+    /**
+     * Sets how far from the eye objects cast shadows on the sea and into the
+     * water. These are the objects that have {@link
+     * com.jme3.renderer.queue.RenderQueue.ShadowMode#Cast} or
+     * {@link com.jme3.renderer.queue.RenderQueue.ShadowMode#CastAndReceive}. A
+     * shorter distance makes the shadows sharper.
+     * <p>
+     * This works with and without a shadow renderer. The ground below the water
+     * is part of the scene, so its shadows come from that renderer.
+     *
+     * @param distance the distance (in world units), or 0 for no shadows
+     * (default=0)
+     */
+    public void setShadowDistance(float distance) {
+        requireNotNegative(distance, "shadowDistance");
+        shadowDistance = distance;
+    }
+
+    /**
+     * @return the width and height of each of the 3 shadow maps (in texels)
+     */
+    public int getShadowMapSize() {
+        return shadowMapSize;
+    }
+
+    /**
+     * Sets the resolution of the shadows on the sea.
+     *
+     * @param size the width and height of each of the 3 shadow maps (in texels,
+     * a power of two between 64 and 4096, default=1024)
+     */
+    public void setShadowMapSize(int size) {
+        if (size < 64 || size > 4096 || !FastMath.isPowerOfTwo(size)) {
+            throw new IllegalArgumentException(
+                    "shadowMapSize must be a power of two between 64 and 4096: " + size);
+        }
+        shadowMapSize = size;
+    }
+
+    /**
+     * Keeps the water out of a volume, for example the inside of a boat.
+     * {@link HullVolume#attachTo(com.jme3.scene.Node)} finds that of a model.
+     * <p>
+     * The volume moves with the scene graph, and has an effect while it is part
+     * of a scene that is shown together with the ocean. It isn't saved with the
+     * ocean.
+     *
+     * @param volume a closed mesh whose triangles face outward. It doesn't have
+     * to be visible. (not null, alias created)
+     */
+    public void addDryVolume(Geometry volume) {
+        if (volume == null) {
+            throw new IllegalArgumentException("volume cannot be null.");
+        }
+        if (!dryVolumes.contains(volume)) {
+            dryVolumes.add(volume);
+        }
+    }
+
+    /**
+     * Lets the water into a volume again.
+     *
+     * @param volume the volume to remove
+     * @return true if it was there
+     */
+    public boolean removeDryVolume(Geometry volume) {
+        return dryVolumes.remove(volume);
+    }
+
+    /**
+     * @return the volumes that the water is kept out of (an unmodifiable view)
+     */
+    public List<Geometry> getDryVolumes() {
+        return Collections.unmodifiableList(dryVolumes);
+    }
+
+    /**
      * Selects the light that is the sun.
      *
      * @param sun the light (alias created) or null to use the first directional
@@ -426,9 +544,12 @@ public class Ocean implements Savable {
         oc.write(shoreFoamDepth, "shoreFoamDepth", 0.5f);
         oc.write(refractionStrength, "refractionStrength", 1f);
         oc.write(hazeDistance, "hazeDistance", 15_000f);
+        oc.write(atmosphere, "atmosphere", null);
         oc.write(causticsStrength, "causticsStrength", 0.7f);
         oc.write(reflectObjects, "reflectObjects", true);
         oc.write(reflectionScale, "reflectionScale", 0.5f);
+        oc.write(shadowDistance, "shadowDistance", 0f);
+        oc.write(shadowMapSize, "shadowMapSize", 1024);
     }
 
     @Override
@@ -445,8 +566,11 @@ public class Ocean implements Savable {
         shoreFoamDepth = ic.readFloat("shoreFoamDepth", 0.5f);
         refractionStrength = ic.readFloat("refractionStrength", 1f);
         hazeDistance = ic.readFloat("hazeDistance", 15_000f);
+        atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
         causticsStrength = ic.readFloat("causticsStrength", 0.7f);
         reflectObjects = ic.readBoolean("reflectObjects", true);
         reflectionScale = ic.readFloat("reflectionScale", 0.5f);
+        shadowDistance = ic.readFloat("shadowDistance", 0f);
+        shadowMapSize = ic.readInt("shadowMapSize", 1024);
     }
 }

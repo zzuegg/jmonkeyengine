@@ -41,8 +41,10 @@ import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.AutoExposure;
 import com.jme3.post.technique.FftBloom;
 import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.post.technique.ToneMapping.Curve;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -69,6 +71,7 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
     @Override
     public void simpleInitApp() {
         graph = new FrameGraph(assetManager);
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
         graph.setTechnique(RenderSlots.BLOOM, new FftBloom(), new MipBloom());
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
         viewPort.setPipeline(graph);
@@ -79,8 +82,10 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
         guiNode.attachChild(text);
         inputManager.addMapping("bloom", new KeyTrigger(KeyInput.KEY_1));
         inputManager.addMapping("curve", new KeyTrigger(KeyInput.KEY_2));
-        inputManager.addMapping("describe", new KeyTrigger(KeyInput.KEY_3));
-        inputManager.addListener(this, "bloom", "curve", "describe");
+        inputManager.addMapping("smooth", new KeyTrigger(KeyInput.KEY_3));
+        inputManager.addMapping("exposure", new KeyTrigger(KeyInput.KEY_4));
+        inputManager.addMapping("describe", new KeyTrigger(KeyInput.KEY_5));
+        inputManager.addListener(this, "bloom", "curve", "smooth", "exposure", "describe");
         updateText();
     }
 
@@ -105,6 +110,14 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
                 Curve[] curves = Curve.values();
                 toneMapping.setCurve(curves[(toneMapping.getCurve().ordinal() + 1) % curves.length]);
                 break;
+            case "smooth":
+                graph.setTechnique(RenderSlots.ANTI_ALIASING,
+                        graph.getTechnique(RenderSlots.ANTI_ALIASING) == null ? new TemporalAntiAliasing() : null);
+                break;
+            case "exposure":
+                graph.setTechnique(RenderSlots.EXPOSURE,
+                        graph.getTechnique(RenderSlots.EXPOSURE) == null ? new AutoExposure() : null);
+                break;
             default:
                 System.out.println(graph.describe(viewPort));
                 break;
@@ -116,7 +129,11 @@ public class TestFrameGraph extends SimpleApplication implements ActionListener 
         RenderTechnique technique = graph.getTechnique(RenderSlots.BLOOM);
         text.setText("1: bloom (" + (technique == null ? "none" : technique) + ")\n"
                 + "2: tone mapping (" + graph.getTechnique(ToneMapping.class).getCurve() + ")\n"
-                + "3: print the passes to the console");
+                + "3: temporal anti-aliasing ("
+                + (graph.getTechnique(RenderSlots.ANTI_ALIASING) == null ? "off" : "on") + ")\n"
+                + "4: automatic exposure ("
+                + (graph.getTechnique(RenderSlots.EXPOSURE) == null ? "off" : "on") + ")\n"
+                + "5: print the passes to the console");
     }
 
     private void createScene() {

@@ -1318,6 +1318,8 @@ public class GltfLoader implements AssetLoader {
             // external file image
             String decoded = decodeUri(uri);
             TextureKey key = createTextureKey(info.getKey().getFolder() + decoded, flip);
+            key.setStreamed(info.getKey() instanceof GltfModelKey
+                    && ((GltfModelKey) info.getKey()).isStreamTextures());
             Texture tex = info.getManager().loadTexture(key);
             result = (Texture2D) tex;
         }

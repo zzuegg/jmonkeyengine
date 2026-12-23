@@ -31,6 +31,8 @@
  */
 package com.jme3.texture;
 
+import com.jme3.asset.AssetManager;
+import com.jme3.asset.TextureKey;
 import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
@@ -852,6 +854,12 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
     protected ColorSpace colorSpace = null;
 //    protected int mipOffset = 0;
     
+    // the largest mipmap level in "data"
+    private int firstLevel = 0;
+    private float minLod = 0f;
+    private ImageLevelsKey levelsKey;
+    private AssetManager levelsManager;
+
     // attributes relating to GL object
     protected boolean mipsWereGenerated = false;
     protected boolean needGeneratedMips = false;
@@ -937,7 +945,140 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
         mipMapSizes = other.mipMapSizes;
         needGeneratedMips = other.needGeneratedMips;
         mipsWereGenerated = other.mipsWereGenerated;
+        firstLevel = other.firstLevel;
+        minLod = other.minLod;
+        levelsKey = other.levelsKey;
+        levelsManager = other.levelsManager;
         setUpdateNeeded();
+    }
+
+    /**
+     * Returns the largest mipmap level that is in memory. This is 0 for normal images,
+     * which are complete.
+     *
+     * <p>The image of a {@link TextureKey#setStreamed(boolean) streamed} texture has only
+     * its smaller levels at first. Then {@link #getData()} starts with this level, while
+     * {@link #getWidth()}, {@link #getHeight()} and {@link #getMipMapSizes()} still
+     * describe the complete image.
+     *
+     * @return the index of the level, 0 is the largest one
+     */
+    public int getFirstLevel() {
+        return firstLevel;
+    }
+
+    /**
+     * Replaces the mipmap levels that are in memory. The content of the levels must be the
+     * same as before, so only new levels are sent to the GPU.
+     *
+     * @param firstLevel the index of the largest level in the data
+     * @param data for each layer or face, all levels from firstLevel to the smallest one
+     * (not null, alias created)
+     */
+    public void setLevels(int firstLevel, ArrayList<ByteBuffer> data) {
+        if (firstLevel != 0 && (mipMapSizes == null || firstLevel < 0 || firstLevel >= mipMapSizes.length)) {
+            throw new IllegalArgumentException("The image has no mipmap level " + firstLevel);
+        }
+        int size = 0;
+        if (mipMapSizes != null) {
+            for (int i = firstLevel; i < mipMapSizes.length; i++) {
+                size += mipMapSizes[i];
+            }
+        }
+        for (ByteBuffer buffer : data) {
+            if (buffer.capacity() < size) {
+                throw new IllegalArgumentException("The data is too short for the mipmap levels");
+            }
+        }
+        this.firstLevel = firstLevel;
+        this.data = data;
+    }
+
+    /**
+     * Tells where to load missing mipmap levels from. Used by asset loaders.
+     *
+     * @param assetManager the asset manager that loads the levels (not null, alias created)
+     * @param key the key of the complete texture (not null, copied)
+     */
+    public void setLevelSource(AssetManager assetManager, TextureKey key) {
+        levelsKey = new ImageLevelsKey(key, 0);
+        levelsManager = assetManager;
+    }
+
+    /**
+     * Tells whether the levels of this image can be loaded separately.
+     *
+     * @return true if the image belongs to a streamed texture
+     */
+    public boolean isStreamed() {
+        return levelsKey != null;
+    }
+
+    AssetManager getLevelsManager() {
+        return levelsManager;
+    }
+
+    /**
+     * Creates a key to load mipmap levels with.
+     */
+    ImageLevelsKey createLevelsKey(int firstLevel) {
+        return new ImageLevelsKey(levelsKey.getTextureKey(), firstLevel);
+    }
+
+    /**
+     * Loads all missing mipmap levels now, for example to read the pixels. The calling
+     * thread waits for it. Does nothing if the image is complete.
+     *
+     * @throws com.jme3.asset.AssetLoadException if the file can't be loaded anymore
+     */
+    public void loadAllLevels() {
+        if (firstLevel > 0) {
+            setLevels(0, loadCompleteData());
+            minLod = 0f;
+        }
+    }
+
+    /**
+     * Returns the data of all levels without changing the image.
+     */
+    private ArrayList<ByteBuffer> loadCompleteData() {
+        if (levelsKey == null) {
+            throw new IllegalStateException("Mipmap levels are missing, and it is not known where to load them from");
+        }
+        ImageLevels levels = levelsManager.loadAsset(createLevelsKey(0));
+        if (!levels.fits(this)) {
+            throw new IllegalStateException("The file of the image has changed: " + levelsKey.getName());
+        }
+        return levels.getData();
+    }
+
+    /**
+     * Returns the limit set by {@link #setMinLod(float)}.
+     *
+     * @return the largest level that is used (default=0)
+     */
+    public float getMinLod() {
+        return minLod;
+    }
+
+    /**
+     * Limits which mipmap levels are used for rendering. For example, 1.5 uses at most a
+     * mix of the levels 1 and 2. Lowering it slowly fades in more detail.
+     *
+     * <p>Only has an effect if the renderer supports
+     * {@link Caps#TextureLevelStreaming}.
+     *
+     * @param minLod the largest level to use, 0 is the largest one of the complete image
+     */
+    public void setMinLod(float minLod) {
+        this.minLod = minLod;
+    }
+
+    private void forgetLevels() {
+        firstLevel = 0;
+        minLod = 0f;
+        levelsKey = null;
+        levelsManager = null;
     }
 
     /**
@@ -1230,6 +1371,7 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
      *            the data that contains the image information.
      */
     public void setData(ArrayList<ByteBuffer> data) {
+        forgetLevels();
         this.data = data;
         setUpdateNeeded();
     }
@@ -1242,6 +1384,7 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
      *            the data that contains the image information.
      */
     public void setData(ByteBuffer data) {
+        forgetLevels();
         this.data = new ArrayList<ByteBuffer>(1);
         this.data.add(data);
         setUpdateNeeded();
@@ -1487,6 +1630,9 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
         if (hasMipmaps())
             sb.append(", mips");
 
+        if (firstLevel > 0)
+            sb.append(" from level ").append(firstLevel);
+
         if (getId() >= 0)
             sb.append(", id=").append(id);
 
@@ -1521,6 +1667,8 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
             return false;
         if (this.getMultiSamples() != that.getMultiSamples())
             return false;
+        if (this.getFirstLevel() != that.getFirstLevel())
+            return false;
         
         return true;
     }
@@ -1540,6 +1688,14 @@ public class Image extends NativeObject implements Savable /*, Cloneable*/ {
 
     @Override
     public void write(JmeExporter e) throws IOException {
+        ArrayList<ByteBuffer> data = this.data;
+        if (firstLevel > 0) {
+            try {
+                data = loadCompleteData();
+            } catch (RuntimeException ex) {
+                throw new IOException("Cannot save an image without its larger mipmap levels", ex);
+            }
+        }
         OutputCapsule capsule = e.getCapsule(this);
         capsule.write(format, "format", Format.RGBA8);
         capsule.write(width, "width", 0);

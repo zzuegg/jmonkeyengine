@@ -106,6 +106,13 @@ public class CloudsFilter extends Filter {
     }
 
     /**
+     * Returns the rendered clouds, or null before the filter is initialized.
+     */
+    Clouds getClouds() {
+        return clouds;
+    }
+
+    /**
      * Returns the description of the clouds. Changes to it take effect in the
      * next frame.
      *

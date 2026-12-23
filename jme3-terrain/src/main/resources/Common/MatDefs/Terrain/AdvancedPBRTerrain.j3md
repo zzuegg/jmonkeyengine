@@ -204,6 +204,10 @@ MaterialDef AdvancedPBRTerrain {
         // use tri-planar mapping
         Boolean useTriPlanarMapping
 
+        // Hides how often the ground textures repeat, for up to 3 times as many texture reads.
+        // Needs GLSL 1.30.
+        Boolean HideTiling
+
         // Texture that specifies alpha values
         Texture2D AlphaMap -LINEAR
         Texture2D AlphaMap_1 -LINEAR
@@ -290,6 +294,7 @@ MaterialDef AdvancedPBRTerrain {
 
         Defines {
             STREAMING_TERRAIN : TerrainHeights
+            HIDE_TILING : HideTiling
             BOUND_DRAW_BUFFER: BoundDrawBuffer
 
             USE_FOG : UseFog

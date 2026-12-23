@@ -73,6 +73,18 @@ public class AudioNode extends Node implements AudioSource {
     protected float volume = 1;
     protected float pitch = 1;
     protected float timeOffset = 0;
+    /**
+     * How important the sound is if not all sounds can be heard.
+     */
+    protected int priority = 0;
+    /**
+     * The group that controls this sound together with others, or null.
+     */
+    protected AudioGroup group;
+    /**
+     * How much the sound is blocked, from 0 to 1.
+     */
+    protected transient float occlusion = 0;
     protected Filter dryFilter;
     protected AudioKey audioKey;
     protected transient AudioData data = null;
@@ -225,6 +237,7 @@ public class AudioNode extends Node implements AudioSource {
         if (positional && data.getChannels() > 1) {
             throw new IllegalStateException("Only mono audio is supported for positional audio nodes");
         }
+        prepareOcclusion();
         getRenderer().playSource(this);
     }
 
@@ -238,7 +251,15 @@ public class AudioNode extends Node implements AudioSource {
         if (positional && data.getChannels() > 1) {
             throw new IllegalStateException("Only mono audio is supported for positional audio nodes");
         }
+        prepareOcclusion();
         getRenderer().playSourceInstance(this);
+    }
+
+    private void prepareOcclusion() {
+        AudioOcclusionControl control = getControl(AudioOcclusionControl.class);
+        if (control != null) {
+            control.prepareToPlay();
+        }
     }
 
     /**
@@ -451,28 +472,85 @@ public class AudioNode extends Node implements AudioSource {
     }
 
     /**
-     * Set the time offset in the sound sample when to start playing.
+     * Set the time offset in the sound sample when to start playing. A sound
+     * that is playing or paused jumps there.
      *
-     * @param timeOffset The time offset
+     * @param timeOffset The time offset in seconds
      * @throws IllegalArgumentException If timeOffset is negative
+     * @throws IllegalStateException If the sound is a stream which isn't seekable
      */
     public void setTimeOffset(float timeOffset) {
         if (timeOffset < 0f) {
             throw new IllegalArgumentException("Time offset cannot be negative");
         }
 
-        this.timeOffset = timeOffset;
         if (data instanceof AudioStream) {
-            ((AudioStream) data).setTime(timeOffset);
-        } else if (status == AudioSource.Status.Playing) {
-            stop();
-            play();
+            AudioStream stream = (AudioStream) data;
+            if (status == AudioSource.Status.Stopped || !stream.isSeekable()) {
+                stream.setTime(timeOffset);
+            }
         }
+        this.timeOffset = timeOffset;
+        if (status != AudioSource.Status.Stopped) {
+            getRenderer().updateSourceParam(this, AudioParam.TimeOffset);
+        }
+    }
+
+    /**
+     * Alters how important this sound is. Only a limited number of sounds can be
+     * heard at once, usually 64. If more are playing, those with the highest
+     * priority are heard, and among them the loudest ones. The others continue
+     * silently, and can be heard as soon as they are important enough.
+     *
+     * @param priority the desired priority (higher is more important, default=0)
+     */
+    public void setPriority(int priority) {
+        this.priority = priority;
+    }
+
+    @Override
+    public int getPriority() {
+        return priority;
+    }
+
+    /**
+     * Makes this sound a part of a group, which controls many sounds together.
+     * Only the name of the group is saved with the node.
+     *
+     * @param group the group (alias created) or null for none (default=null)
+     */
+    public void setGroup(AudioGroup group) {
+        this.group = group;
+    }
+
+    @Override
+    public AudioGroup getGroup() {
+        return group;
+    }
+
+    /**
+     * Alters how much the sound is blocked by what is between it and the
+     * listener. Blocked sounds are quieter and muffled. An
+     * {@link AudioOcclusionControl} does this automatically.
+     *
+     * @param occlusion from 0 (not at all) to 1 (as if it was behind thick
+     * walls) (default=0)
+     */
+    public void setOcclusion(float occlusion) {
+        if (!(occlusion >= 0f && occlusion <= 1f)) {
+            throw new IllegalArgumentException("Occlusion must be between 0 and 1");
+        }
+        this.occlusion = occlusion;
+    }
+
+    @Override
+    public float getOcclusion() {
+        return occlusion;
     }
 
     @Override
     public float getPlaybackTime() {
-        if (channel >= 0)
+        if (channel >= 0 || status != AudioSource.Status.Stopped)
             return getRenderer().getSourcePlaybackTime(this);
         else
             return 0;
@@ -797,6 +875,10 @@ public class AudioNode extends Node implements AudioSource {
     public void cloneFields(Cloner cloner, Object original) {
         super.cloneFields(cloner, original);
 
+        // The clone isn't playing, even if the original is.
+        this.status = AudioSource.Status.Stopped;
+        this.channel = -1;
+
         this.direction = cloner.clone(direction);
         this.velocity = velocityFromTranslation ? new Vector3f() : cloner.clone(velocity);
         this.previousWorldTranslation = Vector3f.NAN.clone();
@@ -824,6 +906,8 @@ public class AudioNode extends Node implements AudioSource {
         oc.write(volume, "volume", 1);
         oc.write(pitch, "pitch", 1);
         oc.write(timeOffset, "time_offset", 0);
+        oc.write(priority, "priority", 0);
+        oc.write(group == null ? null : group.getName(), "group", null);
         oc.write(dryFilter, "dry_filter", null);
 
         oc.write(velocity, "velocity", null);
@@ -859,6 +943,9 @@ public class AudioNode extends Node implements AudioSource {
         volume = ic.readFloat("volume", 1);
         pitch = ic.readFloat("pitch", 1);
         timeOffset = ic.readFloat("time_offset", 0);
+        priority = ic.readInt("priority", 0);
+        String groupName = ic.readString("group", null);
+        group = groupName == null ? null : AudioGroup.get(groupName);
         dryFilter = (Filter) ic.readSavable("dry_filter", null);
 
         velocity = (Vector3f) ic.readSavable("velocity", null);
