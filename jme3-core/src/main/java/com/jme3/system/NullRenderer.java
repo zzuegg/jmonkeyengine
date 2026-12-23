@@ -58,7 +58,9 @@ import java.util.EnumSet;
 
 public class NullRenderer implements Renderer {
 
-    private final EnumSet<Caps> caps = EnumSet.allOf(Caps.class);
+    // Programs without a window, such as servers, need no Slang compiler: they
+    // can use the GLSL shaders, which are never compiled here.
+    private final EnumSet<Caps> caps = EnumSet.complementOf(EnumSet.of(Caps.Slang));
     private final EnumMap<Limits, Integer> limits = new EnumMap<>(Limits.class);
     private final Statistics stats = new Statistics();
 
