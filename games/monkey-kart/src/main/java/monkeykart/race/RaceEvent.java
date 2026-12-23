@@ -32,27 +32,7 @@ public final class RaceEvent {
         PARCEL_GIVEN, PARCEL_BURST,
         /** Another kart is tied to this one. */
         GUMMED,
-        GUM_TORN;
-
-        /** @return whether it comes from driving alone, so that {@link Race#drive} also tells about it */
-        public boolean isOfDriving() {
-            switch (this) {
-                case HOP:
-                case LAND:
-                case DRIFT_LEVEL:
-                case BOOST:
-                case WALL_HIT:
-                case FELL:
-                case RESCUED:
-                case ABILITY_READY:
-                case ABILITY_ENDED:
-                case DRUM_HIT:
-                case GUM_TORN:
-                    return true;
-                default:
-                    return false;
-            }
-        }
+        GUM_TORN
     }
 
     public final Type type;
@@ -63,12 +43,15 @@ public final class RaceEvent {
     public final Vector3f position = new Vector3f();
     /** Depends on the type: a strength, a level or a count. */
     public final float value;
+    /** Whether it comes from the driving of its kart alone, so that {@link Race#drive} also tells about it. */
+    public final boolean isOfDriving;
 
-    public RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value) {
+    public RaceEvent(Type type, Kart kart, ItemType item, Vector3f position, float value, boolean isOfDriving) {
         this.type = type;
         this.kart = kart;
         this.item = item;
         this.position.set(position);
         this.value = value;
+        this.isOfDriving = isOfDriving;
     }
 }

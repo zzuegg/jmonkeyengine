@@ -54,6 +54,22 @@ public abstract class Creature {
     /** A shockwave, a coconut or a heavy kart hits it. */
     abstract void knock(Race race, Vector3f push);
 
+    /** Writes down how it looks. */
+    public void save(CreatureState state) {
+        state.position.set(position);
+        state.yaw = yaw;
+    }
+
+    /** Takes on a look that was saved, for a race that runs on another computer. */
+    public void load(CreatureState state) {
+        position.set(state.position);
+        yaw = state.yaw;
+    }
+
+    /** Moves to where the time or the music wants it to be, if it follows them. */
+    void follow(Race race) {
+    }
+
     /** @return the distance on the ground */
     static float distance(Kart kart, Vector3f point) {
         float ex = kart.position.x - point.x;

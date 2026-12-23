@@ -20,9 +20,6 @@ import monkeykart.view.RaceView;
 /** Runs and shows one race. */
 public final class RaceState extends BaseAppState {
 
-    /** How fast carousels and gears turn on the middle level. */
-    private static final float MEDIUM_TURNING = 0.6f;
-
     private final RaceSetup setup;
     private final Records records;
     private TrackScene scene;
@@ -54,25 +51,10 @@ public final class RaceState extends BaseAppState {
     @Override
     protected void initialize(Application app) {
         Track track = (Track) app.getAssetManager().loadAsset("Tracks/" + setup.track + ".track");
-        race = new Race(track, setup.seed, setup.mode != RaceSetup.Mode.TIME_TRIAL);
-        if (setup.isEasy()) {
-            race.makeEasy();
-        } else if (setup.isMedium()) {
-            race.slowTurntables(MEDIUM_TURNING);
-        }
-        List<Kart> karts = new ArrayList<>();
-        // Players start at the back.
-        for (int i = 0; i < setup.drivers.size(); i++) {
-            Driver driver = setup.drivers.get(setup.drivers.size() - 1 - i);
-            karts.add(race.addKart(driver.stats, driver.ability));
-        }
-        List<Driver> drivers = new ArrayList<>(setup.drivers);
-        java.util.Collections.reverse(drivers);
-        int computers = karts.size() - setup.players;
-        for (int i = 0; i < computers; i++) {
-            race.addComputer(karts.get(i), setup.skill(drivers.get(i)));
-        }
-        player = karts.get(karts.size() - 1);
+        race = setup.createRace(track);
+        setup.addComputers(race);
+        List<Driver> drivers = setup.grid();
+        player = setup.kartOf(race, 0);
 
         scene = new TrackScene(app, track, records.quality());
         view = new RaceView(app.getAssetManager(), race, drivers);
@@ -160,7 +142,7 @@ public final class RaceState extends BaseAppState {
         }
         scene.update(tpf, race.stage(), race.openRoads());
         scene.view().updateBridges(tpf, race.openRoads(), race.usedRoads());
-        view.update(tpf, progress);
+        view.update(tpf, progress * Race.STEP, progress * Race.STEP);
         chase.update(tpf, view.position(player));
         updateDisplay(tpf);
         if (sounds != null) {
@@ -217,7 +199,7 @@ public final class RaceState extends BaseAppState {
         race.clearEvents();
         scene.update(0f, race.stage(), race.openRoads());
         scene.view().updateBridges(0f, race.openRoads(), race.usedRoads());
-        view.update(0f, 0f);
+        view.update(0f, 0f, 0f);
         chase.reset();
     }
 

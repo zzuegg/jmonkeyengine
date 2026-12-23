@@ -1,0 +1,245 @@
+package monkeykart.online;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.jme3.math.Vector3f;
+import com.jme3.network.transport.NetworkConditions;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.function.DoubleSupplier;
+import monkeykart.race.Kart;
+import monkeykart.race.Race;
+import monkeykart.track.Track;
+import monkeykart.view.Driver;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** Whole races over a real network, with trouble on the way and on the computers. */
+class OnlineRaceTest {
+
+    /** Compares what a guest shows with what really happened at the host at that moment. */
+    private static final class Watcher {
+        final OnlineTable.Seat seat;
+        final List<Vector3f[]> truth;
+        final List<Float> own = new ArrayList<>();
+        final List<Float> others = new ArrayList<>();
+        /** How far others jump between two pictures, besides moving on with their speed. */
+        final List<Float> jumps = new ArrayList<>();
+        int corrections;
+        private final Vector3f[] last = new Vector3f[8];
+        private double lastTime;
+        private final List<Runnable> open = new ArrayList<>();
+
+        Watcher(OnlineTable.Seat seat, List<Vector3f[]> truth) {
+            this.seat = seat;
+            this.truth = truth;
+            seat.afterFrame = this::look;
+        }
+
+        private void look() {
+            RaceGuest guest = (RaceGuest) seat.game;
+            Race race = guest.race();
+            if (race == null || guest.isWaiting() || guest.prediction() == null || race.tick() < 600) {
+                return;
+            }
+            double ownTime = race.tick() + guest.timeAhead() / Race.STEP;
+            double otherTime = guest.viewStep();
+            corrections = guest.prediction().getCorrections();
+            double time0 = lastTime;
+            lastTime = OnlineTable.now();
+            for (Kart kart : race.karts()) {
+                boolean isOwn = kart == guest.kart();
+                double time = isOwn ? ownTime : otherTime;
+                Vector3f shown = kart.position.clone();
+                if (last[kart.index] != null && !isOwn && lastTime - time0 < 0.05 && kart.rescueTime <= 0f) {
+                    Vector3f moved = shown.subtract(last[kart.index]);
+                    moved.scaleAdd((float) (time0 - lastTime), kart.worldVelocity(new Vector3f()), moved);
+                    jumps.add(moved.length());
+                }
+                last[kart.index] = shown;
+                open.add(() -> (isOwn ? own : others).add(shown.distance(at(time, kart.index))));
+            }
+        }
+
+        private Vector3f at(double time, int kart) {
+            int step = Math.max(1, Math.min(truth.size() - 2, (int) time));
+            float part = (float) (time - step);
+            return truth.get(step)[kart].clone().interpolateLocal(truth.get(step + 1)[kart], part);
+        }
+
+        String report(String name) {
+            open.forEach(Runnable::run);
+            open.clear();
+            return String.format("%-24s own kart off by %.2f m (95%%), %.2f m (99%%); others %.2f, %.2f, uneven by %.2f, %.2f; %d corrections",
+                    name, share(own, 0.95), share(own, 0.99), share(others, 0.95), share(others, 0.99),
+                    share(jumps, 0.95), share(jumps, 0.99), corrections);
+        }
+
+        static float share(List<Float> values, double share) {
+            float[] sorted = new float[values.size()];
+            for (int i = 0; i < sorted.length; i++) {
+                sorted[i] = values.get(i);
+            }
+            Arrays.sort(sorted);
+            return sorted[(int) (share * (sorted.length - 1))];
+        }
+    }
+
+    /** @return the places of all karts in each step, which fills up while the host plays */
+    private static List<Vector3f[]> record(OnlineTable table) {
+        List<Vector3f[]> truth = new ArrayList<>();
+        table.host.afterStep = () -> {
+            Race race = table.host.race();
+            while (truth.size() < race.tick()) {
+                truth.add(null);
+            }
+            Vector3f[] places = new Vector3f[race.karts().size()];
+            for (Kart kart : race.karts()) {
+                places[kart.index] = kart.position.clone();
+            }
+            truth.add(places);
+        };
+        return truth;
+    }
+
+    /** 60 pictures a second, but now and then one takes far longer. */
+    private static DoubleSupplier stutter(long seed, double longest) {
+        Random random = new Random(seed);
+        return () -> random.nextInt(40) == 0 ? longest * random.nextDouble() : 1.0 / 60;
+    }
+
+    private static final NetworkConditions[] NETWORKS = {NetworkConditions.PERFECT, NetworkConditions.BROADBAND,
+        NetworkConditions.WIFI, NetworkConditions.MOBILE, NetworkConditions.TERRIBLE, NetworkConditions.WIFI,
+        NetworkConditions.BROADBAND};
+    private static final String[] NAMES = {"Perfect", "Broadband", "Wifi", "Mobile", "Terrible", "Wifi 2",
+        "Broadband 2"};
+
+    /** Lets guests with all kinds of networks join, and starts a race of one lap. */
+    private static void begin(OnlineTable table, int guests) throws Exception {
+        for (int i = 0; i < guests; i++) {
+            table.join(NAMES[i], Driver.values()[i + 1], NETWORKS[i]);
+        }
+        assertTrue(table.play(15, () -> table.seats.stream().allMatch(s -> s.game.players().size() == guests + 1)));
+        ((Track) table.assets.loadAsset("Tracks/" + table.host.track() + ".track")).definition().laps = 1;
+        table.host.startRace(3);
+        assertTrue(table.play(15, () -> table.seats.stream().noneMatch(s -> s.game.race() == null
+                || s.game.isWaiting())));
+    }
+
+    /** Eight players on eight computers, who all drop pictures, on every track. */
+    @Test
+    void everybodySeesTheSameRace() throws Exception {
+        race("LagoonLoop");
+    }
+
+    /** Takes about a minute for each track, so it only runs when asked for. */
+    @ParameterizedTest
+    @EnabledIfSystemProperty(named = "online.tracks", matches = "all")
+    @ValueSource(strings = {"DrumTemple", "CanopySwitchyard", "ClockworkCarnival"})
+    void everybodySeesTheSameRaceOnOtherTracks(String track) throws Exception {
+        race(track);
+    }
+
+    private static void race(String track) throws Exception {
+        try (OnlineTable table = new OnlineTable(track)) {
+            List<Vector3f[]> truth = record(table);
+            begin(table, NETWORKS.length);
+            List<Watcher> watchers = new ArrayList<>();
+            for (OnlineTable.Seat seat : table.seats) {
+                seat.frames = stutter(table.seats.indexOf(seat), seat.game == table.host ? 0.15 : 0.3);
+                if (seat.game != table.host) {
+                    watchers.add(new Watcher(seat, truth));
+                }
+            }
+            Race race = table.host.race();
+            table.play(150, () -> race.karts().stream().allMatch(k -> k.finished));
+            table.play(1);
+            assertTrue(race.karts().stream().allMatch(k -> k.finished));
+            for (int i = 0; i < watchers.size(); i++) {
+                assertNull(table.seats.get(i + 1).game.failure());
+                System.out.println(watchers.get(i).report(track + " " + NAMES[i]));
+                Race shown = table.seats.get(i + 1).game.race();
+                for (Kart kart : race.karts()) {
+                    assertEquals(kart.finishPlace, shown.karts().get(kart.index).finishPlace);
+                    assertEquals(kart.finishTime, shown.karts().get(kart.index).finishTime, 0.01f);
+                }
+                assertTrue(Watcher.share(watchers.get(i).own, 0.95) < 0.5f);
+                assertTrue(Watcher.share(watchers.get(i).others, 0.95) < 1f);
+            }
+        }
+    }
+
+    @Test
+    void theComputerDrivesForWhoeverLeaves() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            begin(table, 2);
+            Race race = table.host.race();
+            OnlineTable.Seat leaver = table.seats.get(1);
+            Kart kart = race.karts().get(leaver.game.kart().index);
+            table.play(6);
+            table.seats.remove(leaver);
+            leaver.game.close();
+            assertTrue(table.play(5, () -> table.host.players().size() == 2));
+            float before = kart.progress;
+            table.play(3);
+            assertTrue(kart.progress > before + 25f, "from " + before + " to " + kart.progress);
+            assertEquals("Broadband", table.host.nameOf(race.karts().get(table.seats.get(1).game.kart().index)));
+
+            table.host.close();
+            table.seats.remove(0);
+            OnlineGame rest = table.seats.get(0).game;
+            assertTrue(table.play(5, () -> rest.failure() != null));
+            assertEquals("The host has closed the race.", rest.failure());
+        }
+    }
+
+    @Test
+    void aGroupRacesAgainAndAgain() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            begin(table, 2);
+            table.play(2);
+            OnlineTable.Seat late = table.join("Late\n", Driver.JAIME, NetworkConditions.PERFECT);
+            assertTrue(table.play(5, () -> late.game.players().size() == 4));
+            assertTrue(late.game.isRaceOfOthers());
+            assertEquals("Late", late.game.players().get(3).name());
+            assertNotEquals(Driver.JAIME, late.game.players().get(3).driver());
+
+            table.host.endRace();
+            table.host.choose("DrumTemple", 0.9f);
+            assertTrue(table.play(5, () -> table.seats.stream().allMatch(s -> s.game.race() == null
+                    && !s.game.isRaceOfOthers() && s.game.track().equals("DrumTemple"))));
+            late.game.setPlayer("Late", Driver.BANDIT);
+            assertTrue(table.play(5, () -> table.host.players().get(3).driver() == Driver.BANDIT));
+            table.host.startRace(4);
+            assertTrue(table.play(15, () -> table.seats.stream().noneMatch(s -> s.game.race() == null
+                    || s.game.isWaiting())));
+            table.play(8);
+            for (OnlineTable.Seat seat : table.seats) {
+                assertNull(seat.game.failure());
+                assertTrue(seat.game.race().isRunning());
+                assertTrue(seat.game.kart().speed() > 5f);
+            }
+        }
+    }
+
+    @Test
+    void aFullRaceTurnsOthersAway() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            for (int i = 0; i < 7; i++) {
+                table.join("Guest " + i, Driver.PIP, NetworkConditions.PERFECT);
+            }
+            assertTrue(table.play(10, () -> table.host.players().size() == 8));
+            assertEquals(8, table.host.players().stream().map(p -> p.driver()).distinct().count());
+            OnlineTable.Seat ninth = table.join("Ninth", Driver.PIP, NetworkConditions.PERFECT);
+            assertTrue(table.play(5, () -> ninth.game.failure() != null));
+            assertEquals("This race is full.", ninth.game.failure());
+        }
+    }
+}

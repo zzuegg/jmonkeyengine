@@ -362,7 +362,9 @@ public final class Kart {
     void tearGum(Race race) {
         if (gummed != null) {
             race.emit(RaceEvent.Type.GUM_TORN, this, null, position, 1f);
-            gummed.gummed = null;
+            if (!race.isAlone()) {
+                gummed.gummed = null;
+            }
             gummed = null;
         }
     }
@@ -379,7 +381,7 @@ public final class Kart {
 
     void boost(Race race, float seconds) {
         boostAlone(race, seconds);
-        if (gummed != null && gummed.controllable()) {
+        if (gummed != null && gummed.controllable() && !race.isAlone()) {
             gummed.boostAlone(race, seconds);
         }
     }
@@ -609,7 +611,9 @@ public final class Kart {
         velocity.z = forward.z * ahead + right.z * slip;
 
         move(race, track, dt);
-        recent.record(this, dt);
+        if (!race.isReplaying()) {
+            recent.record(this, dt);
+        }
     }
 
     /**

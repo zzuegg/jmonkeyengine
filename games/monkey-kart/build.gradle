@@ -21,6 +21,7 @@ repositories {
 dependencies {
     implementation "org.jmonkeyengine:jme3-core:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-effects:$jmeVersion"
+    implementation "org.jmonkeyengine:jme3-networking:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-plugins:$jmeVersion"
     implementation "org.jmonkeyengine:jme3-ui:$jmeVersion"
     implementation project(':shared')
@@ -57,6 +58,8 @@ application {
 test {
     testLogging.showStandardStreams = true
     useJUnitPlatform()
+    // Races online on all tracks, in real time: -Ponline=all
+    systemProperty 'online.tracks', project.findProperty('online') ?: 'one'
 }
 
 // Films the game without a player, for reviewing how it looks. See Capture for the options.
