@@ -113,6 +113,11 @@ public final class RenderSlots {
      */
     public static final RenderSlot DEPTH_OF_FIELD = new RenderSlot("DepthOfField");
     /**
+     * Blurs what moves while the shutter of the camera is open. The image can be larger
+     * than the depth buffer, like in {@link #DEPTH_OF_FIELD}.
+     */
+    public static final RenderSlot MOTION_BLUR = new RenderSlot("MotionBlur");
+    /**
      * Measures how bright the scene is, and publishes {@link FrameKeys#EXPOSURE}.
      */
     public static final RenderSlot EXPOSURE = new RenderSlot("Exposure");
@@ -132,7 +137,8 @@ public final class RenderSlots {
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
             GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LIGHTING, SKY,
             REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY, PARTICLES, VOLUMETRICS, EFFECTS,
-            ANTI_ALIASING, DEPTH_OF_FIELD, EXPOSURE, BLOOM, TONE_MAPPING, FINISHING));
+            ANTI_ALIASING, DEPTH_OF_FIELD, MOTION_BLUR, EXPOSURE, BLOOM, TONE_MAPPING,
+            FINISHING));
 
     private RenderSlots() {
     }

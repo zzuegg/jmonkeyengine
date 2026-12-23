@@ -124,8 +124,14 @@ class TechniqueSerializationTest {
         depthOfField.setBlades(6, 0.3f);
         depthOfField.setQuality(DepthOfField.Quality.HIGH);
 
+        MotionBlur motionBlur = new MotionBlur();
+        motionBlur.setExposureTime(0.02f);
+        motionBlur.setMaxLength(0.1f);
+        motionBlur.setQuality(MotionBlur.Quality.HIGH);
+
         FrameGraph graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
+        graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
@@ -194,6 +200,10 @@ class TechniqueSerializationTest {
         assertEquals(-2f, loadedFog.getSeaLevel());
         assertEquals(VolumetricLight.Quality.HIGH, loadedFog.getQuality());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
+        MotionBlur loadedMotionBlur = loaded.getTechnique(MotionBlur.class);
+        assertEquals(0.02f, loadedMotionBlur.getExposureTime());
+        assertEquals(0.1f, loadedMotionBlur.getMaxLength());
+        assertEquals(MotionBlur.Quality.HIGH, loadedMotionBlur.getQuality());
         DepthOfField loadedDepthOfField = loaded.getTechnique(DepthOfField.class);
         assertFalse(loadedDepthOfField.isAutoFocus());
         assertEquals(3f, loadedDepthOfField.getFocusDistance());
