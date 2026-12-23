@@ -38,6 +38,7 @@ import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
 import com.jme3.math.Vector4f;
 import com.jme3.scene.Geometry;
@@ -48,7 +49,10 @@ import com.jme3.texture.Texture;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.TreeSet;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import jme3tools.optimize.GeometryBatchFactory;
 
 /**
@@ -56,6 +60,8 @@ import jme3tools.optimize.GeometryBatchFactory;
  * the model, and with materials for plants.
  */
 final class PlantModel {
+
+    private static final Logger logger = Logger.getLogger(PlantModel.class.getName());
 
     static final String MATERIAL_DEFINITION = "Common/MatDefs/Vegetation/Vegetation.j3md";
 
@@ -136,6 +142,7 @@ final class PlantModel {
         for (List<Geometry> group : groups) {
             Mesh mesh = new Mesh();
             GeometryBatchFactory.mergeGeometries(group, mesh);
+            transformTexCoords(group.get(0).getMaterial(), mesh);
             mesh.setStatic();
             Geometry part = new Geometry(group.get(0).getName(), mesh);
             part.setMaterial(convertMaterial(assetManager, group.get(0).getMaterial()));
@@ -232,12 +239,67 @@ final class PlantModel {
     }
 
     /**
+     * Applies what a material does to its texture coordinates to a mesh. The materials for
+     * plants can't do it. All textures get the coordinates of the color.
+     */
+    private static void transformTexCoords(Material material, Mesh mesh) {
+        if (!Boolean.TRUE.equals(getValue(material, "UseTextureTransforms"))) {
+            return;
+        }
+        String map = "BaseColorMap";
+        for (String name : COPIED_PARAMETERS) {
+            if (getValue(material, name) instanceof Texture) {
+                if (getValue(material, map) == null) {
+                    map = name;
+                } else if (!Objects.equals(getValue(material, map + "Transform"),
+                        getValue(material, name + "Transform"))
+                        || usesSecondSet(material, map) != usesSecondSet(material, name)) {
+                    logger.log(Level.WARNING, "The textures of a plant can''t be placed "
+                            + "separately: {0} is placed like {1}.", new Object[]{name, map});
+                }
+            }
+        }
+
+        VertexBuffer texCoords = mesh.getBuffer(usesSecondSet(material, map)
+                ? VertexBuffer.Type.TexCoord2 : VertexBuffer.Type.TexCoord);
+        Object transform = getValue(material, map + "Transform");
+        if (texCoords == null) {
+            return;
+        }
+        Matrix3f matrix = transform == null ? Matrix3f.IDENTITY : (Matrix3f) transform;
+        float[] moved = new float[2 * texCoords.getNumElements()];
+        Vector3f texCoord = new Vector3f();
+        for (int i = 0; i < texCoords.getNumElements(); i++) {
+            texCoord.set(((Number) texCoords.getElementComponent(i, 0)).floatValue(),
+                    ((Number) texCoords.getElementComponent(i, 1)).floatValue(), 1f);
+            matrix.mult(texCoord, texCoord);
+            moved[2 * i] = texCoord.x;
+            moved[2 * i + 1] = texCoord.y;
+        }
+        mesh.clearBuffer(VertexBuffer.Type.TexCoord);
+        mesh.setBuffer(VertexBuffer.Type.TexCoord, 2, moved);
+    }
+
+    private static boolean usesSecondSet(Material material, String map) {
+        return Integer.valueOf(1).equals(getValue(material, map + "TexCoord"));
+    }
+
+    private static Object getValue(Material material, String name) {
+        MatParam param = material.getParam(name);
+        return param == null ? null : param.getValue();
+    }
+
+    /**
      * Creates a material for plants that looks like another one.
      */
     static Material convertMaterial(AssetManager assetManager, Material source) {
         Material result = new Material(assetManager, MATERIAL_DEFINITION);
         for (String name : COPIED_PARAMETERS) {
             copyParameter(source, name, result, name);
+        }
+        boolean ignoreAlpha = Boolean.TRUE.equals(getValue(source, "IgnoreAlpha"));
+        if (ignoreAlpha) {
+            result.clearParam("AlphaDiscardThreshold");
         }
         copyFog(source, result);
         String color = null;
@@ -265,7 +327,7 @@ final class PlantModel {
                 source.getAdditionalRenderState().getFaceCullMode());
         boolean blended = source.isTransparent()
                 || source.getAdditionalRenderState().getBlendMode() != RenderState.BlendMode.Off;
-        if (blended && result.getTextureParam("BaseColorMap") != null
+        if (blended && !ignoreAlpha && result.getTextureParam("BaseColorMap") != null
                 && result.getParam("AlphaDiscardThreshold") == null) {
             // Instances can't be sorted, so they can't be blended.
             result.setFloat("AlphaDiscardThreshold", 0.5f);
