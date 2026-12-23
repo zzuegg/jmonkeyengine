@@ -20,7 +20,10 @@ def solid(name, color, rough, metal=0.0, more=""):
 def main():
     solid("Felt", (.022, .016, .034), .82)
     solid("Lining", (.42, .02, .06), .45)
-    solid("Gold", (.95, .62, .18), .28, 1.0)
+    solid("Gold", (.98, .60, .15), .34, .45)
+    solid("Carpet", (.36, .022, .05), .95)
+    solid("Cream", (.92, .74, .40), .8)
+    solid("Deck", (1.25, .80, .50), .9, 0.0, "        ColorMap : Repeat Textures/Carnival/Boards.png\n        SurfaceMap : Repeat Textures/Nature/Planks_Surface.png\n        TintVariation : 0.14\n")
     solid("Canvas", (.80, .60, .26), .8, 0.0, "        SecondColor : 0.30 0.025 0.16 1.0\n")
     solid("Bunting", (.10, .32, .50), .85, 0.0, "        SecondColor : 0.85 0.62 0.20 1.0\n")
     solid("Satin", (1, 1, 1), .5, 0.0, "        ColorMap : Repeat Textures/Circus/Satin.png\n        UseVertexColor : false\n")
@@ -40,7 +43,7 @@ def main():
         Light : 0.36 0.40 0.66 1.0
         Shade : 0.055 0.06 0.17 1.0
         Horizon : 0.22 0.15 0.33 1.0
-        SunDirection : 0.55 -0.62 -0.40
+        SunDirection : 0.72 -0.42 0.50
     }
 }
 """)

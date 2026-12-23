@@ -110,6 +110,7 @@ public final class Session implements PlayerListener {
     private String offerText;
     private Runnable offer;
     private World travel;
+    private boolean won;
     private boolean idle;
     private float cameraYaw;
     private float pause;
@@ -161,6 +162,9 @@ public final class Session implements PlayerListener {
         quests.add(MANY_MANGOES, false);
         int number = 0;
         for (Level.Marker m : level.getMarkers()) {
+            if (!rules.wants(m)) {
+                continue;
+            }
             switch (m.kind()) {
                 case "mango" -> add(new Mango(this, m.position()));
                 case "lantern" -> {
@@ -389,6 +393,15 @@ public final class Session implements PlayerListener {
     /** The world he left for, or null. */
     public World getTravel() {
         return travel;
+    }
+
+    /** The last enemy is beaten, and the end of the game can be shown. */
+    public void win() {
+        won = true;
+    }
+
+    public boolean isWon() {
+        return won;
     }
 
     private void changeMask(int by) {

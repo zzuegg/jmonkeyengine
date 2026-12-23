@@ -8,6 +8,7 @@ import com.jme3.scene.Node;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.Sounds;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -39,8 +40,10 @@ public final class HarborRules extends WorldRules {
     private static final float COLD = 7;
     /** A friend moves in once this many lanterns of the friend's world are home. */
     private static final int MOVES_IN = 5;
+    private static final Set<String> BEFORE_THE_END = Set.of("wickmoth", "hushling", "home", "conductor", "lantern", "mango", "ring", "chime");
 
     private final boolean test;
+    private final Festival festival;
     private final LightField field = new LightField();
     private final List<Stand> stands = new ArrayList<>();
     private final List<Stand> lit = new ArrayList<>();
@@ -55,11 +58,22 @@ public final class HarborRules extends WorldRules {
     private HarborLantern held;
     private Stand last;
     private FogBankFilter fog;
+    private DaylightState daylight;
     private float sleepiness;
     private float yawn;
 
     public HarborRules(boolean test) {
+        this(test, null);
+    }
+
+    /** The harbor at the end of the game. */
+    public HarborRules(Festival festival) {
+        this(false, festival);
+    }
+
+    private HarborRules(boolean test, Festival festival) {
         this.test = test;
+        this.festival = festival;
     }
 
     @Override
@@ -92,6 +106,13 @@ public final class HarborRules extends WorldRules {
         fog.setSteps(daylight.getQuality() == Quality.HIGH ? 28 : daylight.getQuality() == Quality.MEDIUM ? 20 : 12);
         fog.update(field);
         daylight.setAir(fog);
+        this.daylight = daylight;
+    }
+
+    /** At the end nobody is in danger, there is nothing left to do, and everyone is on the square. */
+    @Override
+    public boolean wants(Level.Marker marker) {
+        return festival == null || !BEFORE_THE_END.contains(marker.kind());
     }
 
     @Override
@@ -159,6 +180,9 @@ public final class HarborRules extends WorldRules {
             last = lanterns.get(0).getStand();                 // he must not wake up in the dark
         }
         session.getEffects().setDaylight(.22f);
+        if (festival != null) {
+            festival.start(session, field, band);
+        }
     }
 
     private void addLantern(Session session, Stand stand, int number) {
@@ -214,6 +238,11 @@ public final class HarborRules extends WorldRules {
 
     @Override
     public void step(Session session, float dt) {
+        if (festival != null) {
+            festival.step(session, dt);
+            field.step(dt);
+            return;
+        }
         carry(session);
         supply(session);
         boolean strikes = session.getPlayer().isAttacking();
@@ -323,6 +352,9 @@ public final class HarborRules extends WorldRules {
             if (field.takeChanged()) {
                 fog.update(field);
             }
+        }
+        if (festival != null && daylight != null) {
+            festival.show(daylight, fog);
         }
     }
 

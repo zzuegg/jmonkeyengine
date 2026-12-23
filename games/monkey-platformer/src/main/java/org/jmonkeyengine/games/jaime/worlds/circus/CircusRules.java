@@ -15,6 +15,7 @@ import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 import org.jmonkeyengine.games.jaime.worlds.maestro.Audience;
+import org.jmonkeyengine.games.jaime.worlds.maestro.MaestroRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 
 /**
@@ -28,7 +29,15 @@ import org.jmonkeyengine.games.shared.world.DaylightState;
  */
 public final class CircusRules extends WorldRules {
 
+    private static final String MARCH = "Sounds/AirshipCircus.ogg";
+    private static final String GALOP = "Sounds/BaronsGalop.ogg";
+
+    /** The lantern that the baron gives back. */
+    private static final String LAST = "baron";
+
     private final boolean test;
+    private boolean galop;
+    private boolean beaten;
     private final Map<String, Hat> hats = new HashMap<>();
     private final List<Cage> cages = new ArrayList<>();
     private Audience audience;
@@ -48,7 +57,7 @@ public final class CircusRules extends WorldRules {
     /** A clear night above the clouds. The moon shines from the side, below the balloon. */
     @Override
     public void light(DaylightState daylight) {
-        daylight.setSun(new Vector3f(.80f, -.42f, -.38f), new ColorRGBA(1.05f, 1.35f, 2.2f, 1));
+        daylight.setSun(new Vector3f(.72f, -.42f, .50f), new ColorRGBA(1.05f, 1.35f, 2.2f, 1));
         daylight.setShadeColor(new ColorRGBA(.95f, .85f, 1.45f, 1));
         daylight.setSkyColors(new ColorRGBA(.016f, .022f, .115f, 1), new ColorRGBA(.22f, .15f, .36f, 1), new ColorRGBA(.10f, .08f, .20f, 1));
         daylight.setClouds(new ColorRGBA(.38f, .32f, .55f, 1), new ColorRGBA(.07f, .07f, .21f, 1), .22f);
@@ -57,7 +66,7 @@ public final class CircusRules extends WorldRules {
 
     @Override
     public String music() {
-        return "Sounds/ClockworkCarnival.ogg";
+        return MARCH;
     }
 
     @Override
@@ -97,6 +106,7 @@ public final class CircusRules extends WorldRules {
             session.getEffects().setDaylight(.45f);
             session.getSounds().loop("breeze", null, .10f, 0);
             audience = new Audience(session);
+            MaestroRules.moon(session, new Vector3f(-250, 62, -230));
         }
         if (baron != null) {
             for (Hat hat : baron.getHats()) {
@@ -110,6 +120,17 @@ public final class CircusRules extends WorldRules {
     public void step(Session session, float dt) {
         if (baron != null) {
             baron.blow(session, dt);
+            if (baron.isFighting() != galop) {
+                galop = !galop;
+                session.getSounds().music(galop ? GALOP : MARCH);
+            }
+            // his lantern is the last thing of the story, and is celebrated first
+            if (session.isCelebrating()) {
+                beaten = session.getLanterns().contains(LAST);
+            } else if (beaten && session.isPlaying()) {
+                beaten = false;
+                session.win();
+            }
         }
     }
 

@@ -111,6 +111,11 @@ public class WorldRules {
         return 12;
     }
 
+    /** False for a marker that should be left out. */
+    public boolean wants(Level.Marker marker) {
+        return true;
+    }
+
     /**
      * Makes the entity for a kind of marker that the game itself does not know.
      *

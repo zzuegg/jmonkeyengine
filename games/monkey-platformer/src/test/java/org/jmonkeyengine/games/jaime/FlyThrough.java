@@ -132,6 +132,16 @@ public final class FlyThrough extends SimpleApplication {
         new Sight("arena", new float[] {2, 6, 14}, new float[] {0, 2, -10}),
         new Sight("castle", new float[] {-6, 5, -14}, new float[] {0, 5, -29}),
     };
+    private static final Sight[] CIRCUS = {
+        new Sight("ship", new float[] {70, 16, 24}, new float[] {0, 18, -70}),
+        new Sight("arrival", new float[] {-2, 3.4f, 9}, new float[] {1, 1.5f, -14}),
+        new Sight("tower", new float[] {-3, 5, -24}, new float[] {-22, 5, -33}),
+        new Sight("middle", new float[] {-7, 5, -64}, new float[] {1, 2.5f, -86}),
+        new Sight("cannon", new float[] {-16, 5, -106}, new float[] {-26, 2.5f, -114}),
+        new Sight("ring", new float[] {0, 7, -129}, new float[] {0, 3, -152}),
+        new Sight("podium", new float[] {4, 3, -152}, new float[] {-1, 5.5f, -164}),
+        new Sight("seats", new float[] {-3, 3, -147}, new float[] {17, 2, -149}),
+    };
     private static final int WARM_UP = 4;
     private static final int FROZEN = 2;
     private static final int STILL = 5;
@@ -207,6 +217,7 @@ public final class FlyThrough extends SimpleApplication {
             case "CloudMonastery" -> MONASTERY;
             case "MoonStage" -> STAGE;
             case "BigPinch" -> BEACH;
+            case "AirshipCircus" -> CIRCUS;
             default -> CARNIVAL;
         };
         List<Sight> sights = Arrays.stream(all).filter(s -> names.isEmpty() || names.contains(s.name)).toList();

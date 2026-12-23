@@ -318,6 +318,7 @@ def lighthouse(t):
     t.prop("Harbor/Lighthouse", (x, y, ROCK_TOP), kind="lamp", moves=True, height=20.6, reach=125.0, group="beams")
     t.stand("rock", x + 5.4, y - 3.6, 8.5, 0.0, ROCK_TOP, lantern=1)
     t.prop("Harbor/Keeper", (x + 2.4, y - 5.8, ROCK_TOP), 0.3, kind="keeper", moves=True)
+    t.marker("travel", "travel Airship Circus", (x - 4.9, y - 4.9, ROCK_TOP), -0.8, world="AirshipCircus")
     top = ROCK_TOP + 19
     a = -np.pi / 2 + 0.35 + 6 * np.pi + 1.6
     t.marker("lantern", "lantern beams", (x + np.cos(a) * 3.2, y + np.sin(a) * 3.2, top + 0.95), id="beams", name="Two Lights Make a Lighthouse", group="beams")

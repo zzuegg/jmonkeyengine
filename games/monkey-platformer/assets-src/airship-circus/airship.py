@@ -14,8 +14,11 @@ import numpy as np
 import circus_props as props
 from circus_props import BRASS, BULB, BUNTING, CANVAS, GOLD, NIGHT, RED, ROPE, STRIPES, WOOD, FELT
 import carnival_props as kit  # noqa: E402
-from carnival import BOARDS, Level, Station, block, string_of_bulbs, z_up  # noqa: E402
-from artlib import Part, grid_faces, join, rot_z, tube  # noqa: E402
+from carnival import Level, Station, block, string_of_bulbs, z_up  # noqa: E402
+from artlib import TANGENT_MATERIALS, Part, grid_faces, join, rot_z, tube  # noqa: E402
+
+DECK, CARPET, CREAM = "Circus/Deck", "Circus/Carpet", "Circus/Cream"
+TANGENT_MATERIALS.add(DECK)
 
 CLOUDS = -20.0
 BAG = np.array([0.0, 47.0, -78.0])                             # middle of the balloon
@@ -42,7 +45,7 @@ def deck(v, name, at, radius, gaps=(0, np.pi), wide=0.55, lights=True, ropes=4, 
     """A round deck with a railing, except where something leads away. Its top is at the height of the station."""
     s = Station(v, name, at, 0.0)
     r = radius
-    s.put([(BOARDS, kit.turned([(r - 0.25, 0.0), (0, 0.0)], 48)),
+    s.put([(DECK, kit.turned([(r - 0.25, 0.0), (0, 0.0)], 48)),
            (NIGHT, kit.turned([(0, -2.2), (r * 0.35, -2.0), (r * 0.8, -1.1), (r - 0.1, -0.5)], 48)),
            (GOLD, kit.turned([(r - 0.12, -0.55), (r + 0.10, -0.45), (r + 0.14, -0.1), (r + 0.06, 0.05), (r - 0.27, 0.05), (r - 0.27, -0.02)], 48))])
     n = max(12, int(r * 2 * np.pi / 1.1) // 2 * 2)
@@ -66,16 +69,17 @@ def deck(v, name, at, radius, gaps=(0, np.pi), wide=0.55, lights=True, ropes=4, 
                 lines.append(tube([p + [0, 0, z], (p + q) / 2 + [0, 0, z - 0.10], q + [0, 0, z]], 0.032, 6, cap=False))
     # ropes up to the balloon, with light bulbs from one to the next
     hang = [2 * np.pi * (k + 0.5) / ropes for k in range(ropes)]
-    ends = []
+    ends, air = [], []
     for b in hang:
         p = arc(b, r + 0.05)
         up = under_bag(at[0] + p[0], at[2] + p[2]) - at[1] + 1.5
-        lines.append(tube(z_up([p + [0, -0.2, 0], np.array([p[0] * 0.86, up, p[2] * 0.86])]), 0.055, 6))
+        air.append(tube(z_up([p + [0, -0.2, 0], np.array([p[0] * 0.86, up, p[2] * 0.86])]), 0.036, 6))
         ends.append(p + [-p[0] * 0.02, 4.6, -p[2] * 0.02])
     if lights:
         for p, q in zip(ends, ends[1:] + ends[:1]):
-            string_of_bulbs(z_up(p), z_up(q), 1.1, bulbs, lines, 1.0)
-        s.put([(BULB, join(bulbs))])
+            string_of_bulbs(z_up(p), z_up(q), 1.1, bulbs, air, 1.0)
+    # nobody bumps into these while he flies
+    v.solid(name + " ropes", [(m, p.moved(z_up(at))) for m, p in [(ROPE, join(air))] + ([(BULB, join(bulbs))] if bulbs else [])], collide=False)
     s.put([(GOLD, join(posts)), (ROPE, join(lines))])
     return s
 
@@ -120,7 +124,12 @@ def fly_mangoes(v, *args, **kw):
         v.marker("mango", p)
 
 
-def light(v, at, radius=11, r=13.0, g=7.0, b=2.8):
+def circle(v, at, radius, count):
+    for b in np.arange(count) * 2 * np.pi / count:
+        v.marker("mango", np.asarray(at, float) + arc(b, radius) + [0, 0.9, 0])
+
+
+def light(v, at, radius=11, r=26.0, g=14.0, b=5.6):
     v.marker("light", at, radius=float(radius), r=r, g=g, b=b)
 
 
@@ -227,17 +236,20 @@ def tower(v):
     v.marker("checkpoint", (3.4, 0, -29.0), np.pi)
     s.prop("Carnival/Lamp", (-3.8, 0, -3.8))
     v.marker("hopper", (1.5, 0, -33), radius=5.0)
+    circle(v, (0, 0, -31), 5.4, 8)
     light(v, (0, 4.2, -31))
     bridge(s, (-7.7, 0, 0), (-14.6, 0, 0))
     s.finish()
     mangoes(v, (-7, 0, -31), (-14, 0, -31), 5)
     at = np.array([-20.0, 0, -31])
     s = deck(v, "tower", at, 5.8, gaps=(np.pi / 2,), wide=0.5)
-    high, inner, outer, turns = 11.0, 1.1, 2.9, 2.5
-    # the ramp winds around the mast, and starts where the bridge ends
+    high, inner, outer = 11.0, 1.1, 2.9
+    # the ramp winds around the mast, starts where the bridge ends, and is flat where it meets the board
     n = 100
-    f = np.linspace(0, 1, n + 1)
-    a = np.pi / 2 + f * turns * 2 * np.pi
+    end = 5 * np.pi + 0.5
+    a = np.linspace(np.pi / 2, end, n + 1)
+    climb = 5 * np.pi - 0.75 - np.pi / 2
+    f = np.clip((a - np.pi / 2) / climb, 0, 1)
     ramp, edges = [], []
     for low, flip in ((0.0, False), (-0.16, True)):
         pos = np.stack([np.stack([np.sin(a) * r, f * high + low, np.cos(a) * r], -1) for r in (inner, outer)])
@@ -246,20 +258,23 @@ def tower(v):
             p = Part(p.pos, p.tri[:, ::-1])
         ramp.append(p)
     for h, r in ((-0.08, 0.10), (0.95, 0.045)):
-        edges.append(tube(z_up(np.column_stack([np.sin(a) * outer, f * high + h, np.cos(a) * outer])[(0 if h < 0 else 6):]), r, 8))
-    rails = [tube(z_up([arc(b, outer, h * high), arc(b, outer, h * high + 0.95)]), 0.03, 6) for b, h in list(zip(a, f))[8::5]]
+        closed = a < 5 * np.pi - 0.48                          # open towards the board
+        edges.append(tube(z_up(np.column_stack([np.sin(a) * outer, f * high + h, np.cos(a) * outer])[(0 if h < 0 else 6):closed.sum()]), r, 8))
+    edges.append(tube(z_up([arc(end, inner, high), arc(end, inner, high + 0.95), arc(end, outer, high + 0.95), arc(end, outer, high)]), 0.045, 8))
+    rails = [tube(z_up([arc(b, outer, h * high), arc(b, outer, h * high + 0.95)]), 0.03, 6) for b, h in list(zip(a[closed], f[closed]))[8::5]]
     s.put([(RED, join(ramp)), (GOLD, join(edges + rails)), (STRIPES, kit.turned([(0.55, 0), (0.55, high + 0.0)], 24).with_color(g=0.0))])
     # the board at the top, with the way down open towards -Z
     top = np.array([0, high, 0])
-    s.put([(WOOD, block((2.6, 0.2, 6.6), (0, high - 0.2, -3.4))), (GOLD, block((2.7, 0.10, 0.12), (0, high - 0.12, -6.7)))])
-    s.put([(GOLD, join([tube(z_up([(x, high, -0.6), (x, high + 1.0, -0.6), (x, high + 1.0, -5.4), (x, high, -5.4)]), 0.04, 8) for x in (-1.25, 1.25)]))])
+    s.put([(WOOD, block((2.6, 0.2, 4.3), (0, high - 0.21, -4.55))), (GOLD, block((2.7, 0.10, 0.12), (0, high - 0.12, -6.7)))])
+    s.put([(GOLD, join([tube(z_up([(x, high, -3.0), (x, high + 1.0, -3.0), (x, high + 1.0, -5.4), (x, high, -5.4)]), 0.04, 8) for x in (-1.25, 1.25)]))])
     light(v, at + [0, 4.0, 3.4], 9)
     light(v, at + [0, high + 3.0, -2.0], 9)
     s.finish()
     for b in np.linspace(0.12, 0.9, 9):
-        k = np.pi / 2 + b * turns * 2 * np.pi
+        k = np.pi / 2 + b * climb
         v.marker("mango", at + arc(k, 2.0, b * high + 0.9))
-    hat(v, "dive", "up", at + [0, -1.2, -9.6], color=1)
+    circle(v, at, 4.4, 8)
+    hat(v, "dive", "up", at + [0, -1.2, -11.6], color=1)
     nest = np.array([-30.5, 8.0, -36.8])
     start = (-30.5, 0.4, -26.0)
     hat(v, "up", "dive", start, "20", color=1)
@@ -268,6 +283,7 @@ def tower(v):
         v.marker("ring", p, np.pi, order=k + 1, group="rings", radius=1.8)
     s = deck(v, "nest", nest, 3.6, gaps=(0, np.pi / 2), wide=0.8, ropes=3, lights=False)
     light(v, nest + [0, 3.0, 0], 8)
+    circle(v, nest, 2.4, 6)
     v.marker("lantern", nest + [0, 1.0, 0], id="rings", name="High Diver", group="rings")
     s.finish()
 
@@ -302,7 +318,7 @@ def workshop(v):
     s = deck(v, "landing", (0, 0, -113), 9.0, gaps=(0, np.pi, -np.pi / 2), wide=0.62, ropes=6)
     v.marker("checkpoint", (-3.4, 0, -115), np.pi)
     v.marker("friend", (-5.4, 0, -109.0), 1.2, who="Gogo", says="The baron locked a lantern in that cage, up there.|That cannon could reach it, if somebody whipped the hats around.")
-    s.put([(GOLD, kit.turned([(2.7, -0.3), (2.75, 0), (2.6, 0.03)], 32)), (RED, kit.turned([(0, -0.5), (1.6, -0.5), (2.7, -0.28)], 32)), (BOARDS, kit.turned([(2.62, 0.02), (0, 0.02)], 32)),
+    s.put([(GOLD, kit.turned([(2.7, -0.3), (2.75, 0), (2.6, 0.03)], 32)), (RED, kit.turned([(0, -0.5), (1.6, -0.5), (2.7, -0.28)], 32)), (DECK, kit.turned([(2.62, 0.02), (0, 0.02)], 32)),
            (GOLD, kit.turned([(0.5, -3.4), (0.3, -3.1), (0.24, -0.5)], 20))], (0, 3.4, 5.0))
     v.marker("lantern", (0, 4.5, -109.0), id="faller", name="Frequent Faller")
     s.prop("Carnival/Lamp", (6.0, 0, 3.0))
@@ -310,6 +326,7 @@ def workshop(v):
     bridge(s, (-8.7, 0, 0), (-15.4, 0, 0))
     s.finish()
     mangoes(v, (-8, 0, -113), (-15, 0, -113), 5)
+    circle(v, (0, 0, -109), 3.4, 8)
     at = (-23.0, 0, -113)
     s = deck(v, "cannon deck", at, 8.0, gaps=(np.pi / 2,), wide=0.4)
     light(v, np.array(at) + [0, 4.6, 0], 13)
@@ -325,6 +342,7 @@ def workshop(v):
     c.lantern("cage", "Free as a Bird", (-0.4, 1.0, 0.6), group="cage")
     c.finish()
     mangoes(v, (-20, 0, -117), (-27, 0, -112), 5)
+    circle(v, (-23, 0, -113), 6.4, 8)
 
 
 def ring(v):
@@ -346,11 +364,12 @@ def ring(v):
         b = 2 * np.pi * k / 5 + np.pi
         tip, left, right = arc(b, 6.0), arc(b - np.pi / 5, 2.5), arc(b + np.pi / 5, 2.5)
         for q in (left, right):
-            tri = np.array([z_up(np.array([0, 0.012, 0])), z_up(tip + [0, 0.012, 0]), z_up(q + [0, 0.012, 0])])
+            tri = np.array([z_up(np.array([0, 0.010, 0])), z_up(tip + [0, 0.010, 0]), z_up(q + [0, 0.010, 0])])
             if np.cross(tri[1] - tri[0], tri[2] - tri[0])[2] < 0:
                 tri = tri[[0, 2, 1]]
             star.append(Part(tri, [(0, 1, 2)]))
-    s.put([(GOLD, join(star))])
+    s.put([(CREAM, join(star)), (CARPET, kit.turned([(12.9, 0.004), (0, 0.004)], 64)), (CREAM, kit.turned([(13.15, 0.005), (12.9, 0.005)], 64)),
+           (CREAM, kit.turned([(7.4, 0.007), (7.1, 0.007)], 64))])
     # the podium of the second trick
     podium = np.array([0, 5.0, -17.5])
     s.put([(RED, kit.turned([(0, -7.6), (0.9, -7.2), (1.0, -5), (1.7, -4.4), (1.3, -1.6), (1.5, -0.5)], 32)),
@@ -358,12 +377,12 @@ def ring(v):
            (GOLD, kit.turned([(1.0, -5.05), (1.75, -4.9), (1.75, -4.4), (1.6, -4.35)], 32))], podium)
     v.marker("podium", middle_ + podium)
     # curtains behind it
-    b = np.linspace(np.pi - 0.95, np.pi + 0.95, 57)
-    fold = 23.5 + 0.35 * np.sin(np.arange(57) * np.pi / 1.0) + 0.25 * np.sin(b * 22)
+    b = np.linspace(np.pi - 0.95, np.pi + 0.95, 449)
+    fold = 23.5 + 0.42 * np.sin(b * 66) + 0.25 * np.sin(b * 22)
     high = 11 + 3.5 * np.cos((b - np.pi) / 0.95 * np.pi / 2)
     top = z_up(np.column_stack([np.sin(b) * fold, high, np.cos(b) * fold]))
     low = z_up(np.column_stack([np.sin(b) * fold, 0 * b - 2.5, np.cos(b) * fold]))
-    s.put([(STRIPES, kit.both_sides(kit.cloth((top, low), lambda i: (i // 4) % 2), 0.05)), (GOLD, tube(top, 0.14, 8)), (GOLD, tube(low, 0.10, 8))])
+    s.put([(STRIPES, kit.both_sides(kit.cloth((top, low), lambda i: (i // 32) % 2), 0.05)), (GOLD, tube(top, 0.14, 8)), (GOLD, tube(low, 0.10, 8))])
     # steps for the audience at both sides
     seats = 0
     for side in (-1, 1):
@@ -391,8 +410,8 @@ def ring(v):
     v.marker("shaft", (0, 47, -147), radius=7.0)
     v.marker("lantern", middle_ + [0, 1.0, 5.0], id="baron", name="The Last Trick", group="baron")
     for x in (-8, 8):
-        light(v, middle_ + [x, 5.5, 0], 14, 15, 8, 3.4)
-    light(v, middle_ + [0, 9.0, -14.5], 10, 16, 5, 4)
+        light(v, middle_ + [x, 5.5, 0], 14, 34, 18, 8)
+    light(v, middle_ + [0, 9.0, -14.5], 11, 30, 12, 8)
 
 
 def main():

@@ -84,7 +84,7 @@ public final class MaestroRules extends WorldRules {
         if (!test) {
             session.getEffects().setDaylight(.45f);
             session.getSounds().loop("shore", null, .06f, 0);
-            moon(session);
+            moon(session, new Vector3f(0, 48, -320));
             Vector3f middle = maestro.getStage();
             for (int side = -1; side <= 1; side += 2) {
                 session.getScene().addLight(new PointLight(middle.add(side * 7, 5.5f, 1), WARM.mult(18), 13));
@@ -111,8 +111,8 @@ public final class MaestroRules extends WorldRules {
         }
     }
 
-    /** The moon hangs far out over the sea, and is much too big, as it should be. */
-    private static void moon(Session session) {
+    /** Hangs up the moon, which is much too big, as it should be. @param middle has to be far away */
+    public static void moon(Session session, Vector3f middle) {
         Geometry moon = new Geometry("Moon", new Quad(2 * MOON_SIZE, 2 * MOON_SIZE));
         Material m = new Material(session.getAssets(), "Common/MatDefs/Misc/Unshaded.j3md");
         m.setTexture("ColorMap", session.getAssets().loadTexture("Textures/Maestro/Moon.png"));
@@ -122,7 +122,9 @@ public final class MaestroRules extends WorldRules {
         moon.setMaterial(m);
         moon.setQueueBucket(Bucket.Transparent);
         moon.setShadowMode(ShadowMode.Off);
-        moon.setLocalTranslation(-MOON_SIZE, 48 - MOON_SIZE, -320);
+        moon.setLocalTranslation(middle);
+        moon.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+        moon.move(moon.getLocalRotation().mult(new Vector3f(-MOON_SIZE, -MOON_SIZE, 0)));
         session.getScene().attachChild(moon);
     }
 

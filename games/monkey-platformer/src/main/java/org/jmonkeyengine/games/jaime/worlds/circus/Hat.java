@@ -48,8 +48,8 @@ public final class Hat extends Entity {
     private static final float CHEST = .7f;
 
     private static final int RIBBONS = 5;
-    private static final String RIBBON = "Ribbon0";
-    private static final String SWIRL = "Swirl0";
+    private static final String RIBBON = "Circus/Ribbon0";
+    private static final String SWIRL = "Circus/Swirl0";
 
     private final String id;
     private final String to;
@@ -72,7 +72,7 @@ public final class Hat extends Entity {
     private int pose;
     private float turning = 9;
     private float wait;
-    private float struck = 9;
+    private boolean struck;                                    // one whip turns it once
     private float pop = 9;
 
     /** The marker is the middle of the hat, which turns around it. */
@@ -184,12 +184,13 @@ public final class Hat extends Entity {
 
     /** @param ribbon the number of the color of its ribbon and its glow */
     static Spatial model(AssetManager assets, int ribbon) {
-        Spatial model = new LevelLoader(assets).loadModel("Models/Circus/Hat.gltf");
+        LevelLoader loader = new LevelLoader(assets);
+        Spatial model = loader.loadModel("Models/Circus/Hat.gltf");
         model.depthFirstTraversal(s -> {
             if (s instanceof Geometry g && RIBBON.equals(g.getMaterial().getName())) {
-                g.setMaterial(assets.loadMaterial("Materials/Circus/Ribbon" + ribbon % RIBBONS + ".j3m"));
+                g.setMaterial(loader.material("Circus/Ribbon" + ribbon % RIBBONS, false));
             } else if (s instanceof Geometry g && SWIRL.equals(g.getMaterial().getName())) {
-                g.setMaterial(assets.loadMaterial("Materials/Circus/Swirl" + ribbon % RIBBONS + ".j3m"));
+                g.setMaterial(loader.material("Circus/Swirl" + ribbon % RIBBONS, false));
                 g.setShadowMode(ShadowMode.Off);
             } else {
                 s.setShadowMode(ShadowMode.CastAndReceive);
@@ -206,7 +207,6 @@ public final class Hat extends Entity {
     @Override
     public void step(Session session, float dt) {
         turning += dt;
-        struck += dt;
         pop += dt;
         PlayerBody player = session.getPlayer();
         Vector3f chest = player.getPosition().add(0, CHEST * player.getSize(), 0);
@@ -223,10 +223,10 @@ public final class Hat extends Entity {
                     turn(session);
                 }
             }
-        } else if (pitches.length > 1 && struck > .5f && player.isAttacking() && chest.distance(middle) < WIDE + 1.4f) {
-            struck = 0;
+        } else if (pitches.length > 1 && player.isAttacking() && !struck && chest.distance(middle) < WIDE + 1.4f) {
             turn(session);
         }
+        struck = player.isAttacking();
         float t = Math.min(1, turning / TURN_TIME);
         shown.set(from).nlerp(rotation, t * t * (3 - 2 * t));
         body.moveTo(middle, shown, dt);

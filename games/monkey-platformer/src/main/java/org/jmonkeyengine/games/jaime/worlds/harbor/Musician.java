@@ -42,8 +42,13 @@ final class Musician extends Entity {
     }
 
     void play(Session session) {
-        hop = 0;
         session.getSounds().pitch(Sounds.Id.CHIME, at, .7f * (float) Math.pow(2, NOTES[place % NOTES.length] / 12.0));
+        hop(session);
+    }
+
+    /** Plays without a sound, for when the music has it already. */
+    void hop(Session session) {
+        hop = 0;
         session.getEffects().sparks(at.add(0, 1.6f, 0), 10, 2.5f, COLORS[place % COLORS.length]);
         cheer = HOP;
         puppet.replay("Cheer", .05f);

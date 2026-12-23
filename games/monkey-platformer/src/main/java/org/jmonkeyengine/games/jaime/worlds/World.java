@@ -48,6 +48,11 @@ public enum World {
         return motto;
     }
 
+    /** How many lanterns can be found in it. */
+    public int getHeldLanterns() {
+        return holds;
+    }
+
     /**
      * How many lanterns have to be found before it opens. While worlds before it are missing, it asks for fewer, by the
      * share of lanterns that can't be found.
