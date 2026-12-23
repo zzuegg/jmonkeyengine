@@ -38,6 +38,8 @@ varying vec3 SpecularSum;
     uniform vec4 g_LightData[NB_LIGHTS];
     uniform int g_LightCount;
     varying vec3 vPos; 
+    // Negative if the scale mirrors the object, which swaps the front and back of its triangles.
+    varying float vMirrored;
 #endif
 
 #ifdef DIFFUSEMAP
@@ -105,6 +107,7 @@ uniform mat4 g_ViewProjectionMatrix;
 
 void main(){
     #if !defined(VERTEX_LIGHTING)
+        bool isFrontFace = gl_FrontFacing == (vMirrored > 0.0);
         vec3 toCamera = ViewDirection_isParallel(g_ViewProjectionMatrix) ? vec3(0.0, 0.0, 1.0) : -vPos.xyz;
         #if defined(NORMALMAP) || defined(PARALLAXMAP)
             vec3 tbnNormal = normalize(vNormal.xyz);
@@ -116,7 +119,7 @@ void main(){
             vec3 tbnBinormal = cross(tbnNormal, tbnTangent) * vTangent.w;
             mat3 tbnMat = mat3(tbnTangent, tbnBinormal, tbnNormal);
 
-            if (!gl_FrontFacing)
+            if (!isFrontFace)
             {
                 tbnMat[2] = -tbnMat[2];
             }
@@ -186,7 +189,7 @@ void main(){
     #elif !defined(VERTEX_LIGHTING)
       vec3 normal = normalize(vNormal); 
 
-      if (!gl_FrontFacing)
+      if (!isFrontFace)
       {
           normal = -normal;
       }           
