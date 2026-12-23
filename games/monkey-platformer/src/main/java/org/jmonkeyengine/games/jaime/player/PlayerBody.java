@@ -78,6 +78,7 @@ public final class PlayerBody {
     private float facing;
     private float celebrationYaw;
     private Move move = Move.FALL;
+    private boolean shot;                           // out of a hat, see launch
     private float moveTime;
     private boolean grounded;
     private CollisionMesh ground;
@@ -499,7 +500,7 @@ public final class PlayerBody {
     }
 
     private void steerInAir(float dt) {
-        boolean committed = move == Move.LONG_JUMP || move == Move.DIVE || move == Move.BACKFLIP;
+        boolean committed = move == Move.LONG_JUMP || move == Move.DIVE || move == Move.BACKFLIP || shot;
         float a = AIR_ACCELERATION * (committed ? .4f : 1) * dt;
         float before = horizontalSpeed();
         velocity.x += wishX * a;
@@ -911,6 +912,12 @@ public final class PlayerBody {
         }
         set(Move.DOUBLE_JUMP);
         listener.onPlayer(Event.BIG_JUMP, 1.5f);
+    }
+
+    /** Shoots him out like a ball from a cannon: until he does something else or lands, he keeps his way and hardly steers. */
+    public void launch(Vector3f speed) {
+        throwAt(speed);
+        shot = move == Move.DOUBLE_JUMP;
     }
 
     /** 1, or less while the Acorn Copter makes him small. */
@@ -1563,6 +1570,11 @@ public final class PlayerBody {
         hoverLift = HOVER_LIFT;
         hoverDone = false;
         launched = false;
+        if (shot && horizontalSpeed() > RUN_SPEED) {              // or he slides off the other side of where he lands
+            float share = RUN_SPEED / horizontalSpeed();
+            velocity.x *= share;
+            velocity.z *= share;
+        }
         switch (move) {
             case WINGS -> {
                 chain = 0;
@@ -1697,6 +1709,7 @@ public final class PlayerBody {
     private void set(Move next) {
         move = next;
         moveTime = 0;
+        shot = false;
     }
 
     private float wishDot() {

@@ -1,0 +1,7 @@
+Material Cream : MatDefs/Nature/Solid.j3md {
+    MaterialParameters {
+        BaseColor : 0.92 0.74 0.4 1.0
+        Roughness : 0.8
+        Metallic : 0.0
+    }
+}
