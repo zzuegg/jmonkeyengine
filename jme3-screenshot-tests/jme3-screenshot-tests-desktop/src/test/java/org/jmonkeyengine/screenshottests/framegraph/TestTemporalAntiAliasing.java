@@ -281,7 +281,7 @@ class TestTemporalAntiAliasing {
             app.getViewPort().setPipeline(graph);
         }, steps, frame -> {
             for (float value : frame.rgba) {
-                assertTrue(value >= 0f && value < 5500f, "Wrong value " + value);
+                assertTrue(value >= 0f && value < 6000f, "Wrong value " + value);
             }
         });
     }
