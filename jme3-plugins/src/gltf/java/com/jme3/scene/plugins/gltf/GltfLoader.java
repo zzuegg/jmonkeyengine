@@ -79,6 +79,8 @@ import com.jme3.anim.MorphControl;
 import com.jme3.anim.MorphTrack;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.TransformTrack;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
+import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetLoader;
@@ -1136,13 +1138,15 @@ public class GltfLoader implements AssetLoader {
             assertNotNull(dataIndex, "No output accessor Provided for animation sampler");
 
             String interpolation = getAsString(sampler, "interpolation");
-            boolean cubicSpline = "CUBICSPLINE".equals(interpolation);
-            if (interpolation == null || !interpolation.equals("LINEAR")) {
-                // JME anim system only supports Linear interpolation (will be possible with monkanim though)
-                // TODO rework this once monkanim is core,
-                // or allow a hook for animation loading to fit custom animation systems
-                logger.log(Level.WARNING, "JME only supports linear interpolation for animations");
+            KeyframeInterpolation mode = KeyframeInterpolation.Linear;
+            if ("STEP".equals(interpolation)) {
+                mode = KeyframeInterpolation.Step;
+            } else if ("CUBICSPLINE".equals(interpolation)) {
+                mode = KeyframeInterpolation.CubicSpline;
+            } else if (interpolation != null && !interpolation.equals("LINEAR")) {
+                logger.log(Level.WARNING, "Unknown animation interpolation {0}, using LINEAR instead", interpolation);
             }
+            boolean cubicSpline = mode == KeyframeInterpolation.CubicSpline;
 
             trackData = customContentManager.readExtensionAndExtras("animation.sampler", sampler, trackData);
 
@@ -1153,31 +1157,39 @@ public class GltfLoader implements AssetLoader {
             }
 
             if (targetPath.equals("translation")) {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Translation));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Translation, mode));
                 Vector3f[] translations = readAccessorData(dataIndex, vector3fArrayPopulator);
                 if (cubicSpline) {
-                    translations = getCubicSplineValues(translations);
+                    trackData.translationInTangents = getCubicSplinePart(translations, 0);
+                    trackData.translationOutTangents = getCubicSplinePart(translations, 2);
+                    translations = getCubicSplinePart(translations, 1);
                 }
                 trackData.translations = translations;
             } else if (targetPath.equals("scale")) {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Scale));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Scale, mode));
                 Vector3f[] scales = readAccessorData(dataIndex, vector3fArrayPopulator);
                 if (cubicSpline) {
-                    scales = getCubicSplineValues(scales);
+                    trackData.scaleInTangents = getCubicSplinePart(scales, 0);
+                    trackData.scaleOutTangents = getCubicSplinePart(scales, 2);
+                    scales = getCubicSplinePart(scales, 1);
                 }
                 trackData.scales = scales;
             } else if (targetPath.equals("rotation")) {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Rotation));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Rotation, mode));
                 Quaternion[] rotations = readAccessorData(dataIndex, quaternionArrayPopulator);
                 if (cubicSpline) {
-                    rotations = getCubicSplineValues(rotations);
+                    trackData.rotationInTangents = getCubicSplinePart(rotations, 0);
+                    trackData.rotationOutTangents = getCubicSplinePart(rotations, 2);
+                    rotations = getCubicSplinePart(rotations, 1);
                 }
                 trackData.rotations = rotations;
             } else {
-                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Morph));
+                trackData.timeArrays.add(new TrackData.TimeData(times, TrackData.Type.Morph, mode));
                 float[] weights = readAccessorData(dataIndex, floatArrayPopulator);
                 if (cubicSpline) {
-                    weights = getCubicSplineValues(weights, times.length);
+                    trackData.weightInTangents = getCubicSplinePart(weights, times.length, 0);
+                    trackData.weightOutTangents = getCubicSplinePart(weights, times.length, 2);
+                    weights = getCubicSplinePart(weights, times.length, 1);
                 }
                 trackData.weights = weights;
                 hasMorphTrack = true;
@@ -1207,9 +1219,7 @@ public class GltfLoader implements AssetLoader {
                 spatials.add(s);
                 if (trackData.rotations != null || trackData.translations != null
                         || trackData.scales != null) {
-                    TransformTrack track = new TransformTrack(s, trackData.times, trackData.translations,
-                            trackData.rotations, trackData.scales);
-                    aTracks.add(track);
+                    aTracks.add(toTransformTrack(trackData, s));
                 }
                 if (trackData.weights != null) {
                     if (s instanceof Node) {
@@ -1239,9 +1249,7 @@ public class GltfLoader implements AssetLoader {
                     }
                 }
 
-                TransformTrack track = new TransformTrack(jw.joint, trackData.times, trackData.translations,
-                        trackData.rotations, trackData.scales);
-                aTracks.add(track);
+                aTracks.add(toTransformTrack(trackData, jw.joint));
             }
         }
 
@@ -1509,10 +1517,48 @@ public class GltfLoader implements AssetLoader {
     private MorphTrack toMorphTrack(TrackData data, Spatial spatial) {
         Geometry g = (Geometry) spatial;
         int nbMorph = g.getMesh().getMorphTargets().length;
-        return new MorphTrack(g, data.times, data.weights, nbMorph);
+        MorphTrack track = new MorphTrack(g, data.times, data.weights, nbMorph);
+        KeyframeInterpolation interpolation = data.getInterpolation(TrackData.Type.Morph);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setSpline(data.weightInTangents, data.weightOutTangents);
+        } else {
+            track.setInterpolation(interpolation);
+        }
+        return track;
     }
 
-    private <T> T[] getCubicSplineValues(T[] data) {
+    private TransformTrack toTransformTrack(TrackData data, HasLocalTransform target) {
+        TransformTrack track = new TransformTrack(target, data.times, data.translations, data.rotations,
+                data.scales);
+
+        KeyframeInterpolation interpolation = data.getInterpolation(TrackData.Type.Translation);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setTranslationSpline(data.translationInTangents, data.translationOutTangents);
+        } else {
+            track.setTranslationInterpolation(interpolation);
+        }
+        interpolation = data.getInterpolation(TrackData.Type.Rotation);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setRotationSpline(data.rotationInTangents, data.rotationOutTangents);
+        } else {
+            track.setRotationInterpolation(interpolation);
+        }
+        interpolation = data.getInterpolation(TrackData.Type.Scale);
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            track.setScaleSpline(data.scaleInTangents, data.scaleOutTangents);
+        } else {
+            track.setScaleInterpolation(interpolation);
+        }
+        return track;
+    }
+
+    /**
+     * Extracts one part of the in-tangent, value, out-tangent triplets in the
+     * output of a cubic spline animation sampler.
+     *
+     * @param part 0 for the in-tangents, 1 for the values, 2 for the out-tangents
+     */
+    private <T> T[] getCubicSplinePart(T[] data, int part) {
         if (data == null) {
             throw new AssetLoadException("No output data defined for cubic spline animation sampler");
         }
@@ -1521,12 +1567,12 @@ public class GltfLoader implements AssetLoader {
         }
         T[] values = Arrays.copyOf(data, data.length / 3);
         for (int i = 0; i < values.length; i++) {
-            values[i] = data[i * 3 + 1];
+            values[i] = data[i * 3 + part];
         }
         return values;
     }
 
-    private float[] getCubicSplineValues(float[] data, int timesLength) {
+    private float[] getCubicSplinePart(float[] data, int timesLength, int part) {
         if (data == null) {
             throw new AssetLoadException("No output data defined for cubic spline animation sampler");
         }
@@ -1536,7 +1582,7 @@ public class GltfLoader implements AssetLoader {
         int valuesPerTime = data.length / timesLength / 3;
         float[] values = new float[timesLength * valuesPerTime];
         for (int i = 0; i < timesLength; i++) {
-            System.arraycopy(data, (i * 3 + 1) * valuesPerTime, values, i * valuesPerTime, valuesPerTime);
+            System.arraycopy(data, (i * 3 + part) * valuesPerTime, values, i * valuesPerTime, valuesPerTime);
         }
         return values;
     }
