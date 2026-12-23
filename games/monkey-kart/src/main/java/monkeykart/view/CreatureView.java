@@ -232,7 +232,7 @@ abstract class CreatureView {
 
         @Override
         void update(Race race, float tpf, float time, float ahead) {
-            node.setCullHint(totem.isOut(race) ? CullHint.Inherit : CullHint.Always);
+            node.setCullHint(totem.isOut(race) && !totem.away ? CullHint.Inherit : CullHint.Always);
             boolean down = totem.down >= 0f;
             float t = totem.phase / Totem.STANDING;
             // Crouches before the jump, stretches in the air and gives way at the landing.

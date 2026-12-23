@@ -578,7 +578,19 @@ public final class Race {
     /** @return whether there is ground for the ramp of a Quick Fix, and the kart can drive onto it */
     boolean canBuild(Kart kart) {
         float distance = buildingPlace(kart);
-        return kart.grounded && !track.isOpenEdge(distance);
+        if (!kart.grounded || track.isOpenEdge(distance)) {
+            return false;
+        }
+        // Whoever flies over a drum falls into the pit behind it.
+        boolean drum = false;
+        for (float d = 0f; d < 40f; d += 2f) {
+            Tile tile = track.tileAt(distance + d, 0f);
+            drum |= tile != null && tile.kind == Tile.Kind.DRUM;
+            if (drum && track.isGap(distance + d)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void use(Kart kart, Kart target) {
@@ -805,7 +817,11 @@ public final class Race {
 
     private void stepPeel(Projectile p) {
         if (p.resting) {
-            return;
+            // Unless the floor below it is gone.
+            if (surface(p.place.distance, p.place.side, p.position.y) != Surface.NONE) {
+                return;
+            }
+            p.resting = false;
         }
         p.velocity.y -= 26f * STEP;
         advance(p);

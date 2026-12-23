@@ -655,7 +655,9 @@ public final class Track {
             hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count,
                     group.spacing, group.side, group.range, group.fromLap);
         }
-        hash = 31 * hash + Float.hashCode(definition.tempo);
+        if (definition.tempo > 0f) {
+            hash = 31 * hash + Float.hashCode(definition.tempo);
+        }
         for (TrackDefinition.Tiles group : definition.tiles) {
             hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count, group.spacing,
                     group.offset, group.side, group.width, group.length, group.pattern, group.shift);

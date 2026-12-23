@@ -43,6 +43,7 @@ final class TileView {
                 model = models.load("Models/Scenery/FloorDrum.glb");
                 model.setShadowMode(ShadowMode.CastAndReceive);
                 material = Models.own(model, "DrumSkin");
+                TrackView.fogAll(model, track.definition().theme);
                 moving = ((Node) model).getChild("Skin");
                 float middle = tile.start + tile.length / 2f;
                 track.point(middle, tile.side, model.getLocalTranslation());
@@ -54,6 +55,7 @@ final class TileView {
                 break;
             default:
                 material = assets.loadMaterial("Materials/FloorStone.j3m");
+                TrackView.fog(material, track.definition().theme);
                 Geometry floor = new Geometry("Floor", slab(track, tile).build(true));
                 floor.setMaterial(material);
                 floor.setShadowMode(ShadowMode.CastAndReceive);
@@ -160,9 +162,9 @@ final class TileView {
                 break;
             case DRUM:
                 float since = tile.sinceBeat(beat);
-                float before = tile.isOn(beat) ? 0f : tile.untilChange(beat);
+                float next = FastMath.ceil(beat);
                 // Bright as long as a hit counts, growing before that.
-                float light = tile.isOn(beat) ? 1f : 0.2f * FastMath.clamp(1f - before, 0f, 1f);
+                float light = tile.isOn(beat) ? 1f : tile.isOn(next) ? 0.2f * (1f - next + beat) : 0f;
                 material.setFloat("EmissiveIntensity", 2f * light);
                 skin.setLocalScale(1f, 1f + 1.6f * FastMath.exp(-3.5f * since) * FastMath.cos(since * 22f), 1f);
                 break;

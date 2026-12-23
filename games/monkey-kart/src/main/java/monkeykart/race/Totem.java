@@ -20,6 +20,8 @@ public final class Totem extends Creature {
     private static final float HOP_HEIGHT = 3.6f;
     private static final float BODY_REACH = 1.75f;
     private static final float DOWN_TIME = 5f;
+    /** More than a kart drives in a second. */
+    private static final float FREE_ROOM = 38f;
     /** Which of the three places it stands on, one hop after the other. */
     private static final int[] PLACES = {-1, 0, 1, 0};
 
@@ -27,6 +29,8 @@ public final class Totem extends Creature {
     public float phase;
     /** Seconds since it was knocked over, or negative while it hops. */
     public float down = -1f;
+    /** Whether it waits out of sight for a moment at which no kart is near. */
+    public boolean away;
     /** Where it lands next, on the ground. */
     public final Vector3f mark = new Vector3f();
     public final Vector3f markNormal = new Vector3f();
@@ -47,6 +51,11 @@ public final class Totem extends Creature {
         yaw = FastMath.atan2(direction.x, direction.z) + FastMath.PI;
         danger.distance = distance;
         place(0f);
+        // One that joins later must not land on somebody without a warning.
+        away = definition.fromLap > 1;
+        if (away) {
+            dangerReach = 0f;
+        }
     }
 
     private float sideAt(int hop) {
@@ -69,20 +78,39 @@ public final class Totem extends Creature {
         dangerReach = SHOCK_REACH;
     }
 
+    private boolean isFree(Race race) {
+        track.point(distance, 0f, mark);
+        for (Kart kart : race.karts()) {
+            if (distance(kart, mark) < FREE_ROOM) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** @return whether it is in the air */
     public boolean isHopping() {
-        return down < 0f && phase > STANDING;
+        return down < 0f && !away && phase > STANDING;
     }
 
     @Override
     void step(Race race, float dt) {
         int now = (int) FastMath.floor(race.beat() / BEATS);
-        boolean lands = now != hop;
+        boolean lands = now == hop + 1;
         hop = now;
+        if (away) {
+            if (lands && isFree(race)) {
+                away = false;
+                place(race.beat());
+                race.emit(RaceEvent.Type.TOTEM_LANDED, null, null, position, 1f);
+            }
+            return;
+        }
         if (down >= 0f) {
             down += dt;
-            if (lands && down > DOWN_TIME) {
+            if (down > DOWN_TIME) {
                 down = -1f;
+                away = true;
             }
             return;
         }
@@ -97,7 +125,7 @@ public final class Totem extends Creature {
             }
             float gap = distance(kart, position);
             if (gap < BODY_REACH) {
-                if (kart.chargeTime > 0f) {
+                if (kart.chargeTime > 0f || kart.uses(Ability.NOSE_BALLOON)) {
                     kart.light(race, 0.12f);
                     knock(race, kart.velocity);
                     return;
@@ -113,7 +141,7 @@ public final class Totem extends Creature {
 
     @Override
     void knock(Race race, Vector3f push) {
-        if (down >= 0f) {
+        if (down >= 0f || away) {
             return;
         }
         down = 0f;

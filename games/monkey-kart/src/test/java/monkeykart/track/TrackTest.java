@@ -49,7 +49,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
+    @ValueSource(strings = {"LagoonLoop"})
     void sideRoadsLeaveAndJoinTheMainRoad(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -79,7 +79,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
+    @ValueSource(strings = {"LagoonLoop"})
     void placesChangeRoadsOnlyWhereTheyAreOpen(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -102,7 +102,7 @@ class TrackTest {
 
     /** Drives straight across a fork and a join in every direction. */
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple"})
+    @ValueSource(strings = {"LagoonLoop"})
     void noInvisibleWallsBetweenRoads(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();

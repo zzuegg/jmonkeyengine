@@ -29,6 +29,8 @@ public final class Kart {
     private static final float HIGH_JUMP = 14.5f;
     private static final float LOW_JUMP = 10.5f;
     private static final float JUMP_SPEED = 24f;
+    /** How high above a drum a kart still feels it. */
+    private static final float DRUM_REACH = 2.5f;
     /** A jump that ends this little below the far side of a gap still counts. */
     private static final float GAP_HELP = 1.5f;
     /** The steepest slope that throws a kart into the air. */
@@ -93,6 +95,8 @@ public final class Kart {
     float lapStart;
 
     private boolean driftHeld;
+    /** Seconds until a drum works again. */
+    private float drumPause;
     private float airTime;
     private int driftLevel;
     private float lastSafeDistance;
@@ -262,6 +266,7 @@ public final class Kart {
         safeTime = Math.max(0f, safeTime - dt);
         draftTime = Math.max(0f, draftTime - dt);
         closeCallTime = Math.max(0f, closeCallTime - dt);
+        drumPause = Math.max(0f, drumPause - dt);
         if (abilityTime > 0f && abilityTime <= dt) {
             endAbility(race);
         }
@@ -494,12 +499,13 @@ public final class Kart {
             if (surface == Surface.BOOST) {
                 boost(race, 1.1f);
             }
-            Tile tile = track.tileAt(place.distance, place.side);
-            if (tile != null && tile.kind == Tile.Kind.DRUM) {
-                jump(race, track, tile.isOn(race.beat()));
-            }
         } else {
             normal.set(Vector3f.UNIT_Y);
+        }
+        // Drums also catch karts that hop or bounce over them, which would land in the pit.
+        Tile tile = track.tileAt(place.distance, place.side);
+        if (tile != null && tile.kind == Tile.Kind.DRUM && drumPause <= 0f && position.y - ground < DRUM_REACH) {
+            jump(race, track, tile.isOn(race.beat()));
         }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();
@@ -508,6 +514,7 @@ public final class Kart {
     /** A drum throws the kart up, always far enough for the pit behind it. */
     private void jump(Race race, Track track, boolean onBeat) {
         velocity.y = onBeat ? HIGH_JUMP : LOW_JUMP;
+        drumPause = 0.6f;
         grounded = false;
         airTime = 0f;
         endDrift();

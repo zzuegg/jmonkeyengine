@@ -106,9 +106,13 @@ public final class TrackView {
     }
 
     private void fog(Material material) {
+        fog(material, definition.theme);
+    }
+
+    static void fog(Material material, TrackDefinition.Theme theme) {
         material.setBoolean("UseFog", true);
-        material.setColor("FogColor", color(definition.theme.fogColor));
-        material.setFloat("ExpSqFog", definition.theme.fogDensity);
+        material.setColor("FogColor", color(theme.fogColor));
+        material.setFloat("ExpSqFog", theme.fogDensity);
     }
 
     private Material material(String name) {
@@ -646,11 +650,15 @@ public final class TrackView {
     }
 
     private void fogAll(Spatial model) {
+        fogAll(model, definition.theme);
+    }
+
+    static void fogAll(Spatial model, TrackDefinition.Theme theme) {
         model.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry) {
                 Material material = ((Geometry) spatial).getMaterial();
                 if (material.getMaterialDef().getMaterialParam("UseFog") != null) {
-                    fog(material);
+                    fog(material, theme);
                 }
             }
         });

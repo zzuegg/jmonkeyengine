@@ -168,17 +168,111 @@ class BeatTest {
     }
 
     @Test
-    void aTotemStaysDownAfterAKnock() {
+    void aTotemComesBackOnlyWhenNobodyIsNear() {
         Totem totem = totem();
         totem.knock(race, Vector3f.ZERO);
-        for (int i = 0; i < 4 * 120; i++) {
+        kart.placeAt(track, totem.danger.distance - 6f, 0f);
+        race.clearEvents();
+        for (int i = 0; i < 9 * 120; i++) {
             race.step();
-            assertTrue(totem.down >= 0f);
+            assertTrue(totem.down >= 0f || totem.away);
         }
-        for (int i = 0; i < 3 * 120; i++) {
+        assertFalse(happened(RaceEvent.Type.SPIN_OUT));
+        kart.placeAt(track, totem.danger.distance - 60f, 0f);
+        for (int i = 0; i < 2 * 120; i++) {
             race.step();
         }
+        assertFalse(totem.away);
         assertTrue(totem.down < 0f);
+    }
+
+    /** At every moment of a hop, the leader opens the lap in which another totem joins. */
+    @Test
+    void totemsThatJoinLaterDoNotSurpriseAnyone() {
+        for (int wait = 0; wait < 120; wait += 13) {
+            setUp();
+            Kart leader = race.addKart(STATS, Ability.CHEST_DRUM);
+            Totem late = race.creatures().stream().filter(Totem.class::isInstance).map(Totem.class::cast)
+                    .filter(t -> !t.isOut(race)).findFirst().orElseThrow();
+            for (int i = 0; i < wait; i++) {
+                race.step();
+            }
+            float half = track.halfWidth(late.danger.distance);
+            race.clearEvents();
+            leader.progress = track.length() + 1f;
+            for (float side = -0.65f; side <= 0.65f; side += 0.65f) {
+                kart.placeAt(track, late.danger.distance - 2.4f, side * half);
+                for (int i = 0; i < 60; i++) {
+                    race.step();
+                }
+                assertFalse(happened(RaceEvent.Type.SPIN_OUT), "after " + wait + " steps");
+            }
+        }
+    }
+
+    @Test
+    void aBalloonKnocksATotemOver() {
+        Totem totem = totem();
+        race.useAbility(race.addKart(STATS, Ability.NOSE_BALLOON));
+        Kart balloon = race.karts().get(1);
+        while (totem.isHopping()) {
+            race.step();
+        }
+        balloon.placeAt(track, totem.danger.distance, track.locate(totem.position, totem.danger.distance,
+                new monkeykart.track.TrackPosition()).side);
+        balloon.abilityTime = 3f;
+        race.step();
+        assertTrue(totem.down >= 0f);
+    }
+
+    /** Hops and pushes at any place before each drum. */
+    @Test
+    void nobodyFliesOverADrumIntoThePit() {
+        for (Tile drum : track.tiles()) {
+            if (drum.kind != Tile.Kind.DRUM) {
+                continue;
+            }
+            for (float before = 0.5f; before < 16f; before += 0.7f) {
+                kart.placeAt(track, drum.start - before, drum.side);
+                track.direction(kart.place.distance, kart.velocity).multLocal(26f);
+                kart.velocity.y = 4.5f;
+                kart.grounded = false;
+                race.clearEvents();
+                for (int i = 0; i < 150; i++) {
+                    race.step();
+                }
+                assertFalse(happened(RaceEvent.Type.FELL), "from " + before + " m before " + drum.start);
+            }
+        }
+    }
+
+    @Test
+    void noQuickFixRightBeforeAPitWithDrums() {
+        Tile drum = tile(Tile.Kind.DRUM);
+        kart.placeAt(track, drum.start - 30f, 0f);
+        assertFalse(race.canBuild(kart));
+        kart.placeAt(track, drum.start - 80f, 0f);
+        assertTrue(race.canBuild(kart));
+    }
+
+    @Test
+    void peelsFallWithTheFloor() {
+        Tile floor = tile(Tile.Kind.FLOOR);
+        waitUntil(floor, true);
+        // Dropped behind the kart, onto the same stone.
+        kart.placeAt(track, floor.start + floor.length - 1.5f, floor.side);
+        race.give(kart, ItemType.BANANA_PEEL);
+        kart.input.useItem = true;
+        race.step();
+        Projectile peel = race.projectiles().get(0);
+        while (!peel.resting) {
+            race.step();
+        }
+        waitUntil(floor, false);
+        for (int i = 0; i < 60; i++) {
+            race.step();
+        }
+        assertTrue(peel.gone || peel.position.y < track.roadHeight(floor.start, floor.side) - 0.5f);
     }
 
     @Test
