@@ -92,14 +92,26 @@ public final class Film extends SimpleApplication {
     /** A clock that advances by one frame per frame. */
     private static final class Fixed extends NanoTimer {
         private final int fps;
+        private float time;
 
         Fixed(int fps) {
             this.fps = fps;
         }
 
         @Override
+        public void update() {
+            time += 1f / fps;
+        }
+
+        @Override
         public float getTimePerFrame() {
             return 1f / fps;
+        }
+
+        /** Shaders read this one, so that waves move as fast as in the game. */
+        @Override
+        public float getTimeInSeconds() {
+            return time;
         }
     }
 
