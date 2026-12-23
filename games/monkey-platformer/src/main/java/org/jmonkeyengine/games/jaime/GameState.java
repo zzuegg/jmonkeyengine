@@ -179,6 +179,10 @@ public final class GameState extends BaseAppState {
         if (session.takeCameraReset()) {
             camera.placeBehind(session.getPlayer().getFacing());
         }
+        Vector3f sight = session.takeSight();
+        if (sight != null) {
+            camera.keepInView(sight);
+        }
         Vector3f shown = session.getView().getNode().getLocalTranslation();
         camera.update(cam, session.getLevel().getWorld(), session.getPlayer(), shown, tpf);
         hud.update(session, tpf);
