@@ -35,10 +35,12 @@ import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.terrain.streaming.NoiseTileSource;
 import com.jme3.terrain.streaming.StreamingTerrain;
+import com.jme3.terrain.streaming.TerrainWeightSource;
 import com.jme3.texture.Texture;
 
 /**
@@ -67,6 +69,52 @@ public class TerrainScene implements QualityScene {
         }
     }
 
+    /**
+     * The same with a second layer of grass, whose alpha map is streamed.
+     */
+    public static class Painted extends TerrainScene {
+        @Override
+        protected void prepare(SceneContext context, StreamingTerrain terrain, Material material) {
+            material.setTexture("AlbedoMap_1", loadTexture(context, "splat/grass.jpg"));
+            material.setFloat("AlbedoMap_1_scale", 8f);
+            material.setFloat("Roughness_1", 0.9f);
+            terrain.setWeightSource(new Patches());
+        }
+    }
+
+    /** Rock everywhere, with patches of grass on it. */
+    private static class Patches extends NoiseTileSource implements TerrainWeightSource {
+
+        Patches() {
+            super(128, 6, 8, 120f, 6f);
+        }
+
+        @Override
+        public int getNumMaps() {
+            return 1;
+        }
+
+        @Override
+        public int getSamplesPerCell() {
+            return 1;
+        }
+
+        @Override
+        public boolean loadWeights(int level, int x, int z, byte[] weights) {
+            float[] noise = new float[weights.length / 4];
+            loadTile(level, x, z, noise);
+            for (int i = 0; i < noise.length; i++) {
+                weights[4 * i] = (byte) 255;
+                weights[4 * i + 1] = (byte) (255 * FastMath.saturate(0.5f + noise[i]));
+            }
+            return true;
+        }
+    }
+
+    protected void prepare(SceneContext context, StreamingTerrain terrain, Material material) {
+        // Nothing more to do with a single layer.
+    }
+
     @Override
     public void init(SceneContext context) {
         context.getViewPort().setBackgroundColor(new ColorRGBA(0.4f, 0.55f, 0.8f, 1f));
@@ -87,6 +135,7 @@ public class TerrainScene implements QualityScene {
         terrain.setExecutor(Runnable::run);
         terrain.setMaxUploadsPerFrame(Integer.MAX_VALUE);
         terrain.setLodFadeTime(0f);
+        prepare(context, terrain, material);
         terrain.setMaterial(material);
         terrain.setCamera(context.getCamera());
         context.getRootNode().attachChild(terrain);

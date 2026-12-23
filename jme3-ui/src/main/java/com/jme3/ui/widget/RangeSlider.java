@@ -33,6 +33,7 @@ package com.jme3.ui.widget;
 
 import com.jme3.input.KeyInput;
 import com.jme3.math.Vector2f;
+import com.jme3.ui.Narrator;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.event.EventType;
 import com.jme3.ui.event.KeyEvent;
@@ -50,9 +51,29 @@ public class RangeSlider extends ValueElement<Vector2f> {
     private static final int BOTH = 2;
     private static final int EITHER = 3;
 
+    private final class Thumb extends UiElement {
+        private final int index;
+
+        Thumb(int index) {
+            super("thumb");
+            this.index = index;
+        }
+
+        @Override
+        protected String findSpokenName(Narrator narrator) {
+            // The name of the slider is told with what is around the thumb.
+            return narrator.translate(index == 0 ? "smallest" : "largest");
+        }
+
+        @Override
+        protected String getSpokenValue(Narrator narrator) {
+            return Narrator.textOf(index == 0 ? getValue().x : getValue().y);
+        }
+    }
+
     private final UiElement track = new UiElement("track");
     private final UiElement range = new UiElement("range");
-    private final UiElement[] thumbs = {new UiElement("thumb"), new UiElement("thumb")};
+    private final UiElement[] thumbs = {new Thumb(0), new Thumb(1)};
     private final float min;
     private final float max;
     private final float step;

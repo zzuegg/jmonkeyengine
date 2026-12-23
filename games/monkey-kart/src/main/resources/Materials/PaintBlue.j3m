@@ -1,0 +1,8 @@
+Material PaintBlue : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.05 0.16 0.34 1.0
+        Metallic : 0.1
+        Roughness : 0.42
+        UseVertexColor : true
+    }
+}

@@ -122,4 +122,22 @@ class RecordsTest {
             assertEquals(33f, records.bestLap("Loop", TRACK));
         }
     }
+
+    @Test
+    void keepsTheBestPlaceOfEachCupAndLevel() {
+        Path file = folder.resolve("cups");
+        Records records = new Records(file);
+        assertEquals(0, records.cupPlace("Mango Cup", 1));
+        assertTrue(records.offerCupPlace("Mango Cup", 1, 4));
+        assertFalse(records.offerCupPlace("Mango Cup", 1, 5));
+        assertFalse(records.offerCupPlace("Mango Cup", 1, 4));
+        assertTrue(records.offerCupPlace("Mango Cup", 1, 2));
+        records.setOn("large", true);
+        records.save();
+        Records again = new Records(file);
+        assertEquals(2, again.cupPlace("Mango Cup", 1));
+        assertEquals(0, again.cupPlace("Mango Cup", 2));
+        assertTrue(again.isOn("large"));
+        assertFalse(again.isOn("contrast"));
+    }
 }

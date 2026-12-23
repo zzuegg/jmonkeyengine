@@ -85,7 +85,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
-| `ANTI_ALIASING` | `TemporalAntiAliasing` |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
@@ -176,6 +176,20 @@ camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), ca
 Ray traced techniques need the [Vulkan renderer](vulkan.md), the [Slang compiler](slang-materials.md#turn-it-on) and a
 graphics card that supports ray tracing, so always name an alternative. To see the picture that other players get, start with
 `-Djme.vulkan.rayTracing=false`.
+
+### More frames per second with upscaling
+
+`TemporalAntiAliasing` can make the full picture from several frames with fewer pixels. All techniques before it then have
+much less to do. Text and the GUI keep the full resolution:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setRenderScale(0.67f); // of the width and height, so less than half of the pixels
+graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+```
+
+Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
+thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
 
 ## Filters and shadow renderers that you already use
 
@@ -276,9 +290,9 @@ part in fewer techniques:
 
 ## Limits
 
-* If the view port has a scene processor, the translucent bucket is drawn after the whole graph, also after the tone
-  mapping, and looks too bright. `AtmosphereState` and a `FilterPostProcessor` are such processors. Use the transparent
-  bucket instead.
+* If the view port has a `FilterPostProcessor` or a shadow renderer, the translucent bucket is drawn after the whole
+  graph, also after the tone mapping, and looks too bright. Use the transparent bucket, or `FilterTechnique` and
+  `ProcessorTechnique` instead.
 * With two `CascadedSunShadows` for two lights, objects that are drawn with their own shaders only show the shadows of
   the last one.
 * Rays don't know the shape of a `StreamingTerrain`, and don't see `Vegetation`. Use `CascadedSunShadows` and

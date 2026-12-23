@@ -6,6 +6,7 @@ MaterialDef Slide {
         Texture2D MotionDepth
         Texture2D PreviousMatrices -LINEAR
         Vector4Array MotionData
+        Float MotionDepthStep
 
         Boolean UseInstancing
         Int NumberOfBones

@@ -43,6 +43,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -67,6 +68,9 @@ public final class Interaction {
     private boolean focusable;
     private UiAction action;
     private Runnable actionFollower;
+    private String spokenName = "";
+    private String spokenRole = "";
+    private String spokenHint = "";
 
     /**
      * Keeps the interaction of a spatial that is not an element. Only public
@@ -368,6 +372,67 @@ public final class Interaction {
      */
     public boolean isFocusable() {
         return focusable && isEnabled();
+    }
+
+    /**
+     * Sets the name that a {@link com.jme3.ui.Narrator} tells. Widgets with a text have one
+     * already.
+     *
+     * @param name the name, or an empty string for the usual one
+     * @return this interaction
+     */
+    public Interaction setSpokenName(String name) {
+        spokenName = Objects.requireNonNull(name);
+        return this;
+    }
+
+    /**
+     * Returns the name for a narrator.
+     *
+     * @return the name, or an empty string if none was set
+     */
+    public String getSpokenName() {
+        return spokenName;
+    }
+
+    /**
+     * Sets the word that tells a user what this is, such as "door". Widgets have one already.
+     *
+     * @param role the word, or an empty string for the usual one
+     * @return this interaction
+     */
+    public Interaction setSpokenRole(String role) {
+        spokenRole = Objects.requireNonNull(role);
+        return this;
+    }
+
+    /**
+     * Returns the word for what this is.
+     *
+     * @return the word, or an empty string if none was set
+     */
+    public String getSpokenRole() {
+        return spokenRole;
+    }
+
+    /**
+     * Sets an explanation that is told at the end. Tooltips with text set it.
+     *
+     * @param hint the explanation, or an empty string for none
+     * @return this interaction
+     */
+    public Interaction setSpokenHint(String hint) {
+        spokenHint = Objects.requireNonNull(hint);
+        return this;
+    }
+
+    /**
+     * Returns the explanation for a narrator.
+     *
+     * @return the explanation, or an empty string if there is none
+     */
+    public String getSpokenHint() {
+        return spokenHint;
     }
 
     /**

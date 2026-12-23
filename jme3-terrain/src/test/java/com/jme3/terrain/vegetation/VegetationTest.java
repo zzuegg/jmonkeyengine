@@ -42,8 +42,10 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -55,6 +57,8 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.terrain.collision.BaseAWTTest;
 import com.jme3.terrain.geomipmap.TerrainGrid;
 import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.terrain.streaming.HeightMapTileSource;
+import com.jme3.terrain.streaming.ImageWeightSource;
 import com.jme3.terrain.streaming.NoiseTileSource;
 import com.jme3.terrain.streaming.StreamingTerrain;
 import com.jme3.texture.Image;
@@ -714,8 +718,47 @@ public class VegetationTest extends BaseAWTTest {
             }
             Collections.sort(names);
             Assertions.assertEquals(Arrays.asList("Roughness", "VegetationCamera", "VegetationGust",
-                    "VegetationWind"), names);
+                    "VegetationPreviousGust", "VegetationPreviousWind", "VegetationWind"), names);
         }
+    }
+
+    /**
+     * Motion vectors need the wind of the last picture of the same view port.
+     */
+    @Test
+    public void testPreviousWind() {
+        Vegetation vegetation = createVegetation(new Slope(0f), createCamera());
+        vegetation.setExecutor(Runnable::run);
+        ViewPort always = new ViewPort("always", createCamera());
+        ViewPort sometimes = new ViewPort("sometimes", createCamera());
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(1f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+        vegetation.runControlRender(null, sometimes);
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(1f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(2f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+        vegetation.runControlRender(null, sometimes);
+        Assertions.assertEquals(1f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+
+        // Without a camera, the plants stand still.
+        vegetation.setCamera(null);
+        vegetation.updateLogicalState(1f);
+        vegetation.runControlRender(null, always);
+        Assertions.assertEquals(3f, getWindTime(vegetation, "VegetationWind"), 0.001f);
+        Assertions.assertEquals(3f, getWindTime(vegetation, "VegetationPreviousWind"), 0.001f);
+    }
+
+    private static float getWindTime(Vegetation vegetation, String name) {
+        for (MatParamOverride override : vegetation.getLocalMatParamOverrides()) {
+            if (override.getName().equals(name)) {
+                return ((Vector4f) override.getValue()).w;
+            }
+        }
+        throw new AssertionError(name + " is missing");
     }
 
     @Test
@@ -775,5 +818,44 @@ public class VegetationTest extends BaseAWTTest {
             Assertions.assertEquals(counts[1], countShown(vegetation, 2));
         }
         Assertions.assertEquals(counts[0], countShown(original, 1));
+    }
+
+    /**
+     * Copies must read the layers of the copied terrain, where that one is.
+     */
+    @Test
+    public void testMaskOfClonedTerrain() {
+        HeightMapTileSource heights = new HeightMapTileSource(new float[129 * 129], 16);
+        StreamingTerrain terrain = new StreamingTerrain("terrain", heights);
+        Image map = new Image(Image.Format.RGBA8, 128, 128,
+                BufferUtils.createByteBuffer(4 * 128 * 128), ColorSpace.Linear);
+        for (int i = 2; i < 4 * 128 * 128; i += 4) {
+            map.getData(0).put(i, (byte) 255);
+        }
+        terrain.setWeightSource(new ImageWeightSource(heights, map));
+        VegetationType type = createType(0.5f);
+        type.addModel(createBox("rock", 0.2f), 100f);
+        type.addMask(new TerrainLayerMask(terrain, 2), false);
+        Vegetation vegetation = new Vegetation("vegetation", getAssetManager(), terrain);
+        vegetation.addType(type);
+        Node world = new Node("world");
+        world.attachChild(terrain);
+        world.attachChild(vegetation);
+
+        Node copy = (Node) world.clone();
+        copy.setLocalTranslation(5000f, 0f, 0f);
+        for (Node node : new Node[]{world, copy}) {
+            node.updateGeometricState();
+            Vegetation plants = (Vegetation) node.getChild("vegetation");
+            Camera camera = new Camera(640, 480);
+            camera.setFrustumPerspective(60f, 4f / 3f, 1f, 1000f);
+            camera.setLocation(new Vector3f(node.getLocalTranslation()));
+            plants.setCamera(camera);
+            plants.setExecutor(Runnable::run);
+            plants.setFadeTime(0f);
+            plants.loadNow();
+            plants.updateLogicalState(0.1f);
+            Assertions.assertTrue(countShown(plants, 0) > 100);
+        }
     }
 }

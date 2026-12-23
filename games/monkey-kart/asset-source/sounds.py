@@ -625,6 +625,98 @@ def bridges(out):
     save(out, "Bridge", fade((creak * .5 + rumble) * np.sin(np.pi * t / 1.1) ** .6, .02, .15), .7)
 
 
+def calliope(f, seconds):
+    """A steam organ: a breathy pipe with a slow shake."""
+    t = times(seconds + .06)
+    shake = 1 + .006 * np.sin(2 * np.pi * 6.1 * t)
+    phase = 2 * np.pi * np.cumsum(f * shake) / RATE
+    x = np.sin(phase) + .42 * np.sin(2 * phase) + .20 * np.sin(3 * phase) + .10 * np.sin(5 * phase)
+    x += noise(len(t) / RATE, 2000, 9000, 81)[:len(t)] * (.05 + .35 * np.exp(-60 * t))
+    return fade(x * (.9 + .1 * np.sin(2 * np.pi * 6.1 * t)) * .5, .018, .05)
+
+
+def accordion(f, seconds):
+    """Two reeds that are slightly out of tune with each other."""
+    t = times(seconds)
+    x = sum(np.sin(2 * np.pi * f * k * d * t) / k ** .8 for k in range(1, 9) for d in (1, 1.007))
+    return fade(x * .16, .02, .06)
+
+
+def carnival(out):
+    """The music of the Clockwork Carnival: a waltz in D minor for a steam organ, 184 beats a minute."""
+    song = Song(192, 184)
+    chords = {"Dm": ("D2", "A2", ["F4", "A4", "D5"]), "Gm": ("G2", "D2", ["G4", "Bb4", "D5"]),
+              "A7": ("A2", "E2", ["G4", "A4", "C#5"]), "Bb": ("Bb2", "F2", ["F4", "Bb4", "D5"]),
+              "F": ("F2", "C3", ["F4", "A4", "C5"]), "C7": ("C3", "G2", ["E4", "G4", "Bb4"]),
+              "Eb": ("Eb2", "Bb2", ["G4", "Bb4", "Eb5"])}
+    first = ["Dm", "Dm", "Gm", "Dm", "Bb", "Gm", "A7", "A7", "Dm", "Dm", "Gm", "Dm", "Eb", "A7", "Dm", "Dm"]
+    second = ["F", "F", "C7", "C7", "C7", "C7", "F", "F", "Bb", "Bb", "F", "Dm", "Gm", "A7", "Dm", "A7"]
+    for bar, chord in enumerate(first + second + first + second):
+        root, fifth, notes = chords[chord]
+        at = bar * 3
+        song.add(bass(hz(root if bar % 2 == 0 else fifth), .8 * song.beat), at, .55)
+        song.add(big_drum(62, .4), at, .20)
+        for beat in (1, 2):
+            for i, note in enumerate(notes):
+                song.add(accordion(hz(note), .42 * song.beat), at + beat, .13, -.35 + .1 * i)
+            song.add(shaker(.06, .9), at + beat, .16, .3)
+        # The clockwork ticks along, and rings at the end of each line.
+        for i in range(6):
+            song.add(log_drum(1180 if i % 2 else 1560, .06), at + i / 2, .09, .5 if i % 2 else -.5)
+        if bar % 8 == 7:
+            for i, note in enumerate(notes + [notes[0], notes[1], notes[2]]):
+                song.add(bell(hz(note) * (4 if i > 2 else 2), .8), at + i / 2, .10, -.5 + .2 * i)
+        if bar >= 32:
+            for i in range(6):
+                note = notes[(i * 2 + bar) % 3]
+                song.add(bell(hz(note) * 2, .5), at + i / 2, .055, .45)
+    tune = [(0, "D5", 1), (1, "F5", 1), (2, "A5", 1), (3, "D6", 2), (5, "C#6", 1), (6, "D6", 1), (7, "Bb5", 1), (8, "G5", 1),
+            (9, "A5", 3), (12, "Bb5", 1), (13, "D6", 1), (14, "Bb5", 1), (15, "G5", 1), (16, "Bb5", 1), (17, "G5", 1),
+            (18, "E5", 1), (19, "F5", 1), (20, "G5", 1), (21, "A5", 3), (24, "D5", 1), (25, "F5", 1), (26, "A5", 1),
+            (27, "F6", 2), (29, "E6", 1), (30, "D6", 1), (31, "C6", 1), (32, "Bb5", 1), (33, "A5", 2), (35, "F5", 1),
+            (36, "G5", 1), (37, "Bb5", 1), (38, "Eb6", 1), (39, "C#6", 1), (40, "A5", 1), (41, "E5", 1), (42, "D5", 2),
+            (44, "A4", 1), (45, "D5", 2)]
+    middle = [(0, "C6", 1.5), (1.5, "A5", .5), (2, "C6", 1), (3, "F6", 2), (5, "C6", 1), (6, "Bb5", 1.5), (7.5, "G5", .5),
+              (8, "Bb5", 1), (9, "E6", 3), (12, "Bb5", 1.5), (13.5, "G5", .5), (14, "Bb5", 1), (15, "D6", 1), (16, "C6", 1),
+              (17, "Bb5", 1), (18, "A5", 1), (19, "Bb5", 1), (20, "B5", 1), (21, "C6", 3), (24, "D6", 1.5), (25.5, "Bb5", .5),
+              (26, "D6", 1), (27, "F6", 2), (29, "D6", 1), (30, "C6", 1), (31, "A5", 1), (32, "F5", 1), (33, "D6", 3),
+              (36, "Bb5", 1), (37, "A5", 1), (38, "G5", 1), (39, "A5", 1), (40, "C#6", 1), (41, "E6", 1), (42, "D6", 3),
+              (45, "C#6", 1), (46, "B5", 1), (47, "A5", 1)]
+    for start, melody, doubled in ((0, tune, 0), (48, middle, 0), (96, tune, 1), (144, middle, 1)):
+        for at, note, length in melody:
+            seconds = length * song.beat * .86
+            song.add(calliope(hz(note), seconds), start + at, .26, .08)
+            song.add(calliope(hz(note) / 2, seconds), start + at, .09, -.15)
+            if doubled:
+                song.add(bell(hz(note) * 2, max(.5, seconds)), start + at, .10, .3)
+    song.room(.24, 1.6)
+    save(out, "Music/ClockworkCarnival", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.15), .8, 5)
+
+
+def clockwork(out):
+    """A loop of turning gears, a crank that turns the ground around, and the bell of a pendulum."""
+    seconds = 1.6
+    x = noise(seconds + .2, 40, 260, 82) * .7
+    ratchet = np.zeros(len(x))
+    for i in range(int(seconds * 10)):
+        hit = log_drum(310 if i % 2 else 390, .09) * .5
+        start = int(i / 10 * RATE)
+        ratchet[start:start + len(hit)] += hit[:len(ratchet) - start]
+    save(out, "Gears", looped(x + ratchet, .2), .6)
+    t = times(1.5)
+    x = noise(1.5, 60, 400, 83) * np.sin(np.pi * t / 1.5) * .8
+    for i in range(18):
+        start = int((i / 18) ** 1.35 * 1.25 * RATE)
+        hit = log_drum(260 + 26 * i, .10)
+        x[start:start + len(hit)] += hit[:len(x) - start] * .8
+    ring = bell(880, 1.0) * .5
+    x = np.concatenate([x, np.zeros(int(.6 * RATE))])
+    start = int(1.3 * RATE)
+    x[start:start + len(ring)] += ring[:len(x) - start]
+    save(out, "Crank", fade(x, .01, .2), .85)
+    save(out, "Clang", fade(bell(196, 1.3, ((1, 1, 1), (2.4, .7, 1.3), (3.9, .5, 1.9), (6.1, .3, 3)), 4), .001, .2), .85)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -641,5 +733,9 @@ if __name__ == "__main__":
         rhythm(sys.argv[1])
     if "switchyard" in only or not only or "music" in only:
         switchyard(sys.argv[1])
+    if "carnival" in only or not only or "music" in only:
+        carnival(sys.argv[1])
+    if "clockwork" in only:
+        clockwork(sys.argv[1])
     if "bridges" in only:
         bridges(sys.argv[1])

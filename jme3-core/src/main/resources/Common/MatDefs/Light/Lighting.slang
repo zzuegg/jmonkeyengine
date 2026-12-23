@@ -67,7 +67,9 @@ struct Varyings {
 #ifdef USE_TANGENTS
     float4 tangent;
 #endif
-#ifndef SINGLE_PASS_LIGHTING
+#ifdef SINGLE_PASS_LIGHTING
+    nointerpolation int isMirrored; // 1 if a negative scale swaps front and back
+#else
     float4 lightDirection; // and the part of the light that arrives
     float3 toLight;
 #endif
@@ -122,7 +124,9 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #endif
 #else
     output.varyings.normal = normal;
-#ifndef SINGLE_PASS_LIGHTING
+#ifdef SINGLE_PASS_LIGHTING
+    output.varyings.isMirrored = transform.isMirrored() ? 1 : 0;
+#else
     LightData light = getPassLight();
     output.varyings.lightDirection = getLightDirection(light.colorAndType.w, light.position,
             viewPosition);
@@ -200,7 +204,7 @@ float4 fragmentMain(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Targ
 #ifndef VERTEX_LIGHTING
     point.normal = input.normal;
 #ifdef SINGLE_PASS_LIGHTING
-    point.isFrontFace = isFrontFace;
+    point.isFrontFace = isFrontFace != (input.isMirrored != 0);
 #endif
 #endif
 #ifdef USE_TANGENTS

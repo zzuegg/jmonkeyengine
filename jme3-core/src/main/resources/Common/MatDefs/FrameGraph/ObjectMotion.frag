@@ -3,6 +3,7 @@
 
 uniform sampler2D m_Depth;
 uniform vec2 m_InverseResolution;
+uniform float m_DepthStep;
 
 varying vec4 now;
 varying vec4 before;
@@ -14,7 +15,7 @@ void main() {
     float depth = texture2D(m_Depth, gl_FragCoord.xy * m_InverseResolution).r;
     float tolerance = fwidth(gl_FragCoord.z)
             // Rounding is relative to the value, and reversed depth has tiny ones far away.
-            + (Depth_isReversed() ? 1e-5 * depth : 1e-6);
+            + (Depth_isReversed() ? 1e-5 * depth + m_DepthStep : 1e-6);
     if (abs(gl_FragCoord.z - depth) > tolerance || before.w <= 1e-6) {
         discard;
     }

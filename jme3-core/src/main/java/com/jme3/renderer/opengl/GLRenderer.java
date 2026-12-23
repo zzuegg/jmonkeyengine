@@ -202,6 +202,7 @@ public final class GLRenderer implements Renderer {
     private int vpX, vpY, vpW, vpH;
     private int clipX, clipY, clipW, clipH;
     private int defaultAnisotropicFilter = 1;
+    private float textureLodBias;
     private boolean linearizeSrgbImages;
 
     /**
@@ -867,7 +868,7 @@ public final class GLRenderer implements Renderer {
 
         if (hasExtension("GL_ARB_uniform_buffer_object") || caps.contains(Caps.OpenGL31)
                 || caps.contains(Caps.WebGL)
-                || (caps.contains(Caps.OpenGLES30) && JmeSystem.getPlatform().getOs() != Platform.Os.iOS)) {
+                || caps.contains(Caps.OpenGLES30)) {
             caps.add(Caps.UniformBufferObject);
             uniformBindingPointCount = Math.max(uniformBindingPointCount,
                     getInteger(GL3.GL_MAX_UNIFORM_BUFFER_BINDINGS));
@@ -1898,6 +1899,10 @@ public final class GLRenderer implements Renderer {
                 break;
             }
             case ShaderStorageBufferObject: {
+                if (caps.contains(Caps.OpenGLES31)) {
+                    bindShaderStorageBlockES(shader, bufferBlock);
+                    break;
+                }
                 setShaderStorageBufferObject(bindingPoint, bufferObject); // rebind buffer if needed
                 if (bufferBlock.isUpdateNeeded() ) {
                     int blockIndex = bufferBlock.getLocation();
@@ -1917,6 +1922,49 @@ public final class GLRenderer implements Renderer {
         }
 
         bufferBlock.clearUpdateNeeded();
+    }
+
+    /**
+     * Binds a storage buffer where the shader expects it. OpenGL ES can't assign
+     * a block to another binding point, so the declaration in the shader counts,
+     * as in {@code layout(std430, binding = 1)}.
+     */
+    private void bindShaderStorageBlockES(Shader shader, ShaderBufferBlock block) {
+        int program = shader.getId();
+        if (block.isUpdateNeeded() && block.getLocation() < 0) {
+            block.setLocation(getProgramResourceIndex(program, GL4.GL_SHADER_STORAGE_BLOCK, block.getName()));
+        }
+        if (block.getLocation() == NativeObject.INVALID_ID) {
+            return; // the shader doesn't use it
+        }
+        if (block.getDeclaredBinding() < 0) {
+            int binding = glext.glGetShaderStorageBlockBinding(program, block.getLocation());
+            checkDeclaredBinding(shader, block, binding);
+            block.setDeclaredBinding(binding);
+        }
+        int bindingPoint = block.getDeclaredBinding();
+        if (bindingPoint < context.boundSsbo.length) {
+            setShaderStorageBufferObject(bindingPoint, block.getBufferObject());
+        } else {
+            // The context doesn't remember what is bound there.
+            bindShaderStorageBufferBase(bindingPoint, block.getBufferObject().getId());
+        }
+    }
+
+    /**
+     * Two blocks at one binding point would silently read the same buffer. That
+     * happens when a shader written for OpenGL doesn't declare bindings.
+     */
+    private void checkDeclaredBinding(Shader shader, ShaderBufferBlock block, int binding) {
+        ListMap<String, ShaderBufferBlock> blocks = shader.getBufferBlockMap();
+        for (int i = 0; i < blocks.size(); i++) {
+            ShaderBufferBlock other = blocks.getValue(i);
+            if (other != block && other.getDeclaredBinding() == binding) {
+                throw new RendererException("The storage blocks " + other.getName() + " and "
+                        + block.getName() + " have the same binding " + binding + " in " + shader
+                        + ". OpenGL ES needs a different one for each, as in layout(std430, binding = 1).");
+            }
+        }
     }
 
     /**
@@ -3401,6 +3449,13 @@ public final class GLRenderer implements Renderer {
             curState.minLod = minLod;
         }
 
+        float lodBias = haveMips && textureLodBias != 0f && TextureUtil.takesLodBias(tex) ? textureLodBias : 0f;
+        if (curState.lodBias != lodBias) {
+            bindTextureAndUnit(target, image, unit);
+            gl.glTexParameterf(target, GL2.GL_TEXTURE_LOD_BIAS, lodBias);
+            curState.lodBias = lodBias;
+        }
+
         switch (tex.getType()) {
             case ThreeDimensional:
             case CubeMap: // cubemaps use 3D coords
@@ -4816,6 +4871,21 @@ public final class GLRenderer implements Renderer {
     @Override
     public int getDefaultAnisotropicFilter() {
         return this.defaultAnisotropicFilter;
+    }
+
+    @Override
+    public void setTextureLodBias(float bias) {
+        if (!(bias >= -4f && bias < 4f)) {
+            throw new IllegalArgumentException("bias must be from -4 to less than 4: " + bias);
+        }
+        if (gl2 != null && !(gl instanceof GLES_30)) {
+            textureLodBias = bias;
+        }
+    }
+
+    @Override
+    public float getTextureLodBias() {
+        return textureLodBias;
     }
 
     /**

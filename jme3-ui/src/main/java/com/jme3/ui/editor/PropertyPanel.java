@@ -211,9 +211,12 @@ public class PropertyPanel extends UiElement {
         UiElement head = new UiElement("section-title").add(arrow, new Label(title));
         UiElement group = new UiElement("property-section").add(head, body);
         head.getInteraction().setFocusable(true);
+        head.setState("expanded", true);
         head.onClick(e -> {
             e.consume();
             body.setShown(!body.isShown());
+            head.setState("expanded", body.isShown());
+            head.setState("collapsed", !body.isShown());
             arrow.setSymbol(body.isShown() ? "chevron-down" : "chevron-right");
         });
         add(group);
@@ -235,6 +238,11 @@ public class PropertyPanel extends UiElement {
             return this;
         }
         UiElement row = new UiElement("property").add(new Label(name).addClass("name"), editor.addClass("editor"));
+        // A value is named by itself. What is in other elements comes after the name, for example that of a button.
+        UiElement named = editor instanceof ValueElement ? editor : row;
+        if (named.getInteraction().getSpokenName().isEmpty()) {
+            named.getInteraction().setSpokenName(name);
+        }
         if (shared != null) {
             properties.forEach(property -> property.row = row);
         }

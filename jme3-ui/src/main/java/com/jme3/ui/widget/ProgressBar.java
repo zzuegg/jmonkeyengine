@@ -114,7 +114,11 @@ public class ProgressBar extends UiElement implements UiRoot.Updating {
         if (busy) {
             time += tpf;
         } else {
-            shown += (value - shown) * (1 - (float) Math.exp(-14 * tpf));
+            shown +=
+                    (value - shown)
+                            * (getRoot().getContext().isReducedMotion()
+                                    ? 1
+                                    : 1 - (float) Math.exp(-14 * tpf));
             if (Math.abs(value - shown) < 0.001f) {
                 shown = value;
                 getRoot().removeUpdating(this);

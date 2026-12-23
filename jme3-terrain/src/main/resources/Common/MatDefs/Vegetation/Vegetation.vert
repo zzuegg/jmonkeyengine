@@ -108,6 +108,9 @@ void main() {
             impostorRay = vec3(0.0);
             impostorRadius = 0.0;
         #endif
+        #if defined(WIND) && defined(MOTION_VECTORS)
+            windMotion = vec3(0.0);
+        #endif
         #ifdef USE_FOG
             fogDistance = 0.0;
         #endif
