@@ -1098,6 +1098,7 @@ public class GltfUtils {
      * @return a new image
      */
     static Image convertSrgbImage(Image image) {
+        image.loadAllLevels();
         Image.Format format = image.getFormat();
         boolean alpha = format == Image.Format.Luminance16FAlpha16F || format == Image.Format.RGBA16F;
         int channels = format.getBitsPerPixel() / 16;

@@ -46,6 +46,7 @@ import java.util.function.Predicate;
 public abstract class TextInput extends ValueElement<String> {
 
     private final TextEditor editor;
+    private String hint = "";
     private final Label placeholder = new Label("");
     private Predicate<String> filter = s -> true;
 
@@ -134,7 +135,8 @@ public abstract class TextInput extends ValueElement<String> {
      * @return this widget
      */
     public TextInput setPlaceholder(String text) {
-        placeholder.setText(text);
+        hint = text;
+        placeholder.setText(isMixed() ? MIXED : hint);
         return this;
     }
 
@@ -176,8 +178,9 @@ public abstract class TextInput extends ValueElement<String> {
 
     @Override
     protected void onValueChanged() {
-        editor.setText(getValue());
-        placeholder.setShown(getValue().isEmpty());
+        editor.setText(isMixed() ? "" : getValue());
+        placeholder.setText(isMixed() ? MIXED : hint);
+        placeholder.setShown(isMixed() || getValue().isEmpty());
     }
 
     @Override

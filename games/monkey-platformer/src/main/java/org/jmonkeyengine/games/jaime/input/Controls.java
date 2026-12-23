@@ -130,6 +130,13 @@ public final class Controls implements RawInputListener {
         mouseX = mouseY = wheel = 0;
     }
 
+    /** Lets go of everything. The menu takes events, so this may never hear that a button or stick came back. */
+    public void reset() {
+        flush();
+        down.values().forEach(Set::clear);
+        leftX = leftY = rightX = rightY = 0;
+    }
+
     /** How far the camera should turn in this frame, in radians. */
     public float takeLookX(float tpf) {
         float v = -(mouseX * MOUSE_SPEED + curve(rightX) * STICK_SPEED * tpf) * sensitivity;

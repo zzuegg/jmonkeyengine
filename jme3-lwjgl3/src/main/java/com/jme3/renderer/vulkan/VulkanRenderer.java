@@ -134,6 +134,8 @@ public final class VulkanRenderer implements Renderer {
     private static final int QUERY_COUNT = 256;
     /** Where the integer values start in the buffer for missing attributes. */
     private static final int DEFAULT_INTEGERS = 64;
+    /** How many steps each mipmap level has when it fades in. */
+    private static final int LOD_STEPS = 8;
 
     /** A vertex or index buffer on the GPU. */
     private static final class GeometryBuffer {
@@ -376,7 +378,7 @@ public final class VulkanRenderer implements Renderer {
                 Caps.TextureArray, Caps.FrameBuffer, Caps.FrameBufferBlit, Caps.FrameBufferMultisample,
                 Caps.TextureMultisample, Caps.FrameBufferMRT, Caps.Multisample, Caps.MeshInstancing,
                 Caps.IntegerIndexBuffer, Caps.Srgb, Caps.SeamlessCubemap, Caps.UniformBufferObject,
-                Caps.ShaderStorageBufferObject, Caps.UnpackRowLength));
+                Caps.ShaderStorageBufferObject, Caps.UnpackRowLength, Caps.TextureLevelStreaming));
         caps.addAll(EnumSet.of(Caps.HalfFloatTexture, Caps.HalfFloatTextureFilter, Caps.TextureShadowCompare,
                 Caps.Rgba8, Caps.Depth32, Caps.SrgbWriteControl,
                 Caps.FloatColorBufferR, Caps.FloatColorBufferRG, Caps.FloatColorBufferRGB,
@@ -1624,6 +1626,9 @@ public final class VulkanRenderer implements Renderer {
         VulkanImage gpu = image.getId() == NativeObject.INVALID_ID ? null : images.get(image.getId());
         boolean generate = image.isGeneratedMipmapsRequired() && !image.hasMipmaps();
         if (gpu != null && !image.isUpdateNeeded()) {
+            if (gpu.firstLevel != image.getFirstLevel()) {
+                gpu = replaceLevels(image, gpu);
+            }
             boolean addLevels = generate && gpu.levels == 1 && gpu.samples == 1 && canGenerateMipmaps(gpu.format)
                     && fullLevelCount(gpu.width, gpu.height, gpu.depth) > 1;
             return (gpu.usage & usage) == usage && !addLevels ? gpu : extendImage(image, gpu, usage, addLevels);
@@ -1662,7 +1667,11 @@ public final class VulkanRenderer implements Renderer {
         } else if (type == Texture.Type.TwoDimensionalArray) {
             layers = Math.max(1, hasData ? data.size() : image.getDepth());
         }
-        int levels = source.hasMipmaps() ? source.getMipMapSizes().length
+        int firstLevel = source.getFirstLevel();
+        int width = Math.max(1, image.getWidth() >> firstLevel);
+        int height = Math.max(1, image.getHeight() >> firstLevel);
+        depth = Math.max(1, depth >> firstLevel);
+        int levels = source.hasMipmaps() ? source.getMipMapSizes().length - firstLevel
                 : generate ? fullLevelCount(image.getWidth(), image.getHeight(), depth) : 1;
         if (!hasData) {
             // Images without data are filled by the GPU.
@@ -1674,14 +1683,13 @@ public final class VulkanRenderer implements Renderer {
         }
 
         boolean reuse = gpu != null && gpu.format.format == format.format && gpu.viewType == viewType(type)
-                && gpu.width == image.getWidth() && gpu.height == image.getHeight() && gpu.depth == depth
+                && gpu.width == width && gpu.height == height && gpu.depth == depth
                 && gpu.levels == levels && gpu.layers == layers && gpu.samples == samples
                 && (gpu.usage & usage) == usage;
         if (!reuse) {
             checkSize(image, type);
             VulkanImage old = gpu;
-            gpu = createImage(format, viewType(type), image.getWidth(), image.getHeight(), depth, levels, layers,
-                    samples, usage, !hasData);
+            gpu = createImage(format, viewType(type), width, height, depth, levels, layers, samples, usage, !hasData);
             if (image.getId() == NativeObject.INVALID_ID) {
                 image.setId(nextId++);
                 objects.registerObject(image);
@@ -1692,8 +1700,9 @@ public final class VulkanRenderer implements Renderer {
                 replaceImage(old, gpu);
             }
         }
+        gpu.firstLevel = firstLevel;
         if (hasData) {
-            upload(source, gpu, !reuse);
+            upload(source, gpu, !reuse, levels);
             if (generate && levels > 1) {
                 generateMipmaps(gpu, !reuse);
                 image.setMipmapsGenerated(true);
@@ -1736,6 +1745,7 @@ public final class VulkanRenderer implements Renderer {
         int levels = addLevels ? fullLevelCount(old.width, old.height, old.depth) : old.levels;
         VulkanImage gpu = createImage(old.format, old.viewType, old.width, old.height, old.depth, levels,
                 old.layers, old.samples, old.usage | usage, false);
+        gpu.firstLevel = old.firstLevel;
         for (int level = 0; level < old.levels; level++) {
             for (int layer = 0; layer < old.layers; layer++) {
                 copyLevel(old, level, layer, gpu, level, layer);
@@ -1747,6 +1757,36 @@ public final class VulkanRenderer implements Renderer {
             generateMipmaps(gpu, false);
             image.setMipmapsGenerated(true);
         }
+        return gpu;
+    }
+
+    /**
+     * Adds or removes the largest mipmap levels. The size of an image is fixed, so this
+     * creates another one, and copies the levels that both have. Draws that were recorded
+     * before keep the old one.
+     */
+    private VulkanImage replaceLevels(Image image, VulkanImage old) {
+        flushClears();
+        endRendering();
+        flushStorageBarrier();
+        int first = image.getFirstLevel();
+        int levels = image.getMipMapSizes().length - first;
+        int depth = old.viewType == VK_IMAGE_VIEW_TYPE_3D ? Math.max(1, image.getDepth() >> first) : 1;
+        VulkanImage gpu = createImage(old.format, old.storedFormat, old.viewType,
+                Math.max(1, image.getWidth() >> first), Math.max(1, image.getHeight() >> first), depth, levels,
+                old.layers, old.samples, old.usage, false);
+        gpu.firstLevel = first;
+        int added = Math.max(0, old.firstLevel - first);
+        if (added > 0) {
+            upload(image, gpu, true, added);
+        }
+        for (int level = added; level < levels; level++) {
+            for (int layer = 0; layer < old.layers; layer++) {
+                copyLevel(old, level + first - old.firstLevel, layer, gpu, level, layer);
+            }
+        }
+        images.put(image.getId(), gpu);
+        replaceImage(old, gpu);
         return gpu;
     }
 
@@ -1767,14 +1807,18 @@ public final class VulkanRenderer implements Renderer {
         commands.whenUnused(old::destroy);
     }
 
-    private void upload(Image image, VulkanImage gpu, boolean isNew) {
+    /**
+     * @param isNew true if nothing has used the image yet
+     * @param levels the number of levels to upload, starting with the largest one
+     */
+    private void upload(Image image, VulkanImage gpu, boolean isNew, int levels) {
         VulkanFormat format = gpu.format;
         if (!format.isUploadable() || gpu.samples > 1) {
             throw new RendererException("Image data cannot be uploaded to " + image);
         }
         VkCommandBuffer cmd;
         if (isNew) {
-            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.Undefined,
+            commands.transitionUpload(gpu, 0, image.hasMipmaps() ? levels : gpu.levels, VulkanImage.Use.Undefined,
                     VulkanImage.Use.CopyDestination);
             cmd = commands.uploads();
         } else {
@@ -1787,7 +1831,7 @@ public final class VulkanRenderer implements Renderer {
             cmd = commands.main();
         }
         int[] mipSizes = image.getMipMapSizes();
-        int levels = mipSizes == null ? 1 : mipSizes.length;
+        int numUploads = mipSizes == null ? 1 : levels;
         List<ByteBuffer> data = image.getData();
         try (MemoryStack stack = stackPush()) {
             VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
@@ -1797,7 +1841,7 @@ public final class VulkanRenderer implements Renderer {
                     continue;
                 }
                 int offset = 0;
-                for (int level = 0; level < levels; level++) {
+                for (int level = 0; level < numUploads; level++) {
                     int w = gpu.levelWidth(level);
                     int h = gpu.levelHeight(level);
                     int d = gpu.levelDepth(level);
@@ -1812,12 +1856,12 @@ public final class VulkanRenderer implements Renderer {
                     region.imageExtent().set(w, h, d);
                     vkCmdCopyBufferToImage(cmd, commands.chunk.buffer.handle, gpu.handle,
                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
-                    offset += mipSizes == null ? 0 : mipSizes[level];
+                    offset += mipSizes == null ? 0 : mipSizes[gpu.firstLevel + level];
                 }
             }
         }
         if (isNew) {
-            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.CopyDestination,
+            commands.transitionUpload(gpu, 0, image.hasMipmaps() ? levels : gpu.levels, VulkanImage.Use.CopyDestination,
                     VulkanImage.Use.Sampled);
         }
     }
@@ -1998,7 +2042,11 @@ public final class VulkanRenderer implements Renderer {
         if (!device.samplerAnisotropy || (key & 8) == 0) {
             anisotropy = 1;
         }
-        return key | clamp(anisotropy, 1, Math.max(1, (int) device.maxSamplerAnisotropy)) << 12;
+        if (tex.getImage().getMinLod() > gpu.firstLevel && (key & 32) != 0) {
+            // Each value needs another sampler, so there are only some steps.
+            key |= clamp((int) Math.ceil((tex.getImage().getMinLod() - gpu.firstLevel) * LOD_STEPS), 0, 127) << 17;
+        }
+        return key | clamp(anisotropy, 1, clamp((int) device.maxSamplerAnisotropy, 1, 31)) << 12;
     }
 
     private static int wrap(Texture.WrapMode mode) {
@@ -2016,7 +2064,7 @@ public final class VulkanRenderer implements Renderer {
         Long sampler = samplers.get(key);
         if (sampler == null) {
             try (MemoryStack stack = stackPush()) {
-                int anisotropy = key >>> 12;
+                int anisotropy = key >> 12 & 31;
                 VkSamplerCreateInfo info = VkSamplerCreateInfo.calloc(stack).sType$Default()
                         .magFilter((key & 4) != 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
                         .minFilter((key & 8) != 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
@@ -2025,6 +2073,7 @@ public final class VulkanRenderer implements Renderer {
                         .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                         .compareEnable((key & 3) != 0)
                         .compareOp((key & 3) == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL)
+                        .minLod((float) (key >>> 17) / LOD_STEPS)
                         // A quarter selects the first level, but still allows different min and mag filters.
                         .maxLod((key & 32) != 0 ? VK_LOD_CLAMP_NONE : 0.25f);
                 LongBuffer lp = stack.mallocLong(1);

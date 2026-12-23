@@ -53,6 +53,7 @@ import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.Texture3D;
 import com.jme3.texture.TextureArray;
+import com.jme3.texture.TextureCubeMap;
 import com.jme3.texture.TextureImage;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.texture.TextureTable;
@@ -472,6 +473,119 @@ public class VulkanRendererTest {
         renderer.setBackgroundColor(ColorRGBA.Blue);
         renderer.clearBuffers(true, false, false);
         assertPixel(0, 0, 0xff, target);
+    }
+
+    /**
+     * Creates the data of an image whose largest levels are missing. Red tells the level, green the
+     * layer and blue the version.
+     */
+    private static ArrayList<ByteBuffer> coloredLevels(int[] sizes, int firstLevel, int layers, int version) {
+        ArrayList<ByteBuffer> result = new ArrayList<>();
+        for (int layer = 0; layer < layers; layer++) {
+            int size = 0;
+            for (int level = firstLevel; level < sizes.length; level++) {
+                size += sizes[level];
+            }
+            ByteBuffer data = BufferUtils.createByteBuffer(size);
+            for (int level = firstLevel; level < sizes.length; level++) {
+                for (int i = 0; i < sizes[level]; i += 4) {
+                    data.put((byte) (level * 40)).put((byte) (layer * 40)).put((byte) version).put((byte) -1);
+                }
+            }
+            data.flip();
+            result.add(data);
+        }
+        return result;
+    }
+
+    private static void drawLevel(Shader shader, Texture texture, float lod) throws TextureUnitException {
+        renderer.setTexture(0, texture);
+        shader.getUniform("m_Lod").setValue(VarType.Float, lod);
+        drawToMain(shader, triangle());
+    }
+
+    @Test
+    public void mipmapLevelsCanBeAddedAndRemoved() throws TextureUnitException {
+        // Not a power of two, so the sizes of the levels are rounded.
+        int[] sizes = new int[6];
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = Math.max(1, 50 >> i) * Math.max(1, 50 >> i) * 4;
+        }
+        for (Texture.Type type : new Texture.Type[]{Texture.Type.TwoDimensional, Texture.Type.TwoDimensionalArray,
+            Texture.Type.CubeMap}) {
+            boolean cube = type == Texture.Type.CubeMap;
+            int layers = type == Texture.Type.TwoDimensional ? 1 : cube ? 6 : 3;
+            Image image = new Image(Format.RGBA8, 50, 50, 1, coloredLevels(sizes, 0, layers, 0), sizes,
+                    ColorSpace.Linear);
+            image.setLevels(3, coloredLevels(sizes, 3, layers, 0));
+            Texture texture = cube ? new TextureCubeMap(image)
+                    : layers == 1 ? new Texture2D(image) : new TextureArray();
+            texture.setImage(image);
+            texture.setMinFilter(Texture.MinFilter.Trilinear);
+            // The last layer, or the face at negative Z
+            Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform "
+                    + (cube ? "samplerCube" : layers == 1 ? "sampler2D" : "sampler2DArray") + " m_Map;\n"
+                    + "uniform float m_Lod;\nin vec2 texCoord;\nout vec4 color;\n"
+                    + "void main() { color = textureLod(m_Map, "
+                    + (cube ? "vec3(texCoord * 0.01 - 0.005, -1.0)" : layers == 1 ? "texCoord" : "vec3(texCoord, 2.0)")
+                    + ", m_Lod); }");
+            shader.getUniform("m_Map").setValue(VarType.Int, 0);
+            int green = (layers - 1) * 40;
+
+            drawLevel(shader, texture, 0f);
+            assertPixel(3 * 40, green, 0, null);
+            // Another version shows that only new levels are uploaded. All of this is one frame.
+            image.setLevels(1, coloredLevels(sizes, 1, layers, 99));
+            for (int lod = 0; lod < 5; lod++) {
+                drawLevel(shader, texture, lod);
+                assertPixel((1 + lod) * 40, green, lod < 2 ? 99 : 0, null);
+            }
+            image.setLevels(2, coloredLevels(sizes, 2, layers, 50));
+            drawLevel(shader, texture, 0f);
+            assertPixel(2 * 40, green, 99, null);
+            drawLevel(shader, texture, 3f);
+            assertPixel(5 * 40, green, 0, null);
+
+            for (int first : new int[]{0, 5, 4, 0, 3}) {
+                renderer.postFrame();
+                image.setLevels(first, coloredLevels(sizes, first, layers, 0));
+                drawLevel(shader, texture, 0f);
+                assertPixel(first * 40, green, 0, null);
+            }
+            // The largest level is relative to the complete image.
+            image.setMinLod(3.5f);
+            drawLevel(shader, texture, 0f);
+            assertPixel(140, green, 0, null);
+            image.setMinLod(0f);
+            drawLevel(shader, texture, 0f);
+            assertPixel(120, green, 0, null);
+        }
+    }
+
+    @Test
+    public void earlierDrawsKeepTheirMipmapLevels() throws TextureUnitException {
+        int[] sizes = {16, 4};
+        Image image = new Image(Format.RGBA8, 2, 2, 1, coloredLevels(sizes, 0, 1, 0), sizes, ColorSpace.Linear);
+        image.setLevels(1, coloredLevels(sizes, 1, 1, 0));
+        Texture2D texture = new Texture2D(image);
+        texture.setMinFilter(Texture.MinFilter.Trilinear);
+        Shader shader = shader(ShaderType.Vertex, VERTEX, ShaderType.Fragment, "uniform sampler2D m_Map;\n"
+                + "uniform float m_Lod;\nout vec4 color;\n"
+                + "void main() { color = textureLod(m_Map, vec2(0.5), m_Lod); }");
+        shader.getUniform("m_Map").setValue(VarType.Int, 0);
+        shader.getUniform("m_Lod").setValue(VarType.Float, 0f);
+        FrameBuffer first = frameBuffer(Format.RGBA8, 1);
+        FrameBuffer second = frameBuffer(Format.RGBA8, 1);
+        for (FrameBuffer target : new FrameBuffer[]{first, second}) {
+            renderer.setFrameBuffer(target);
+            renderer.setViewPort(0, 0, SIZE, SIZE);
+            renderer.setTexture(0, texture);
+            renderer.setShader(shader);
+            renderer.renderMesh(triangle(), 0, 1, null);
+            image.setLevels(0, coloredLevels(sizes, 0, 1, 0));
+        }
+        assertPixel(40, 0, 0, first);
+        assertPixel(0, 0, 0, second);
     }
 
     @Test

@@ -274,6 +274,55 @@ def gadgets():
     m.save()
 
 
+def travellantern():
+    """A paper lantern as large as a house, with a basket for one monkey. The game inflates and lights the envelope."""
+    m = Model("TravelLantern")
+    m.node("Basket")
+    straw = lambda p, n: (.78 + .22 * np.sign(np.sin(p[:, 1] * 52) * np.sin(np.arctan2(p[:, 0], p[:, 2]) * 26)) * (np.abs(n[:, 1]) < .6))[:, None] * linear("#c98f4e")
+
+    def basket(p):
+        r = np.hypot(p[:, 0], p[:, 2])
+        wall = np.maximum(np.abs(r - .95 - .10 * p[:, 1]) - .045, np.abs(p[:, 1] - .42) - .42)
+        door = np.maximum(np.abs(p[:, 0]) - .42, -p[:, 2])
+        floor = np.maximum(r - .95, np.abs(p[:, 1] - .06) - .05)
+        return np.minimum(np.maximum(wall, -door), floor) * .9
+    m.part("Basket", basket, (-1.2, -.05, -1.2), (1.2, .95, 1.2), .035, 3600, material("#ffffff", .85), straw)
+    wood, gold = material("#7a2f1c", .45), material("#f0bb4a", .28, 1)
+    rim = cut(torus((0, .86, 0), 1.035, .06), lambda p: np.maximum(np.abs(p[:, 0]) - .42, -p[:, 2]))
+    m.part("Basket", rim, (-1.2, .75, -1.2), (1.2, .97, 1.2), .025, 1400, wood)
+    corners = [(np.sin(a) * 1.03, np.cos(a) * 1.03) for a in np.radians((38, 142, 218, 322))]
+    posts = [cylinder((x, .0, z), (x, 1.0, z), .05) for x, z in corners]
+    m.part("Basket", union(*posts), (-1.2, -.05, -1.2), (1.2, 1.1, 1.2), .03, 700, wood)
+    m.part("Basket", union(*[sphere((x, 1.03, z), .075) for x, z in corners]), (-1.2, .9, -1.2), (1.2, 1.15, 1.2), .03, 500, gold)
+    m.node("Ropes")
+    ropes = [cylinder((x, 1.0, z), (x * .78, 2.75, z * .78), .018) for x, z in corners]
+    m.part("Ropes", union(*ropes), (-1.2, .95, -1.2), (1.2, 2.8, 1.2), .018, 900, material("#e8d9b0", .9))
+    m.node("Envelope", (0, 2.7, 0))
+    paper_h, big = 1.75, 1.62
+
+    def round_(y):
+        return big * np.sqrt(np.clip(1 - ((y - paper_h) / 1.95) ** 2 * .80, 0, 1))
+
+    def paper(p):
+        r = np.hypot(p[:, 0], p[:, 2])
+        return np.maximum(r - round_(p[:, 1]) * (1 + .022 * np.abs(np.cos((p[:, 1] - paper_h) * 7.6))), np.abs(p[:, 1] - paper_h) - 1.62) * .75
+    light, deep = linear("#fff0d0"), linear("#e8b070")
+
+    def tint(p, n):
+        t = smoothstep(.2, 1.6, np.abs(p[:, 1] - paper_h))[:, None]
+        # a ring of painted leaves around the middle
+        leaf_ = (np.abs(p[:, 1] - paper_h - .10 * np.sin(np.arctan2(p[:, 0], p[:, 2]) * 12)) < .17 * np.abs(np.cos(np.arctan2(p[:, 0], p[:, 2]) * 6)))[:, None]
+        return np.where(leaf_, linear("#8a3a1a"), light * (1 - t) + deep * t)
+    m.part("Envelope", paper, (-1.8, -.05, -1.8), (1.8, 3.55, 1.8), .055, 9000, material("#ffffff", .75, glow=("#ff9a40", .5)), tint, field=lambda p: np.full(len(p), 1.))
+    for h in (-1.24, -.83, -.41, 0, .41, .83, 1.24):
+        size = round_(np.array(paper_h + h)) * 1.022
+        m.part("Envelope", torus((0, paper_h + h, 0), size, .026), (-1.8, paper_h + h - .08, -1.8), (1.8, paper_h + h + .08, 1.8), .028, 1100, wood)
+    for h in (.10, 3.40):
+        m.part("Envelope", lambda p, h=h: np.maximum(np.hypot(p[:, 0], p[:, 2]) - .84, np.abs(p[:, 1] - h) - .09) - .03, (-1, h - .2, -1), (1, h + .2, 1), .04, 900, wood)
+        m.part("Envelope", torus((0, h, 0), .87, .035), (-1, h - .1, -1), (1, h + .1, 1), .02, 1000, gold)
+    m.save()
+
+
 def metalcrate():
     """1.4 m of riveted steel for the magnet."""
     m = Model("MetalCrate")
@@ -509,6 +558,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, windchime=windchime)
+ALL = dict(travellantern=travellantern, mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, skyring=skyring, totem=totem, hookring=hookring, shell=shell, toucan=toucan, snapvine=snapvine, gadgets=gadgets, metalcrate=metalcrate, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()
