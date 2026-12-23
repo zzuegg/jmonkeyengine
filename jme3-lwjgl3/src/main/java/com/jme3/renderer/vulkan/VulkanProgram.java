@@ -917,8 +917,11 @@ final class VulkanProgram {
         }
         Object value = uniform.getValue();
         if (binding.slots != null) {
-            uniformsDirty = true;
             for (Slot slot : binding.slots) {
+                if (uniform.getVarType() == VarType.Matrix4Array && hasMatrices(slot, uniform.getMultiData())) {
+                    continue; // parts of a character follow each other, with the same bones
+                }
+                uniformsDirty = true;
                 slot.block.dirty = true;
                 write(slot, uniform.getVarType(), value, uniform);
             }
@@ -947,6 +950,16 @@ final class VulkanProgram {
             }
         }
         return changed;
+    }
+
+    /** Tests whether the shader already has the value of an array of matrices. */
+    private static boolean hasMatrices(Slot slot, FloatBuffer data) {
+        if (slot.vectorSize != 4 || slot.columns != 4 || slot.matrixStride != 16 || slot.arrayStride != 64) {
+            return false;
+        }
+        int size = Math.min(data.limit() / 16, slot.arrayLength) * 64;
+        return MemoryUtil.memByteBuffer(slot.block.data + slot.offset, size)
+                .equals(MemoryUtil.memByteBuffer(MemoryUtil.memAddress(data, 0), size));
     }
 
     private static void write(Slot slot, VarType type, Object value, Uniform uniform) {
