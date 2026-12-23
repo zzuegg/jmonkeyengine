@@ -4,7 +4,9 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -40,6 +42,8 @@ public final class Track {
     private final Road[] sideRoads;
     private final float length;
     private final List<Tile> tiles = new ArrayList<>();
+    /** The tiles at or near each metre, because every kart asks many times in each step. */
+    private final Map<Integer, List<Tile>> tilesByMetre = new HashMap<>();
 
     public Track(TrackDefinition definition) {
         if (definition.road.size() < 4) {
@@ -66,7 +70,14 @@ public final class Track {
         for (TrackDefinition.Tiles group : definition.tiles) {
             for (int i = 0; i < group.count; i++) {
                 float start = wrap(at(group.sideRoad, group.at) + group.offset + i * group.spacing);
-                tiles.add(new Tile(group, i, start, group.side * halfWidth(start)));
+                Tile tile = new Tile(group, i, start, group.side * halfWidth(start));
+                tiles.add(tile);
+                for (float along = -1f; along <= tile.length + 2f; along += 1f) {
+                    List<Tile> here = tilesByMetre.computeIfAbsent((int) wrap(start + along), k -> new ArrayList<>());
+                    if (!here.contains(tile)) {
+                        here.add(tile);
+                    }
+                }
             }
         }
     }
@@ -623,9 +634,13 @@ public final class Track {
         return Collections.unmodifiableList(tiles);
     }
 
+    private List<Tile> tilesNear(float distance) {
+        return tiles.isEmpty() ? tiles : tilesByMetre.getOrDefault((int) wrap(distance), Collections.emptyList());
+    }
+
     /** @return the tile at a place, or null */
     public Tile tileAt(float distance, float side) {
-        for (Tile tile : tiles) {
+        for (Tile tile : tilesNear(distance)) {
             float along = offset(tile.start, distance);
             if (along >= 0f && along <= tile.length && Math.abs(side - tile.side) <= tile.width / 2f) {
                 return tile;
@@ -686,6 +701,10 @@ public final class Track {
             hash = 31 * hash + Objects.hash(group.kind, group.sideRoad, group.at, group.count,
                     group.spacing, group.side, group.range, group.fromLap);
         }
+        for (TrackDefinition.Turntable turntable : definition.turntables) {
+            hash = 31 * hash + Objects.hash(turntable.at, turntable.offset, turntable.radius, turntable.hub,
+                    turntable.speed, turntable.teeth, turntable.phase);
+        }
         if (definition.tempo > 0f) {
             hash = 31 * hash + Float.hashCode(definition.tempo);
         }
@@ -722,7 +741,7 @@ public final class Track {
         if (inRange(definition.gaps, distance)) {
             return true;
         }
-        for (Tile tile : tiles) {
+        for (Tile tile : tilesNear(distance)) {
             if (isPit(tile)) {
                 float along = offset(tile.start, distance);
                 if (along >= 0f && along < tile.length) {

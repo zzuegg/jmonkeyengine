@@ -1,0 +1,8 @@
+Material PaintCream : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.86 0.74 0.52 1.0
+        Metallic : 0
+        Roughness : 0.5
+        UseVertexColor : true
+    }
+}

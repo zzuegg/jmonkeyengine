@@ -253,6 +253,9 @@ final class RaceDisplay {
                     }
                 }
                 break;
+            case TURNED_AROUND:
+                show("ALL TURNS AROUND!");
+                break;
             case GONG:
                 if (event.kart == player) {
                     show("BRIDGES SWITCHED!");
