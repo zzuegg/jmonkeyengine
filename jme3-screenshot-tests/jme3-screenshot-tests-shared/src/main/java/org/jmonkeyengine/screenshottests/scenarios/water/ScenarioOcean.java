@@ -48,6 +48,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.ToneMapFilter;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
@@ -72,7 +73,7 @@ public class ScenarioOcean {
     }
 
     /**
-     * Reflections, the sun's glitter, foam, and the bottom seen through the water
+     * Reflections, the sun's glitter, shadows, foam, and the bottom seen through the water
      */
     public static ScreenshotTest testAbove() {
         return scene(new Vector3f(7f, 3.5f, 9f), new Vector3f(-0.55f, -0.22f, -1f));
@@ -177,16 +178,19 @@ public class ScenarioOcean {
                 Geometry pole = new Geometry("pole", new Box(0.3f, 7f, 0.3f));
                 pole.setMaterial(createMaterial(assetManager, ColorRGBA.Red));
                 pole.setLocalTranslation(3f, 0f, -8f);
+                pole.setShadowMode(RenderQueue.ShadowMode.Cast);
                 rootNode.attachChild(pole);
 
                 Ocean ocean = new Ocean();
                 ocean.setWaterType(WaterType.Tropical);
+                ocean.setShadowDistance(200f);
                 ocean.getWaves().getSpectrum().setWindSpeed(7f);
                 ocean.getWaves().getSpectrum().setFetch(20_000f);
                 ocean.getWaves().setTime(30.0);
 
                 Spatial boat = assetManager.loadModel("Models/Boat/boat.j3o");
                 boat.setLocalTranslation(-3f, 0f, -5f);
+                boat.setShadowMode(RenderQueue.ShadowMode.Cast);
                 OceanFloatControl control = new OceanFloatControl(ocean.getWaves(), 5f, 2f);
                 control.setHeading(0.9f);
                 boat.addControl(control);

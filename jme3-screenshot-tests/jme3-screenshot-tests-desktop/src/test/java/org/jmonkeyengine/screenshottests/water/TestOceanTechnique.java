@@ -57,6 +57,7 @@ import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
@@ -164,6 +165,7 @@ class TestOceanTechnique {
             Geometry pole = new Geometry("pole", new Box(0.3f, 7f, 0.3f));
             pole.setMaterial(material);
             pole.setLocalTranslation(0f, 0f, -3f);
+            pole.setShadowMode(RenderQueue.ShadowMode.Cast);
             rootNode.attachChild(pole);
             Geometry ground = new Geometry("ground", new Box(100f, 1f, 100f));
             ground.setMaterial(material);
@@ -186,6 +188,7 @@ class TestOceanTechnique {
             // The same moment each time
             ocean = new Ocean();
             ocean.setSpeed(0f);
+            ocean.setShadowDistance(200f);
             ocean.getWaves().setTime(30.0);
             ocean.getWaves().setQueryPrecision(4, ocean.getWaves().getResolution());
             if (processor != null) {

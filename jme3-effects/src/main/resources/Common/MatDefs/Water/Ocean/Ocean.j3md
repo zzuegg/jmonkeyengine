@@ -55,6 +55,17 @@ MaterialDef Ocean Shading {
         Vector3 SunIlluminance
         // In world units
         Float PlanetRadius
+        // Where objects are between the sun and the sea, as 3 maps side by side.
+        // A point is at (across, up) * cascade.xy + cascade.zw in a map.
+        Texture2D ShadowMap
+        // The same for the calm sea: 1 in the sun, 0 in the shadow
+        Texture2D SeaShadowMap -LINEAR
+        Float ShadowMapSize
+        Vector3 ShadowOrigin
+        Vector3 ShadowAcross
+        Vector3 ShadowUp
+        Vector2 ShadowDepth
+        Vector4Array ShadowCascades
         Float SkyMapSize
         Float CausticsStrength
         // Grid points along each side of a cascade
@@ -74,6 +85,7 @@ MaterialDef Ocean Shading {
             RESOLVE_DEPTH_MS : NumSamplesDepth
             REFLECT_OBJECTS : ReflectionMap
             ATMOSPHERE : AerialPerspectiveLut
+            SHADOWS : ShadowMap
         }
     }
 }

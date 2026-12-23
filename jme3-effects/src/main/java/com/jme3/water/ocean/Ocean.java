@@ -38,6 +38,7 @@ import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
 import com.jme3.light.DirectionalLight;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Spatial;
 import com.jme3.texture.Texture;
@@ -71,6 +72,8 @@ public class Ocean implements Savable {
     private float causticsStrength = 0.7f;
     private boolean reflectObjects = true;
     private float reflectionScale = 0.5f;
+    private float shadowDistance = 0f;
+    private int shadowMapSize = 1024;
     private Texture foamTexture;
 
     private DirectionalLight sun;
@@ -392,6 +395,53 @@ public class Ocean implements Savable {
     }
 
     /**
+     * @return how far from the eye there are shadows on the sea (in world
+     * units), or 0 for no shadows
+     */
+    public float getShadowDistance() {
+        return shadowDistance;
+    }
+
+    /**
+     * Sets how far from the eye objects cast shadows on the sea and into the
+     * water. These are the objects that have {@link
+     * com.jme3.renderer.queue.RenderQueue.ShadowMode#Cast} or
+     * {@link com.jme3.renderer.queue.RenderQueue.ShadowMode#CastAndReceive}. A
+     * shorter distance makes the shadows sharper.
+     * <p>
+     * This works with and without a shadow renderer. The ground below the water
+     * is part of the scene, so its shadows come from that renderer.
+     *
+     * @param distance the distance (in world units), or 0 for no shadows
+     * (default=0)
+     */
+    public void setShadowDistance(float distance) {
+        requireNotNegative(distance, "shadowDistance");
+        shadowDistance = distance;
+    }
+
+    /**
+     * @return the width and height of each of the 3 shadow maps (in texels)
+     */
+    public int getShadowMapSize() {
+        return shadowMapSize;
+    }
+
+    /**
+     * Sets the resolution of the shadows on the sea.
+     *
+     * @param size the width and height of each of the 3 shadow maps (in texels,
+     * a power of two between 64 and 4096, default=1024)
+     */
+    public void setShadowMapSize(int size) {
+        if (size < 64 || size > 4096 || !FastMath.isPowerOfTwo(size)) {
+            throw new IllegalArgumentException(
+                    "shadowMapSize must be a power of two between 64 and 4096: " + size);
+        }
+        shadowMapSize = size;
+    }
+
+    /**
      * Selects the light that is the sun.
      *
      * @param sun the light (alias created) or null to use the first directional
@@ -457,6 +507,8 @@ public class Ocean implements Savable {
         oc.write(causticsStrength, "causticsStrength", 0.7f);
         oc.write(reflectObjects, "reflectObjects", true);
         oc.write(reflectionScale, "reflectionScale", 0.5f);
+        oc.write(shadowDistance, "shadowDistance", 0f);
+        oc.write(shadowMapSize, "shadowMapSize", 1024);
     }
 
     @Override
@@ -477,5 +529,7 @@ public class Ocean implements Savable {
         causticsStrength = ic.readFloat("causticsStrength", 0.7f);
         reflectObjects = ic.readBoolean("reflectObjects", true);
         reflectionScale = ic.readFloat("reflectionScale", 0.5f);
+        shadowDistance = ic.readFloat("shadowDistance", 0f);
+        shadowMapSize = ic.readInt("shadowMapSize", 1024);
     }
 }
