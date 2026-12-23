@@ -35,6 +35,11 @@ import Common.ShaderLib.TextureCoord;
 #endif
 #endif
 
+// With one pass for each light, the back of a mesh is lit like the front.
+#if defined(SINGLE_PASS_LIGHTING) || defined(VISIBILITY_BUFFER)
+#define HAS_BACK_FACES
+#endif
+
 #ifndef NORMAL_TYPE
 #define NORMAL_TYPE -1.0
 #endif
@@ -79,7 +84,7 @@ public struct SurfaceInput {
 #endif
 #ifndef VERTEX_LIGHTING
     public float3 normal;
-#ifdef SINGLE_PASS_LIGHTING
+#ifdef HAS_BACK_FACES
     /** False to light the back of the mesh. */
     public bool isFrontFace;
 #endif
@@ -170,7 +175,7 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
 #ifdef USE_TANGENTS
     TangentFrame frame = TangentFrame(normal, input.tangent);
 #endif
-#ifdef SINGLE_PASS_LIGHTING
+#ifdef HAS_BACK_FACES
     if (!input.isFrontFace) {
         normal = -normal;
 #ifdef USE_TANGENTS

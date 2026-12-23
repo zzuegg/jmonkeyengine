@@ -167,6 +167,10 @@ public final class Icons {
     public static final char KEYBOARD = 0xe03b;
     /** A gamepad. */
     public static final char GAMEPAD = 0xe03c;
+    /** A sheet of a calendar. */
+    public static final char CALENDAR = 0xe03d;
+    /** The face of a clock. */
+    public static final char CLOCK = 0xe03e;
 
     private static final Map<String, Character> BY_NAME = new HashMap<>();
 
@@ -232,6 +236,8 @@ public final class Icons {
         BY_NAME.put("star", STAR);
         BY_NAME.put("keyboard", KEYBOARD);
         BY_NAME.put("gamepad", GAMEPAD);
+        BY_NAME.put("calendar", CALENDAR);
+        BY_NAME.put("clock", CLOCK);
     }
 
     private Icons() {

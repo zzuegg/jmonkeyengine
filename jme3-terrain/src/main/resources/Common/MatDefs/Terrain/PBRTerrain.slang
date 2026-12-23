@@ -4,6 +4,8 @@ import Common.ShaderLib.Lights;
 import Common.ShaderLib.PbrLighting;
 import Common.ShaderLib.TextureCoord;
 import Common.ShaderLib.Fog;
+import Common.ShaderLib.GBuffer;
+import Common.MatDefs.Light.PbrGBuffer;
 import Common.MatDefs.Terrain.PbrTerrainMaterial;
 
 uniform float4 m_FogColor;
@@ -11,6 +13,9 @@ uniform float2 m_LinearFog;
 uniform float m_ExpFog;
 uniform float m_ExpSqFog;
 uniform int m_DebugValuesMode;
+#ifdef EXCLUDED_DECAL_LAYERS
+uniform int m_ExcludedDecalLayers;
+#endif
 
 struct VertexInput {
     float3 inPosition;
@@ -75,8 +80,7 @@ float3 debugColor(PbrSurface surface, float alpha, float3 color) {
     }
 }
 
-[shader("fragment")]
-float4 fragmentMain(Varyings input) : SV_Target {
+SurfaceInput getSurfaceInput(Varyings input) {
     SurfaceInput point;
     point.position = input.position;
     point.normal = input.normal;
@@ -85,10 +89,14 @@ float4 fragmentMain(Varyings input) : SV_Target {
 #ifdef USE_VERTEX_COLORS_AS_SUN_EXPOSURE
     point.sunExposure = input.sunExposure;
 #endif
+    return point;
+}
 
+[shader("fragment")]
+float4 fragmentMain(Varyings input) : SV_Target {
     PbrSurface surface;
     float alpha;
-    if (!evaluateSurface(point, surface, alpha)) {
+    if (!evaluateSurface(getSurfaceInput(input), surface, alpha)) {
         discard;
     }
     float4 color = float4(shade(surface), alpha);
@@ -111,4 +119,32 @@ float4 fragmentMain(Varyings input) : SV_Target {
             m_DebugValuesMode >= 0 ? 1.0 : color.a);
 #endif
     return color;
+}
+
+// Fills the G-buffer for deferred lighting.
+[shader("fragment")]
+GBufferOutput gBufferMain(Varyings input, float4 pixel : SV_Position) {
+    PbrSurface surface;
+    float alpha;
+    if (!evaluateSurface(getSurfaceInput(input), surface, alpha)) {
+        discard;
+    }
+    GBufferSurface result = toGBuffer(surface);
+#ifdef EXCLUDED_DECAL_LAYERS
+    result.excludedDecalLayers = m_ExcludedDecalLayers;
+#endif
+    return packGBuffer(result, pixel.xy);
+}
+
+// Draws which layers of decals the terrain does not receive, see DecalLayers.
+[shader("fragment")]
+float4 decalMaskMain(Varyings input) : SV_Target {
+    if (isHole(TextureCoord(input.texCoord))) {
+        discard;
+    }
+#ifdef EXCLUDED_DECAL_LAYERS
+    return m_ExcludedDecalLayers / 255.0;
+#else
+    return 0;
+#endif
 }

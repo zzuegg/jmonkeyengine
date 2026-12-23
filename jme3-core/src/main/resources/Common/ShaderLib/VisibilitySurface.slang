@@ -13,8 +13,9 @@
  * doesn't support, and objects that use one are drawn as usual.
  *
  * Holes are already cut out where the technique runs. They are where the alpha
- * of the parameters BaseColor and BaseColorMap, and of the vertices with
- * UseVertexColor, is less than AlphaDiscardThreshold. If a material calculates
+ * of the parameters BaseColor and BaseColorMap, or Diffuse (with
+ * UseMaterialColors) and DiffuseMap, and of the vertices with UseVertexColor,
+ * is less than AlphaDiscardThreshold. If a material calculates
  * its opacity in another way, it needs the define RASTER_ONLY_ALPHA for
  * AlphaDiscardThreshold.
  */
@@ -46,6 +47,8 @@ struct Barycentrics {
     float3 value;
     float3 dx;
     float3 dy;
+    /** Whether the corners are in counterclockwise order on the screen. */
+    bool isFront;
 
     float3 mix(float3 values[3]) {
         return values[0] * value.x + values[1] * value.y + values[2] * value.z;
@@ -79,6 +82,7 @@ Barycentrics findBarycentrics(float4 clip[3], float2 position, float2 pixelSize)
     float scale = sum == 0 ? 0 : 1 / sum;
 
     Barycentrics result;
+    result.isFront = sum >= 0;
     result.value = sum == 0 ? 1.0 / 3 : edge * scale;
     result.dx = (edgeDx - result.value * (edgeDx.x + edgeDx.y + edgeDx.z)) * scale;
     result.dy = (edgeDy - result.value * (edgeDy.x + edgeDy.y + edgeDy.z)) * scale;
@@ -113,6 +117,8 @@ public struct VisiblePoint {
     public float2 texCoordDx;
     public float2 texCoordDy;
     public float4 color;
+    /** False on the back of the mesh. */
+    public bool isFrontFace;
 };
 
 /**
@@ -182,6 +188,7 @@ public VisiblePoint loadVisiblePoint(float2 pixel) {
     point.texCoord = at.mix(texCoords).xy;
     point.texCoordDx = at.mixDx(texCoords).xy;
     point.texCoordDy = at.mixDy(texCoords).xy;
+    point.isFrontFace = at.isFront;
     point.color = colors[0] * at.value.x + colors[1] * at.value.y + colors[2] * at.value.z;
     return point;
 }

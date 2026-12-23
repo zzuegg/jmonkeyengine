@@ -44,6 +44,7 @@ import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.SunShadows;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.texture.Image.Format;
 import java.util.Map;
@@ -191,10 +192,14 @@ public class DecalTechnique extends RenderTechnique {
 
         FrameTexture light = builder.createTexture("DecalLight", desc(Format.RGBA16F));
         FrameTexture bumps = builder.createTexture("DecalBumps", desc(Format.RGBA16F));
-        decals.bind(builder.addPass("Decal lighting").write(light, EMPTY).write(bumps, EMPTY)
+        FramePass lighting = decals.bind(builder.addPass("Decal lighting").write(light, EMPTY).write(bumps, EMPTY)
                 .fullscreen(view.renderer.getLightingMaterial()))
                 .texture("DepthTexture", depth)
                 .lights(context -> view.renderer.prepareLighting(view.queue));
+        SunShadows shadows = builder.find(FrameKeys.SUN_SHADOWS);
+        if (shadows != null) {
+            shadows.bind(lighting);
+        }
 
         FrameTexture result = builder.createTexture("SceneWithDecals", TextureDesc.screen(builder.getColorFormat()));
         builder.addPass("Decals to scene").write(result).fullscreen(view.blend)

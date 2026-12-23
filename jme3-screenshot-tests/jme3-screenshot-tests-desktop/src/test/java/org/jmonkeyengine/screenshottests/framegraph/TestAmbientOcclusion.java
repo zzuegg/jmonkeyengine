@@ -31,13 +31,16 @@
  */
 package org.jmonkeyengine.screenshottests.framegraph;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
+import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightProbe;
 import com.jme3.material.Material;
+import com.jme3.material.TechniqueDef;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
@@ -716,5 +719,125 @@ class TestAmbientOcclusion {
             assertTrue(Math.abs(open[i] / open[off] - 1) < 0.02, name + " darkens the open floor");
             assertTrue(Math.abs(background[i] / background[off] - 1) < 0.001, name + " darkens the background");
         }
+    }
+
+    // ------------------------------------------------------------- forward lighting
+
+    /** A floor and a wall without any lighting, whose alpha tells how much of it is ambient light. */
+    private static void addShare(SimpleApplication app, float share) {
+        for (int i = 0; i < 2; i++) {
+            Geometry geometry = add(app, "Share", i == 0 ? new Box(60f, 0.1f, 60f) : new Box(60f, 0.5f, 1f),
+                    0f, i == 0 ? -0.1f : 0.5f, i == 0 ? 0f : -1f);
+            Material material = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+            material.setColor("Color", new ColorRGBA(0.5f, 0.5f, 0.5f, share));
+            geometry.setMaterial(material);
+        }
+    }
+
+    /** The alpha of the scene limits the occlusion to ambient light. */
+    @Test
+    void darkensOnlyTheAmbientShare() throws Exception {
+        float[] shares = {1f, 0.5f, 0f};
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (float share : shares) {
+            steps.add(app -> {
+                app.getRootNode().detachAllChildren();
+                addShare(app, share);
+            });
+            repeat(steps, 15);
+        }
+        steps.add(app -> {
+            app.getRootNode().detachAllChildren();
+            addShare(app, 1f);
+            occlusion.setAmbientShareInAlpha(false);
+        });
+        repeat(steps, 15);
+        steps.add(app -> app.getRootNode().detachAllChildren());
+        List<Frame> last = new ArrayList<>();
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+            app.getViewPort().setPipeline(graph);
+            occlusion.setAmbientShareInAlpha(true);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0.5f, 3f, 5f, 0f, 0.5f, 0f);
+        }, steps, frame -> {
+            if (++next[0] % 16 == 0) {
+                last.add(frame);
+            }
+        });
+        double[] darkening = new double[4];
+        for (int i = 0; i < 4; i++) {
+            Frame frame = last.get(i);
+            for (int y = 0; y < HEIGHT / 2; y++) {
+                for (int x = 0; x < WIDTH; x++) {
+                    darkening[i] += 0.5 - frame.get(x, y, 0);
+                    assertTrue(frame.get(x, y, 3) > 0.99f, "Alpha is " + frame.get(x, y, 3));
+                }
+            }
+            darkening[i] /= WIDTH * HEIGHT / 2;
+            save(frame, "ao-share-" + i);
+        }
+        System.out.printf("ambient share 1: %.5f darker, 0.5: %.5f, 0: %.5f, turned off: %.5f%n", darkening[0],
+                darkening[1], darkening[2], darkening[3]);
+        assertTrue(darkening[0] > 0.005, "No occlusion: " + darkening[0]);
+        assertTrue(Math.abs(darkening[1] / darkening[0] - 0.5) < 0.03, "Half: " + darkening[1]);
+        assertTrue(Math.abs(darkening[2]) < 1e-4, "Direct light is darker by " + darkening[2]);
+        assertTrue(Math.abs(darkening[3] - darkening[0]) < 0.0005, "Turned off: " + darkening[3]);
+    }
+
+    /** Lights in further passes are not lost, and the ambient light still gets darker. */
+    @Test
+    void ambientShareWithManyLights() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        int[] batches = {4, 1};
+        for (int i = 0; i < 4; i++) {
+            int batch = batches[i % 2];
+            boolean on = i < 2;
+            steps.add(app -> {
+                app.getRenderManager().setSinglePassLightBatchSize(batch);
+                occlusion.setIntensity(on ? 1f : 0f);
+            });
+            repeat(steps, 15);
+        }
+        List<Frame> last = new ArrayList<>();
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
+            app.getViewPort().setPipeline(graph);
+            occlusion.setAmbientShareInAlpha(true);
+            perspective(app.getCamera());
+            look(app.getCamera(), 0.5f, 3f, 5f, 0f, 0.5f, 0f);
+            app.getRenderManager().setPreferredLightMode(TechniqueDef.LightMode.SinglePass);
+            addShare(app, 1f);
+            Material material = new Material(app.getAssetManager(), "TestMatDefs/AmbientShare.j3md");
+            material.setColor("Color", ColorRGBA.White);
+            app.getRootNode().setMaterial(material);
+            app.getRootNode().addLight(new AmbientLight(ColorRGBA.White.mult(0.2f)));
+            for (int i = 0; i < 3; i++) {
+                app.getRootNode().addLight(new DirectionalLight(new Vector3f(i, -1f, 0f).normalizeLocal(),
+                        ColorRGBA.White.mult(0.1f)));
+            }
+        }, steps, frame -> {
+            if (++next[0] % 16 == 0) {
+                last.add(frame);
+            }
+        });
+        double[] mean = new double[4];
+        for (int i = 0; i < 4; i++) {
+            for (int y = 0; y < HEIGHT / 2; y++) {
+                for (int x = 0; x < WIDTH; x++) {
+                    mean[i] += last.get(i).get(x, y, 0) / (WIDTH * HEIGHT / 2);
+                }
+            }
+        }
+        System.out.printf("four lights per pass: %.5f, one: %.5f, without occlusion: %.5f, %.5f%n", mean[0], mean[1],
+                mean[2], mean[3]);
+        assertEquals(0.5, mean[2], 0.002, "All lights in one pass");
+        assertEquals(0.5, mean[3], 0.002, "Lights of further passes");
+        assertTrue(mean[0] < 0.4985, "No occlusion with one pass: " + mean[0]);
+        assertTrue(mean[1] < 0.4985, "No occlusion with several passes: " + mean[1]);
     }
 }

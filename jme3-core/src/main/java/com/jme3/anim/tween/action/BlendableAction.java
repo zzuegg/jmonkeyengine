@@ -44,6 +44,17 @@ public abstract class BlendableAction extends Action {
     private float transitionWeight = 1.0f;
     private double maxTransitionWeight = 1.0;
     private double transitionLength = 0.4f;
+    /**
+     * How much of the pose before would be left after the skipped updates.
+     */
+    private float skippedWeight = 1f;
+    private double skippedTime = 0.0;
+    /**
+     * True if the end of the action was skipped, and how much of the pose before
+     * would be left there.
+     */
+    private boolean endSkipped = false;
+    private float skippedEndWeight = 1f;
     private float weight = 1f;
     private TransitionTween transition = new TransitionTween(transitionLength);
 
@@ -63,15 +74,15 @@ public abstract class BlendableAction extends Action {
         }
 
         if (collectTransformDelegate == null) {
-            if (transition.getLength() > getLength()) {
-                transition.setLength(getLength());
+            if (endSkipped && t < getLength() && weight != 0) {
+                // The transition to the start begins with the pose at the end.
+                transitionWeight = 1f - skippedEndWeight;
+                doInterpolate(getLength());
             }
-            if(isForward()) {
-                transition.interpolate(t);
-            } else {
-                float v = Math.max((float)(getLength() - t), 0f);
-                transition.interpolate(v);
-            }
+            endSkipped = false;
+            updateTransition(t);
+            transitionWeight = 1f - skippedWeight * (1f - transitionWeight);
+            skippedWeight = 1f;
         } else {
             transitionWeight = 1f;
         }
@@ -84,6 +95,52 @@ public abstract class BlendableAction extends Action {
         doInterpolate(t);
 
         return t < getLength();
+    }
+
+    private void updateTransition(double t) {
+        if (transition.getLength() > getLength()) {
+            transition.setLength(getLength());
+        }
+        if(isForward()) {
+            transition.interpolate(t);
+        } else {
+            float v = Math.max((float)(getLength() - t), 0f);
+            transition.interpolate(v);
+        }
+    }
+
+    /**
+     * Call this instead of {@link #interpolate(double)} for a time that isn't
+     * shown. A transition then takes the same time as if no update was skipped.
+     *
+     * @param t the time since the start of the action, in seconds
+     */
+    public void skip(double t) {
+        if (t < 0) {
+            return;
+        }
+        boolean isStartedOver = isForward() ? t < skippedTime : t > skippedTime;
+        skippedTime = t;
+        if (isStartedOver) {
+            skippedWeight = 1f;
+        }
+        if (skippedWeight > 0f) {
+            updateTransition(t);
+            skippedWeight *= 1f - transitionWeight;
+        }
+        if (t >= getLength()) {
+            endSkipped = true;
+            skippedEndWeight = skippedWeight;
+        }
+    }
+
+    /**
+     * Call this if the targets were changed to the pose of the latest time that
+     * was skipped.
+     */
+    public void clearSkipped() {
+        skippedWeight = 1f;
+        endSkipped = false;
     }
 
     public float getWeight() {
@@ -166,6 +223,7 @@ public abstract class BlendableAction extends Action {
         collectTransformDelegate = cloner.clone(collectTransformDelegate);
         // Rebind the inner tween to this action instead of retaining its original owner.
         transition = new TransitionTween(transition.getLength());
+        clearSkipped();
     }
 
     private class TransitionTween extends AbstractTween {
