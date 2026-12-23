@@ -35,6 +35,7 @@ public final class Crab extends Entity {
     private float moodTime;
     private float walked;
     private boolean squashed;
+    private Vector3f beatenAt;
 
     private final Spatial body;
     private final Spatial[] legs = new Spatial[6];
@@ -96,8 +97,9 @@ public final class Crab extends Entity {
                 position.addLocal(velocity.x * dt, velocity.y * dt, velocity.z * dt);
                 if (moodTime > (squashed ? .45f : .8f)) {
                     session.getEffects().dust(position.add(0, .3f, 0), 10, 1.6f, new ColorRGBA(.95f, .9f, .8f, .9f));
-                    session.dropMangoes(position.add(0, .5f, 0), 3);
-                    session.add(new Shell(session, position.add(0, squashed ? .05f : .3f, 0), false));
+                    // the crab itself falls out of the world, but not what it leaves
+                    session.dropMangoes(beatenAt.add(0, .5f, 0), 3);
+                    session.add(new Shell(session, beatenAt.add(0, .1f, 0), false));
                     remove();
                 }
                 return;
@@ -229,6 +231,7 @@ public final class Crab extends Entity {
 
     private void beat(Session session) {
         set(Mood.BEATEN);
+        beatenAt = position.clone();
         session.getEffects().sparks(position.add(0, .6f, 0), 10, 4, new ColorRGBA(1, .9f, .5f, 1));
         session.getSounds().play(Sounds.Id.BONK, position);
     }

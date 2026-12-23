@@ -28,7 +28,7 @@ public final class PlayerView {
     private static final float RUN_STRIDE = .45f / .36f;
 
     private static final List<String> LOOPING = List.of("Idle", "Climb", "ClimbIdle", "Swim", "Fall", "Crouch", "WallSlide",
-            "PoundFall");
+            "PoundFall", "Swing");
     private static final String MOVE = "Move";
 
     private final Node node = new Node("Jaime");

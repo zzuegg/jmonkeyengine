@@ -88,10 +88,10 @@ public final class Shell extends Entity {
     }
 
     /** Puts it down in front of him, on top of whatever is there. In the air he drops it under his feet. */
-    public void putDown(Session session) {
+    public void putDown(Session session, boolean hop) {
         PlayerBody player = session.getPlayer();
         release(session, player.isGrounded() ? .85f : 0);
-        if (!player.isGrounded() && player.getVelocity().y < 0) {
+        if (hop && !player.isGrounded() && player.getVelocity().y < 0) {
             player.bounce(false);                              // a small extra hop, so that he lands on it
         }
         state = State.REST;
@@ -157,6 +157,10 @@ public final class Shell extends Entity {
         float sea = session.getLevel().getSeaLevel() - .16f;
         if (velocity.y <= 0 && world.ray(position.add(0, .45f, 0), DOWN, .5f - velocity.y * dt, hit) && hit.normal.y > .4f) {
             position.y += .45f - hit.distance;
+            if (state == State.REST) {
+                position.x += hit.mesh.getVelocity().x * dt;   // travels with a platform, or with the shell below it
+                position.z += hit.mesh.getVelocity().z * dt;
+            }
             // slopes push it
             velocity.x += hit.normal.x * 14 * dt * (state == State.SLIDE ? 1 : 0);
             velocity.z += hit.normal.z * 14 * dt * (state == State.SLIDE ? 1 : 0);
@@ -278,7 +282,7 @@ public final class Shell extends Entity {
         if (held != null) {
             Move move = player.getMove();
             if (!session.isPlaying() || move == Move.HURT || move == Move.SWIM || move == Move.CLIMB || in.ability || in.crouch && !player.isGrounded()) {
-                held.putDown(session);
+                held.putDown(session, false);
                 return null;
             }
             if (in.attack) {
@@ -288,7 +292,7 @@ public final class Shell extends Entity {
             }
             if (in.interact) {
                 in.interact = false;
-                held.putDown(session);
+                held.putDown(session, true);
                 return null;
             }
             in.crouch = in.crouchHeld = false;
