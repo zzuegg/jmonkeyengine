@@ -443,6 +443,11 @@ public final class Session implements PlayerListener {
         return s;
     }
 
+    /** Tells the player something, in one short sentence. */
+    public void hint(String text) {
+        messages.hint(text);
+    }
+
     /** The camera that shows the level, for things that look different from afar. */
     public Camera getCamera() {
         return camera;
@@ -453,6 +458,9 @@ public final class Session implements PlayerListener {
     }
 
     private boolean isRiding() {
+        if (rules.isRiding(this)) {
+            return true;
+        }
         for (Entity e : entities) {
             if (e instanceof Shell s && s.isSliding() && s.isRidden(player)) {
                 return true;

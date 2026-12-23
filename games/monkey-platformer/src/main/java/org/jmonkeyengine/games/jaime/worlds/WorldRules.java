@@ -87,6 +87,11 @@ public class WorldRules {
         // nothing special
     }
 
+    /** True while Jaime rides something of this world and should stand firm on it. */
+    public boolean isRiding(Session session) {
+        return false;
+    }
+
     /** The Chest Drum was played. */
     public void drummed(Session session, Vector3f from, float radius) {
         // nothing special
