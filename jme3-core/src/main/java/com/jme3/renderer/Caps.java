@@ -33,6 +33,7 @@ package com.jme3.renderer;
 
 import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderSource;
+import com.jme3.shader.Shader.ShaderType;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.FrameBuffer.RenderBuffer;
 import com.jme3.texture.Image;
@@ -530,8 +531,70 @@ public enum Caps {
     /**
      * Supports debugging capabilities
      */
-    GLDebug
+    GLDebug,
+
+    /**
+     * Accepts compiled SPIR-V modules as shader sources.
+     */
+    SpirV,
+
+    /**
+     * Supports techniques written in Slang.
+     */
+    Slang,
+
+    /**
+     * Supports compute shaders.
+     */
+    ComputeShader,
+
+    /**
+     * Supports mesh and task shaders.
+     */
+    MeshShader,
+
+    /**
+     * Supports ray tracing pipelines and the shaders that run in them.
+     */
+    RayTracingPipeline,
+
+    /**
+     * Supports {@link Format#ASTC_4x4} and the other low dynamic range ASTC
+     * compressed formats.
+     */
+    TextureCompressionASTC
     ;
+
+    /**
+     * Returns the capability that a renderer needs in order to run a shader
+     * stage.
+     *
+     * @param type the shader stage (not null)
+     * @return the capability, or null if every renderer runs that stage
+     */
+    public static Caps forShaderType(ShaderType type) {
+        switch (type) {
+            case Geometry:
+                return GeometryShader;
+            case TessellationControl:
+            case TessellationEvaluation:
+                return TesselationShader;
+            case Compute:
+                return ComputeShader;
+            case Task:
+            case Mesh:
+                return MeshShader;
+            case RayGeneration:
+            case AnyHit:
+            case ClosestHit:
+            case Miss:
+            case Intersection:
+            case Callable:
+                return RayTracingPipeline;
+            default:
+                return null;
+        }
+    }
 
     /**
      * Returns true if given the renderer capabilities, the texture
@@ -587,6 +650,34 @@ public enum Caps {
             case R32F:
             case RG32F:
                 return caps.contains(Caps.FloatTexture);
+            case R8:
+            case RG8:
+                return caps.contains(Caps.OpenGL30) || caps.contains(Caps.OpenGLES30);
+            case R16:
+            case RG16:
+            case RGB16:
+            case RGBA16:
+                return caps.contains(Caps.OpenGL30);
+            case EAC_R11:
+            case SIGNED_EAC_R11:
+            case EAC_RG11:
+            case SIGNED_EAC_RG11:
+                return caps.contains(Caps.TextureCompressionETC2);
+            case ASTC_4x4:
+            case ASTC_5x4:
+            case ASTC_5x5:
+            case ASTC_6x5:
+            case ASTC_6x6:
+            case ASTC_8x5:
+            case ASTC_8x6:
+            case ASTC_8x8:
+            case ASTC_10x5:
+            case ASTC_10x6:
+            case ASTC_10x8:
+            case ASTC_10x10:
+            case ASTC_12x10:
+            case ASTC_12x12:
+                return caps.contains(Caps.TextureCompressionASTC);
             default:
                 if (fmt.isFloatingPont()) {
                     return caps.contains(Caps.FloatTexture) || caps.contains(Caps.HalfFloatTexture);
@@ -704,6 +795,16 @@ public enum Caps {
      */
     public static boolean supports(Collection<Caps> caps, Shader shader) {
         for (ShaderSource source : shader.getSources()) {
+            Caps stageCap = forShaderType(source.getType());
+            if (stageCap != null && !caps.contains(stageCap)) {
+                return false;
+            }
+            if (source.getByteCode() != null) {
+                if (!caps.contains(Caps.SpirV)) {
+                    return false;
+                }
+                continue;
+            }
             if (source.getLanguage().startsWith("GLSL")) {
                 int ver = Integer.parseInt(source.getLanguage().substring(4));
                 switch (ver) {

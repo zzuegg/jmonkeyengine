@@ -32,6 +32,7 @@
 package com.jme3.anim;
 
 import com.jme3.anim.interpolator.FrameInterpolator;
+import com.jme3.anim.interpolator.KeyframeInterpolation;
 import com.jme3.export.*;
 import com.jme3.scene.Geometry;
 import com.jme3.util.clone.Cloner;
@@ -59,6 +60,13 @@ public class MorphTrack implements AnimTrack<float[]> {
     private FrameInterpolator interpolator = null;
     private float[] times;
     private int nbMorphTargets;
+    /**
+     * How to get the weights between keyframes. The tangents are only used for
+     * cubic splines, and are null otherwise.
+     */
+    private KeyframeInterpolation interpolation = KeyframeInterpolation.Linear;
+    private float[] inTangents;
+    private float[] outTangents;
 
     /**
      * Serialization-only. Do not use.
@@ -115,6 +123,10 @@ public class MorphTrack implements AnimTrack<float[]> {
         }
 
         this.weights = weights;
+        if (interpolation == KeyframeInterpolation.CubicSpline) {
+            // The old tangents don't belong to the new weights.
+            setInterpolation(KeyframeInterpolation.Linear);
+        }
     }
 
     /**
@@ -185,6 +197,52 @@ public class MorphTrack implements AnimTrack<float[]> {
         setKeyframesWeight(weights);
     }
 
+    /**
+     * Returns how this track interpolates between keyframes.
+     *
+     * @return the interpolation (not null, default=Linear)
+     */
+    public KeyframeInterpolation getInterpolation() {
+        return interpolation;
+    }
+
+    /**
+     * Selects linear or step interpolation between keyframes. For a cubic
+     * spline, use {@link #setSpline(float[], float[])} instead.
+     *
+     * @param interpolation the desired interpolation (Linear or Step)
+     */
+    public void setInterpolation(KeyframeInterpolation interpolation) {
+        if (interpolation == null || interpolation == KeyframeInterpolation.CubicSpline) {
+            throw new IllegalArgumentException(
+                    "Interpolation must be Linear or Step. A cubic spline needs tangents.");
+        }
+        this.interpolation = interpolation;
+        this.inTangents = null;
+        this.outTangents = null;
+    }
+
+    /**
+     * Makes the weights follow a cubic Hermite spline. The weights themselves
+     * must already be set, and replacing them removes the spline.
+     *
+     * @param inTangents the change per second when arriving at each keyframe
+     * (same layout as the weights, alias created)
+     * @param outTangents the change per second when leaving each keyframe
+     * (same layout as the weights, alias created)
+     */
+    public void setSpline(float[] inTangents, float[] outTangents) {
+        if (weights == null) {
+            throw new IllegalStateException("Please set the weights before their tangents.");
+        }
+        if (inTangents.length != weights.length || outTangents.length != weights.length) {
+            throw new IllegalArgumentException("A cubic spline needs 2 tangents for each weight.");
+        }
+        this.inTangents = inTangents;
+        this.outTangents = outTangents;
+        this.interpolation = KeyframeInterpolation.CubicSpline;
+    }
+
     @Override
     public double getLength() {
         return length;
@@ -202,30 +260,31 @@ public class MorphTrack implements AnimTrack<float[]> {
             return;
         }
 
-        int startFrame = 0;
-        int endFrame = 1;
-        float blend = 0;
-        if (time >= times[lastFrame]) {
-            startFrame = lastFrame;
+        KeyframeSegment segment = KeyframeSegment.get();
+        segment.locate(times, time);
 
-            time = time - times[startFrame] + times[startFrame - 1];
-            blend = (time - times[startFrame - 1])
-                    / (times[startFrame] - times[startFrame - 1]);
+        switch (interpolation) {
+            case Step:
+                System.arraycopy(weights, segment.stepIndex() * nbMorphTargets, store, 0, nbMorphTargets);
+                break;
 
-        } else {
-            // use lastFrame so we never overflow the array
-            int i;
-            for (i = 0; i < lastFrame && times[i] < time; i++) {
-                startFrame = i;
-                endFrame = i + 1;
-            }
-            blend = (time - times[startFrame])
-                    / (times[endFrame] - times[startFrame]);
+            case CubicSpline:
+                segment.computeSplineWeights(times);
+                int start = segment.start * nbMorphTargets;
+                int end = segment.end * nbMorphTargets;
+                for (int i = 0; i < nbMorphTargets; ++i) {
+                    store[i] = weights[start + i] * segment.startValue
+                            + outTangents[start + i] * segment.startTangent
+                            + weights[end + i] * segment.endValue
+                            + inTangents[end + i] * segment.endTangent;
+                }
+                break;
+
+            default:
+                FrameInterpolator fi = (interpolator == null)
+                        ? FrameInterpolator.getThreadDefault() : interpolator;
+                fi.interpolateWeights(segment.blend, segment.start, weights, nbMorphTargets, store);
         }
-
-        FrameInterpolator fi = (interpolator == null)
-                ? FrameInterpolator.getThreadDefault() : interpolator;
-        fi.interpolateWeights(blend, startFrame, weights, nbMorphTargets, store);
     }
 
     /**
@@ -278,6 +337,9 @@ public class MorphTrack implements AnimTrack<float[]> {
         oc.write(times, "times", null);
         oc.write(target, "target", null);
         oc.write(nbMorphTargets, "nbMorphTargets", 0);
+        oc.write(interpolation, "interpolation", KeyframeInterpolation.Linear);
+        oc.write(inTangents, "inTangents", null);
+        oc.write(outTangents, "outTangents", null);
     }
 
     /**
@@ -294,6 +356,10 @@ public class MorphTrack implements AnimTrack<float[]> {
         times = ic.readFloatArray("times", null);
         target = (Geometry) ic.readSavable("target", null);
         nbMorphTargets = ic.readInt("nbMorphTargets", 0);
+        interpolation = ic.readEnum("interpolation", KeyframeInterpolation.class,
+                KeyframeInterpolation.Linear);
+        inTangents = ic.readFloatArray("inTangents", null);
+        outTangents = ic.readFloatArray("outTangents", null);
         setTimes(times);
     }
 
