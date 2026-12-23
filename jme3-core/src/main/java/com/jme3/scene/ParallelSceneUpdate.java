@@ -160,9 +160,6 @@ final class ParallelSceneUpdate {
             if (updateGlobalLights) {
                 child.refreshFlags |= Spatial.RF_LIGHTLIST | Spatial.RF_GLOBAL_LIGHTS;
             }
-            if (child.refreshFlags == 0) {
-                continue;
-            }
 
             Class<?> type = child.getClass();
             if (type == Geometry.class) {
@@ -171,7 +168,11 @@ final class ParallelSceneUpdate {
                 ((Node) child).updateGeometricState(this);
             } else {
                 SpatialUpdateTraits traits = SpatialUpdateTraits.of(type);
-                if (traits.geometricUpdateSafe) {
+                if (child.refreshFlags == 0 && !traits.customGeometricUpdate) {
+                    continue;
+                }
+                if (traits.geometricUpdateSafe && !(child instanceof GeometryGroupNode
+                        && hasUnsafeDescendant((Node) child))) {
                     if (child instanceof Node && !traits.customGeometricUpdate && canSplit((Node) child)) {
                         ((Node) child).updateGeometricState(this);
                     } else {
@@ -221,6 +222,26 @@ final class ParallelSceneUpdate {
         } finally {
             SceneGraphThreadWarden.restorePermit(previousPermit);
         }
+    }
+
+    /**
+     * Tests for descendants with unknown update methods. Needed for branches that
+     * are updated as a whole.
+     */
+    private static boolean hasUnsafeDescendant(Node node) {
+        for (Spatial child : node.children.getArray()) {
+            Class<?> type = child.getClass();
+            if (type == Geometry.class) {
+                continue;
+            }
+            if (type != Node.class && !SpatialUpdateTraits.of(type).geometricUpdateSafe) {
+                return true;
+            }
+            if (child instanceof Node && hasUnsafeDescendant((Node) child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -415,6 +436,11 @@ final class ParallelSceneUpdate {
         final boolean custom;
         private final boolean customSafe;
         /**
+         * True if the spatial is below a group node. Changes to a grouped
+         * geometry also change the group node, which others depend on.
+         */
+        private final boolean ownerOnly;
+        /**
          * The closest descendants that need logical updates.
          */
         Entry[] children = NO_ENTRIES;
@@ -430,7 +456,8 @@ final class ParallelSceneUpdate {
             this.index = index;
             SpatialUpdateTraits traits = SpatialUpdateTraits.of(spatial.getClass());
             this.custom = traits.customLogicalUpdate;
-            this.customSafe = traits.logicalUpdateSafe;
+            this.ownerOnly = hasGroupAncestor(spatial);
+            this.customSafe = traits.logicalUpdateSafe && !ownerOnly;
         }
 
         void finishBuilding() {
@@ -461,11 +488,11 @@ final class ParallelSceneUpdate {
          * Tests cheaply whether the next control could possibly run in parallel.
          */
         boolean isNextCandidate() {
-            return controls[next] instanceof ParallelControl;
+            return !ownerOnly && controls[next] instanceof ParallelControl;
         }
 
         boolean isNextSafe() {
-            return isSafe(controls[next]);
+            return !ownerOnly && isSafe(controls[next]);
         }
 
         boolean isCustomUpdateSafe() {
@@ -490,7 +517,16 @@ final class ParallelSceneUpdate {
             }
             // Don't start yet: the controls may still change until then.
             Control[] current = spatial.controls.getArray();
-            return current.length > 0 && !(current[0] instanceof ParallelControl);
+            return current.length > 0 && (ownerOnly || !(current[0] instanceof ParallelControl));
+        }
+
+        private static boolean hasGroupAncestor(Spatial spatial) {
+            for (Node node = spatial.getParent(); node != null; node = node.getParent()) {
+                if (node instanceof GeometryGroupNode) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static boolean isSafe(Control control) {

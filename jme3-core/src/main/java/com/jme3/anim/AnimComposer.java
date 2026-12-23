@@ -397,16 +397,14 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
     }
 
     /**
-     * used internally
-     *
-     * @param tpf time per frame (in seconds)
-     */
-    /**
      * {@inheritDoc}
      *
      * <p>This is the case as long as all current actions play or blend animation
-     * clips. Other actions can contain arbitrary tweens, for example to call
-     * methods of the application.
+     * clips that animate this spatial or its descendants. Other actions can
+     * contain arbitrary tweens, for example to call methods of the application.
+     *
+     * <p>Joints are assumed to belong to an armature whose
+     * {@link SkinningControl} is attached to this spatial or below.
      */
     @Override
     public boolean canUpdateInParallel() {
@@ -414,13 +412,18 @@ public class AnimComposer extends AbstractControl implements ParallelControl {
             return false;
         }
         for (AnimLayer layer : layers.values()) {
-            if (!layer.canUpdateInParallel()) {
+            if (!layer.canUpdateInParallel(spatial)) {
                 return false;
             }
         }
         return true;
     }
 
+    /**
+     * used internally
+     *
+     * @param tpf time per frame (in seconds)
+     */
     @Override
     protected void controlUpdate(float tpf) {
         for (AnimLayer layer : layers.values()) {

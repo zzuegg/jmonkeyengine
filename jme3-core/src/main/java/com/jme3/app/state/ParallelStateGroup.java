@@ -35,6 +35,7 @@ import com.jme3.app.Application;
 import com.jme3.parallel.ParallelExecutor;
 import com.jme3.parallel.TaskGraph;
 import com.jme3.profile.AppProfiler;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.threadwarden.SceneGraphThreadWarden;
@@ -154,15 +155,17 @@ final class ParallelStateGroup {
      * scene. Do it now, so that several threads can read them.
      */
     private void prepareSceneForReaders() {
-        if (app == null) {
+        if (app == null || app.getRenderManager() == null) {
             return;
         }
-        prepareScenes(app.getViewPort());
-        prepareScenes(app.getGuiViewPort());
+        RenderManager renderManager = app.getRenderManager();
+        prepareScenes(renderManager.getPreViews());
+        prepareScenes(renderManager.getMainViews());
+        prepareScenes(renderManager.getPostViews());
     }
 
-    private static void prepareScenes(ViewPort viewPort) {
-        if (viewPort != null) {
+    private static void prepareScenes(List<ViewPort> viewPorts) {
+        for (ViewPort viewPort : viewPorts) {
             for (Spatial scene : viewPort.getScenes()) {
                 scene.getWorldBound();
             }

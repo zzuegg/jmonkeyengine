@@ -38,6 +38,7 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.export.Savable;
+import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
 import java.io.IOException;
@@ -254,17 +255,19 @@ public class AnimLayer implements JmeCloneable, Savable {
     }
 
     /**
-     * Tests whether {@link #update(float, float)} only modifies the targets of
-     * the current action.
+     * Tests whether {@link #update(float, float)} only modifies joints and the
+     * given branch of the scene.
+     *
+     * @param model the topmost spatial that may be modified
      */
-    boolean canUpdateInParallel() {
+    boolean canUpdateInParallel(Spatial model) {
         if (currentAction == null) {
             return true;
         }
         boolean isMaskKnown = mask == null
                 || mask.getClass() == ArmatureMask.class
                 || mask.getClass() == SingleLayerInfluenceMask.class;
-        return isMaskKnown && currentAction.canInterpolateInParallel();
+        return isMaskKnown && currentAction.canInterpolateInParallel(model);
     }
 
     /**

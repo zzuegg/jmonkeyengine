@@ -220,6 +220,53 @@ public class ParallelAppStateTest {
     }
 
     /**
+     * Permission to modify the scene extends to nested work on other threads.
+     */
+    @Test
+    public void testNestedWorkOfSceneWriter() {
+        manager.setParallelExecutor(executor);
+        Node root = new Node("root");
+        for (int i = 0; i < 64; i++) {
+            root.attachChild(new Node("n" + i));
+        }
+        root.updateGeometricState();
+        SceneGraphThreadWarden.setup(root);
+        CyclicBarrier barrier = new CyclicBarrier(4);
+        manager.attach(new TestState("writer", access -> access.writes(AppStateAccess.SCENE),
+                () -> executor.parallelFor(4, 1, (from, to) -> {
+                    await(barrier); // so that all threads take part
+                    root.getChild(from).setLocalTranslation(1, 0, 0);
+                })));
+        manager.attach(new TestState("idle", access -> { }, () -> { }));
+        manager.update(1);
+        Assertions.assertEquals(1f, root.getChild(3).getWorldTranslation().x);
+    }
+
+    /**
+     * Two types conflict if they can have a common instance.
+     */
+    @Test
+    public void testAccessByType() {
+        Assertions.assertTrue(conflict(Number.class, Integer.class));
+        Assertions.assertTrue(conflict(Integer.class, Number.class));
+        Assertions.assertTrue(conflict(Number.class, 5));
+        Assertions.assertTrue(conflict(Runnable.class, Number.class));
+        Assertions.assertTrue(conflict(Runnable.class, Comparable.class));
+        Assertions.assertFalse(conflict(Runnable.class, String.class));
+        Assertions.assertFalse(conflict(Number.class, String.class));
+        Assertions.assertFalse(conflict(Number.class, "5"));
+        Assertions.assertTrue(conflict("a", "a"));
+        Assertions.assertFalse(conflict("a", "b"));
+    }
+
+    private static boolean conflict(Object written, Object read) {
+        AppStateAccess first = new AppStateAccess(new AbstractAppState() { }).writes(written);
+        AppStateAccess second = new AppStateAccess(new AbstractAppState() { }).reads(read);
+        Assertions.assertEquals(first.conflictsWith(second), second.conflictsWith(first));
+        return first.conflictsWith(second);
+    }
+
+    /**
      * Runs a complete application. Several states read world transforms that
      * other states and controls have changed.
      */

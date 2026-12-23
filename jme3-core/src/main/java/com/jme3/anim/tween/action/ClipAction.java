@@ -37,12 +37,15 @@ import java.util.List;
 
 import com.jme3.anim.AnimClip;
 import com.jme3.anim.AnimTrack;
+import com.jme3.anim.Joint;
 import com.jme3.anim.MorphTrack;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.tween.action.BlendableAction;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.Transform;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 
 public class ClipAction extends BlendableAction {
@@ -72,7 +75,7 @@ public class ClipAction extends BlendableAction {
     }
 
     @Override
-    public boolean canInterpolateInParallel() {
+    public boolean canInterpolateInParallel(Spatial model) {
         if (getClass() != ClipAction.class) {
             return false;
         }
@@ -80,16 +83,27 @@ public class ClipAction extends BlendableAction {
             // Interpolators have internal state, and clones of a track share them.
             // The default one is specific to each thread.
             if (track instanceof TransformTrack) {
-                if (((TransformTrack) track).getFrameInterpolator() != null) {
+                TransformTrack transformTrack = (TransformTrack) track;
+                if (transformTrack.getFrameInterpolator() != null
+                        || !isPartOf(model, transformTrack.getTarget())) {
                     return false;
                 }
             } else if (track instanceof MorphTrack) {
-                if (((MorphTrack) track).getFrameInterpolator() != null) {
+                MorphTrack morphTrack = (MorphTrack) track;
+                if (morphTrack.getFrameInterpolator() != null || !isPartOf(model, morphTrack.getTarget())) {
                     return false;
                 }
             }
         }
         return true;
+    }
+
+    private static boolean isPartOf(Spatial model, HasLocalTransform target) {
+        if (target instanceof Joint || target == model) {
+            return true;
+        }
+        return target instanceof Spatial && model instanceof Node
+                && ((Spatial) target).hasAncestor((Node) model);
     }
 
     private void interpolateTransformTrack(double t, TransformTrack track) {

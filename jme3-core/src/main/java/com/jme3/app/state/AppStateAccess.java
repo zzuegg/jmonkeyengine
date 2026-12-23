@@ -31,6 +31,7 @@
  */
 package com.jme3.app.state;
 
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -40,7 +41,8 @@ import java.util.List;
  *
  * <p>Resources are identified by arbitrary objects. Two of them are the same if
  * they are equal. In addition, a class stands for all its instances, including
- * those of subclasses. Every state implicitly writes to itself, so to use the
+ * those of subclasses. If one of two states uses an interface, and an object
+ * could be an instance of both types, they are treated as the same. Every state implicitly writes to itself, so to use the
  * data of another state, it is enough to declare a read of its class:
  *
  * <pre>access.reads(WeatherState.class).writes(windField);</pre>
@@ -137,9 +139,16 @@ public final class AppStateAccess {
         return false;
     }
 
+    private static boolean canHaveCommonInstance(Class<?> a, Class<?> b) {
+        return a.isAssignableFrom(b) || b.isAssignableFrom(a)
+                // Some subclass of one can implement the other.
+                || a.isInterface() && !Modifier.isFinal(b.getModifiers())
+                || b.isInterface() && !Modifier.isFinal(a.getModifiers());
+    }
+
     private static boolean matches(Object a, Object b) {
         if (a instanceof Class && b instanceof Class) {
-            return ((Class<?>) a).isAssignableFrom((Class<?>) b) || ((Class<?>) b).isAssignableFrom((Class<?>) a);
+            return canHaveCommonInstance((Class<?>) a, (Class<?>) b);
         }
         return a.equals(b)
                 || a instanceof Class && ((Class<?>) a).isInstance(b)

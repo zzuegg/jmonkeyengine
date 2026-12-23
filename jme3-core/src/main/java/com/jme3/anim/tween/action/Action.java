@@ -33,6 +33,7 @@ package com.jme3.anim.tween.action;
 
 import com.jme3.anim.AnimationMask;
 import com.jme3.anim.tween.Tween;
+import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
 
@@ -168,9 +169,10 @@ public abstract class Action implements JmeCloneable, Tween {
      * can run at the same time as actions of other models. Subclasses that
      * return true should do so only for their own class.
      *
+     * @param model the topmost spatial that may be modified (not null)
      * @return true if the action can run on any thread (default=false)
      */
-    public boolean canInterpolateInParallel() {
+    public boolean canInterpolateInParallel(Spatial model) {
         return false;
     }
 

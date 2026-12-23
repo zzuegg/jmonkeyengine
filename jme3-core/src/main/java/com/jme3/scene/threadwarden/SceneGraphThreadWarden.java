@@ -40,9 +40,18 @@ public class SceneGraphThreadWarden {
     private static final Object NOTHING = new Object();
 
     /**
-     * The part of the scene that each thread may currently modify in a parallel update: a spatial, WHOLE_SCENE, or null.
+     * The part of the scene that the current thread may modify in a parallel update.
      */
-    private static final ThreadLocal<Object> PERMIT = new ThreadLocal<>();
+    private static final class Permit {
+        /**
+         * A spatial, WHOLE_SCENE or NOTHING
+         */
+        private final Object part;
+
+        private Permit(Object part){
+            this.part = part;
+        }
+    }
 
     public static final Map<Spatial, Thread> spatialsThatAreMainThreadReserved = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -146,7 +155,7 @@ public class SceneGraphThreadWarden {
         }
         Thread restrictingThread = spatialsThatAreMainThreadReserved.get(spatial);
         if(restrictingThread!=null){
-            Object permit = PERMIT.get();
+            Object permit = getPermit();
             if(permit == NOTHING){
                 String message = "The spatial " + spatial + " was mutated during a parallel update of an app state that did not declare to write to the scene.";
                 IllegalThreadSceneGraphMutation ex = new IllegalThreadSceneGraphMutation(message);
@@ -216,16 +225,22 @@ public class SceneGraphThreadWarden {
      */
     public static void restorePermit(Object previousPermit){
         if(!checksDisabled()){
-            PERMIT.set(previousPermit);
+            ParallelExecutor.setContext(previousPermit);
         }
+    }
+
+    private static Object getPermit(){
+        Object context = ParallelExecutor.getContext();
+        return context instanceof Permit ? ((Permit) context).part : null;
     }
 
     private static Object setPermit(Object permit){
         if(checksDisabled()){
             return null;
         }
-        Object previousPermit = PERMIT.get();
-        PERMIT.set(permit);
+        // As the context, it also applies to nested parallel work.
+        Object previousPermit = ParallelExecutor.getContext();
+        ParallelExecutor.setContext(new Permit(permit));
         return previousPermit;
     }
 

@@ -60,10 +60,7 @@ public final class ParallelExecutor implements AutoCloseable {
     private static final long WAIT_NANOS = 50_000L;
     private static final AtomicInteger THREAD_NUMBER = new AtomicInteger();
 
-    /**
-     * The work that each thread is currently executing, or null.
-     */
-    private static final ThreadLocal<Work> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<ThreadState> STATE = ThreadLocal.withInitial(ThreadState::new);
 
     private final Worker[] workers;
     private final Queue<Work> open = new ConcurrentLinkedQueue<>();
@@ -174,7 +171,7 @@ public final class ParallelExecutor implements AutoCloseable {
      * @param task the task to run (not null)
      */
     public static void runOnOwner(Runnable task) {
-        Work work = CURRENT.get();
+        Work work = STATE.get().work;
         if (work == null || work.scope.owner == Thread.currentThread()) {
             task.run();
             return;
@@ -192,7 +189,7 @@ public final class ParallelExecutor implements AutoCloseable {
      * executing parallel work (not null)
      */
     public static Thread getOwnerThread() {
-        Work work = CURRENT.get();
+        Work work = STATE.get().work;
         return work == null ? Thread.currentThread() : work.scope.owner;
     }
 
@@ -208,11 +205,32 @@ public final class ParallelExecutor implements AutoCloseable {
         }
     }
 
+    /**
+     * Returns the object set by {@link #setContext(java.lang.Object)}.
+     *
+     * @return the current context, or null if none
+     */
+    public static Object getContext() {
+        return STATE.get().context;
+    }
+
+    /**
+     * Attaches an object to the current thread that is also visible to all work
+     * started from here, on whatever thread it runs. When a piece of work ends,
+     * the previous context of its thread is restored.
+     *
+     * @param context the new context, or null for none
+     */
+    public static void setContext(Object context) {
+        STATE.get().context = context;
+    }
+
     private void execute(Work work, int helpers) {
-        Work parent = CURRENT.get();
+        Work parent = STATE.get().work;
         work.parent = parent;
         work.scope = parent == null ? new Scope(Thread.currentThread()) : parent.scope;
         work.waiter = Thread.currentThread();
+        work.context = getContext();
 
         // Even without workers, the owner has to be able to find this.
         open.add(work);
@@ -339,6 +357,14 @@ public final class ParallelExecutor implements AutoCloseable {
         }
     }
 
+    private static final class ThreadState {
+        /**
+         * The work that the thread is currently executing, or null.
+         */
+        private Work work;
+        private Object context;
+    }
+
     /**
      * What all work started by one outermost call has in common.
      */
@@ -356,6 +382,7 @@ public final class ParallelExecutor implements AutoCloseable {
 
         private final Runnable task;
         private final Work work;
+        private final Object context = getContext();
         private final Thread submitter = Thread.currentThread();
         private Throwable error;
         private volatile boolean done = false;
@@ -366,14 +393,18 @@ public final class ParallelExecutor implements AutoCloseable {
         }
 
         void run() {
-            Work previous = CURRENT.get();
-            CURRENT.set(work);
+            ThreadState state = STATE.get();
+            Work previousWork = state.work;
+            Object previousContext = state.context;
+            state.work = work;
+            state.context = context;
             try {
                 task.run();
             } catch (Throwable t) {
                 error = t;
             } finally {
-                CURRENT.set(previous);
+                state.work = previousWork;
+                state.context = previousContext;
                 done = true;
                 LockSupport.unpark(submitter);
             }
@@ -402,6 +433,7 @@ public final class ParallelExecutor implements AutoCloseable {
 
         private Work parent;
         private Scope scope;
+        private Object context;
         private Thread waiter;
         private Throwable error;
         private int errorIndex;
@@ -440,10 +472,26 @@ public final class ParallelExecutor implements AutoCloseable {
             return false;
         }
 
-        final Work enter() {
-            Work previous = CURRENT.get();
-            CURRENT.set(this);
-            return previous;
+        /**
+         * Runs a piece of this work, and records its exception, if any.
+         *
+         * @param index the position of the piece in sequential order
+         */
+        final void runPiece(int index, Runnable piece) {
+            ThreadState state = STATE.get();
+            Work previousWork = state.work;
+            Object previousContext = state.context;
+            state.work = this;
+            state.context = context;
+            try {
+                piece.run();
+            } catch (Throwable t) {
+                fail(index, t);
+                cancel();
+            } finally {
+                state.work = previousWork;
+                state.context = previousContext;
+            }
         }
 
         final synchronized void fail(int index, Throwable t) {
@@ -512,16 +560,9 @@ public final class ParallelExecutor implements AutoCloseable {
                 return false;
             }
             if (!cancelled) {
-                Work previous = enter();
-                try {
-                    int from = chunk * grain;
-                    task.run(from, Math.min(count - from, grain) + from);
-                } catch (Throwable t) {
-                    fail(chunk, t);
-                    cancel();
-                } finally {
-                    CURRENT.set(previous);
-                }
+                int from = chunk * grain;
+                int to = Math.min(count - from, grain) + from;
+                runPiece(chunk, () -> task.run(from, to));
             }
             if (unfinished.decrementAndGet() == 0) {
                 wakeWaiter();
@@ -584,15 +625,7 @@ public final class ParallelExecutor implements AutoCloseable {
                 return false;
             }
             if (!cancelled) {
-                Work previous = enter();
-                try {
-                    graph.getTask(index).run();
-                } catch (Throwable t) {
-                    fail(index, t);
-                    cancel();
-                } finally {
-                    CURRENT.set(previous);
-                }
+                runPiece(index, graph.getTask(index));
             }
             int released = 0;
             for (int dependent : graph.getDependents(index)) {
@@ -606,8 +639,10 @@ public final class ParallelExecutor implements AutoCloseable {
                     }
                 }
             }
-            // This thread takes one of them itself.
-            executor.wakeWorkers(released - 1);
+            // This thread takes one of them itself, unless it is needed for
+            // something that only the owner can do.
+            boolean busy = isOwnerThread() && !readyForOwner.isEmpty();
+            executor.wakeWorkers(busy ? released : released - 1);
             if (unfinished.decrementAndGet() == 0) {
                 wakeWaiter();
             }

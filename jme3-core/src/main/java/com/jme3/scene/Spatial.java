@@ -298,7 +298,7 @@ public abstract class Spatial implements Savable, Cloneable, Collidable,
      * Sets refresh flags of an ancestor of a changed spatial. While parallel
      * updates are running, other threads may do the same to that ancestor.
      */
-    private static void addAncestorFlags(Spatial ancestor, int flags) {
+    static void addAncestorFlags(Spatial ancestor, int flags) {
         if (concurrentUpdates.get() == 0) {
             ancestor.refreshFlags |= flags;
         } else {

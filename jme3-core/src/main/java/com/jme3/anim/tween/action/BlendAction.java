@@ -34,6 +34,7 @@ package com.jme3.anim.tween.action;
 import com.jme3.anim.util.HasLocalTransform;
 import com.jme3.math.FastMath;
 import com.jme3.math.Transform;
+import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.JmeCloneable;
 
@@ -118,12 +119,12 @@ public class BlendAction extends BlendableAction {
     }
 
     @Override
-    public boolean canInterpolateInParallel() {
+    public boolean canInterpolateInParallel(Spatial model) {
         if (getClass() != BlendAction.class || blendSpace.getClass() != LinearBlendSpace.class) {
             return false;
         }
         for (Action action : actions) {
-            if (!action.canInterpolateInParallel()) {
+            if (!action.canInterpolateInParallel(model)) {
                 return false;
             }
         }

@@ -210,6 +210,61 @@ public class ParallelExecutorTest {
         }
     }
 
+    /**
+     * A task for the owner doesn't keep others from starting at the same time.
+     */
+    @Test
+    public void testOwnerTaskOverlapsWithOthers() {
+        try (ParallelExecutor executor = new ParallelExecutor(1)) {
+            CyclicBarrier barrier = new CyclicBarrier(2);
+            Runnable meet = () -> {
+                try {
+                    barrier.await(20, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            TaskGraph graph = new TaskGraph();
+            int first = graph.addForOwner(() -> {
+                try {
+                    Thread.sleep(20); // so that the worker is parked
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            graph.addForOwner(meet, first);
+            graph.add(meet, first);
+            for (int run = 0; run < 5; run++) {
+                executor.run(graph);
+            }
+        }
+    }
+
+    /**
+     * Nested work inherits the context, wherever it runs.
+     */
+    @Test
+    public void testContext() {
+        for (int workers : WORKER_COUNTS) {
+            try (ParallelExecutor executor = new ParallelExecutor(workers)) {
+                ParallelExecutor.setContext("outer");
+                executor.parallelFor(20, 1, (a, b) -> {
+                    Assertions.assertEquals("outer", ParallelExecutor.getContext());
+                    ParallelExecutor.setContext(a);
+                    executor.parallelFor(20, 1, (from, to) -> {
+                        Assertions.assertEquals(a, ParallelExecutor.getContext());
+                        ParallelExecutor.runOnOwner(
+                                () -> Assertions.assertEquals(a, ParallelExecutor.getContext()));
+                    });
+                });
+                if (workers > 0) {
+                    Assertions.assertEquals("outer", ParallelExecutor.getContext());
+                }
+                ParallelExecutor.setContext(null);
+            }
+        }
+    }
+
     @Test
     public void testGraphException() {
         try (ParallelExecutor executor = new ParallelExecutor(3)) {

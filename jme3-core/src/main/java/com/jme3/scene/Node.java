@@ -156,7 +156,7 @@ public class Node extends Spatial {
                 if ((p.refreshFlags & RF_GLOBAL_LIGHTS) != 0) {
                     break;
                 }
-                p.refreshFlags |= RF_GLOBAL_LIGHTS;
+                addAncestorFlags(p, RF_GLOBAL_LIGHTS);
                 p = p.parent;
             }
         }

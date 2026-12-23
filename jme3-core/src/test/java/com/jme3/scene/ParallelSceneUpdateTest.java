@@ -358,6 +358,91 @@ public class ParallelSceneUpdateTest {
     }
 
     /**
+     * Grouped geometries share state with their group node, and spatials with
+     * unknown update methods can be anywhere below one.
+     */
+    @Test
+    public void testGroupNodes() {
+        Thread main = Thread.currentThread();
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setBoolean("UseInstancing", true);
+        Box box = new Box(1, 1, 1);
+        Node root = new Node("root");
+        root.setUpdateExecutor(executor);
+        List<CustomNode> customNodes = new ArrayList<>();
+        List<Geometry> geometries = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            InstancedNode group = new InstancedNode("group" + i);
+            for (int j = 0; j < 20; j++) {
+                Node node = new Node("node");
+                Geometry geometry = new Geometry("geometry", box);
+                geometry.setMaterial(material);
+                node.attachChild(geometry);
+                node.addControl(new ParallelTestControl(self -> self.move(1, 0, 0)));
+                group.attachChild(node);
+                geometries.add(geometry);
+            }
+            CustomNode custom = new CustomNode("custom");
+            group.attachChild(custom);
+            customNodes.add(custom);
+            group.instance();
+            root.attachChild(group);
+        }
+        assert SceneGraphThreadWarden.setup(root);
+        for (int frame = 1; frame <= 20; frame++) {
+            root.move(0, 1, 0);
+            root.updateLogicalState(1);
+            root.updateGeometricState();
+            for (CustomNode custom : customNodes) {
+                Assertions.assertSame(main, custom.geometricThread);
+            }
+            for (Geometry geometry : geometries) {
+                Assertions.assertEquals(new Vector3f(frame, frame, 0), geometry.getWorldTranslation());
+            }
+        }
+    }
+
+    /**
+     * Custom update methods are called even if the spatial hasn't changed, as
+     * without an executor.
+     */
+    @Test
+    public void testCustomUpdateOfUnchangedSpatial() {
+        Node root = new Node("root");
+        root.setUpdateExecutor(executor);
+        CustomNode custom = new CustomNode("custom");
+        Node other = new Node("other");
+        root.attachChild(custom);
+        root.attachChild(other);
+        for (int frame = 1; frame <= 5; frame++) {
+            other.move(1, 0, 0);
+            root.updateGeometricState();
+            Assertions.assertEquals(frame, custom.geometricUpdates);
+        }
+    }
+
+    /**
+     * A clip that animates something outside of the model is not parallel.
+     */
+    @Test
+    public void testClipWithForeignTarget() {
+        Node model = new Node("model");
+        Node inside = new Node("inside");
+        Node outside = new Node("outside");
+        model.attachChild(inside);
+        AnimComposer composer = new AnimComposer();
+        model.addControl(composer);
+        for (Node target : new Node[]{model, inside, outside}) {
+            AnimClip clip = new AnimClip(target.getName());
+            clip.setTracks(new AnimTrack<?>[]{new TransformTrack(target, new float[]{0, 1},
+                new Vector3f[]{new Vector3f(), new Vector3f(1, 1, 1)}, null, null)});
+            composer.addAnimClip(clip);
+            composer.setCurrentAction(target.getName());
+            Assertions.assertEquals(target != outside, composer.canUpdateInParallel());
+        }
+    }
+
+    /**
      * Assertions report controls that break the rules.
      */
     @Test
