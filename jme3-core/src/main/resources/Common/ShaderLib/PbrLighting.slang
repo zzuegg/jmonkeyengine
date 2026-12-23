@@ -10,7 +10,8 @@
  * Defines: those of Lights and LightProbes, SPECULAR_AA,
  * SPECULAR_AA_SCREEN_SPACE_VARIANCE, SPECULAR_AA_THRESHOLD, EXPOSUREMAP,
  * STATIC_SUN_INTENSITY, USE_VERTEX_COLORS_AS_SUN_INTENSITY,
- * BRIGHTEN_INDOOR_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord. For the
+ * BRIGHTEN_INDOOR_SHADOWS and EXPLICIT_GRADIENTS, see TextureCoord. Terrain
+ * says EXPOSURE instead of INTENSITY. For the
  * optional parts of a surface: CLEARCOAT, SHEEN, ANISOTROPY, IRIDESCENCE,
  * DIFFUSE_TRANSMISSION, RETROREFLECTION and TRANSMISSION, for which see also
  * Refraction.
@@ -26,7 +27,8 @@ import Common.ShaderLib.OpaqueScene;
 import Common.ShaderLib.Refraction;
 #endif
 
-#if defined(EXPOSUREMAP) || defined(STATIC_SUN_INTENSITY) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY)
+#if defined(EXPOSUREMAP) || defined(STATIC_SUN_INTENSITY) || defined(USE_VERTEX_COLORS_AS_SUN_INTENSITY) \
+        || defined(STATIC_SUN_EXPOSURE) || defined(USE_VERTEX_COLORS_AS_SUN_EXPOSURE)
 #define SUN_EXPOSURE
 #endif
 

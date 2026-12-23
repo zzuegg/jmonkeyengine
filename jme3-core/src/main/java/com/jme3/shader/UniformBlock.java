@@ -58,6 +58,8 @@ public class UniformBlock {
     private final BufferObject bufferObject = new BufferObject();
     private final ByteBuffer data;
     private int bindingPoint = -1;
+    private int streamGeneration;
+    private int streamOffset;
 
     /**
      * Instantiates a block filled with zeros.
@@ -110,6 +112,37 @@ public class UniformBlock {
      */
     public void setBindingPoint(int bindingPoint) {
         this.bindingPoint = bindingPoint;
+    }
+
+    /**
+     * Remembers where the renderer has written this block, if it writes many
+     * blocks to one buffer. Only the renderer calls this.
+     *
+     * @param generation a number that changes when the buffer loses its content
+     *     (not 0)
+     * @param offset the position in the buffer (in bytes)
+     */
+    public void setStreamPosition(int generation, int offset) {
+        this.streamGeneration = generation;
+        this.streamOffset = offset;
+    }
+
+    /**
+     * Returns the generation of the buffer that this block was written to.
+     *
+     * @return the generation, or 0 if it was not written yet
+     */
+    public int getStreamGeneration() {
+        return streamGeneration;
+    }
+
+    /**
+     * Returns where this block was written.
+     *
+     * @return the position in the buffer (in bytes)
+     */
+    public int getStreamOffset() {
+        return streamOffset;
     }
 
     /**

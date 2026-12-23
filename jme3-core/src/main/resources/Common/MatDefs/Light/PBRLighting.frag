@@ -71,6 +71,14 @@ void main(){
     #ifdef USE_FOG
         gl_FragColor = MaterialFog_calculateFogColor(vec4(gl_FragColor), g_IsFirstLightPass);
     #endif
+
+    #ifdef TRANSMISSION
+        // These shaders draw glass without transmission, but it uses the blend mode PremultAlpha.
+        // The blend mode of the other passes multiplies with alpha.
+        if (g_IsFirstLightPass) {
+            gl_FragColor.rgb *= gl_FragColor.a;
+        }
+    #endif
     
    //outputs the final value of the selected layer as a color for debug purposes. 
     #ifdef DEBUG_VALUES_MODE

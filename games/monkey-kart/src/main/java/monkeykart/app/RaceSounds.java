@@ -176,6 +176,21 @@ final class RaceSounds {
                     play("HatTrick", 0.8f, event);
                 }
                 break;
+            case CREATURE_KNOCKED:
+                play("Clack", 0.9f, event);
+                break;
+            case SNAPVINE_AIMS:
+                play("VineAims", 0.6f, event);
+                break;
+            case BITTEN:
+                play("VineBites", 0.9f, event);
+                break;
+            case GOURD_DROPPED:
+                play("Toucan", 0.7f, event);
+                break;
+            case GOURD_BURST:
+                play("GourdBursts", 1f, event);
+                break;
             case BOUNCE:
                 play("Bounce", 0.8f, event);
                 break;
