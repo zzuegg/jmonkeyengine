@@ -145,7 +145,9 @@ final class ProbeScene {
     /** Nodes with lights, and how many objects are below them. */
     private final List<Spatial> litNodes = new ArrayList<>();
     private final List<Integer> litCounts = new ArrayList<>();
-    private int instanceBudget;
+    /** The instanced geometries of this frame, and which of them is compared next. */
+    private final List<Item> instanced = new ArrayList<>();
+    private int nextInstanced;
     private long nextState = 1;
     private long frame;
 
@@ -157,7 +159,7 @@ final class ProbeScene {
         litCounts.clear();
         state = 0;
         foundCount = 0;
-        instanceBudget = INSTANCES_PER_FRAME;
+        instanced.clear();
         frame++;
         List<Spatial> scenes = viewPort.getScenes();
         for (int i = 0; i < scenes.size(); i++) {
@@ -165,6 +167,7 @@ final class ProbeScene {
             addLights(scene.getWorldLightList());
             collect(scene);
         }
+        updateInstances();
         if (foundCount < found.size()) {
             found.subList(foundCount, found.size()).clear();
             sortNeeded = true;
@@ -211,6 +214,7 @@ final class ProbeScene {
         lights.clear();
         litNodes.clear();
         known.clear();
+        instanced.clear();
     }
 
     private void collect(Spatial spatial) {
@@ -263,8 +267,10 @@ final class ProbeScene {
         }
         boolean isInstanced = geometry instanceof InstancedGeometry
                 && ((InstancedGeometry) geometry).getNumInstances() > 0;
-        if (isInstanced && updateInstances(item, (InstancedGeometry) geometry, isNew)) {
-            item.state = nextState++;
+        if (isInstanced && isNew) {
+            updateInstances(item, Integer.MAX_VALUE, true);
+        } else if (isInstanced) {
+            instanced.add(item);
         }
         if (isOther) {
             report(item, isNew);
@@ -301,28 +307,41 @@ final class ProbeScene {
     }
 
     /**
+     * Compares some instances with their last state. The next frame goes on where this one stops,
+     * so that all of them get their turn.
+     */
+    private void updateInstances() {
+        int budget = INSTANCES_PER_FRAME;
+        for (int i = 0; i < instanced.size() && budget > 0; i++) {
+            nextInstanced %= instanced.size();
+            Item item = instanced.get(nextInstanced);
+            budget = updateInstances(item, budget, false);
+            if (item.nextInstance == 0) {
+                nextInstanced++;
+            }
+        }
+    }
+
+    /**
      * Compares the instances of a geometry with their last state, and reports each that has
      * changed.
      *
+     * @param budget how many to compare at most
      * @param isNew true if the whole geometry is reported anyway
-     * @return whether any has changed
+     * @return how much of the budget is left
      */
-    private boolean updateInstances(Item item, InstancedGeometry geometry, boolean isNew) {
+    private int updateInstances(Item item, int budget, boolean isNew) {
         if (item.instances == null) {
             item.instances = new IdentityHashMap<>();
         }
-        Geometry[] parts = geometry.getGeometries();
+        Geometry[] parts = ((InstancedGeometry) item.geometry).getGeometries();
         boolean isChanged = false;
-        int budget = isNew ? Integer.MAX_VALUE : instanceBudget;
         while (budget > 0 && item.nextInstance < parts.length) {
             Geometry part = parts[item.nextInstance++];
             if (part != null) {
                 budget--;
                 isChanged |= updateInstance(item, part, isNew);
             }
-        }
-        if (!isNew) {
-            instanceBudget = budget;
         }
         if (item.nextInstance >= parts.length) {
             // All of them were visited since the last time, so the others are gone.
@@ -338,7 +357,12 @@ final class ProbeScene {
             item.nextInstance = 0;
             item.instancePass++;
         }
-        return isChanged;
+        if (isChanged && !isNew) {
+            state -= scramble(item.state);
+            item.state = nextState++;
+            state += scramble(item.state);
+        }
+        return budget;
     }
 
     private boolean updateInstance(Item item, Geometry part, boolean isNew) {

@@ -257,8 +257,11 @@ final class ProbeLevels {
      */
     void refresh() {
         for (int i = 0; i < urgency.length; i++) {
+            // This can happen in each frame, so those that already wait keep their turn.
+            if (!isOutdated(i)) {
+                outdatedTime[i] = time;
+            }
             urgency[i] = captured[i] ? 1f : 0f;
-            outdatedTime[i] = time;
         }
     }
 
@@ -454,6 +457,10 @@ final class ProbeLevels {
 
     private boolean isOutdated(int tile) {
         return urgency[tile] > 0f;
+    }
+
+    boolean isRelevant(int tile) {
+        return relevant[tile];
     }
 
     boolean isCaptured(int tile) {

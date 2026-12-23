@@ -261,6 +261,71 @@ class ProbeLevelsTest {
         assertTrue(scene.changes.stream().anyMatch(change -> change.center.x == 20f));
     }
 
+    /** There are more instances than are compared in a frame, in several geometries. */
+    @Test
+    void allInstancesGetTheirTurn() {
+        InstancedNode node = new InstancedNode("Instances");
+        Material material = add(0f, 0f, 0f, 1f).getMaterial();
+        root.detachAllChildren();
+        material.setBoolean("UseInstancing", true);
+        Geometry[] last = new Geometry[5];
+        for (int i = 0; i < last.length; i++) {
+            Geometry box = new Geometry("Box", new Box(1f, 1f, 1f));
+            box.setMaterial(material);
+            for (int j = 0; j < 3000; j++) {
+                last[i] = box.clone(false);
+                node.attachChild(last[i]);
+            }
+        }
+        node.instance();
+        root.attachChild(node);
+        root.updateGeometricState();
+        scene.update(viewPort);
+        assertEquals(last.length, scene.items.size());
+        for (int i = 0; i < last.length; i++) {
+            last[i].setLocalTranslation(100f + i, 0f, 0f);
+        }
+        root.updateGeometricState();
+        Set<Float> places = new HashSet<>();
+        for (int i = 0; i < 4; i++) {
+            long state = scene.state;
+            scene.update(viewPort);
+            for (ProbeScene.Change change : scene.changes) {
+                places.add(change.center.x);
+            }
+            assertEquals(scene.changes.isEmpty(), state == scene.state);
+        }
+        assertEquals(Set.of(0f, 100f, 101f, 102f, 103f, 104f), places);
+    }
+
+    /** So much moves that all probes are outdated in each frame. */
+    @Test
+    void refreshingInEachFrameReachesAllProbes() {
+        add(0f, 0f, 0f, 1f);
+        add(20f, 0f, 0f, 1f);
+        captureAll(Vector3f.ZERO);
+        Set<Integer> waiting = new HashSet<>();
+        for (int tile = 0; tile < 16 * 8 * 16 * 3; tile++) {
+            // The others light nothing.
+            if (levels.isRelevant(tile)) {
+                waiting.add(tile);
+            }
+        }
+        assertTrue(waiting.size() > 32 * 5, waiting.size() + " probes");
+        int frames = 0;
+        while (!waiting.isEmpty()) {
+            assertTrue(frames++ < 200, waiting.size() + " left");
+            levels.update(Vector3f.ZERO, Vector3f.UNIT_Z);
+            levels.refresh();
+            batch.clear(100f);
+            levels.select(batch, 0);
+            levels.markCaptured(batch);
+            for (int i = 0; i < batch.size(); i++) {
+                waiting.remove(batch.tiles[i]);
+            }
+        }
+    }
+
     /** Something always moves, and the source only gets to a part of each batch. */
     @Test
     void newProbesDoNotWaitForever() {
