@@ -61,6 +61,7 @@ import com.jme3.texture.Texture;
 import com.jme3.ui.editor.History;
 import com.jme3.ui.editor.SceneMover;
 import com.jme3.scene.control.Control;
+import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.util.clone.Cloner;
 import com.jme3.util.clone.IdentityCloneFunction;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
@@ -456,11 +457,23 @@ final class SceneCommands {
         }
         Set<String> names = names();
         List<Spatial> items = copyOf(copied);
+        List<Spatial> lost = new ArrayList<>();
+        items.forEach(item -> item.depthFirstTraversal(part -> {
+            if (part instanceof Vegetation && ((Vegetation) part).getTerrain() instanceof Spatial) {
+                Spatial terrain = (Spatial) ((Vegetation) part).getTerrain();
+                if (!document.contains(terrain) && !isIn(terrain, items)) {
+                    lost.add(part);
+                }
+            }
+        }));
         for (int i = 0; i < items.size(); i++) {
             Spatial item = items.get(i);
             item.setName(uniqueName(item.getName(), names));
             item.setLocalTransform(localOf(copiedPlaces.get(i), parent));
         }
+        // Their terrain is in another scene.
+        lost.forEach(Spatial::removeFromParent);
+        items.removeAll(lost);
         List<Light> lights = new ArrayList<>();
         List<Spatial> owners = new ArrayList<>();
         for (int i = 0; i < copiedLights.size(); i++) {
@@ -634,7 +647,14 @@ final class SceneCommands {
 
     /** Takes what is selected out of the scene. The outermost node always stays. */
     void delete() {
-        List<Spatial> items = parts();
+        List<Spatial> items = new ArrayList<>(parts());
+        for (Vegetation plants : document.getPlants()) {
+            // Without the terrain they have no place, and would write all of it into the file.
+            if (plants.getTerrain() instanceof Spatial && isIn((Spatial) plants.getTerrain(), items)
+                    && !isIn(plants, items)) {
+                items.add(plants);
+            }
+        }
         List<Light> lights = lights();
         if (items.isEmpty() && lights.isEmpty()) {
             return;
