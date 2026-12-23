@@ -5,6 +5,7 @@ precision highp sampler2D;
 #endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/MultiSample.glsllib"
+#import "Common/ShaderLib/Depth.glsllib"
 #import "Common/MatDefs/Atmosphere/AerialPerspective.glsllib"
 #import "Common/MatDefs/Atmosphere/SunOcclusion.glsllib"
 #ifdef SUN_LIGHT_MAP
@@ -19,8 +20,6 @@ uniform vec3 m_CameraPosition;
 uniform vec3 m_RayCorner;
 uniform vec3 m_RayRight;
 uniform vec3 m_RayUp;
-// View depth = (x + y * depth) / (z + w * depth)
-uniform vec4 m_DepthToView;
 // How far the camera is above the ground, in world units
 uniform float m_CameraHeight;
 // The same for the water, or a huge number
@@ -47,9 +46,10 @@ void main() {
     float depth = getDepth(m_DepthTexture, texCoord).r;
     vec3 ray = m_RayCorner + texCoord.x * m_RayRight + texCoord.y * m_RayUp;
     float rayLength = length(ray);
-    float viewDepth = (m_DepthToView.x + m_DepthToView.y * depth) / (m_DepthToView.z + m_DepthToView.w * depth);
+    float viewDepth = Depth_toDistance(depth);
     float end = 1.5 * m_SunOcclusionRange.w;
-    if (depth < 1.0) {
+    bool background = Depth_isBackground(depth);
+    if (!background) {
         end = min(end, viewDepth * rayLength);
     }
     ray /= rayLength;
@@ -61,7 +61,7 @@ void main() {
         // The water may not be in the depth buffer
         end = min(end, m_SeaDistance / -ray.y);
         // The ground of the sky never is, but terrain can be lower than that
-        if (depth == 1.0 && m_CameraHeight > 0.0) {
+        if (background && m_CameraHeight > 0.0) {
             end = min(end, m_CameraHeight / -ray.y);
         }
     }

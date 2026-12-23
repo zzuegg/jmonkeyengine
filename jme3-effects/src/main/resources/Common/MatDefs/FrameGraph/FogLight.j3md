@@ -6,7 +6,6 @@ MaterialDef Fog Light {
         Vector4 ViewScaleOffset
         Boolean Orthographic
         Texture2D Depth
-        Matrix4 ClipToView
         Matrix3 ViewToWorld
         Vector3 Offset
         Vector4 Fog
@@ -39,6 +38,8 @@ MaterialDef Fog Light {
 
         WorldParameters {
             CameraPosition
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

@@ -125,6 +125,9 @@ public final class FrameGraphBuilder {
      */
     public <T> void publish(FrameKey<T> key, T value) {
         published.put(key, key.getType().cast(Objects.requireNonNull(value, "value")));
+        if (key.equals(FrameKeys.SCENE_DEPTH)) {
+            ((FrameTexture) value).sceneDepth = true;
+        }
     }
 
     /**
@@ -311,12 +314,23 @@ public final class FrameGraphBuilder {
     }
 
     /**
+     * Tests whether {@link FrameKeys#SCENE_DEPTH} is 1 at the near plane and 0 at the far
+     * plane. Shaders don't need this if they use Common/ShaderLib/Depth.glsllib.
+     *
+     * @return true for reversed depth, false for ordinary depth
+     * @see FrameGraph#setReversedDepth(boolean)
+     */
+    public boolean isReversedDepth() {
+        return graph.usesReversedDepth();
+    }
+
+    /**
      * Returns the format for the depth buffer of the scene.
      *
      * @return the format (not null)
      */
     public Format getDepthFormat() {
-        return graph.getDepthFormat();
+        return graph.getUsedDepthFormat();
     }
 
     /**

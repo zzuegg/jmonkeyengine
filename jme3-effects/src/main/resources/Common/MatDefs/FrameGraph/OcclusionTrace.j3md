@@ -14,7 +14,6 @@ MaterialDef Occlusion Trace {
         Int Slices
         Int Steps
         Boolean BentNormals
-        Matrix4 ClipToView
         // Only for a parallel projection
         Float DepthRange
         Float DepthError
@@ -30,6 +29,8 @@ MaterialDef Occlusion Trace {
         FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/OcclusionTrace.frag
 
         WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

@@ -74,6 +74,22 @@ public class LwjglGLExt extends LwjglRender implements GLExt {
     }
 
     @Override
+    public boolean hasClipControl() {
+        return true;
+    }
+
+    @Override
+    public void glClipControl(final int origin, final int depth) {
+        // The function has the same name in OpenGL 4.5 and in the extension.
+        ARBClipControl.glClipControl(origin, depth);
+    }
+
+    @Override
+    public void glClearDepth(final float depth) {
+        GL11.glClearDepth(depth);
+    }
+
+    @Override
     public void glDrawBuffers(final IntBuffer bufs) {
         checkLimit(bufs);
         GL20.glDrawBuffers(bufs);

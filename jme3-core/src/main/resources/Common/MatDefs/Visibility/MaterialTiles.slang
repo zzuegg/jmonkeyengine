@@ -1,3 +1,4 @@
+import Common.ShaderLib.Depth;
 import Common.ShaderLib.Visibility;
 
 // Finds the tiles of the screen that show each material, and writes the draw
@@ -30,7 +31,7 @@ static const uint PIXELS = MATERIAL_TILE_SIZE * MATERIAL_TILE_SIZE;
 groupshared uint found[PIXELS];
 
 uint getMaterial(int2 pixel) {
-    if (any(pixel >= int2(m_ViewportSize)) || m_Depth.Load(int3(pixel, 0)).r == 1) {
+    if (any(pixel >= int2(m_ViewportSize)) || isDepthBackground(m_Depth.Load(int3(pixel, 0)).r)) {
         return 0;
     }
     uint index = m_TriangleIndices[m_Visibility.Load(int3(pixel, 0)) * 3];

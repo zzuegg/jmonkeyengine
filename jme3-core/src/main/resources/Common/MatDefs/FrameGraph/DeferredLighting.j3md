@@ -22,7 +22,6 @@ MaterialDef Deferred Lighting {
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
 
-        Matrix4 ClipToView
         Matrix3 ViewToWorld
     }
 
@@ -34,6 +33,8 @@ MaterialDef Deferred Lighting {
 
         WorldParameters {
             CameraPosition
+            ProjectionMatrix
+            DepthToDistance
         }
 
         Defines {

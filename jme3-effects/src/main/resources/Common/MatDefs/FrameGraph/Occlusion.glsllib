@@ -1,5 +1,6 @@
 #ifndef __OCCLUSION_LIB__
 #define __OCCLUSION_LIB__
+#import "Common/ShaderLib/Depth.glsllib"
 
 /*
  * Shared by the passes of GroundTruthAmbientOcclusion.
@@ -12,7 +13,7 @@
  * the pixel. It changes every frame, so that over time all of them are used.
  */
 
-uniform mat4 m_ClipToView;
+uniform mat4 g_ProjectionMatrix;
 #ifdef ORTHOGRAPHIC
     uniform float m_DepthRange;
     // How exact distances are. They have the same precision everywhere.
@@ -27,23 +28,19 @@ uniform float m_PixelSize;
 
 /** Returns the distance of a value of the depth buffer, or 0 for the background. */
 float Occlusion_distance(float depth, vec2 uv) {
-    if (depth >= 1.0) {
+    if (Depth_isBackground(depth)) {
         return 0.0;
     }
     #ifdef ORTHOGRAPHIC
-        return max(depth * m_DepthRange, 1e-6);
+        return max((Depth_isReversed() ? 1.0 - depth : depth) * m_DepthRange, 1e-6);
     #else
-        vec4 clip = vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-        // Only the last two rows of the product are needed.
-        float z = dot(vec4(m_ClipToView[0][2], m_ClipToView[1][2], m_ClipToView[2][2], m_ClipToView[3][2]), clip);
-        float w = dot(vec4(m_ClipToView[0][3], m_ClipToView[1][3], m_ClipToView[2][3], m_ClipToView[3][3]), clip);
-        return max(-z / w, 1e-6);
+        return max(-Depth_toViewPosition(depth, uv, g_ProjectionMatrix).z, 1e-6);
     #endif
 }
 
 /** Like Occlusion_distance, for a depth that belongs to a surface even if rounding made it as far as the background. */
 float Occlusion_surfaceDistance(float depth, vec2 uv) {
-    return Occlusion_distance(clamp(depth, 0.0, 0.99999994), uv);
+    return Occlusion_distance(Depth_isReversed() ? clamp(depth, 1e-12, 1.0) : clamp(depth, 0.0, 0.99999994), uv);
 }
 
 vec3 Occlusion_position(vec2 uv, float distance) {

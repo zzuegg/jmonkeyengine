@@ -69,6 +69,7 @@ class TestRefraction {
     private static final int OFFSET_X = 24;
     private static final int OFFSET_Y = -10;
 
+    private boolean reversedDepth;
     private FrameGraph graph;
     private Geometry pane;
     private Geometry near;
@@ -84,6 +85,7 @@ class TestRefraction {
         }
         app.getCamera().setLocation(new Vector3f(0f, 0f, 6f));
         graph = new FrameGraph(app.getAssetManager());
+        graph.setReversedDepth(reversedDepth);
         app.getViewPort().setPipeline(graph);
     }
 
@@ -115,6 +117,12 @@ class TestRefraction {
             }
         }
         return (float) (sum / weights);
+    }
+
+    @Test
+    void movesThePictureBehindItWithReversedDepth() throws Exception {
+        reversedDepth = true;
+        movesThePictureBehindIt();
     }
 
     @Test

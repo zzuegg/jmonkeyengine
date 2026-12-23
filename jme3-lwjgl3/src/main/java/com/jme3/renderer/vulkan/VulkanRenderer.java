@@ -229,6 +229,7 @@ public final class VulkanRenderer implements Renderer {
     private int viewportHeight;
     private float depthRangeStart;
     private float depthRangeEnd = 1f;
+    private boolean reversedDepth;
     private boolean clipEnabled;
     private int clipX;
     private int clipY;
@@ -365,7 +366,7 @@ public final class VulkanRenderer implements Renderer {
                 Caps.IntegerIndexBuffer, Caps.Srgb, Caps.SeamlessCubemap, Caps.UniformBufferObject,
                 Caps.ShaderStorageBufferObject, Caps.UnpackRowLength, Caps.TextureLevelStreaming));
         caps.addAll(EnumSet.of(Caps.HalfFloatTexture, Caps.HalfFloatTextureFilter, Caps.TextureShadowCompare,
-                Caps.Rgba8, Caps.Depth32, Caps.SrgbWriteControl,
+                Caps.Rgba8, Caps.Depth32, Caps.ReversedDepth, Caps.SrgbWriteControl,
                 Caps.FloatColorBufferR, Caps.FloatColorBufferRG, Caps.FloatColorBufferRGB,
                 Caps.FloatColorBufferRGBA, Caps.HalfFloatColorBufferR, Caps.HalfFloatColorBufferRG,
                 Caps.HalfFloatColorBufferRGB, Caps.HalfFloatColorBufferRGBA));
@@ -467,6 +468,8 @@ public final class VulkanRenderer implements Renderer {
         depthTest = false;
         depthWrite = true;
         depthCompare = VK_COMPARE_OP_LESS;
+        reversedDepth = false;
+        pipelineKey.reversedDepth = false;
         cullMode = VK_CULL_MODE_NONE;
         polyOffset = false;
         lineWidth = 1f;
@@ -600,6 +603,16 @@ public final class VulkanRenderer implements Renderer {
     @Override
     public void setBackgroundColor(ColorRGBA color) {
         backgroundColor.set(color);
+    }
+
+    @Override
+    public void setReversedDepth(boolean reversed) {
+        if (reversed != reversedDepth) {
+            reversedDepth = reversed;
+            pipelineKey.reversedDepth = reversed;
+            pipelineDirty = true;
+            dynamicStateDirty = true;
+        }
     }
 
     @Override
@@ -761,6 +774,21 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
+    private static int mirror(int compareOp) {
+        switch (compareOp) {
+            case VK_COMPARE_OP_LESS:
+                return VK_COMPARE_OP_GREATER;
+            case VK_COMPARE_OP_LESS_OR_EQUAL:
+                return VK_COMPARE_OP_GREATER_OR_EQUAL;
+            case VK_COMPARE_OP_GREATER:
+                return VK_COMPARE_OP_LESS;
+            case VK_COMPARE_OP_GREATER_OR_EQUAL:
+                return VK_COMPARE_OP_LESS_OR_EQUAL;
+            default:
+                return compareOp;
+        }
+    }
+
     private void recordDynamicState(VkCommandBuffer cmd) {
         if (!dynamicStateDirty) {
             return;
@@ -770,7 +798,8 @@ public final class VulkanRenderer implements Renderer {
             vkCmdSetViewport(cmd, 0, VkViewport.calloc(1, stack)
                     .x(viewportX).y(viewportY).width(Math.max(1, viewportWidth))
                     .height(Math.max(1, viewportHeight))
-                    .minDepth(depthRangeStart).maxDepth(depthRangeEnd));
+                    .minDepth(reversedDepth ? 1f - depthRangeEnd : depthRangeStart)
+                    .maxDepth(reversedDepth ? 1f - depthRangeStart : depthRangeEnd));
             VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
             fillClipRect(scissor.get(0));
             vkCmdSetScissor(cmd, 0, scissor);
@@ -779,9 +808,10 @@ public final class VulkanRenderer implements Renderer {
         vkCmdSetLineWidth(cmd, device.wideLines ? FastMath.clamp(lineWidth, 1f, device.maxLineWidth) : 1f);
         vkCmdSetDepthTestEnable(cmd, depthTest);
         vkCmdSetDepthWriteEnable(cmd, depthWrite);
-        vkCmdSetDepthCompareOp(cmd, depthCompare);
+        vkCmdSetDepthCompareOp(cmd, reversedDepth ? mirror(depthCompare) : depthCompare);
         vkCmdSetDepthBiasEnable(cmd, polyOffset);
-        vkCmdSetDepthBias(cmd, polyOffset ? polyOffsetUnits : 0f, 0f, polyOffset ? polyOffsetFactor : 0f);
+        float bias = !polyOffset ? 0f : reversedDepth ? -1f : 1f;
+        vkCmdSetDepthBias(cmd, bias * polyOffsetUnits, 0f, bias * polyOffsetFactor);
         vkCmdSetStencilTestEnable(cmd, stencilTest);
         for (int i = 0; i < 2; i++) {
             int face = i == 0 ? VK_STENCIL_FACE_FRONT_BIT : VK_STENCIL_FACE_BACK_BIT;
@@ -836,7 +866,10 @@ public final class VulkanRenderer implements Renderer {
                 t.clearValue[2] = backgroundColor.b;
                 t.clearValue[3] = backgroundColor.a;
             }
-            t.clearDepth |= depth;
+            if (depth) {
+                t.clearDepth = true;
+                t.clearDepthValue = reversedDepth ? 0f : 1f;
+            }
             t.clearStencil |= stencilBuffer;
             return;
         }
@@ -858,7 +891,8 @@ public final class VulkanRenderer implements Renderer {
                         backgroundColor.r, backgroundColor.g, backgroundColor.b, backgroundColor.a);
             }
             if (depthAspect != 0) {
-                clears.get(colorCount).aspectMask(depthAspect).clearValue().depthStencil().set(1f, 0);
+                clears.get(colorCount).aspectMask(depthAspect).clearValue().depthStencil()
+                        .set(reversedDepth ? 0f : 1f, 0);
             }
             vkCmdClearAttachments(commands.main(), clears, rect);
         }
@@ -1003,7 +1037,7 @@ public final class VulkanRenderer implements Renderer {
                 .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
                 .storeOp(use == VulkanImage.Use.DepthReadOnly
                         ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE);
-        info.clearValue().depthStencil().set(1f, 0);
+        info.clearValue().depthStencil().set(t.clearDepthValue, 0);
         return info;
     }
 

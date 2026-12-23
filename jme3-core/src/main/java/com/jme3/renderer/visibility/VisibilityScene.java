@@ -55,6 +55,7 @@ import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.scene.VertexBuffer.Usage;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.mesh.MeshletData;
+import com.jme3.shader.UniformBindingManager;
 import com.jme3.shader.VarType;
 import com.jme3.shader.bufferobject.BufferObject;
 import com.jme3.texture.Image;
@@ -196,6 +197,7 @@ final class VisibilityScene {
     private final List<Material> pyramidLevels = new ArrayList<>();
     private final Matrix4f pyramidViewProjection = new Matrix4f();
     private boolean pyramidValid;
+    private boolean pyramidReversed;
 
     VisibilityScene(AssetManager assetManager) {
         this.assetManager = assetManager;
@@ -595,7 +597,8 @@ final class VisibilityScene {
         float pixels = projection.m11 * height / 2f;
         cull.setFloat("PixelsPerUnit", camera.isParallelProjection() ? -pixels : pixels);
         cull.setFloat("MaxPixelError", maxPixelError);
-        bindCulling(cull, pyramidValid);
+        // The option can have changed since the last frame.
+        bindCulling(cull, pyramidValid && pyramidReversed == renderManager.isReversedDepthTexture());
         cull.selectTechnique("Cull", renderManager);
         cull.dispatchCompute(renderManager, Math.min(batchCount, GROUPS_PER_ROW),
                 (batchCount + GROUPS_PER_ROW - 1) / GROUPS_PER_ROW, 1);
@@ -675,7 +678,8 @@ final class VisibilityScene {
             int height = Math.max(1, pyramid.getImage().getHeight() >> i);
             level.dispatchCompute(renderManager, (width + 7) / 8, (height + 7) / 8, 1);
         }
-        pyramidViewProjection.set(camera.getViewProjectionMatrix());
+        pyramidReversed = renderManager.isReversedDepthTexture();
+        UniformBindingManager.getViewProjection(camera, pyramidReversed, pyramidViewProjection);
         pyramidValid = true;
     }
 
