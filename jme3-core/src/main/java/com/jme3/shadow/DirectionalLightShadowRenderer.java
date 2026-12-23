@@ -62,6 +62,10 @@ import java.io.IOException;
  */
 public class DirectionalLightShadowRenderer extends AbstractShadowRenderer {
 
+    private static final int MAX_SPLITS = 4;
+    private static final String[] SHADOW_MAP_NAMES
+            = {"ShadowMap0", "ShadowMap1", "ShadowMap2", "ShadowMap3"};
+
     protected float lambda = 0.65f;    
     protected Camera shadowCam;
     protected ColorRGBA splits;
@@ -226,10 +230,18 @@ public class DirectionalLightShadowRenderer extends AbstractShadowRenderer {
         if (fadeInfo != null) {
             material.setVector2("FadeInfo", fadeInfo);
         }
+        // The shader has samplers for all 4 maps. If one was left unset, it would refer to the
+        // first texture unit. OpenGL refuses to draw when a sampler of another type uses that too.
+        for (int i = nbShadowMaps; i < MAX_SPLITS; i++) {
+            material.setTexture(SHADOW_MAP_NAMES[i], shadowMaps[0]);
+        }
     }
 
     @Override
     protected void clearMaterialParameters(Material material) {
+        for (int i = nbShadowMaps; i < MAX_SPLITS; i++) {
+            material.clearParam(SHADOW_MAP_NAMES[i]);
+        }
         material.clearParam("Splits");
         material.clearParam("FadeInfo");
         material.clearParam("LightDir");
