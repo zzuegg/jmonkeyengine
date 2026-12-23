@@ -59,8 +59,9 @@ import java.util.Map;
  *
  * <p>Joints with similar names are mapped automatically. Each joint of the
  * target turns away from its rest pose like the joint of the source does, seen
- * from the outside. The bones keep their lengths. Only the topmost mapped joint,
- * usually the hips, also moves, scaled to the size of the target.
+ * from the outside. The bones keep their lengths. Only the topmost mapped joint
+ * also moves, and those below it that move in the clip, usually the hips. This
+ * is scaled to the size of the target. Everything else stays at rest.
  */
 public class ClipRetargeter {
 
@@ -73,13 +74,15 @@ public class ClipRetargeter {
     private Quaternion sourceToTarget = new Quaternion();
     private float sampleRate = 30f;
     private float scale = Float.NaN;
+    private Vector3f up = new Vector3f(0f, 1f, 0f);
+    private boolean usingBindPose = false;
     private float alignmentAngle = 15f * FastMath.DEG_TO_RAD;
     private KeyframeReducer reducer = new KeyframeReducer();
 
     /**
-     * Creates a retargeter and maps joints with similar names. Case, prefixes
-     * that end with a colon, and characters other than letters and digits are
-     * ignored.
+     * Creates a retargeter and maps joints with the same or similar names. Case,
+     * prefixes that end with a colon, and characters other than letters and
+     * digits are ignored.
      *
      * @param source the armature for which the clips were made (not null,
      * unaffected)
@@ -89,12 +92,15 @@ public class ClipRetargeter {
         this.source = source;
         this.target = target;
         Map<String, Joint> byName = new HashMap<>();
+        Map<String, Joint> bySimpleName = new HashMap<>();
         for (Joint joint : source.getJointList()) {
-            byName.putIfAbsent(simplify(joint.getName()), joint);
+            byName.putIfAbsent(joint.getName(), joint);
+            bySimpleName.putIfAbsent(simplify(joint.getName()), joint);
         }
         for (Joint joint : target.getJointList()) {
-            Joint match = byName.get(simplify(joint.getName()));
-            if (match != null) {
+            String simpleName = simplify(joint.getName());
+            Joint match = byName.getOrDefault(joint.getName(), bySimpleName.get(simpleName));
+            if (match != null && !simpleName.isEmpty()) {
                 mapping.put(joint, match);
             }
         }
@@ -104,7 +110,10 @@ public class ClipRetargeter {
         if (name == null) {
             return "";
         }
-        return name.substring(name.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        String result = name.substring(name.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
+        // Bone.1.1 isn't Bone.11.
+        result = result.replaceAll("(?<=\\p{N})[^\\p{L}\\p{N}]+(?=\\p{N})", "#");
+        return result.replaceAll("[^\\p{L}\\p{N}#]", "");
     }
 
     /**
@@ -166,6 +175,27 @@ public class ClipRetargeter {
     }
 
     /**
+     * Sets which way is up in the space of the target armature, to compare the
+     * heights of the hips.
+     *
+     * @param direction the direction (not null, unaffected, default=(0,1,0))
+     */
+    public void setUp(Vector3f direction) {
+        this.up = direction.normalize();
+    }
+
+    /**
+     * Selects the poses in which both characters are the same. That is usually
+     * the initial pose, but some models are saved in the middle of a movement.
+     *
+     * @param use true for the bind pose, in which the mesh was attached to the
+     * joints, false for the initial pose (default)
+     */
+    public void setUsingBindPose(boolean use) {
+        this.usingBindPose = use;
+    }
+
+    /**
      * Changes how different the rest poses may be. If a bone points in another
      * direction by more than this angle, for example because one character rests
      * with its arms out and the other one with its arms down, the difference is
@@ -221,14 +251,15 @@ public class ClipRetargeter {
             }
         }
 
-        List<Bone> bones = createBones();
+        List<Bone> bones = createBones(tracks);
         double length = clip.getLength();
         int numKeys = Math.max(2, 1 + (int) Math.ceil(length * sampleRate - 1e-3));
         float[] times = new float[numKeys];
         for (Bone bone : bones) {
             if (bone.source != null) {
                 bone.rotations = new Quaternion[numKeys];
-                bone.translations = bone.isMoving ? new Vector3f[numKeys] : null;
+                bone.translations = new Vector3f[numKeys];
+                bone.scales = new Vector3f[numKeys];
             }
         }
         for (int i = 0; i < numKeys; ++i) {
@@ -245,7 +276,12 @@ public class ClipRetargeter {
         List<AnimTrack> result = new ArrayList<>();
         for (Bone bone : bones) {
             if (bone.source != null) {
-                result.add(new TransformTrack(bone.target, times, bone.translations, bone.rotations, null));
+                result.add(new TransformTrack(bone.target, times, bone.translations, bone.rotations, bone.scales));
+            } else {
+                // Without this, it would stay where the previous clip put it.
+                result.add(new TransformTrack(bone.target, new float[]{0f},
+                        new Vector3f[]{bone.localRest.getTranslation()},
+                        new Quaternion[]{bone.localRest.getRotation()}, new Vector3f[]{bone.localRest.getScale()}));
             }
         }
         AnimClip newClip = new AnimClip(clip.getName());
@@ -265,9 +301,9 @@ public class ClipRetargeter {
      *
      * @param tracks null for the rest pose
      */
-    private static void sample(Joint joint, Transform parent, Map<Joint, TransformTrack> tracks, float time,
+    private void sample(Joint joint, Transform parent, Map<Joint, TransformTrack> tracks, float time,
             Map<Joint, Transform> store) {
-        Transform transform = joint.getInitialTransform().clone();
+        Transform transform = tracks == null ? getLocalRest(joint) : joint.getInitialTransform().clone();
         TransformTrack track = tracks == null ? null : tracks.get(joint);
         if (track != null) {
             track.getDataAtTime(time, transform);
@@ -279,71 +315,190 @@ public class ClipRetargeter {
         }
     }
 
-    private List<Bone> createBones() {
+    /**
+     * Calculates the transform of a joint at rest, relative to its parent.
+     */
+    private Transform getLocalRest(Joint joint) {
+        if (!usingBindPose) {
+            return joint.getInitialTransform().clone();
+        }
+        Transform result = new Transform();
+        result.fromTransformMatrix(joint.getInverseModelBindMatrix().invert());
+        if (joint.getParent() != null) {
+            Transform parent = new Transform();
+            parent.fromTransformMatrix(joint.getParent().getInverseModelBindMatrix().invert());
+            result.combineWithParent(parent.invert());
+        }
+        return result;
+    }
+
+    private List<Bone> createBones(Map<Joint, TransformTrack> tracks) {
         Map<Joint, Transform> sourceRest = new IdentityHashMap<>();
         for (Joint root : source.getRoots()) {
             sample(root, new Transform(), null, 0f, sourceRest);
         }
         List<Bone> result = new ArrayList<>();
         for (Joint root : target.getRoots()) {
-            addBones(root, null, false, sourceRest, result);
+            addBones(root, null, true, tracks, sourceRest, result);
+        }
+        float movementScale = Float.isNaN(scale) ? compareSizes(result, sourceRest) : scale;
+        for (Bone bone : result) {
+            bone.scale = movementScale;
         }
         return result;
     }
 
     /**
-     * Lists the bones so that parents come first.
+     * Compares the heights of the first joints that aren't on the ground,
+     * usually the hips. If there are none, compares the largest distances
+     * between joints.
      */
-    private void addBones(Joint joint, Bone parent, boolean isBelowMapped, Map<Joint, Transform> sourceRest,
-            List<Bone> store) {
+    private float compareSizes(List<Bone> bones, Map<Joint, Transform> sourceRest) {
+        float sourceSize = 0f;
+        float targetSize = 0f;
+        Bone first = null;
+        for (Bone bone : bones) {
+            if (bone.source != null) {
+                first = first == null ? bone : first;
+                sourceSize = Math.max(sourceSize, sourceRest.get(bone.source).getTranslation()
+                        .distance(sourceRest.get(first.source).getTranslation()));
+                targetSize = Math.max(targetSize, bone.rest.getTranslation().distance(first.rest.getTranslation()));
+            }
+        }
+        for (Bone bone : bones) {
+            if (bone.source != null) {
+                float sourceHeight = sourceToTarget.mult(sourceRest.get(bone.source).getTranslation()).dot(up);
+                float targetHeight = bone.rest.getTranslation().dot(up);
+                if (sourceHeight > 0.1f * sourceSize && targetHeight > 0.1f * targetSize) {
+                    return targetHeight / sourceHeight;
+                }
+            }
+        }
+        return sourceSize > 0f && targetSize > 0f ? targetSize / sourceSize : 1f;
+    }
+
+    /**
+     * Lists the bones so that parents come first.
+     *
+     * @param canMove true if all mapped joints above move
+     */
+    private void addBones(Joint joint, Bone parent, boolean canMove, Map<Joint, TransformTrack> tracks,
+            Map<Joint, Transform> sourceRest, List<Bone> store) {
         Bone bone = new Bone(joint, parent);
         bone.source = mapping.get(joint);
+        bone.hasMappedAbove = parent != null && (parent.hasMappedAbove || parent.source != null);
         if (bone.source != null) {
-            bone.isMoving = !isBelowMapped;
+            bone.isMoving = canMove && (!bone.hasMappedAbove || isMoving(tracks.get(bone.source)));
+            canMove = bone.isMoving;
             Transform rest = sourceRest.get(bone.source);
             bone.sourceRestInverse.set(rest.getRotation()).inverseLocal();
             bone.sourceRestPosition.set(rest.getTranslation());
-            Vector3f position = sourceToTarget.mult(rest.getTranslation());
-            align(bone, sourceRest, position);
-            if (bone.isMoving) {
-                float height = bone.rest.getTranslation().y;
-                bone.scale = !Float.isNaN(scale) ? scale
-                        : Math.abs(position.y) > 1e-4f && height / position.y > 0f ? height / position.y : 1f;
-            }
+            align(bone, sourceRest);
         }
         store.add(bone);
         for (Joint child : joint.getChildren()) {
-            addBones(child, bone, isBelowMapped || bone.source != null, sourceRest, store);
+            addBones(child, bone, canMove, tracks, sourceRest, store);
         }
+    }
+
+    /**
+     * Tests whether a joint moves, compared to its distance from its parent and
+     * from its own joints.
+     */
+    private static boolean isMoving(TransformTrack track) {
+        if (track == null || track.getTranslations() == null) {
+            return false;
+        }
+        Joint joint = (Joint) track.getTarget();
+        float size = joint.getInitialTransform().getTranslation().length();
+        for (Joint child : joint.getChildren()) {
+            size = Math.max(size, child.getInitialTransform().getTranslation().length());
+        }
+        Vector3f[] translations = track.getTranslations();
+        for (Vector3f translation : translations) {
+            if (translation.distance(translations[0]) > 0.01f * size) {
+                return true;
+            }
+        }
+        return translations[0].distance(joint.getInitialTransform().getTranslation()) > 0.01f * size;
     }
 
     /**
      * Turns the rest pose of a bone if it points in another direction than that
      * of the source.
      */
-    private void align(Bone bone, Map<Joint, Transform> sourceRest, Vector3f sourcePosition) {
-        List<Joint> ends = new ArrayList<>();
-        findMappedBelow(bone.target, ends);
-        if (ends.size() != 1) {
+    private void align(Bone bone, Map<Joint, Transform> sourceRest) {
+        Joint end = findEnd(bone.target);
+        if (end == null) {
             return; // The hips and the chest carry several bones, and have no direction.
         }
-        Joint end = ends.get(0);
-        Vector3f direction = getRestTransform(end).getTranslation().subtract(getRestTransform(bone.target)
-                .getTranslation());
-        // The bones above may have been turned already.
-        bone.alignment.set(bone.parent == null ? new Quaternion() : bone.parent.alignment);
-        Vector3f wanted = sourceToTarget.mult(sourceRest.get(mapping.get(end)).getTranslation())
-                .subtractLocal(sourcePosition);
-        float lengths = direction.length() * wanted.length();
-        if (lengths > 0f) {
-            direction.normalizeLocal();
-            wanted.normalizeLocal();
-            if (direction.angleBetween(wanted) > alignmentAngle) {
-                bone.alignment.set(getArc(direction, wanted));
-            } else {
-                bone.alignment.loadIdentity();
+        Vector3f direction = getRestTransform(end).getTranslation().subtract(bone.rest.getTranslation());
+        Vector3f wanted = sourceRest.get(mapping.get(end)).getTranslation().subtract(bone.sourceRestPosition);
+        sourceToTarget.multLocal(wanted);
+        // Rounding errors have no direction.
+        if (direction.length() <= 1e-3f * getSize(target) || wanted.length() <= 1e-3f * getSize(source)) {
+            return;
+        }
+        direction.normalizeLocal();
+        wanted.normalizeLocal();
+        if (direction.angleBetween(wanted) > alignmentAngle) {
+            bone.alignment.set(getArc(direction, wanted));
+        } else {
+            bone.alignment.loadIdentity();
+        }
+    }
+
+    private float getSize(Armature armature) {
+        float result = 0f;
+        Vector3f first = null;
+        for (Joint joint : armature.getJointList()) {
+            Vector3f position = getRestTransform(joint).getTranslation();
+            first = first == null ? position : first;
+            result = Math.max(result, position.distance(first));
+        }
+        return result;
+    }
+
+    /**
+     * Finds the mapped joint to which a bone points. Joints that only help to
+     * twist a limb have no mapped joints below, unlike the next one of the limb.
+     *
+     * @return the joint, or null if there are several or none
+     */
+    private Joint findEnd(Joint joint) {
+        List<Joint> below = new ArrayList<>();
+        findMappedBelow(joint, below);
+        Joint result = null;
+        int numCarrying = 0;
+        for (Joint candidate : below) {
+            List<Joint> carried = new ArrayList<>();
+            findMappedBelow(candidate, carried);
+            if (!carried.isEmpty()) {
+                result = candidate;
+                ++numCarrying;
             }
         }
+        if (numCarrying > 0) {
+            return numCarrying == 1 ? result : null;
+        }
+        Vector3f start = getRestTransform(joint).getTranslation();
+        float farthest = -1f;
+        for (Joint candidate : below) {
+            float distance = getRestTransform(candidate).getTranslation().distance(start);
+            if (distance > farthest) {
+                farthest = distance;
+                result = candidate;
+            }
+        }
+        // Eyes and a jaw don't tell where the head points.
+        for (Joint candidate : below) {
+            Vector3f direction = getRestTransform(candidate).getTranslation().subtractLocal(start);
+            Vector3f main = getRestTransform(result).getTranslation().subtractLocal(start);
+            if (direction.dot(main) < 0.95f * direction.length() * main.length()) {
+                return null;
+            }
+        }
+        return result;
     }
 
     private void findMappedBelow(Joint joint, List<Joint> store) {
@@ -356,10 +511,10 @@ public class ClipRetargeter {
         }
     }
 
-    private static Transform getRestTransform(Joint joint) {
-        Transform result = joint.getInitialTransform().clone();
+    private Transform getRestTransform(Joint joint) {
+        Transform result = getLocalRest(joint);
         for (Joint parent = joint.getParent(); parent != null; parent = parent.getParent()) {
-            result.combineWithParent(parent.getInitialTransform());
+            result.combineWithParent(getLocalRest(parent));
         }
         return result;
     }
@@ -386,11 +541,13 @@ public class ClipRetargeter {
          */
         private Joint source;
         private boolean isMoving;
+        private boolean hasMappedAbove;
         private float scale = 1f;
         /**
-         * at rest, relative to the armature
+         * at rest, relative to the armature, and to the parent
          */
         private final Transform rest;
+        private final Transform localRest;
         private final Quaternion alignment = new Quaternion();
         private final Quaternion sourceRestInverse = new Quaternion();
         private final Vector3f sourceRestPosition = new Vector3f();
@@ -400,18 +557,20 @@ public class ClipRetargeter {
         private final Transform current = new Transform();
         private Quaternion[] rotations;
         private Vector3f[] translations;
+        private Vector3f[] scales;
 
         private Bone(Joint target, Bone parent) {
             this.target = target;
             this.parent = parent;
             this.rest = getRestTransform(target);
+            this.localRest = getLocalRest(target);
             if (parent != null) {
                 alignment.set(parent.alignment);
             }
         }
 
         private void addKeyframe(int index, Map<Joint, Transform> pose) {
-            Transform local = target.getInitialTransform().clone();
+            Transform local = localRest.clone();
             Transform parentTransform = parent == null ? new Transform() : parent.current;
             if (source != null) {
                 Transform sourceTransform = pose.get(source);
@@ -428,8 +587,9 @@ public class ClipRetargeter {
                     Vector3f movement = sourceTransform.getTranslation().subtract(sourceRestPosition);
                     sourceToTarget.multLocal(movement).multLocal(scale).addLocal(rest.getTranslation());
                     local.setTranslation(parentTransform.transformInverseVector(movement, null));
-                    translations[index] = local.getTranslation().clone();
                 }
+                translations[index] = local.getTranslation().clone();
+                scales[index] = local.getScale().clone();
             }
             current.set(local).combineWithParent(parentTransform);
         }

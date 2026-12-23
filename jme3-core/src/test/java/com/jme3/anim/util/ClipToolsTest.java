@@ -200,7 +200,9 @@ public class ClipToolsTest {
         assertNull(retargeter.getMappedName("Spine"));
         AnimClip clip = createClip(source, "");
         AnimClip result = retargeter.retarget(clip);
-        assertEquals(target.getJointCount() - 1, result.getTracks().length);
+        assertEquals(target.getJointCount(), result.getTracks().length);
+        // Another clip bent the joint before.
+        target.getJoint("Spine").setLocalRotation(new Quaternion().fromAngles(1f, 0f, 0f));
         // The arms still turn like those of the source.
         pose(source, clip, 0.4f);
         pose(target, result, 0.4f);
@@ -209,6 +211,132 @@ public class ClipToolsTest {
 
         assertThrows(IllegalArgumentException.class, () -> retargeter.map("tail", "Spine"));
         assertThrows(IllegalArgumentException.class, () -> retargeter.retarget(result));
+    }
+
+    @Test
+    public void testRootAboveHipsAndTwistJoints() {
+        Armature[] armatures = new Armature[2];
+        for (int i = 0; i < 2; ++i) {
+            float size = i + 1f;
+            // The target rests with its arm down.
+            Vector3f arm = i == 0 ? new Vector3f(0.5f, 0f, 0f) : new Vector3f(0f, -1f, 0f);
+            List<Joint> joints = new ArrayList<>();
+            Joint root = add(joints, "Root", null, new Vector3f(), Quaternion.IDENTITY);
+            Joint hips = add(joints, "Hips", root, new Vector3f(0f, size, 0f), Quaternion.IDENTITY);
+            Vector3f shoulder = new Vector3f(0.2f * size, 1.5f * size, 0f);
+            Joint upper = add(joints, "upperarm_l", hips, shoulder, Quaternion.IDENTITY);
+            add(joints, "upperarm_twist_l", upper, shoulder.add(arm.mult(0.5f)), Quaternion.IDENTITY);
+            Joint lower = add(joints, "lowerarm_l", upper, shoulder.add(arm), Quaternion.IDENTITY);
+            Joint hand = add(joints, "hand_l", lower, shoulder.add(arm.mult(2f)), Quaternion.IDENTITY);
+            // Nearly at the same position, in another direction
+            Vector3f noise = i == 0 ? new Vector3f(1e-6f, 0f, 0f) : new Vector3f(0f, 0f, 1e-6f);
+            add(joints, "grip", hand, shoulder.add(arm.mult(2f)).add(noise), Quaternion.IDENTITY);
+            // Eyes at another angle must not turn the head.
+            Joint head = add(joints, "head", hips, new Vector3f(0f, 2f * size, 0f), Quaternion.IDENTITY);
+            add(joints, "eye_l", head, new Vector3f(0.1f, 2f * size, i == 0 ? 0.2f : 0.05f), Quaternion.IDENTITY);
+            add(joints, "eye_r", head, new Vector3f(-0.1f, 2f * size, i == 0 ? 0.2f : 0.05f), Quaternion.IDENTITY);
+            armatures[i] = new Armature(joints.toArray(new Joint[0]));
+            armatures[i].saveInitialPose();
+            armatures[i].saveBindPose();
+        }
+        AnimClip clip = new AnimClip("crouch");
+        clip.setTracks(new AnimTrack[]{new TransformTrack(armatures[0].getJoint("Hips"), new float[]{0f, 1f},
+            new Vector3f[]{new Vector3f(0f, 1f, 0f), new Vector3f(0.3f, 0.6f, 0f)}, null, null)});
+        AnimClip result = new ClipRetargeter(armatures[0], armatures[1]).retarget(clip);
+        pose(armatures[1], result, 1f);
+        assertClose(new Vector3f(0.6f, 1.2f, 0f), position(armatures[1], "Hips"), 2e-3f);
+        assertClose(new Vector3f(3f, 2.2f, 0f), position(armatures[1], "hand_l"), 4e-3f);
+        assertClose(Vector3f.UNIT_Z, armatures[1].getJoint("head").getModelTransform().getRotation()
+                .mult(Vector3f.UNIT_Z), 1e-3f);
+        Quaternion handRotation = armatures[1].getJoint("hand_l").getModelTransform().getRotation();
+        assertClose(Vector3f.UNIT_X, handRotation.mult(Vector3f.UNIT_Y.negate()), 1e-2f);
+    }
+
+    @Test
+    public void testNamesOfOtherLanguagesAndNumbers() {
+        Armature[] armatures = new Armature[2];
+        for (int i = 0; i < 2; ++i) {
+            List<Joint> joints = new ArrayList<>();
+            for (String name : new String[]{"\u8170", "\u982d", "Bone.1.1", "Bone.11", "...", null}) {
+                add(joints, name, null, new Vector3f(), Quaternion.IDENTITY);
+            }
+            armatures[i] = new Armature(joints.toArray(new Joint[0]));
+        }
+        ClipRetargeter retargeter = new ClipRetargeter(armatures[0], armatures[1]);
+        for (String name : new String[]{"\u8170", "\u982d", "Bone.1.1", "Bone.11"}) {
+            assertEquals(name, retargeter.getMappedName(name));
+        }
+        assertNull(retargeter.getMappedName("..."));
+    }
+
+    @Test
+    public void testBindPoseAndUpAxis() {
+        Armature source = createArmature("", 1f, new Vector3f(0.5f, 0f, 0f), Quaternion.IDENTITY);
+        Armature target = createArmature("", 1f, new Vector3f(0.5f, 0f, 0f), TWIST);
+        AnimClip clip = createClip(source, "");
+        // Saved in the middle of a movement
+        pose(source, clip, 0.4f);
+        source.saveInitialPose();
+        ClipRetargeter retargeter = new ClipRetargeter(source, target);
+        retargeter.setUsingBindPose(true);
+        AnimClip result = retargeter.retarget(clip);
+        pose(source, clip, 0.7f);
+        pose(target, result, 0.7f);
+        assertClose(position(source, "hand_L"), position(target, "hand_L"), 5e-3f);
+
+        // Z is up, and the characters differ a lot in Y.
+        Armature[] armatures = new Armature[2];
+        for (int i = 0; i < 2; ++i) {
+            List<Joint> joints = new ArrayList<>();
+            Joint hips = add(joints, "hips", null, new Vector3f(0f, i == 0 ? 0.002f : 0.05f, 1f), Quaternion.IDENTITY);
+            add(joints, "head", hips, new Vector3f(0f, i == 0 ? 0.3f : 0.4f, 2f), Quaternion.IDENTITY);
+            armatures[i] = new Armature(joints.toArray(new Joint[0]));
+            armatures[i].saveInitialPose();
+        }
+        AnimClip walk = new AnimClip("walk");
+        walk.setTracks(new AnimTrack[]{new TransformTrack(armatures[0].getJoint("hips"), new float[]{0f, 1f},
+            new Vector3f[]{new Vector3f(0f, 0.002f, 1f), new Vector3f(1f, 0.002f, 1f)}, null, null)});
+        retargeter = new ClipRetargeter(armatures[0], armatures[1]);
+        retargeter.setUp(Vector3f.UNIT_Z);
+        pose(armatures[1], retargeter.retarget(walk), 1f);
+        assertEquals(1f, position(armatures[1], "hips").x, 1e-3f);
+    }
+
+    @Test
+    public void testReducerIncludesScaleAndDistance() {
+        List<Joint> joints = new ArrayList<>();
+        Joint root = add(joints, "root", null, new Vector3f(), Quaternion.IDENTITY);
+        root.setLocalScale(new Vector3f(100f, 100f, 100f));
+        Joint child = new Joint("child");
+        root.addChild(child);
+        joints.add(child);
+        Armature armature = new Armature(joints.toArray(new Joint[0]));
+        armature.saveInitialPose();
+        int numKeys = 21;
+        float[] times = new float[numKeys];
+        Vector3f[] translations = new Vector3f[numKeys];
+        Quaternion[] rotations = new Quaternion[numKeys];
+        for (int i = 0; i < numKeys; ++i) {
+            times[i] = i / 20f;
+            translations[i] = new Vector3f(0.2f, 0.001f * FastMath.sin(6f * times[i]), 0f);
+            rotations[i] = new Quaternion().fromAngles(0f, 0.01f * FastMath.sin(6f * times[i]), 0f);
+        }
+        AnimTrack[] original = {new TransformTrack(root, times, null, rotations, null),
+            new TransformTrack(child, times, translations, null, null)};
+        AnimClip clip = new AnimClip("clip");
+        clip.setTracks(original);
+        Vector3f[] expected = new Vector3f[numKeys];
+        for (int i = 0; i < numKeys; ++i) {
+            pose(armature, clip, times[i]);
+            expected[i] = position(armature, "child").clone();
+        }
+        KeyframeReducer reducer = new KeyframeReducer();
+        reducer.setTolerance(0.02f);
+        assertTrue(reducer.reduce(clip) > 0);
+        for (int i = 0; i < numKeys; ++i) {
+            pose(armature, clip, times[i]);
+            assertClose(expected[i], position(armature, "child"), 0.021f);
+        }
     }
 
     @Test

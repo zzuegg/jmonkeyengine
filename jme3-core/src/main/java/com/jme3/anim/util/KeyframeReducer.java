@@ -42,6 +42,8 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * Makes animation clips smaller by removing keyframes that make no visible
@@ -99,27 +101,47 @@ public class KeyframeReducer {
     }
 
     /**
-     * Removes keyframes from all tracks of a clip. Tracks with steps, splines
-     * or their own interpolator, and types of tracks that are unknown, are left
-     * alone.
+     * Removes keyframes from the tracks of joints and morph targets. Tracks of
+     * spatials, whose size isn't known here, and tracks with steps, splines or
+     * their own interpolator are left alone.
      *
      * @param clip the clip to change (not null, modified)
      * @return how many keyframes were removed
      */
     public int reduce(AnimClip clip) {
         AnimTrack[] tracks = clip.getTracks();
+        Map<Joint, TransformTrack> jointTracks = new IdentityHashMap<>();
+        for (AnimTrack track : tracks) {
+            if (track instanceof TransformTrack && ((TransformTrack) track).getTarget() instanceof Joint) {
+                jointTracks.put((Joint) ((TransformTrack) track).getTarget(), (TransformTrack) track);
+            }
+        }
+        // Measure everything before changing the first track.
+        Map<Joint, Float> reaches = new IdentityHashMap<>();
+        Map<Joint, Float> parentScales = new IdentityHashMap<>();
+        for (Joint joint : jointTracks.keySet()) {
+            float parentScale = 1f;
+            for (Joint parent = joint.getParent(); parent != null; parent = parent.getParent()) {
+                parentScale *= getLargestScale(parent, jointTracks);
+            }
+            parentScales.put(joint, parentScale);
+            reaches.put(joint, getReach(joint, parentScale, jointTracks));
+        }
+
         int removed = 0;
         for (AnimTrack track : tracks) {
-            if (track instanceof TransformTrack) {
-                removed += reduce((TransformTrack) track);
-            } else if (track instanceof MorphTrack) {
+            if (track instanceof TransformTrack && ((TransformTrack) track).getTarget() instanceof Joint) {
+                Joint joint = (Joint) ((TransformTrack) track).getTarget();
+                removed += reduce((TransformTrack) track, joint, reaches.get(joint), parentScales.get(joint));
+            }
+            if (track instanceof MorphTrack) {
                 removed += reduce((MorphTrack) track);
             }
         }
         return removed;
     }
 
-    private int reduce(TransformTrack track) {
+    private int reduce(TransformTrack track, Joint joint, float jointReach, float parentScale) {
         float[] times = track.getTimes();
         if (times.length < 2 || track.getFrameInterpolator() != null
                 || track.getTranslationInterpolation() != KeyframeInterpolation.Linear
@@ -131,32 +153,25 @@ public class KeyframeReducer {
         Quaternion[] rotations = track.getRotations();
         Vector3f[] scales = track.getScales();
 
-        float reach = skinDistance;
-        float share = tolerance;
-        if (track.getTarget() instanceof Joint) {
-            Joint joint = (Joint) track.getTarget();
-            reach += getReach(joint);
-            share /= getDepth(joint) + getHeight(joint);
-        }
-        float finalReach = Math.max(reach, 1e-6f);
-        float finalShare = share;
+        float reach = Math.max(jointReach + skinDistance, 1e-6f);
+        float share = tolerance / (getDepth(joint) + getHeight(joint));
         Transform a = new Transform();
         boolean[] kept = findNeeded(times, (start, end, index, blend) -> {
             float error = 0f;
             if (translations != null) {
                 a.getTranslation().interpolateLocal(translations[start], translations[end], blend);
-                error += a.getTranslation().distance(translations[index]);
+                error += a.getTranslation().distance(translations[index]) * parentScale;
             }
             if (rotations != null) {
                 Quaternion q = a.getRotation().set(rotations[start]);
                 q.nlerp(rotations[end], blend);
-                error += getAngle(q, rotations[index]) * finalReach;
+                error += getAngle(q, rotations[index]) * reach;
             }
             if (scales != null) {
                 a.getScale().interpolateLocal(scales[start], scales[end], blend);
-                error += a.getScale().distance(scales[index]) * finalReach;
+                error += a.getScale().distance(scales[index]) * reach;
             }
-            return error <= finalShare;
+            return error <= share;
         });
         int count = count(kept);
         if (count < times.length) {
@@ -281,14 +296,38 @@ public class KeyframeReducer {
     }
 
     /**
-     * Calculates the length of the longest chain below a joint.
+     * Calculates how far the joints below get from a joint during the clip, in
+     * units of the armature.
      */
-    private static float getReach(Joint joint) {
+    private static float getReach(Joint joint, float parentScale, Map<Joint, TransformTrack> tracks) {
+        float scale = parentScale * getLargestScale(joint, tracks);
         float result = 0f;
         for (Joint child : joint.getChildren()) {
-            result = Math.max(result, child.getInitialTransform().getTranslation().length() + getReach(child));
+            float distance = child.getInitialTransform().getTranslation().length();
+            TransformTrack track = tracks.get(child);
+            if (track != null && track.getTranslations() != null) {
+                for (Vector3f translation : track.getTranslations()) {
+                    distance = Math.max(distance, translation.length());
+                }
+            }
+            result = Math.max(result, distance * scale + getReach(child, scale, tracks));
         }
         return result;
+    }
+
+    private static float getLargestScale(Joint joint, Map<Joint, TransformTrack> tracks) {
+        float result = getLargest(joint.getInitialTransform().getScale());
+        TransformTrack track = tracks.get(joint);
+        if (track != null && track.getScales() != null) {
+            for (Vector3f scale : track.getScales()) {
+                result = Math.max(result, getLargest(scale));
+            }
+        }
+        return result;
+    }
+
+    private static float getLargest(Vector3f scale) {
+        return Math.max(Math.abs(scale.x), Math.max(Math.abs(scale.y), Math.abs(scale.z)));
     }
 
     private static int getHeight(Joint joint) {
