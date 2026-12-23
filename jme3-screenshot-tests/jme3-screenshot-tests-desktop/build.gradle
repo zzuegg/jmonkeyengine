@@ -66,6 +66,9 @@ def configureScreenshotTest = { Test task, String renderer ->
     }
     task.systemProperty "jme.screenshot.referenceDir", screenshotReferenceDirectory
 
+    // Tests for noise and flicker keep many frames, and all tests share one process.
+    task.maxHeapSize = '2g'
+
     // A generate run and a compare run have identical inputs as far as Gradle can tell, so
     // without this the second of the two would be skipped as up to date and never execute.
     task.outputs.upToDateWhen { false }
