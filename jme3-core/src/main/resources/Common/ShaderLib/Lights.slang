@@ -1,6 +1,7 @@
 /**
- * The lights that the engine passes to materials with the light modes
- * SinglePass and SinglePassAndImageBased, in world space.
+ * The lights that the engine passes to materials with the light mode
+ * SinglePassAndImageBased, in world space. (SinglePass passes them in the
+ * space of the camera.)
  *
  *     for (int i = 0; i < getLightCount(); i++) {
  *         LightSample light = sampleLight(i, worldPosition);

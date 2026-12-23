@@ -232,7 +232,7 @@ public class ScenarioPbrFeatures {
 
             addSkinned().setTexture("NormalMap", brickNormals);
             addMorphed(2, 2).setTexture("BaseColorMap", monkey);
-            addMorphed(1, 3).setTexture("NormalMap", brickNormals);
+            addMorphed(2, 3).setTexture("NormalMap", brickNormals);
             addInstanced().setTexture("NormalMap", brickNormals);
         }
     }

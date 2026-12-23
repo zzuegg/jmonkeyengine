@@ -180,16 +180,16 @@ float3 getEmission(float2 texCoord) {
 #endif
 }
 
-float3 debugColor(PbrSurface surface, float alpha, float3 color) {
+float3 debugColor(PbrSurface surface, float4 baseColor, float3 color) {
     switch (m_DebugValuesMode) {
-        case 0: return surface.albedo;
+        case 0: return baseColor.rgb;
         case 1: return surface.normal;
         case 2: return surface.roughness;
         case 3: return surface.metallic;
         case 4: return surface.occlusion;
         case 5: return surface.emission;
         case 6: return surface.sunExposure;
-        case 7: return alpha;
+        case 7: return baseColor.a;
         case 8: return surface.geometryNormal;
         default: return color;
     }
@@ -220,7 +220,8 @@ float4 fragmentMain(Varyings input) : SV_Target {
     metallic *= m_MetallicMap.Sample(texCoord).r;
 #endif
 #endif
-    surface.setMetallic(baseColor.rgb, saturate(metallic));
+    surface.albedo = baseColor.rgb;
+    surface.metallic = saturate(metallic);
 
 #ifdef SPECGLOSSPIPELINE
     float3 specular = m_Specular.rgb;
@@ -237,7 +238,10 @@ float4 fragmentMain(Varyings input) : SV_Target {
     glossiness *= m_GlossinessMap.Sample(texCoord).r;
 #endif
 #endif
-    surface.setSpecular(baseColor.rgb, specular);
+    // What is reflected at the surface does not reach the diffuse layer.
+    surface.albedo *= 1.0 - saturate(max(max(specular.r, specular.g), specular.b));
+    surface.metallic = 0.0;
+    surface.dielectricSpecular = specular;
     surface.roughness = 1.0 - glossiness;
 #endif
     surface.roughness = clamp(surface.roughness, 1e-4, 1.0);
@@ -275,7 +279,7 @@ float4 fragmentMain(Varyings input) : SV_Target {
 #endif
 #endif
 #ifdef DEBUG_VALUES_MODE
-    color = float4(debugColor(surface, baseColor.a, color.rgb),
+    color = float4(debugColor(surface, baseColor, color.rgb),
             m_DebugValuesMode >= 0 ? 1.0 : color.a);
 #endif
     return color;

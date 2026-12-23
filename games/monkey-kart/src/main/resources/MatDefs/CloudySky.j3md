@@ -1,0 +1,31 @@
+MaterialDef Cloudy Sky {
+
+    MaterialParameters {
+        // A panorama of the clear sky.
+        Texture2D SkyMap -LINEAR
+        Texture2D CloudNoise -LINEAR
+        Vector3 SunDirection
+        Color SunColor : 1.0 0.95 0.85 1.0
+        Float SunBrightness : 40.0
+        Float CloudCover : 0.48
+        Float CloudSpeed : 1.0
+        Float Brightness : 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/CloudySky.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/CloudySky.frag
+
+        WorldParameters {
+            ViewMatrix
+            ProjectionMatrix
+            WorldMatrixInverse
+            Time
+        }
+
+        RenderState {
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}
