@@ -303,6 +303,52 @@ class TestTemporalAntiAliasing {
         });
     }
 
+    /**
+     * While it gets dark quickly, the edges of an object must not be brighter than the sky behind it.
+     */
+    @Test
+    void changingLight() throws Exception {
+        for (float scale : new float[]{1f, 0.5f}) {
+            int frames = 80;
+            float sky = 0.8f;
+            Material[] leaves = new Material[1];
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < frames; i++) {
+                float light = (float) Math.pow(0.95, Math.min(40, Math.max(0, i - 20)));
+                steps.add(app -> {
+                    app.getViewPort().setBackgroundColor(new ColorRGBA(sky * light, sky * light, sky * light, 1f));
+                    leaves[0].setColor("Color", new ColorRGBA(0.05f * light, 0.1f * light, 0.02f * light, 1f));
+                });
+            }
+            HdrRenderer.Frame[] last = new HdrRenderer.Frame[1];
+            double[] line = new double[1];
+            double[] flicker = new double[1];
+            int[] next = new int[1];
+            HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                leaves[0] = new Material(app.getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
+                add(app.getRootNode(), leaves[0], new Sphere(16, 16, 0.7f), 0f, 0f, 0f);
+                add(app.getRootNode(), leaves[0], new Box(3f, 0.02f, 0.02f), 0f, 1f, 0f).rotate(0f, 0f, 0.1f);
+                app.getCamera().setLocation(new Vector3f(0f, 0f, 5f));
+                graph = new FrameGraph(app.getAssetManager());
+                graph.setRenderScale(scale);
+                graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+                app.getViewPort().setPipeline(graph);
+            }, steps, frame -> {
+                double background = sky * Math.pow(0.95, Math.min(40, Math.max(0, next[0]++ - 20)));
+                for (int i = 0; i < frame.rgba.length; i += 4) {
+                    line[0] = Math.max(line[0], frame.rgba[i] / background);
+                }
+                flicker[0] = last[0] == null ? 0 : difference(last[0], frame);
+                last[0] = frame;
+            });
+            last[0].save("taa-dark" + (scale < 1f ? "-half" : ""), 0.7f);
+            System.out.printf("changing light at scale %.1f: edges up to %.2f times as bright as the sky, then a "
+                    + "difference between frames of %.4f%n", scale, line[0], flicker[0]);
+            assertTrue(line[0] < (scale < 1f ? 1.35 : 1.15), "a bright line around the object: " + line[0]);
+            assertTrue(flicker[0] < 0.003, "the edges flicker: " + flicker[0]);
+        }
+    }
+
     @Test
     void standingStill() throws Exception {
         run("still", 20, 0f, 0.4, 0.003);
