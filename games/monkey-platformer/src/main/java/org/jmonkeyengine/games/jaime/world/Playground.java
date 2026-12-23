@@ -80,6 +80,7 @@ public final class Playground {
             totem.setUserData("order", i + 1);
             totem.setLocalRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y));
         }
+        marker(new Node("Bandit"), "bandit", 16, 0, -18);
         marker(new Node("Chime"), "chime", 6, 1.2f, -2);
         lantern("echo", "Three stone sleepers", "echo", 35, 1.2f, 16);
         lantern("flight", "First flight", "flight", -27, 1.5f, -58);

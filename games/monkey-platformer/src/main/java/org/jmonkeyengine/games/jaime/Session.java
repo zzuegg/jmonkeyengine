@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import org.jmonkeyengine.games.jaime.entity.Bandit;
 import org.jmonkeyengine.games.jaime.entity.Checkpoint;
 import org.jmonkeyengine.games.jaime.entity.Crab;
 import org.jmonkeyengine.games.jaime.entity.Entity;
@@ -55,6 +56,7 @@ public final class Session implements PlayerListener {
     private final AssetManager assets;
     private final Level level;
     private final WorldRules rules;
+    private final Camera camera;
     private final Node scene;
     private final Effects effects;
     private final Sounds sounds;
@@ -86,6 +88,7 @@ public final class Session implements PlayerListener {
         this.assets = assets;
         this.level = level;
         this.rules = rules;
+        this.camera = camera;
         this.sounds = sounds;
         this.messages = messages;
         scene = level.getScene();
@@ -111,6 +114,7 @@ public final class Session implements PlayerListener {
                 case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
                         m.text("group", null), m.position()));
                 case "glowflower" -> add(new GlowFlower(this, m.position()));
+                case "bandit" -> add(new Bandit(this, m.position(), m.yaw(), m.number("radius", 14)));
                 case "ring" -> add(new SkyRing(this, m));
                 case "totem" -> add(new Totem(this, m));
                 case "chime" -> add(new WindChime(this, m));
@@ -230,6 +234,13 @@ public final class Session implements PlayerListener {
         }
     }
 
+    /** Takes mangoes away from him. Returns how many he really had. */
+    public int stealMangoes(int most) {
+        int stolen = Math.min(most, mangoes);
+        mangoes -= stolen;
+        return stolen;
+    }
+
     public void collectLantern(Lantern lantern) {
         found = lantern;
         lanterns.add(lantern.getId());
@@ -327,6 +338,11 @@ public final class Session implements PlayerListener {
         boolean r = cameraReset;
         cameraReset = false;
         return r;
+    }
+
+    /** The camera that shows the level, for things that look different from afar. */
+    public Camera getCamera() {
+        return camera;
     }
 
     public Quests getQuests() {
