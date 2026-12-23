@@ -86,7 +86,7 @@ import org.recast4j.detour.MeshData;
  * screen.
  *
  * <p>Obstacles are for things that stand still most of the time. Characters that move all the time
- * should avoid each other instead.
+ * should have a {@link NavAgent} instead, which lets them walk and avoid each other.
  *
  * <p>All methods must be called on the thread that updates the scene. Without an application, for
  * example on a server, call {@link #update(float)} regularly and {@link #stop()} at the end.
@@ -267,6 +267,7 @@ public class NavigationState extends BaseAppState {
     private final List<NavMeshSource> newSources = new ArrayList<>();
     private int numBuilding;
     private double time;
+    private final Crowd crowd;
 
     private float range = Float.POSITIVE_INFINITY;
     private final List<Spatial> centers = new ArrayList<>();
@@ -304,6 +305,7 @@ public class NavigationState extends BaseAppState {
         this.navMesh = navMesh;
         settings = navMesh.getSettings();
         builder = new TileBuilder(settings);
+        crowd = new Crowd(navMesh);
         tileSize = settings.getTileSize();
         navMesh.forEachTilePosition((x, z) -> {
             Tile tile = new Tile(x, z);
@@ -714,8 +716,8 @@ public class NavigationState extends BaseAppState {
     }
 
     /**
-     * Starts everything that waits for a free thread, and shows what is finished. An application
-     * does that by itself.
+     * Starts everything that waits for a free thread, puts finished tiles into the navigation mesh
+     * and moves all agents. An application does that by itself.
      *
      * @param tpf the time since the last call in seconds
      */
@@ -727,6 +729,24 @@ public class NavigationState extends BaseAppState {
         retryFailedTiles();
         applyResults(NANOS_PER_FRAME);
         startBuilding(4);
+        crowd.update(tpf, getApplication() == null ? null
+                : getStateManager().getParallelExecutor());
+    }
+
+    Crowd getCrowd() {
+        return crowd;
+    }
+
+    void join(CrowdMember member) {
+        crowd.join(member);
+    }
+
+    float getAgentRadius() {
+        return settings.getAgentRadius();
+    }
+
+    float getAgentHeight() {
+        return settings.getAgentHeight();
     }
 
     /**
