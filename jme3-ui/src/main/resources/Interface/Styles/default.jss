@@ -157,13 +157,24 @@ slider {
     &:disabled { opacity: 0.45; cursor: default; }
 }
 
+range-slider {
+    cursor: pointer;
+    & track { size: 4px; border-radius: 2px; background: #3a3f4c; }
+    & range { border-radius: 2px; background: var(--accent); }
+    & thumb { size: 16px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        transition: box-shadow var(--quick) ease-out; }
+    & thumb:hover { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 5px rgba(76, 141, 255, 0.2); }
+    & thumb:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
+    &:disabled { opacity: 0.45; cursor: default; }
+}
+
 progress { height: 8px; border-radius: 4px; overflow: hidden; background: #3a3f4c;
     & bar { border-radius: 4px; background: var(--accent); }
 }
 
 /* -------------------------------------------------------------------- text */
 
-text-field, text-area, number-field, dropdown {
+text-field, text-area, number-field, dropdown, tag-field {
     background: var(--surface-sunken);
     border: 1px var(--line);
     border-radius: var(--radius);
@@ -178,6 +189,22 @@ text-field:focus, text-area:focus, number-field:focus-within, dropdown:focus-vis
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3);
 }
+text-field:invalid, text-area:invalid, number-field:invalid { border-color: var(--bad); }
+text-field:invalid:focus, text-area:invalid:focus { box-shadow: 0 0 0 2px rgba(229, 83, 75, 0.3); }
+.problem { margin-top: 5px; margin-bottom: 5px; padding: 5px 9px; background: #4a2226; border-color: #8a3a3c; font-size: 13px; }
+
+tag-field { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px; cursor: text;
+    &:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.3); }
+    & text-field { flex: 1; min-width: 70px; padding: 1px 4px; border-width: 0; background: transparent; }
+    & text-field:focus { box-shadow: none; }
+}
+tag { flex-direction: row; align-items: center; gap: 4px; padding: 1px 4px 1px 9px; border-radius: 10px; background: #353b49;
+    font-size: 13px; white-space: nowrap; }
+tag-close { size: 16px; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; font-size: 11px;
+    color: var(--text-dim);
+    &:hover { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
+}
+
 caret { width: 2px; border-radius: 1px; background: var(--accent-hover); }
 caret:off { opacity: 0; }
 .placeholder { color: #6b7284; pointer-events: none; }
@@ -227,7 +254,7 @@ menu-item, option {
     border-radius: 5px;
     white-space: nowrap;
     cursor: pointer;
-    &:focus, &:open { background: var(--accent); color: var(--on-accent); }
+    &:focus, &:open, &:lit { background: var(--accent); color: var(--on-accent); }
     &:disabled { color: #6b7284; cursor: default; }
 }
 menu-item mark { width: 18px; align-items: center; }
@@ -260,6 +287,7 @@ dropdown {
 }
 .dropdown-list { margin-top: 4px; margin-bottom: 4px; }
 .dropdown-list scroll-pane { max-height: 260px; }
+.dropdown-list text-field { margin-bottom: 4px; }
 option { padding: 6px 10px; }
 option:checked { font: "Interface/Fonts/Inter/Inter-Bold.ttf"; }
 
