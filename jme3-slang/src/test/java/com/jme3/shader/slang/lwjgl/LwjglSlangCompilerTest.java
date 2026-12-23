@@ -34,10 +34,15 @@ package com.jme3.shader.slang.lwjgl;
 import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.math.ColorRGBA;
+import com.jme3.shader.Shader;
 import com.jme3.shader.Shader.ShaderSource;
 import com.jme3.shader.Shader.ShaderType;
+import com.jme3.shader.Uniform;
+import com.jme3.shader.UniformBlock;
 import com.jme3.shader.UniformBlockLayout;
 import com.jme3.shader.UniformBlockLayout.Member;
+import com.jme3.shader.VarType;
 import com.jme3.shader.slang.SlangCompiler;
 import com.jme3.shader.slang.SlangKey;
 import com.jme3.shader.slang.SlangProgram;
@@ -142,6 +147,51 @@ public class LwjglSlangCompilerTest {
                     ShaderType.Vertex).getSource();
             assertTrue(source.contains("in mat4 inInstanceData;"), source);
         }
+    }
+
+    @Test
+    public void testBonesHaveTheirOwnBlock() {
+        SlangProgram program = load("Common/MatDefs/Misc/Unshaded.slang",
+                "Common/MatDefs/Misc/Unshaded.slang", "#define NUM_BONES 255\n", "GLSL330");
+        assertEquals(2, program.getUniformBlocks().size());
+        for (UniformBlockLayout block : program.getUniformBlocks()) {
+            assertTrue(block.getSize() <= 16384, block.getName());
+        }
+    }
+
+    @Test
+    public void testStagesThatDeclareTheSameUniform() {
+        SlangProgram program = load("Shaders/SameUniform.slang", "Shaders/Tint.slang#fragmentMain", "",
+                "GLSL330");
+        UniformBlock block = new UniformBlock(program.getUniformBlocks().get(0));
+        long count = block.getLayout().getMembers().stream()
+                .filter(member -> member.getName().equals("m_Color")).count();
+        assertEquals(2, count);
+
+        Uniform color = new Uniform();
+        color.setName("m_Color");
+        color.setValue(VarType.Vector4, ColorRGBA.White);
+        assertTrue(block.put(color));
+        for (Member member : block.getLayout().getMembers()) {
+            assertEquals(1f, block.getBufferObject().getData().getFloat(member.getOffset()));
+        }
+    }
+
+    @Test
+    public void testPushConstantsAreRejected() {
+        AssetLoadException ex = assertThrows(AssetLoadException.class,
+                () -> load("Shaders/SameUniform.slang", "Shaders/Tint.slang#pushedMain", "",
+                        "GLSL330"));
+        assertTrue(ex.getMessage().contains("push constants"), ex.getMessage());
+    }
+
+    @Test
+    public void testBlocksAreBoundAgainAfterAProgramIsDeleted() {
+        Shader shader = load("Shaders/Test.slang", "Shaders/Test.slang#fragmentMain", "",
+                "GLSL330").createShader();
+        shader.getUniformBlocks()[0].setBindingPoint(3);
+        shader.resetObject();
+        assertEquals(-1, shader.getUniformBlocks()[0].getBindingPoint());
     }
 
     @Test

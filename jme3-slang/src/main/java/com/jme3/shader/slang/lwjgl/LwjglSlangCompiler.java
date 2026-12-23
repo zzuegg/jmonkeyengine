@@ -84,20 +84,28 @@ public class LwjglSlangCompiler implements SlangCompiler {
      * Created on first use, and then kept, because starting it takes a while.
      */
     private SlangLibrary library;
+    private boolean isLoaded;
 
     @Override
-    public boolean isSupported() {
-        return SlangLibrary.isAvailable();
+    public synchronized boolean isSupported() {
+        if (!isLoaded) {
+            isLoaded = true;
+            if (SlangLibrary.isAvailable()) {
+                try {
+                    library = new SlangLibrary();
+                } catch (IOException | RuntimeException | LinkageError ex) {
+                    logger.log(Level.WARNING,
+                            "Cannot start the Slang compiler, so GLSL shaders are used.", ex);
+                }
+            }
+        }
+        return library != null;
     }
 
     @Override
     public synchronized SlangProgram compile(AssetManager assetManager, SlangKey key) {
-        if (library == null) {
-            try {
-                library = new SlangLibrary();
-            } catch (IOException ex) {
-                throw new AssetLoadException("Cannot load the Slang compiler", ex);
-            }
+        if (!isSupported()) {
+            throw new AssetLoadException("The Slang compiler cannot run on this platform.");
         }
 
         Map<ShaderType, byte[]> modules;

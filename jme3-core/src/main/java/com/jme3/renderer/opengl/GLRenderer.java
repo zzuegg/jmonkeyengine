@@ -198,11 +198,11 @@ public final class GLRenderer implements Renderer {
     private boolean linearizeSrgbImages;
 
     /**
-     * The last of the uniform buffer binding points that every OpenGL version
-     * with uniform buffers has. Blocks of plain uniforms use the points from
-     * here down, and buffers of the application use them from 0 up.
+     * The number of uniform buffer binding points. OpenGL ES 3.0 has the
+     * smallest minimum. Blocks of plain uniforms use the points from the last
+     * down, and buffers of the application use them from 0 up.
      */
-    private static final int LAST_UNIFORM_BINDING_POINT = 35;
+    private int uniformBindingPointCount = 24;
     private boolean mainFrameBufferSrgb;
     private HashSet<String> extensions;
     private boolean generateMipmapsForFramebuffers = true;
@@ -829,6 +829,8 @@ public final class GLRenderer implements Renderer {
                 || caps.contains(Caps.WebGL)
                 || (caps.contains(Caps.OpenGLES30) && JmeSystem.getPlatform().getOs() != Platform.Os.iOS)) {
             caps.add(Caps.UniformBufferObject);
+            uniformBindingPointCount = Math.max(uniformBindingPointCount,
+                    getInteger(GL3.GL_MAX_UNIFORM_BUFFER_BINDINGS));
             limits.put(Limits.UniformBufferObjectMaxBlockSize,
                     getInteger(GL3.GL_MAX_UNIFORM_BLOCK_SIZE));
             if (caps.contains(Caps.GeometryShader)) {
@@ -1858,8 +1860,7 @@ public final class GLRenderer implements Renderer {
 
         for (int i = 0; i < blocks.length; i++) {
             BufferObject buffer = blocks[i].getBufferObject();
-            boolean firstUse = buffer.getId() == NativeObject.INVALID_ID;
-            int bindingPoint = LAST_UNIFORM_BINDING_POINT - i;
+            int bindingPoint = uniformBindingPointCount - 1 - i;
             if (buffer.isUpdateNeeded()) {
                 updateUniformBufferObjectData(buffer);
             }
@@ -1867,7 +1868,8 @@ public final class GLRenderer implements Renderer {
                 bindUniformBufferBase(bindingPoint, buffer.getId());
                 context.boundUniformBlocks[i] = buffer.getId();
             }
-            if (firstUse) {
+            if (blocks[i].getBindingPoint() != bindingPoint) {
+                blocks[i].setBindingPoint(bindingPoint);
                 int index = getUniformBlockIndex(shader.getId(), blocks[i].getLayout().getName());
                 if (index != NativeObject.INVALID_ID) {
                     bindUniformBlock(shader.getId(), index, bindingPoint);

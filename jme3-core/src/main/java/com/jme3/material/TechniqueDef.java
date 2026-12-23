@@ -31,10 +31,13 @@
  */
 package com.jme3.material;
 
+import com.jme3.asset.AssetLoadException;
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.AssetNotFoundException;
 import com.jme3.export.*;
 import com.jme3.material.logic.TechniqueDefLogic;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RendererException;
 import com.jme3.shader.*;
 import com.jme3.shader.Shader.ShaderType;
 import com.jme3.shader.slang.SlangKey;
@@ -503,7 +506,14 @@ public class TechniqueDef implements Savable, Cloneable {
             defines += "#define SRGB 1\n";
         }
         SlangKey key = new SlangKey(stages, defines, SlangKey.chooseTargetLanguage(rendererCaps));
-        return assetManager.loadAsset(key).createShader();
+        try {
+            return assetManager.loadAsset(key).createShader();
+        } catch (AssetNotFoundException ex) {
+            throw ex;
+        } catch (AssetLoadException ex) {
+            // The same exception as for GLSL shaders with errors.
+            throw new RendererException(ex);
+        }
     }
 
     private Shader loadShader(AssetManager assetManager, EnumSet<Caps> rendererCaps, DefineList defines) {

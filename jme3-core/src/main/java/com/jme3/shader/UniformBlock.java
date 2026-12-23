@@ -42,7 +42,9 @@ import com.jme3.shader.bufferobject.BufferObject;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -51,9 +53,11 @@ import java.util.Map;
 public class UniformBlock {
 
     private final UniformBlockLayout layout;
-    private final Map<String, Member> members = new HashMap<>();
+    /** Stages that declare the same uniform on their own have a member each. */
+    private final Map<String, List<Member>> members = new HashMap<>();
     private final BufferObject bufferObject = new BufferObject();
     private final ByteBuffer data;
+    private int bindingPoint = -1;
 
     /**
      * Instantiates a block filled with zeros.
@@ -63,7 +67,7 @@ public class UniformBlock {
     public UniformBlock(UniformBlockLayout layout) {
         this.layout = layout;
         for (Member member : layout.getMembers()) {
-            members.put(member.getName(), member);
+            members.computeIfAbsent(member.getName(), name -> new ArrayList<>(1)).add(member);
         }
         bufferObject.setName(layout.getName());
         bufferObject.setAccessHint(BufferObject.AccessHint.Stream);
@@ -91,6 +95,24 @@ public class UniformBlock {
     }
 
     /**
+     * Returns the binding point that the block of the linked program reads.
+     *
+     * @return the binding point, or -1 if it is not set yet
+     */
+    public int getBindingPoint() {
+        return bindingPoint;
+    }
+
+    /**
+     * Remembers the binding point of the block. Only the renderer calls this.
+     *
+     * @param bindingPoint the binding point, or -1 after the program changed
+     */
+    public void setBindingPoint(int bindingPoint) {
+        this.bindingPoint = bindingPoint;
+    }
+
+    /**
      * Copies the value of a uniform to its place in this block. Values that
      * are larger than the declared variable are cut off, as in OpenGL.
      *
@@ -98,15 +120,21 @@ public class UniformBlock {
      * @return true if this block has a member of that name, otherwise false
      */
     public boolean put(Uniform uniform) {
-        Member member = members.get(uniform.getName());
-        if (member == null) {
+        List<Member> targets = members.get(uniform.getName());
+        if (targets == null) {
             return false;
         }
-        VarType type = uniform.getVarType();
-        if (type == null) {
-            return true; // value not set yet
+        if (uniform.getVarType() != null) { // otherwise the value is not set yet
+            for (int i = 0; i < targets.size(); i++) {
+                put(uniform, targets.get(i));
+            }
+            bufferObject.setUpdateNeeded();
         }
+        return true;
+    }
 
+    private void put(Uniform uniform, Member member) {
+        VarType type = uniform.getVarType();
         int offset = member.getOffset();
         Object value = uniform.getValue();
         switch (type) {
@@ -166,8 +194,6 @@ public class UniformBlock {
                 throw new UnsupportedOperationException(
                         "Unsupported uniform type: " + type + " for " + uniform.getName());
         }
-        bufferObject.setUpdateNeeded();
-        return true;
     }
 
     private void putNumber(Member member, int offset, float value) {

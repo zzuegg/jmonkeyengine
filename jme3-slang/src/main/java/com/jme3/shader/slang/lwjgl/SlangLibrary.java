@@ -38,6 +38,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 import org.lwjgl.PointerBuffer;
@@ -134,6 +135,11 @@ final class SlangLibrary {
      * Tests whether the native library for this platform is in the classpath.
      */
     static boolean isAvailable() {
+        Platform.Architecture architecture = Platform.getArchitecture();
+        if (architecture != Platform.Architecture.X64
+                && architecture != Platform.Architecture.ARM64) {
+            return false;
+        }
         for (String fileName : getFileNames()) {
             if (SlangLibrary.class.getResource(getPlatformFolder() + "/" + fileName) == null) {
                 return false;
@@ -192,6 +198,9 @@ final class SlangLibrary {
         if (!NativeLibraryLoader.isExtractNativeLibraries()) {
             return folder;
         }
+        // The compiler library has no version in its name.
+        folder = new File(folder, "slang-" + getVersion());
+        Files.createDirectories(folder.toPath());
         for (String fileName : getFileNames()) {
             File file = new File(folder, fileName);
             if (file.isFile()) {
@@ -202,7 +211,17 @@ final class SlangLibrary {
                 if (in == null) {
                     throw new IOException("Missing native library " + resource);
                 }
-                Files.copy(in, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                // Another process must not find a file that is not complete.
+                Path partial = Files.createTempFile(folder.toPath(), fileName, ".part");
+                Files.copy(in, partial, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(partial, file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException ex) {
+                    Files.delete(partial);
+                    if (!file.isFile()) { // otherwise another process was faster
+                        throw ex;
+                    }
+                }
             }
             file.deleteOnExit();
         }

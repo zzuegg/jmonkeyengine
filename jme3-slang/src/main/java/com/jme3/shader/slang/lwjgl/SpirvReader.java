@@ -124,6 +124,10 @@ final class SpirvReader implements AutoCloseable {
     List<UniformBlockLayout> readUniformBlocks() {
         List<UniformBlockLayout> result = new ArrayList<>();
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (getResources(Spvc.SPVC_RESOURCE_TYPE_PUSH_CONSTANT, stack).remaining() > 0) {
+                throw new AssetLoadException(name + " has push constants or uniform parameters"
+                        + " of an entry point. Declare global uniforms instead.");
+            }
             PointerBuffer size = stack.mallocPointer(1);
             for (SpvcReflectedResource resource
                     : getResources(Spvc.SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, stack)) {

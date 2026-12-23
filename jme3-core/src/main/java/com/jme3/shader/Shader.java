@@ -575,6 +575,11 @@ public final class Shader extends NativeObject {
                 shaderBufferBlock.reset();
             }
         }
+        if (uniformBlocks != null) {
+            for (UniformBlock uniformBlock : uniformBlocks) {
+                uniformBlock.setBindingPoint(-1);
+            }
+        }
         if (attribs != null) {
             for (Entry<Attribute> entry : attribs) {
                 entry.getValue().location = ShaderVariable.LOC_UNKNOWN;

@@ -16,7 +16,10 @@ module VertexTransform;
 import Common.ShaderLib.World;
 
 #ifdef NUM_BONES
-uniform float4x4 m_BoneMatrices[NUM_BONES];
+// In a block of its own, because 255 bones nearly fill the smallest maximum size.
+cbuffer Bones {
+    float4x4 m_BoneMatrices[NUM_BONES];
+}
 #endif
 
 #if defined(NUM_MORPH_TARGETS) && defined(NUM_TARGETS_BUFFERS)
@@ -107,7 +110,8 @@ public struct VertexTransform {
                     + m_BoneMatrices[int(inHWBoneIndex.y)] * inHWBoneWeight.y
                     + m_BoneMatrices[int(inHWBoneIndex.z)] * inHWBoneWeight.z
                     + m_BoneMatrices[int(inHWBoneIndex.w)] * inHWBoneWeight.w;
-            position = mul(bone, float4(position, 1)).xyz;
+            float4 skinned = mul(bone, float4(position, 1));
+            position = skinned.xyz / skinned.w; // w is the sum of the weights
             normal = mul((float3x3) bone, normal);
             tangent = mul((float3x3) bone, tangent);
         }
