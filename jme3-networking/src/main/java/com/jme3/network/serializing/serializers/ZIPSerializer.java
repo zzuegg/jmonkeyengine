@@ -34,6 +34,7 @@ package com.jme3.network.serializing.serializers;
 import com.jme3.network.Message;
 import com.jme3.network.message.ZIPCompressedMessage;
 import com.jme3.network.serializing.Serializer;
+import com.jme3.network.serializing.SerializerException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -48,6 +49,9 @@ import java.util.zip.ZipOutputStream;
  * @author Lars Wesselius
  */
 public class ZIPSerializer extends Serializer {
+    /** The writing side has never been able to compress more than this. */
+    private static final int MAX_UNCOMPRESSED_SIZE = 512000;
+
     /**
      * Creates a zip serializer.
      */
@@ -74,6 +78,9 @@ public class ZIPSerializer extends Serializer {
 
             while (in.available() > 0 && ((read = in.read(tmp)) > 0)) {
                 out.write(tmp, 0, read);
+                if (out.size() > MAX_UNCOMPRESSED_SIZE) {
+                    throw new SerializerException("Compressed message is too large.");
+                }
             }
 
             in.closeEntry();
@@ -84,8 +91,7 @@ public class ZIPSerializer extends Serializer {
             return (T)result;
         }
         catch (Exception e) {
-            e.printStackTrace();
-            throw new IOException(e.toString());
+            throw new IOException(e.toString(), e);
         }
     }
 
@@ -95,7 +101,7 @@ public class ZIPSerializer extends Serializer {
 
         ZIPCompressedMessage zipMessage = (ZIPCompressedMessage)object;
         Message message = zipMessage.getMessage();
-        ByteBuffer tempBuffer = ByteBuffer.allocate(512000);
+        ByteBuffer tempBuffer = ByteBuffer.allocate(MAX_UNCOMPRESSED_SIZE);
         Serializer.writeClassAndObject(tempBuffer, message);
 
         ByteArrayOutputStream byteArrayOutput = new ByteArrayOutputStream();
