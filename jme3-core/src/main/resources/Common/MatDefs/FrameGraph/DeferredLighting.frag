@@ -3,6 +3,8 @@
 #endif
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/ShaderLib/GBuffer.glsllib"
+#define CLUSTERED_LIGHTS
+#import "Common/ShaderLib/ClusteredLights.glsllib"
 
 #ifndef NB_PROBES
     #define NB_PROBES 0
@@ -10,6 +12,11 @@
 // The library expects these from the vertex shader of a mesh.
 vec3 wPosition;
 vec3 wNormal;
+#ifdef BENT_NORMALS
+    // The diffuse light of probes comes from where the surface is not occluded.
+    vec3 bentNormal;
+    #define PROBE_DIFFUSE_NORMAL bentNormal
+#endif
 #define ENABLE_PBRLightingUtils_computeDirectLightContribution 1
 #define ENABLE_PBRLightingUtils_computeProbesContribution 1
 #import "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
@@ -22,17 +29,13 @@ uniform sampler2D m_Depth;
 #ifdef AMBIENT_OCCLUSION
     uniform sampler2D m_AmbientOcclusion;
 #endif
+#ifdef BENT_NORMALS
+    uniform sampler2D m_BentNormals;
+#endif
 #ifdef SHADOW_MASK
     uniform sampler2D m_ShadowMask;
     vec4 shadowMask;
 #endif
-
-uniform sampler2D m_LightTexture;
-uniform sampler2D m_ClusterTexture;
-uniform sampler2D m_LightIndexTexture;
-uniform int m_GlobalLightCount;
-uniform vec3 m_ClusterCount;
-uniform vec2 m_ClusterDepth;
 
 uniform mat4 m_ClipToView;
 uniform mat3 m_ViewToWorld;
@@ -46,15 +49,11 @@ in vec2 texCoord;
     layout(location = 1) out vec4 outAmbientSpecular;
 #endif
 
-// Must match LightClusters.
-const int LIGHTS_PER_ROW = 256;
-const int INDICES_PER_ROW = 2048;
-
 void addLight(int index, inout PBRSurface surface) {
-    ivec2 texel = ivec2((index % LIGHTS_PER_ROW) * 3, index / LIGHTS_PER_ROW);
-    vec4 light0 = texelFetch(m_LightTexture, texel, 0);
-    vec4 light1 = texelFetch(m_LightTexture, texel + ivec2(1, 0), 0);
-    vec4 light2 = texelFetch(m_LightTexture, texel + ivec2(2, 0), 0);
+    vec4 light0;
+    vec4 light1;
+    vec4 light2;
+    ClusteredLights_read(index, light0, light1, light2);
     // Tens hold the channel of the shadow mask plus one, the rest is the type.
     float shadowChannel = floor(light0.w * 0.1);
     light0.w -= shadowChannel * 10.0;
@@ -91,6 +90,9 @@ void main() {
     #ifdef AMBIENT_OCCLUSION
         surface.ao *= texture2D(m_AmbientOcclusion, texCoord).r;
     #endif
+    #ifdef BENT_NORMALS
+        bentNormal = GBuffer_unpackNormal(texture2D(m_BentNormals, texCoord).rg);
+    #endif
     surface.NdotV = clamp(abs(dot(surface.normal, surface.viewDir)), 0.001, 1.0);
     surface.diffuseColor = data.baseColor * (1.0 - data.metallic);
     surface.fZero = mix(vec3(data.reflectance), data.baseColor, data.metallic);
@@ -99,24 +101,9 @@ void main() {
         shadowMask = texture2D(m_ShadowMask, texCoord);
     #endif
 
-    // Lights without a limited range come first.
-    for (int i = 0; i < m_GlobalLightCount; i++) {
-        addLight(i, surface);
-    }
-    float distance = -view.z;
-    #ifndef LINEAR_CLUSTERS
-        distance = log2(max(distance, 1e-6));
-    #endif
-    ivec3 count = ivec3(m_ClusterCount);
-    ivec3 cluster = ivec3(vec3(texCoord * m_ClusterCount.xy,
-            max(distance * m_ClusterDepth.x + m_ClusterDepth.y, 0.0)));
-    cluster = min(cluster, count - 1);
-    vec2 range = texelFetch(m_ClusterTexture, ivec2(cluster.x + cluster.y * count.x, cluster.z), 0).rg;
-    int first = int(range.x);
-    int end = first + int(range.y);
-    for (int i = first; i < end; i++) {
-        addLight(int(texelFetch(m_LightIndexTexture, ivec2(i % INDICES_PER_ROW, i / INDICES_PER_ROW), 0).r),
-                surface);
+    ClusterRange lights = ClusteredLights_find(view.xyz);
+    for (int i = 0; i < lights.count; i++) {
+        addLight(ClusteredLights_getIndex(lights, i), surface);
     }
 
     PBRLightingUtils_computeProbesContribution(surface);

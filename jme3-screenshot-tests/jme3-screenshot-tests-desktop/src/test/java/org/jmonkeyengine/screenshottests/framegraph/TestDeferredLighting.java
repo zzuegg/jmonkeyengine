@@ -255,7 +255,7 @@ class TestDeferredLighting {
         parent.attachChild(spatial);
     }
 
-    private static void manyLights(SimpleApplication app) {
+    static void manyLights(SimpleApplication app) {
         Random random = new Random(1);
         for (int i = 0; i < 200; i++) {
             Vector3f position = new Vector3f(random.nextFloat() * 14f - 7f, random.nextFloat() * 2f, random.nextFloat() * 10f - 5f);

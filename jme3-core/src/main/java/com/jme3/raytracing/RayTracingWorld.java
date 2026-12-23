@@ -318,7 +318,8 @@ public class RayTracingWorld {
             return 0;
         }
         // Leaves are often in the transparent bucket for smooth edges, but still mostly opaque.
-        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent && !isOpaque(geometry)) {
+        if (hasHoles(geometry) ? !bindless : bucket == Bucket.Transparent
+                && !isPartlyClear(geometry.getMaterial()) && !isOpaque(geometry.getMaterial())) {
             return 0;
         }
         ShadowMode shadows = geometry.getShadowMode();
@@ -326,11 +327,19 @@ public class RayTracingWorld {
                 ? CASTS_SHADOW | VISIBLE : VISIBLE;
     }
 
-    private static boolean isOpaque(Geometry geometry) {
-        Material material = geometry.getMaterial();
+    /** Returns true for materials that ask to be drawn without looking at their alpha. */
+    private static boolean isOpaque(Material material) {
         MatParam ignoreAlpha = material == null ? null : material.getParam("IgnoreAlpha");
         return ignoreAlpha != null && Boolean.TRUE.equals(ignoreAlpha.getValue())
                 && material.getAdditionalRenderState().getBlendMode() == RenderState.BlendMode.Off;
+    }
+
+    /**
+     * Returns true for materials whose texture tells which parts are glass, such as a car with its
+     * windows. They are in the transparent bucket for the glass, but mostly opaque.
+     */
+    private static boolean isPartlyClear(Material material) {
+        return material.getParam("Transmission") != null && material.getTextureParam("TransmissionMap") != null;
     }
 
     private static boolean hasHoles(Geometry geometry) {

@@ -24,7 +24,6 @@ uniform sampler2D m_Velocity;
 uniform mat4 m_InverseViewProjection;
 uniform mat4 m_PreviousViewProjection;
 uniform mat4 m_PreviousInverseViewProjection;
-uniform vec3 m_CameraLocation;
 uniform vec3 m_PreviousLocation;
 uniform vec3 m_PreviousForward;
 uniform bool m_HistoryValid;
@@ -190,7 +189,8 @@ void main() {
     float imageDistance = hitDistance / max(1.0 + 2.0 * curvature * hitDistance, 0.05);
     float smoothness = 1.0 - alpha;
     imageDistance *= smoothness * (sqrt(smoothness) + alpha);
-    vec3 view = normalize(position - m_CameraLocation);
+    vec3 view = normalize(getWorldPosition(m_InverseViewProjection, texCoord, 1.0)
+            - getWorldPosition(m_InverseViewProjection, texCoord, 0.0));
     vec2 place = projectBefore(position + view * imageDistance) + motion;
 
     vec4 history;

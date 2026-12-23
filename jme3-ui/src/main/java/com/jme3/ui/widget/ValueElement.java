@@ -170,7 +170,8 @@ public abstract class ValueElement<T> extends UiElement implements UiRoot.Updati
         setValue(next);
         if (all || !Objects.equals(before, value)) {
             for (Consumer<? super T> listener : new ArrayList<>(listeners)) {
-                listener.accept(value);
+                // Widgets with a value that can be changed give a copy.
+                listener.accept(getValue());
             }
         }
     }
