@@ -70,11 +70,6 @@ public class AnimLayer implements JmeCloneable, Savable {
      * Counts the calls that set the current Action.
      */
     private int startCount;
-    /**
-     * The latest tracks that {@link #movesOnlyJoints(AnimClip)} looked at.
-     */
-    private transient AnimTrack<?>[] checkedTracks;
-    private transient boolean onlyJoints;
     
     /**
      * Limits the portion of the model animated by this layer. If null, this
@@ -211,6 +206,9 @@ public class AnimLayer implements JmeCloneable, Savable {
     public void setCurrentAction(String actionName, Action actionToRun, boolean loop) {
         this.time = 0.0;
         this.currentAction = actionToRun;
+        if (actionToRun instanceof BlendableAction) {
+            ((BlendableAction) actionToRun).clearSkipped();
+        }
         this.startCount++;
         this.currentActionName = actionName;
         this.loop = loop;
@@ -305,12 +303,20 @@ public class AnimLayer implements JmeCloneable, Savable {
         action.setMask(mask);
         int startCountBefore = startCount;
         boolean running;
-        if (clipsApplied || action.getClass() != ClipAction.class) {
+        if (clipsApplied) {
             running = action.interpolate(time);
-        } else if (movesOnlyJoints(((ClipAction) action).getAnimClip())) {
+        } else if (action.movesOnlyJoints()) {
             running = time < action.getLength();
+            if (running || loop) {
+                ((BlendableAction) action).skip(time);
+            } else {
+                // The last pose stays.
+                action.interpolate(time);
+            }
         } else {
-            action.setMask(new NoJointsMask(mask));
+            if (action.getClass() == ClipAction.class) {
+                action.setMask(new NoJointsMask(mask));
+            }
             running = action.interpolate(time);
         }
         action.setMask(null);
@@ -378,20 +384,6 @@ public class AnimLayer implements JmeCloneable, Savable {
         InputCapsule ic = im.getCapsule(this);
         name = ic.readString("name", null);
         mask = (AnimationMask) ic.readSavable("mask", null);
-    }
-
-    private boolean movesOnlyJoints(AnimClip clip) {
-        AnimTrack<?>[] tracks = clip.getTracks();
-        if (tracks != checkedTracks) {
-            checkedTracks = tracks;
-            onlyJoints = true;
-            for (AnimTrack<?> track : tracks) {
-                if (!(track instanceof TransformTrack) || !(((TransformTrack) track).getTarget() instanceof Joint)) {
-                    onlyJoints = false;
-                }
-            }
-        }
-        return onlyJoints;
     }
 
     /**

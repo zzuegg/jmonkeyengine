@@ -177,6 +177,17 @@ public abstract class Action implements JmeCloneable, Tween {
     }
 
     /**
+     * Tests whether this action does nothing but move joints, so that it can be
+     * skipped in frames that don't need the joints. Subclasses that return true
+     * should do so only for their own class.
+     *
+     * @return true if the action only moves joints (default=false)
+     */
+    public boolean movesOnlyJoints() {
+        return false;
+    }
+
+    /**
      * Creates a shallow clone for the JME cloner.
      *
      * @return a new action (not null)
