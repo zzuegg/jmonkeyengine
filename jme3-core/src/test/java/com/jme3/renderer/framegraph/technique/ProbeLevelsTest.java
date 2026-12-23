@@ -45,15 +45,18 @@ import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Sphere;
 import com.jme3.system.TestUtil;
 import com.jme3.util.BufferUtils;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class ProbeLevelsTest {
@@ -424,5 +427,107 @@ class ProbeLevelsTest {
         root.updateGeometricState();
         scene.update(viewPort);
         assertFalse(scene.lights.contains(ambient));
+    }
+
+    @Test
+    void smallObjectsOnlyReceiveLight() {
+        Geometry large = add(0f, 0f, 0f, 1f);
+        Geometry small = add(3f, 0f, 0f, 0.1f);
+        Geometry lantern = add(6f, 0f, 0f, 0.1f);
+        for (Geometry geometry : List.of(large, small, lantern)) {
+            geometry.setMaterial(new Material(TestUtil.createAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md"));
+        }
+        lantern.getMaterial().setColor("Emissive", ColorRGBA.Yellow);
+        scene.smallestObject = 0.5f;
+        assertEquals(Set.of(large, lantern), findReflecting());
+        assertEquals(3, scene.objects.size());
+        assertEquals(2, scene.changes.size());
+
+        small.setLocalTranslation(3f, 1f, 0f);
+        assertEquals(Set.of(large, lantern), findReflecting());
+        assertEquals(List.of(), scene.changes);
+
+        // Each time that it starts or stops to reflect light, its surroundings are looked at again.
+        small.setLocalScale(10f);
+        assertEquals(Set.of(large, small, lantern), findReflecting());
+        assertFalse(scene.changes.isEmpty());
+        small.setLocalScale(1f);
+        assertEquals(Set.of(large, lantern), findReflecting());
+        assertFalse(scene.changes.isEmpty());
+        findReflecting();
+        assertEquals(List.of(), scene.changes);
+        lantern.getMaterial().setColor("Emissive", ColorRGBA.Black);
+        assertEquals(Set.of(large), findReflecting());
+        assertFalse(scene.changes.isEmpty());
+        scene.smallestObject = 0f;
+        assertEquals(Set.of(large, small, lantern), findReflecting());
+        assertFalse(scene.changes.isEmpty());
+        small.removeFromParent();
+        assertEquals(Set.of(large, lantern), findReflecting());
+        assertEquals(1, scene.changes.size());
+    }
+
+    private Set<Geometry> findReflecting() {
+        root.updateGeometricState();
+        scene.update(viewPort);
+        return scene.items.stream().map(item -> item.geometry).collect(Collectors.toSet());
+    }
+
+    @Test
+    void theLargestInstanceTellsHowSmallAnObjectIs() {
+        Geometry[] parts = {new Geometry("A", new Box(0.1f, 0.1f, 0.1f)), new Geometry("B", new Box(0.1f, 0.1f, 0.1f))};
+        Material material = new Material(TestUtil.createAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setBoolean("UseInstancing", true);
+        InstancedNode node = new InstancedNode("Field");
+        for (int i = 0; i < 2; i++) {
+            parts[i].setMesh(parts[0].getMesh());
+            parts[i].setMaterial(material);
+            parts[i].setLocalTranslation(i * 20f, 0f, 0f);
+            node.attachChild(parts[i]);
+        }
+        node.instance();
+        root.attachChild(node);
+        scene.smallestObject = 0.5f;
+        assertEquals(Set.of(), findReflecting());
+        assertEquals(1, scene.objects.size());
+        parts[1].setLocalScale(10f);
+        findReflecting();
+        assertEquals(1, findReflecting().size());
+        parts[1].setLocalScale(1f);
+        for (int i = 0; i < 4; i++) {
+            findReflecting();
+        }
+        assertEquals(Set.of(), findReflecting());
+    }
+
+    @Test
+    void theFilterLeavesObjectsOut() {
+        Geometry a = add(0f, 0f, 0f, 1f);
+        Geometry b = add(3f, 0f, 0f, 1f);
+        scene.filter = geometry -> geometry != b;
+        assertEquals(Set.of(a), findReflecting());
+        assertEquals(2, scene.objects.size());
+        scene.filter = null;
+        assertEquals(Set.of(a, b), findReflecting());
+        assertFalse(scene.changes.isEmpty());
+    }
+
+    @Test
+    void objectsThatLookSmallAreDrawnWithLessDetail() {
+        Mesh mesh = new Sphere(40, 40, 1f);
+        assertEquals(-1, RasterProbeSource.findLevel(mesh, 1000f));
+        VertexBuffer coarse = new VertexBuffer(VertexBuffer.Type.Index);
+        coarse.setupData(VertexBuffer.Usage.Static, 3, VertexBuffer.Format.UnsignedShort,
+                BufferUtils.createShortBuffer(new short[60 * 3]));
+        mesh.setLodLevels(new VertexBuffer[]{mesh.getBuffer(VertexBuffer.Type.Index), coarse});
+        Geometry geometry = add(0f, 0f, 0f, 1f);
+        geometry.setMesh(mesh);
+        findReflecting();
+        ProbeScene.Item item = scene.items.get(0);
+        float close = RasterProbeSource.countPixels(item, new Vector3f(0.5f, 0f, 0f));
+        float far = RasterProbeSource.countPixels(item, new Vector3f(20f, 0f, 0f));
+        assertEquals(RasterProbeSource.FACE_SIZE * RasterProbeSource.FACE_SIZE, close);
+        assertEquals(0, RasterProbeSource.findLevel(mesh, close));
+        assertEquals(1, RasterProbeSource.findLevel(mesh, far));
     }
 }

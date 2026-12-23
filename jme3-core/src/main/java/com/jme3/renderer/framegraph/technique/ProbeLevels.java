@@ -277,7 +277,7 @@ final class ProbeLevels {
             stepped = false;
             relevantState = scene.state;
             relevantTime = time;
-            findRelevant(scene.items);
+            findRelevant(scene.objects);
         }
     }
 

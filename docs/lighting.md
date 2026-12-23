@@ -161,6 +161,10 @@ and objects can move, and no ray tracing is needed. Lamps and area lights do not
 G-buffer need `PBRLighting`, `Lighting`, or a material that reads it (see `GlobalIllumination.slang` or `.glsllib`).
 Walls should be at least a fifth as thick as the distance between probes (`setSpacing`), or light comes through.
 
+Large scenes with many plants and props take long until their light is complete. `setSmallestObject` leaves small objects
+out: they are lit, but reflect nothing. `setFilter` does the same for objects of your choice. Meshes with levels of detail
+are drawn with a coarse one.
+
 ### Skin, wax and leaves
 
 Light enters these materials and leaves them nearby, which makes them look soft. Ears and leaves glow with the sun behind

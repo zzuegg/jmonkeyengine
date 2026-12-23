@@ -73,6 +73,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 /**
  * Light that bounces from surface to surface, for suns, lamps, skies and objects that can
@@ -173,6 +174,8 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private int probesPerFrame = 32;
     private int drawCallsPerFrame = 400;
     private int litProbesPerFrame = 2048;
+    private float smallestObject;
+    private Predicate<Geometry> filter;
 
     private final Map<ViewPort, View> views = new WeakHashMap<>();
     private final TileMesh mesh = new TileMesh();
@@ -353,6 +356,45 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         this.drawCallsPerFrame = drawCalls;
     }
 
+    public float getSmallestObject() {
+        return smallestObject;
+    }
+
+    /**
+     * Sets which geometries are too small to reflect light. They still receive it. In scenes
+     * with many plants, small props or small moving objects this saves most of the work, so that
+     * the light is complete much sooner. Of instanced geometries the largest instance counts.
+     * Glowing geometries always give light: those with the material parameters Emissive or
+     * EmissiveMap, and unlit ones with a Color.
+     * <p>
+     * Each geometry is measured alone, so a house of many small parts can disappear as a whole.
+     * Join its parts, or choose a smaller radius.
+     *
+     * @param radius the radius of the bounds in world units (at least 0, default=0)
+     */
+    public void setSmallestObject(float radius) {
+        if (!(radius >= 0f)) {
+            throw new IllegalArgumentException("the radius must be at least 0: " + radius);
+        }
+        this.smallestObject = radius;
+    }
+
+    public Predicate<Geometry> getFilter() {
+        return filter;
+    }
+
+    /**
+     * Sets which geometries reflect light. The others only receive it. For example, if there is
+     * a detailed and a simple model for the same tree, one of them is enough. Of instanced
+     * geometries the filter gets the {@link com.jme3.scene.instancing.InstancedGeometry}. It is
+     * asked in each frame, and is not saved with the technique.
+     *
+     * @param filter returns false for those that are left out, or null for all (default=null)
+     */
+    public void setFilter(Predicate<Geometry> filter) {
+        this.filter = filter;
+    }
+
     public int getLitProbesPerFrame() {
         return litProbesPerFrame;
     }
@@ -486,6 +528,8 @@ public class ProbeGlobalIllumination extends RenderTechnique {
             view.reset();
         }
         view.frame++;
+        view.scene.smallestObject = smallestObject;
+        view.scene.filter = filter;
         view.scene.update(viewPort);
         updateLevels(view.levels, viewPort);
         view.levels.data[1].w = intensity;
@@ -914,6 +958,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         oc.write(probesPerFrame, "probesPerFrame", 32);
         oc.write(drawCallsPerFrame, "drawCallsPerFrame", 400);
         oc.write(litProbesPerFrame, "litProbesPerFrame", 2048);
+        oc.write(smallestObject, "smallestObject", 0f);
     }
 
     @Override
@@ -931,5 +976,6 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         probesPerFrame = ic.readInt("probesPerFrame", 32);
         drawCallsPerFrame = ic.readInt("drawCallsPerFrame", 400);
         litProbesPerFrame = ic.readInt("litProbesPerFrame", 2048);
+        smallestObject = ic.readFloat("smallestObject", 0f);
     }
 }

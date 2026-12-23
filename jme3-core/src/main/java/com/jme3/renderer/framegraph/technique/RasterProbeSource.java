@@ -47,6 +47,7 @@ import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.scene.Geometry;
+import com.jme3.scene.Mesh;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import com.jme3.texture.Texture;
@@ -70,6 +71,9 @@ final class RasterProbeSource implements ProbeSource {
     private static final float SMALLEST = 0.04f;
     /** Where the views of a probe begin, as a part of the largest distance. */
     private static final float NEAR = 1e-4f;
+
+    /** How large triangles may be if a mesh has several levels of detail. */
+    private static final float PIXELS_PER_TRIANGLE = 4f;
 
     private final Camera[] cameras = new Camera[6];
     private final RenderState state = new RenderState();
@@ -228,7 +232,7 @@ final class RasterProbeSource implements ProbeSource {
                     active = true;
                 }
                 meshes.prepare(item, context);
-                draw(rm, item.geometry);
+                draw(rm, item.geometry, countPixels(item, position));
                 draws++;
             }
         }
@@ -246,6 +250,10 @@ final class RasterProbeSource implements ProbeSource {
         if (item.radius < distance * SMALLEST || distance - item.radius > maxDistance) {
             return false;
         }
+        // A field of grass is large, but no blade of it can be seen from far away.
+        if (item.partRadius < (distance - item.radius) * SMALLEST) {
+            return false;
+        }
         Vector3f extent = item.extent;
         float side = (face & 1) == 0 ? 1f : -1f;
         int axis = face / 2;
@@ -261,7 +269,7 @@ final class RasterProbeSource implements ProbeSource {
                 && b - forward <= extentB + forwardExtent;
     }
 
-    private void draw(RenderManager rm, Geometry geometry) {
+    private void draw(RenderManager rm, Geometry geometry, float pixels) {
         Material material = geometry.getMaterial();
         noLights.clear();
         if (material.getMaterialDef().getTechniqueDefs(GBufferObjects.TECHNIQUE) != null) {
@@ -271,7 +279,37 @@ final class RasterProbeSource implements ProbeSource {
             rm.setForcedTechnique(null);
             rm.setForcedMaterial(getStandIn(material));
         }
-        rm.renderGeometry(geometry, noLights);
+        int detail = geometry.getLodLevel();
+        int coarse = findLevel(geometry.getMesh(), pixels);
+        if (coarse != detail && coarse >= 0) {
+            geometry.setLodLevel(coarse);
+            rm.renderGeometry(geometry, noLights);
+            geometry.setLodLevel(detail);
+        } else {
+            rm.renderGeometry(geometry, noLights);
+        }
+    }
+
+    /**
+     * Returns about how many pixels an object covers at most, or one of its instances.
+     */
+    static float countPixels(ProbeScene.Item item, Vector3f position) {
+        float distance = item.center.distance(position) - item.radius + item.partRadius;
+        // A view is as wide as twice the distance.
+        float width = distance > item.partRadius ? item.partRadius / distance * FACE_SIZE : FACE_SIZE;
+        return width * width;
+    }
+
+    /**
+     * Finds the coarsest level of detail that still has enough triangles for some pixels,
+     * or returns -1 if the mesh has no levels.
+     */
+    static int findLevel(Mesh mesh, float pixels) {
+        int level = mesh.getNumLodLevels() - 1;
+        while (level > 0 && mesh.getTriangleCount(level) < pixels / PIXELS_PER_TRIANGLE) {
+            level--;
+        }
+        return level;
     }
 
     /**
