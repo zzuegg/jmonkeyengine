@@ -29,6 +29,8 @@ void main() {
     float translucency;
     PBRSurface surface = Vegetation_readSurface(translucency);
     GBufferSurface result = PBRGBuffer_fromSurface(surface);
-    result.reflectance *= VEGETATION_REFLECTANCE;
+    #ifdef VEGETATION_COVERED
+        GBuffer_setDiffuseAndSpecular(result, surface.diffuseColor, surface.fZero * VEGETATION_REFLECTANCE);
+    #endif
     GBuffer_write(result);
 }

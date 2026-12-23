@@ -20,6 +20,11 @@ void main() {
             position += normalize(impostorRay) * (0.14 * impostorRadius);
         #endif
         gl_FragDepth = Impostor_getDepth(position);
+        #ifdef DECAL_MASK
+            // The offset of the render state has no effect here. Without one, rounding hides
+            // some pixels behind what the main technique has drawn.
+            gl_FragDepth = max(gl_FragDepth - 5e-7, 0.0);
+        #endif
     #endif
     #ifdef VEGETATION_HAS_ALPHA
         float alpha = texture2D(m_BaseColorMap, texCoord).a;

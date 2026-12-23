@@ -3,6 +3,7 @@
 
 #if defined(VEGETATION_HAS_ALPHA) || defined(BLADES) || defined(IMPOSTOR)
     // Leaves cover each other from most of the reflected sky and sun.
+    #define VEGETATION_COVERED
     #define VEGETATION_REFLECTANCE 0.4
 #else
     #define VEGETATION_REFLECTANCE 1.0

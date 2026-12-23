@@ -345,15 +345,23 @@ class TestDeferredTerrain {
         leaf.rotate(-0.4f, 0f, 0f);
         Node bush = new Node("Bush");
         bush.attachChild(leaf);
+        Node metalBush = (Node) bush.deepClone();
+        metalBush.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry) {
+                ((Geometry) spatial).getMaterial().setFloat("Metallic", 1f);
+            }
+        });
         Spatial tree = assets.loadModel("Models/Tree/Tree.mesh.j3o");
         tree.setLocalScale(0.4f);
         ImpostorBaker baker = new ImpostorBaker(assets);
         List<VegetationType> types = List.of(new VegetationType("Rocks"), new VegetationType("Bushes"),
-                new VegetationType("Grass"), new VegetationType("Trees"));
+                new VegetationType("Grass"), new VegetationType("Trees"), new VegetationType("Metal"));
         types.get(0).addModel(rock, 50f);
         types.get(1).addModel(bush, 50f);
         types.get(2).addModel(new GrassTuft().create(assets, 3), 50f);
         types.get(3).setImpostor(baker.bake(app.getRenderManager(), tree), 50f);
+        types.get(4).addModel(metalBush, 50f);
+        types.get(4).setDensity(1f);
         types.get(0).setDensity(1f);
         types.get(1).setDensity(1f);
         types.get(2).setDensity(20f);
@@ -398,7 +406,7 @@ class TestDeferredTerrain {
                 }
             });
             deferred.sort(null);
-            assertEquals(translucent ? List.of("Rocks") : List.of("Bushes", "Grass", "Rocks", "Trees"), deferred);
+            assertEquals(translucent ? List.of("Rocks") : List.of("Bushes", "Grass", "Metal", "Rocks", "Trees"), deferred);
         });
     }
 }

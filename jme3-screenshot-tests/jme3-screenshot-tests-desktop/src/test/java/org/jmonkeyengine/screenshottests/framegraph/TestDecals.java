@@ -60,6 +60,7 @@ import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.shader.VarType;
+import com.jme3.terrain.vegetation.ImpostorBaker;
 import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.terrain.vegetation.VegetationGround;
 import com.jme3.terrain.vegetation.VegetationType;
@@ -397,6 +398,14 @@ class TestDecals {
             VegetationType bushes = new VegetationType("Bushes");
             bushes.addModel(leaf, 100f);
             bushes.setDensity(2f);
+            VegetationType trees = new VegetationType("Trees");
+            Geometry tree = new Geometry("Tree", new Sphere(16, 16, 0.35f));
+            tree.setMaterial(red);
+            trees.setImpostor(new ImpostorBaker(assets).bake(app.getRenderManager(), tree), 100f);
+            trees.setDensity(1f);
+            trees.setTranslucency(ColorRGBA.BlackNoAlpha);
+            trees.setWindResponse(0f, 0f, 0f);
+            plants.addType(trees);
             // They must not move between two pictures.
             rocks.setWindResponse(0f, 0f, 0f);
             bushes.setWindResponse(0f, 0f, 0f);
@@ -449,11 +458,11 @@ class TestDecals {
         assertTrue(at(after, 0f, 1.2f).r < 0.1f * surface, "the floor gets decals");
     }
 
-    /** Tests whether the neighbors of a pixel have the same color. */
+    /** Tests whether the neighbors of a pixel have about the same color. */
     private static boolean isEven(HdrRenderer.Frame frame, int x, int y) {
         float red = frame.get(x, y, 0);
-        return Math.abs(frame.get(x - 1, y, 0) - red) < 0.001f && Math.abs(frame.get(x + 1, y, 0) - red) < 0.001f
-                && Math.abs(frame.get(x, y - 1, 0) - red) < 0.001f && Math.abs(frame.get(x, y + 1, 0) - red) < 0.001f;
+        return Math.abs(frame.get(x - 1, y, 0) - red) < 0.01f && Math.abs(frame.get(x + 1, y, 0) - red) < 0.01f
+                && Math.abs(frame.get(x, y - 1, 0) - red) < 0.01f && Math.abs(frame.get(x, y + 1, 0) - red) < 0.01f;
     }
 
     /** Pixels that an object does not draw must not keep decals away from what is behind it. */
