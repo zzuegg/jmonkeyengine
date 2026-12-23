@@ -152,6 +152,13 @@ public final class FrameKeys {
             FrameKey.of("ClusteredLights", ClusteredLights.class);
 
     /**
+     * Light that bounces between surfaces. Replaces the diffuse light of light probes where
+     * it is known.
+     */
+    public static final FrameKey<IlluminationGrid> GLOBAL_ILLUMINATION =
+            FrameKey.of("GlobalIllumination", IlluminationGrid.class);
+
+    /**
      * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
      */
     public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);

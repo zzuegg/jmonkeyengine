@@ -61,6 +61,7 @@ import com.jme3.texture.Image.Format;
 import com.jme3.util.SafeArrayList;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -166,10 +167,16 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
      * @param slot the slot (not null)
      * @param technique the technique, or null to leave the slot empty
      * @param alternatives used instead, in this order, if the hardware does not
-     *     support the technique. If it supports none of them, the slot stays empty.
+     *     support the technique. If it supports none of them, the slot stays empty, except
+     *     {@link RenderSlots#LIGHTING}, which then gets {@link ForwardLighting}.
      */
     public void setTechnique(RenderSlot slot, RenderTechnique technique, RenderTechnique... alternatives) {
         Slot s = findSlot(slot);
+        if (slot.equals(RenderSlots.LIGHTING)) {
+            // Without lighting there is no picture.
+            alternatives = Arrays.copyOf(alternatives, alternatives.length + 1);
+            alternatives[alternatives.length - 1] = new ForwardLighting();
+        }
         RenderTechnique[] choice = technique == null ? null : attach(technique, alternatives, s);
         for (RenderTechnique[] old : s.choices) {
             for (RenderTechnique t : old) {

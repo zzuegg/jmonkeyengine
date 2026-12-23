@@ -33,6 +33,9 @@ package org.jmonkeyengine.screenshottests.framegraph;
 
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.SkinningControl;
+import com.jme3.anim.crowd.BakedClips;
+import com.jme3.anim.crowd.CrowdLevel;
+import com.jme3.anim.crowd.CrowdNode;
 import com.jme3.anim.util.AnimMigrationUtils;
 import com.jme3.app.SimpleApplication;
 import com.jme3.asset.AssetManager;
@@ -58,9 +61,13 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Quad;
+import com.jme3.scene.shape.Sphere;
 import com.jme3.scene.shape.Torus;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
@@ -78,6 +85,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -246,12 +254,7 @@ class TestVisibilityBuffer {
         }
     }
 
-    /** Lets monkeys wave between walls. Nothing else has more than a few triangles. */
-    private static void setUpMonkeys(SimpleApplication app, RenderTechnique technique, List<AnimComposer> composers) {
-        AssetManager assets = app.getAssetManager();
-        Node root = app.getRootNode();
-        root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White));
-        root.addLight(new AmbientLight(ColorRGBA.White.mult(0.5f)));
+    private static Node loadMonkey(AssetManager assets) {
         Node original = (Node) assets.loadModel("Models/Jaime/Jaime.j3o");
         AnimMigrationUtils.migrate(original);
         original.depthFirstTraversal(new SceneGraphVisitorAdapter() {
@@ -267,6 +270,16 @@ class TestVisibilityBuffer {
                 }
             }
         });
+        return original;
+    }
+
+    /** Lets monkeys wave between walls. Nothing else has more than a few triangles. */
+    private static void setUpMonkeys(SimpleApplication app, RenderTechnique technique, List<AnimComposer> composers) {
+        AssetManager assets = app.getAssetManager();
+        Node root = app.getRootNode();
+        root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White));
+        root.addLight(new AmbientLight(ColorRGBA.White.mult(0.5f)));
+        Node original = loadMonkey(assets);
         for (int i = 0; i < 9; i++) {
             Node monkey = (Node) original.clone();
             monkey.getControl(SkinningControl.class).setHardwareSkinningPreferred(true);
@@ -290,8 +303,167 @@ class TestVisibilityBuffer {
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
     }
 
+    /** Plants a forest of which some trees move, and compares it with the same trees drawn one by one. */
+    private static void setUpForest(SimpleApplication app, RenderTechnique technique, Node trees, boolean optimize) {
+        AssetManager assets = app.getAssetManager();
+        Node root = app.getRootNode();
+        root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White));
+        root.addLight(new AmbientLight(ColorRGBA.White.mult(0.5f)));
+        TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets,
+                new Geometry("Ground", new Box(60f, 0.1f, 60f)), ColorRGBA.Gray, 0f, 0.8f), 0f, -0.1f, 0f);
+        Mesh trunk = new Cylinder(24, 24, 0.2f, 2f, true);
+        Mesh crown = new Sphere(48, 48, 1f);
+        if (optimize) {
+            assertTrue(new ModelOptimizer().optimize(crown));
+        }
+        Material bark = TestDeferredLighting.pbr(assets, new Geometry("Bark", trunk),
+                new ColorRGBA(0.4f, 0.25f, 0.1f, 1f), 0f, 0.9f).getMaterial();
+        Material leaves = TestDeferredLighting.pbr(assets, new Geometry("Leaves", crown),
+                new ColorRGBA(0.2f, 0.5f, 0.1f, 1f), 0f, 0.8f).getMaterial();
+        bark.setBoolean("UseInstancing", trees instanceof InstancedNode);
+        leaves.setBoolean("UseInstancing", trees instanceof InstancedNode);
+        root.attachChild(trees);
+        Random random = new Random(5);
+        for (int x = -12; x <= 12; x++) {
+            for (int z = -12; z <= 12; z++) {
+                Node tree = new Node("Tree");
+                Geometry stem = new Geometry("Trunk", trunk);
+                stem.setMaterial(bark);
+                stem.rotate(FastMath.HALF_PI, 0f, 0f);
+                TestDeferredLighting.place(tree, stem, 0f, 1f, 0f);
+                Geometry top = new Geometry("Crown", crown);
+                top.setMaterial(leaves);
+                TestDeferredLighting.place(tree, top, 0f, 2.6f, 0f);
+                // Some are mirrored.
+                float size = 0.7f + random.nextFloat() * 0.6f;
+                tree.setLocalScale(x % 4 == 0 ? -size : size, size * (1f + random.nextFloat() * 0.3f), size);
+                tree.rotate(0f, random.nextFloat() * 6f, 0f);
+                TestDeferredLighting.place(trees, tree, x * 3.5f + random.nextFloat(), 0f,
+                        z * 3.5f + random.nextFloat());
+            }
+        }
+        if (trees instanceof InstancedNode) {
+            ((InstancedNode) trees).instance();
+        }
+        FrameGraph graph = new FrameGraph(assets);
+        app.getViewPort().setPipeline(graph);
+        requireSupport(app, technique);
+        graph.setTechnique(RenderSlots.GEOMETRY, technique);
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+    }
+
+    private static List<HdrRenderer.Frame> renderForest(RenderTechnique technique, Node trees, boolean optimize,
+            RenderTechnique counters) throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 17; i++) {
+            int frame = i;
+            steps.add(app -> {
+                float angle = frame * 0.05f + (frame < 8 ? 0f : 2f);
+                app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 20f, 1.7f + frame * 0.3f,
+                        FastMath.cos(angle) * 20f));
+                app.getCamera().lookAt(new Vector3f(0f, 1.5f, 0f), Vector3f.UNIT_Y);
+                int number = 0;
+                for (Spatial tree : trees.getChildren()) {
+                    if (tree.getName().equals("Tree") && number++ % 7 == 0) {
+                        tree.setLocalRotation(new Quaternion().fromAngles(FastMath.sin(frame * 0.4f) * 0.5f,
+                                number, 0f));
+                    }
+                }
+                if (frame == 4) {
+                    trees.getChild("Tree").removeFromParent();
+                }
+                if (counters != null && frame == 16) {
+                    ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters);
+                }
+            });
+        }
+        return HdrRenderer.render(WIDTH, HEIGHT, app -> setUpForest(app, technique, trees, optimize), steps);
+    }
+
+    @Test
+    void instancedForest() throws Exception {
+        List<HdrRenderer.Frame> expected = renderForest(new GBufferGeometry(), new Node("Trees"), false, null);
+        StringBuilder problems = new StringBuilder();
+        for (boolean optimize : new boolean[]{false, true}) {
+            VisibilityBuffer buffer = new VisibilityBuffer();
+            VisibilityCounters counters = new VisibilityCounters(buffer);
+            List<HdrRenderer.Frame> actual = renderForest(buffer, new InstancedNode("Trees"), optimize, counters);
+            String name = optimize ? "visibility-forest-detail-" : "visibility-forest-";
+            for (int i = 0; i < 16; i++) {
+                if (i % 5 == 0) {
+                    expected.get(i).save(name + i + "-expected", 1f);
+                    actual.get(i).save(name + i, 1f);
+                }
+                TestDeferredLighting.compare(name + i, expected.get(i), actual.get(i), optimize ? 0.02 : 0.002,
+                        problems);
+            }
+            counters.read(x -> actual.get(16).get(x, 0, 0));
+            System.out.println("visibility counters with a forest: " + counters);
+            assertTrue(counters.triangles > 5000, "trees are drawn as usual: " + counters);
+            assertTrue(counters.hiddenMeshlets > 0, "nothing is hidden: " + counters);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    /** Lets three crowds wave, each with another kind of pose. */
+    private static void setUpCrowds(SimpleApplication app, RenderTechnique technique, List<AnimComposer> composers) {
+        AssetManager assets = app.getAssetManager();
+        Node root = app.getRootNode();
+        root.addLight(new DirectionalLight(new Vector3f(-1f, -2f, -1.5f).normalizeLocal(), ColorRGBA.White));
+        root.addLight(new AmbientLight(ColorRGBA.White.mult(0.5f)));
+        Node original = loadMonkey(assets);
+        BakedClips clips = BakedClips.bake(original, 30f);
+        for (int kind = 0; kind < 3; kind++) {
+            CrowdNode crowd = new CrowdNode("Crowd");
+            root.attachChild(crowd);
+            if (kind == 1) {
+                crowd.setLevels(app.getCamera(), new CrowdLevel(0f, 4, false));
+            }
+            for (int i = 0; i < 12; i++) {
+                Node monkey = (Node) CrowdNode.cloneCharacter(original);
+                AnimComposer composer = monkey.getControl(AnimComposer.class);
+                String[] names = composer.getAnimClipsNames().toArray(new String[0]);
+                Arrays.sort(names);
+                composer.setCurrentAction(names[i % names.length]);
+                composer.setGlobalSpeed(0f); // the test sets the time
+                composers.add(composer);
+                monkey.rotate(0f, i * 0.8f, 0f);
+                monkey.setLocalScale(1f + i % 3 * 0.2f);
+                monkey.setLocalTranslation(i % 6 * 1.1f - 2.7f, 0f, kind * 2.2f + i / 6 * 1.1f - 2.7f);
+                assertTrue(crowd.addCharacter(monkey));
+                if (kind == 2) {
+                    assertTrue(crowd.setBakedClips(monkey, clips));
+                }
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            TestDeferredLighting.place(root, TestDeferredLighting.pbr(assets, new Geometry("Wall",
+                    new Box(0.9f, 1.5f, 0.05f)), ColorRGBA.Gray, 0f, 0.8f), i * 3f - 1.5f, 0.5f, i * 2.2f - 1.1f);
+        }
+        FrameGraph graph = new FrameGraph(assets);
+        app.getViewPort().setPipeline(graph);
+        requireSupport(app, technique);
+        graph.setTechnique(RenderSlots.GEOMETRY, technique);
+        graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+    }
+
+    @Test
+    void crowds() throws Exception {
+        compareMonkeys("visibility-crowds-", 6f, TestVisibilityBuffer::setUpCrowds, 0.005, 10000);
+    }
+
+    /** Sets up a scene with animated models, and adds what plays their clips to a list. */
+    private interface MonkeyScene {
+        void setUp(SimpleApplication app, RenderTechnique technique, List<AnimComposer> composers);
+    }
+
     @Test
     void animatedModels() throws Exception {
+        compareMonkeys("visibility-monkeys-", 4.5f, TestVisibilityBuffer::setUpMonkeys, 0.002, 1000);
+    }
+
+    private static void compareMonkeys(String name, float distance, MonkeyScene scene, double tolerance,
+            int minTriangles) throws Exception {
         List<List<HdrRenderer.Frame>> results = new ArrayList<>();
         VisibilityBuffer buffer = new VisibilityBuffer();
         VisibilityCounters counters = new VisibilityCounters(buffer);
@@ -302,8 +474,8 @@ class TestVisibilityBuffer {
                 int frame = i;
                 steps.add(app -> {
                     float angle = frame * 0.1f + (frame < 8 ? 0f : 2f);
-                    app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 4.5f, 1.2f,
-                            FastMath.cos(angle) * 4.5f));
+                    app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * distance, 1.2f,
+                            FastMath.cos(angle) * distance));
                     app.getCamera().lookAt(new Vector3f(0f, 0.7f, 0f), Vector3f.UNIT_Y);
                     for (int k = 0; k < composers.size(); k++) {
                         AnimComposer composer = composers.get(k);
@@ -315,22 +487,89 @@ class TestVisibilityBuffer {
                     }
                 });
             }
-            results.add(HdrRenderer.render(WIDTH, HEIGHT, app -> setUpMonkeys(app, technique, composers), steps));
+            results.add(HdrRenderer.render(WIDTH, HEIGHT, app -> scene.setUp(app, technique, composers), steps));
         }
         StringBuilder problems = new StringBuilder();
         for (int i = 0; i < 16; i++) {
             if (i % 5 == 0) {
-                results.get(0).get(i).save("visibility-monkeys-" + i + "-expected", 1f);
-                results.get(1).get(i).save("visibility-monkeys-" + i, 1f);
+                results.get(0).get(i).save(name + i + "-expected", 1f);
+                results.get(1).get(i).save(name + i, 1f);
             }
-            TestDeferredLighting.compare("visibility-monkeys-" + i, results.get(0).get(i), results.get(1).get(i),
-                    0.002, problems);
+            TestDeferredLighting.compare(name + i, results.get(0).get(i), results.get(1).get(i),
+                    tolerance, problems);
         }
         assertTrue(problems.length() == 0, problems.toString());
         counters.read(x -> results.get(1).get(16).get(x, 0, 0));
-        System.out.println("visibility counters with monkeys: " + counters);
-        assertTrue(counters.triangles > 1000, "animated models are drawn as usual: " + counters);
+        System.out.println("visibility counters of " + name + ": " + counters);
+        assertTrue(counters.triangles > minTriangles, "animated models are drawn as usual: " + counters);
         assertTrue(counters.hiddenMeshlets > 0, "nothing is hidden: " + counters);
+    }
+
+    /** Renders spinning rings, bushes with holes, and monkeys, some frames with reversed depth. */
+    private static List<HdrRenderer.Frame> renderMixedTown(boolean meshShaders, VisibilityCounters[] counters,
+            boolean[] supported) throws Exception {
+        VisibilityBuffer technique = new VisibilityBuffer();
+        technique.setMeshShaders(meshShaders);
+        counters[0] = new VisibilityCounters(technique);
+        List<Node> spinning = new ArrayList<>();
+        List<AnimComposer> composers = new ArrayList<>();
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 13; i++) {
+            int frame = i;
+            steps.add(app -> {
+                float angle = frame * 0.06f + (frame < 6 ? 0f : 2f);
+                app.getCamera().setLocation(new Vector3f(FastMath.sin(angle) * 18f, 1f + frame * 0.5f,
+                        FastMath.cos(angle) * 14f));
+                app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+                for (Node pivot : spinning) {
+                    pivot.setLocalRotation(new Quaternion().fromAngleAxis(frame * 0.4f, Vector3f.UNIT_Y));
+                }
+                for (AnimComposer composer : composers) {
+                    composer.setTime(AnimComposer.DEFAULT_LAYER, frame * 0.1);
+                }
+                if (app.getRenderer().getCaps().contains(Caps.ReversedDepth)) {
+                    setReversedDepth(app, frame % 8 >= 3);
+                }
+                if (frame == 12) {
+                    ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.FINISHING, counters[0]);
+                }
+            });
+        }
+        return HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            supported[0] = app.getRenderer().getCaps().contains(Caps.MeshShader);
+            setUpMonkeys(app, new GBufferGeometry(), composers); // the town replaces the graph
+            setUpTown(app, technique, spinning, true);
+            plantBushes(app.getAssetManager(), app.getRootNode());
+        }, steps);
+    }
+
+    @Test
+    void meshShadersDrawTheSame() throws Exception {
+        VisibilityCounters[] counters = {null, null};
+        VisibilityCounters[] result = {null};
+        boolean[] supported = {false};
+        List<HdrRenderer.Frame> actual = renderMixedTown(true, result, supported);
+        counters[1] = result[0];
+        List<HdrRenderer.Frame> expected = renderMixedTown(false, result, supported);
+        counters[0] = result[0];
+        StringBuilder problems = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            if (i % 5 == 0) {
+                expected.get(i).save("visibility-mesh-shaders-" + i + "-expected", 1f);
+                actual.get(i).save("visibility-mesh-shaders-" + i, 1f);
+            }
+            TestDeferredLighting.compare("visibility-mesh-shaders-" + i, expected.get(i), actual.get(i), 0.0005,
+                    problems);
+        }
+        assertTrue(problems.length() == 0, problems.toString());
+        counters[0].read(x -> expected.get(12).get(x, 0, 0));
+        counters[1].read(x -> actual.get(12).get(x, 0, 0));
+        System.out.println("visibility counters without mesh shaders: " + counters[0]);
+        System.out.println("visibility counters with mesh shaders: " + counters[1]);
+        // Without mesh shaders, the same setting must fall back to the list of triangles.
+        assertEquals(supported[0], counters[1].triangles == 0, "mesh shaders: " + supported[0] + ", drawn: " + counters[1]);
+        assertEquals(counters[0].meshlets, counters[1].meshlets, 5);
+        assertEquals(counters[0].hiddenMeshlets, counters[1].hiddenMeshlets, 5);
     }
 
     private static void setReversedDepth(SimpleApplication app, boolean reversed) {

@@ -1778,6 +1778,9 @@ public class GpuParticleEmitter extends Geometry {
                         probe = (LightProbe) light;
                     }
                     break;
+                case Area:
+                    // Not supported
+                    break;
                 default:
                     strongest.add(light);
             }

@@ -17,6 +17,8 @@ MaterialDef Fog Light {
         Texture2D Volumes -LINEAR
         Texture2D SunShadowMap -LINEAR
         Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
         Texture2D LampShadowMap -LINEAR
         // Written by ClusteredLights
         Texture2D ClusterLights -LINEAR
@@ -47,6 +49,7 @@ MaterialDef Fog Light {
             ORTHOGRAPHIC : Orthographic
             VOLUMES : Volumes
             SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
             LAMP_SHADOWS : LampShadowMap
             SHADOW_SAMPLES : ShadowSamples
             HISTORY : UseHistory

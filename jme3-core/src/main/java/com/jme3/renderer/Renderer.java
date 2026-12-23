@@ -303,6 +303,15 @@ public interface Renderer {
     public void readFrameBufferWithFormat(FrameBuffer fb, ByteBuffer byteBuf, Image.Format format);
 
     /**
+     * Creates an object that reads pixels without waiting for the graphics card.
+     *
+     * @return a new reader, or null if this renderer does not support it
+     */
+    public default PixelReader createPixelReader() {
+        return null;
+    }
+
+    /**
      * Deletes a framebuffer and all attached renderbuffers.
      *
      * @param fb the FrameBuffer to be deleted
@@ -731,6 +740,25 @@ public interface Renderer {
      */
     public default void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
         throw new RendererException("Indirect drawing is not supported by this renderer");
+    }
+
+    /**
+     * Draws with the current render state and shader, which must have a mesh
+     * shader in place of the vertex shader. The number of work groups is taken
+     * from a buffer, where an earlier shader can write it.
+     * <p>
+     * The buffer holds three integers, the number of work groups along each
+     * axis. No axis can have more than 65535, and all together not more than
+     * 2<sup>22</sup>. If the shader has a task shader, this is the number of its
+     * work groups.
+     * <p>
+     * Requires {@link Caps#MeshShader}.
+     *
+     * @param arguments the buffer that holds the arguments (not null)
+     * @param offset where they start in the buffer, in bytes, a multiple of 4
+     */
+    public default void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        throw new RendererException("Mesh shaders are not supported by this renderer");
     }
 
     /**

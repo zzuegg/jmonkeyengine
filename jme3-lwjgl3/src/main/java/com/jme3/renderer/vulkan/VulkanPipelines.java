@@ -792,12 +792,16 @@ final class VulkanPipelines {
 
             IntBuffer dynamic = stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
                     VK_DYNAMIC_STATE_LINE_WIDTH, VK_DYNAMIC_STATE_CULL_MODE,
-                    VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
                     VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
                     VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE,
                     VK_DYNAMIC_STATE_DEPTH_BIAS, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
                     VK_DYNAMIC_STATE_STENCIL_OP, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
-                    VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE);
+                    VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+                    VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY);
+            if (program.mesh) {
+                // Mesh shaders have no vertices to assemble, so the last state must not be there.
+                dynamic.limit(dynamic.limit() - 1);
+            }
             VkPipelineRenderingCreateInfo rendering = VkPipelineRenderingCreateInfo.calloc(stack)
                     .sType$Default().colorAttachmentCount(key.colorCount)
                     .pColorAttachmentFormats(stack.ints(Arrays.copyOf(key.colorFormats, key.colorCount)))

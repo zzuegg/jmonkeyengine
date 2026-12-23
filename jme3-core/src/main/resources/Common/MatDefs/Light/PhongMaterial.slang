@@ -11,6 +11,7 @@ module PhongMaterial;
 import Common.ShaderLib.World;
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.ColorAdjust;
+import Common.ShaderLib.AreaLights;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
 import Common.ShaderLib.SphereMap;
@@ -340,6 +341,24 @@ public float3 shade(PhongSurface surface, float3 lightColor, float2 amount) {
     return diffuse + reflected * surface.specularMap;
 }
 
+#if defined(AREA_LIGHTS) && defined(CLUSTERED_LIGHTS)
+/**
+ * Returns what the surface reflects of a light with a size, in the space of the camera.
+ */
+float3 shade(PhongSurface surface, AreaLight light) {
+    AreaView view = AreaView(light, surface.position);
+    if (!any(view.color > 0.0)) {
+        return 0.0;
+    }
+    // The width of the highlight is the same as with physical light models.
+    float roughness = pow(2.0 / (max(m_Shininess, 0.0) + 2.0), 0.25);
+    float2 share;
+    float reflection = view.getReflection(surface.normal, getViewDirectionToCamera(surface.position), roughness, share);
+    float3 reflected = m_Shininess > 1.0 ? surface.specular * surface.specularMap * share.x : 0.0;
+    return view.color * (surface.diffuse * (1.0 - reflected) * view.getDiffuse(surface.normal) + reflected * reflection);
+}
+#endif
+
 /**
  * Returns what the surface reflects of the ambient light and all lights that
  * the light mode SinglePass sends.
@@ -348,6 +367,14 @@ public float3 shade(PhongSurface surface) {
     float3 color = shadeAmbient(surface);
     LightRange lights = findViewLights(surface.position);
     for (int i = 0; i < lights.count; i++) {
+#if defined(AREA_LIGHTS) && defined(CLUSTERED_LIGHTS)
+        AreaLight area;
+        if (readAreaLight(lights, i, area)) {
+            area.toView(g_ViewMatrix);
+            color += shade(surface, area);
+            continue;
+        }
+#endif
         LightData light = lights.getViewData(i);
         float2 amount = getLightAmount(surface.position, surface.normal, light)
                 * getSunLight(surface, light.colorAndType.w, light.position.xyz);

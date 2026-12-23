@@ -93,6 +93,11 @@ void ClusteredLights_read(int index, out vec4 light0, out vec4 light1, out vec4 
     float hundreds = floor(light0.w * 0.01);
     light0.w -= hundreds * 100.0;
     shadowMap = int(hundreds);
+    if (light0.w == 5.0) {
+        // Lights with a size need AreaLights.glsllib.
+        light0 = vec4(0.0, 0.0, 0.0, 1.0);
+        shadowMap = 0;
+    }
 }
 
 void ClusteredLights_read(int index, out vec4 light0, out vec4 light1, out vec4 light2) {

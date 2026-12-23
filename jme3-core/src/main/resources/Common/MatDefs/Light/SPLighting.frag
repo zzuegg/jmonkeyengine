@@ -10,6 +10,7 @@
 #if defined(CLUSTERED_LIGHTS) && !defined(VERTEX_LIGHTING)
     #define USE_CLUSTERS
     #import "Common/ShaderLib/ClusteredLights.glsllib"
+    #import "Common/ShaderLib/AreaLights.glsllib"
     #ifdef LAMP_SHADOWS
         #import "Common/ShaderLib/LampShadows.glsllib"
     #endif
@@ -233,6 +234,24 @@ void main(){
             vec4 lightData1;
             vec4 lightData2;
             int shadowMap = 0;
+            #ifdef AREA_LIGHTS
+                AreaLight area;
+                if (i >= g_LightCount
+                        && AreaLights_read(ClusteredLights_getIndex(clusterLights, i - g_LightCount), area)) {
+                    AreaLights_toView(area, g_ViewMatrix);
+                    #ifdef NORMALMAP
+                        vec3 areaNormal = normalize(tbnMat * normal);
+                    #else
+                        vec3 areaNormal = normal;
+                    #endif
+                    gl_FragColor.rgb += AreaLights_shade(area, vPos, areaNormal, normalize(toCamera),
+                            DiffuseSum.rgb * diffuseColor.rgb,
+                            m_Shininess > 1.0 ? SpecularSum * specularColor.rgb : vec3(0.0), 0.0,
+                            // The width of the highlight is the same as with physical light models.
+                            pow(2.0 / (max(m_Shininess, 0.0) + 2.0), 0.25));
+                    continue;
+                }
+            #endif
             if (i < g_LightCount) {
                 lightColor = g_LightData[i * 3];
                 lightData1 = g_LightData[i * 3 + 1];

@@ -38,6 +38,7 @@ import com.jme3.raytracing.RayTracingMesh;
 import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
+import com.jme3.renderer.PixelReader;
 import com.jme3.renderer.RenderContext;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.RendererException;
@@ -75,11 +76,14 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -111,6 +115,7 @@ import org.lwjgl.vulkan.VkWriteDescriptorSetAccelerationStructureKHR;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_INT32;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_UINT32;
+import static org.lwjgl.vulkan.EXTMeshShader.vkCmdDrawMeshTasksIndirectEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdBeginDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.EXTDebugUtils.vkCmdEndDebugUtilsLabelEXT;
 import static org.lwjgl.vulkan.KHRRayTracingPipeline.VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
@@ -282,6 +287,8 @@ public final class VulkanRenderer implements Renderer {
     private int recordedIndexType;
 
     private final List<Long> queryPools = new ArrayList<>();
+    /** The readers that have buffers. */
+    private final Set<VulkanPixelReader> pixelReaders = new HashSet<>();
     private int nextQuery;
     private int activeQuery = -1;
 
@@ -395,6 +402,9 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.rayQuery) {
             caps.add(Caps.RayQuery);
+        }
+        if (device.meshShader) {
+            caps.add(Caps.MeshShader);
         }
         if (device.rayTracingPipeline) {
             caps.add(Caps.RayTracingPipeline);
@@ -559,6 +569,10 @@ public final class VulkanRenderer implements Renderer {
         }
         device.waitIdle();
         objects.deleteAllObjects(this);
+        for (VulkanPixelReader reader : pixelReaders) {
+            reader.destroy();
+        }
+        pixelReaders.clear();
         currentFrameBuffer = null;
         mainOverride = null;
         target = null;
@@ -1542,6 +1556,66 @@ public final class VulkanRenderer implements Renderer {
         // Pixels of the main frame buffer are returned as the screen shows them.
         boolean encodeSrgb = fb == null && mainOverride != null && linearizeSrgbImages && !mainOverride.isSrgb()
                 && (format == Image.Format.RGBA8 || format == Image.Format.BGRA8);
+        int source = target().colors.get(0).image.format.linearFormat;
+        VulkanBuffer buffer = copyPixels(null);
+        try {
+            commands.submitAndWait();
+            forgetRecordedState();
+            VulkanPixels.read(source, buffer.address, format, byteBuf, viewportWidth * viewportHeight, encodeSrgb);
+        } finally {
+            buffer.destroy();
+        }
+    }
+
+    @Override
+    public PixelReader createPixelReader() {
+        return new VulkanPixelReader(this);
+    }
+
+    VulkanCommands commands() {
+        return commands;
+    }
+
+    /** Remembers which readers have to free their buffers before the device is destroyed. */
+    void setUsed(VulkanPixelReader reader, boolean used) {
+        if (used) {
+            pixelReaders.add(reader);
+        } else {
+            pixelReaders.remove(reader);
+        }
+    }
+
+    /**
+     * Records commands that copy all pixels of a frame buffer. It does not become the current
+     * one.
+     *
+     * @param buffer the buffer to use if it is large enough, or null
+     * @return the buffer with the pixels
+     */
+    VulkanBuffer copyPixels(FrameBuffer fb, VulkanBuffer buffer) {
+        FrameBuffer previous = currentFrameBuffer;
+        int x = viewportX;
+        int y = viewportY;
+        int width = viewportWidth;
+        int height = viewportHeight;
+        setFrameBuffer(fb);
+        setViewPort(0, 0, fb.getWidth(), fb.getHeight());
+        VulkanBuffer result = copyPixels(buffer);
+        setFrameBuffer(previous);
+        setViewPort(x, y, width, height);
+        return result;
+    }
+
+    /** Returns the VkFormat of the pixels that {@link #copyPixels(FrameBuffer, VulkanBuffer)} copies. */
+    int getPixelFormat(FrameBuffer fb) {
+        if (isOutdated(fb)) {
+            updateFrameBuffer(fb);
+        }
+        return targets.get(fb.getId()).colors.get(0).image.format.linearFormat;
+    }
+
+    /** Records commands that copy the pixels in the view port of the current frame buffer. */
+    private VulkanBuffer copyPixels(VulkanBuffer buffer) {
         VulkanTarget t = target();
         flushClears();
         endRendering();
@@ -1557,9 +1631,13 @@ public final class VulkanRenderer implements Renderer {
         }
         int width = Math.min(viewportWidth, t.width - viewportX);
         int height = Math.min(viewportHeight, t.height - viewportY);
-        int pixels = viewportWidth * viewportHeight;
-        VulkanBuffer buffer = new VulkanBuffer(device, (long) pixels * image.format.bytesPerBlock,
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VulkanBuffer.Memory.Readback);
+        long size = (long) viewportWidth * viewportHeight * image.format.bytesPerBlock;
+        if (buffer == null || buffer.size < size) {
+            if (buffer != null) {
+                commands.whenUnused(buffer::destroy);
+            }
+            buffer = new VulkanBuffer(device, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VulkanBuffer.Memory.Readback);
+        }
         try (MemoryStack stack = stackPush()) {
             commands.transition(image, level, 1, layer, 1, VulkanImage.Use.CopySource, false);
             commands.flushBarriers();
@@ -1572,12 +1650,8 @@ public final class VulkanRenderer implements Renderer {
                     buffer.handle, region);
             commands.memoryBarrier(commands.main(), VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
-            commands.submitAndWait();
-            forgetRecordedState();
-            VulkanPixels.read(image.format.linearFormat, buffer.address, format, byteBuf, pixels, encodeSrgb);
-        } finally {
-            buffer.destroy();
         }
+        return buffer;
     }
 
     // Images
@@ -2548,6 +2622,8 @@ public final class VulkanRenderer implements Renderer {
             if (source.getType() == ShaderType.Geometry || source.getType() == ShaderType.TessellationEvaluation
                     && lastVertexStage != ShaderType.Geometry) {
                 lastVertexStage = source.getType();
+            } else if (source.getType() == ShaderType.Mesh) {
+                lastVertexStage = ShaderType.Mesh;
             }
         }
         List<VulkanProgram.Stage> stages = new ArrayList<>();
@@ -2570,7 +2646,9 @@ public final class VulkanRenderer implements Renderer {
                     bytes != null));
             source.clearUpdateNeeded();
         }
-        stages.sort((a, b) -> Integer.compare(a.flag, b.flag));
+        // In the order in which they run. The flags have that order too, apart from mesh shaders.
+        stages.sort(Comparator.comparing((VulkanProgram.Stage stage) -> stage.type == ShaderType.Fragment)
+                .thenComparing(stage -> stage.flag));
 
         VulkanProgram created = new VulkanProgram(device, stages, shader.toString());
         defaults.forEach(created::setDefault);
@@ -2634,6 +2712,9 @@ public final class VulkanRenderer implements Renderer {
         if (program == null) {
             throw new IllegalStateException("Cannot render mesh without shader bound");
         }
+        if (program.mesh) {
+            throw new RendererException("A mesh shader can't read vertices: " + boundShader);
+        }
         int instances = Math.max(mesh.getInstanceCount(), count);
         statistics.onMeshDrawn(mesh, lod, instances);
 
@@ -2672,29 +2753,13 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
-        if (program == null) {
-            throw new IllegalStateException("Cannot draw without shader bound");
-        }
         if (mode == Mesh.Mode.Hybrid || mode == Mesh.Mode.LineLoop || mode == Mesh.Mode.Patch) {
             throw new IllegalArgumentException("Indirect drawing doesn't support the mode " + mode);
-        }
-        if (arguments.isUpdateNeeded()) {
-            updateBufferObject(arguments);
         }
         if (indices != null && indices.isUpdateNeeded()) {
             updateBufferObject(indices);
         }
-        gatherVertexBuffers(NO_ATTRIBUTES, null);
-        prepareResources();
-        if (storageWritten || program.writesStorage && buffersReadBefore) {
-            endRendering();
-        }
-        beginRendering(depthTest && depthWrite || stencilTest);
-        buffersRead = true;
-
-        VkCommandBuffer cmd = commands.main();
-        recordDynamicState(cmd);
-        recordVertexBuffers(cmd);
+        VkCommandBuffer cmd = beginIndirect(arguments, false);
         bindPipeline(cmd, topology(mode), 0);
         bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
         long argumentBuffer = usedBuffer(arguments).handle;
@@ -2705,6 +2770,38 @@ public final class VulkanRenderer implements Renderer {
             recordedIndexBuffer = 0L;
             vkCmdDrawIndexedIndirect(cmd, argumentBuffer, offset, 1, 0);
         }
+    }
+
+    @Override
+    public void drawMeshTasksIndirect(BufferObject arguments, int offset) {
+        VkCommandBuffer cmd = beginIndirect(arguments, true);
+        bindPipeline(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        vkCmdDrawMeshTasksIndirectEXT(cmd, usedBuffer(arguments).handle, offset, 1, 0);
+    }
+
+    /** Prepares everything but the pipeline for an indirect draw without vertex buffers. */
+    private VkCommandBuffer beginIndirect(BufferObject arguments, boolean mesh) {
+        if (program == null) {
+            throw new IllegalStateException("Cannot draw without shader bound");
+        }
+        if (program.mesh != mesh) {
+            throw new RendererException("The shader has " + (mesh ? "no" : "a") + " mesh shader: " + boundShader);
+        }
+        if (arguments.isUpdateNeeded()) {
+            updateBufferObject(arguments);
+        }
+        gatherVertexBuffers(NO_ATTRIBUTES, null);
+        prepareResources();
+        if (storageWritten || program.writesStorage && buffersReadBefore) {
+            endRendering();
+        }
+        beginRendering(depthTest && depthWrite || stencilTest);
+        buffersRead = true;
+        VkCommandBuffer cmd = commands.main();
+        recordDynamicState(cmd);
+        recordVertexBuffers(cmd);
+        return cmd;
     }
 
     private static int topology(Mesh.Mode mode) {
@@ -2942,7 +3039,9 @@ public final class VulkanRenderer implements Renderer {
                 recordedPipeline = pipeline;
             }
         }
-        if (topology != recordedTopology) {
+        if (program.mesh) {
+            recordedTopology = -1; // the pipeline has none, so the next one needs it again
+        } else if (topology != recordedTopology) {
             vkCmdSetPrimitiveTopology(cmd, topology);
             recordedTopology = topology;
         }

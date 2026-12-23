@@ -1,0 +1,220 @@
+/*
+ * Lights with a size, AreaLight.java. They are among the clustered lights:
+ *
+ *     #ifdef AREA_LIGHTS
+ *         AreaLight area;
+ *         if (AreaLights_read(index, area)) {
+ *             color += AreaLights_shade(area, position, normal, view, diffuse, specular, roughness);
+ *             continue;
+ *         }
+ *     #endif
+ *     ClusteredLights_read(index, light0, light1, light2);
+ *
+ * Materials need the define AREA_LIGHTS : AreaLightTable, and the parameter
+ *
+ *     Texture2D AreaLightTable
+ *
+ * The method is described in "Real-Time Polygonal-Light Shading with Linearly Transformed
+ * Cosines" by Heitz, Dupuy, Hill and Neubelt. AreaLightTable.java creates the table.
+ * AreaLights.slang is the same in Slang, change both together.
+ */
+#ifndef __AREA_LIGHTS_MODULE__
+#define __AREA_LIGHTS_MODULE__
+
+#ifdef AREA_LIGHTS
+
+#import "Common/ShaderLib/ClusteredLights.glsllib"
+
+uniform sampler2D m_AreaLightTable;
+
+const float AREA_LIGHT_TABLE_SIZE = 64.0;
+
+struct AreaLight {
+    vec3 color;
+    float shape; // 0 rectangle, 1 disk, 2 ball, 3 tube
+    vec3 center;
+    float invRange;
+    vec3 halfWidth;
+    float twoSided;
+    vec3 halfHeight;
+};
+
+/**
+ * Reads a light of the clusters.
+ *
+ * @param index from ClusteredLights_getIndex()
+ * @return false if it is a light of another kind
+ */
+bool AreaLights_read(int index, out AreaLight light) {
+    vec4 data0;
+    vec4 data1;
+    vec4 data2;
+    ClusteredLights_readRaw(index, data0, data1, data2);
+    float more = floor(data0.w * 0.01);
+    light.color = data0.rgb;
+    light.shape = floor(data2.w * 0.5);
+    light.twoSided = data2.w - light.shape * 2.0;
+    light.center = data1.xyz;
+    light.invRange = data1.w;
+    light.halfWidth = data2.xyz;
+    light.halfHeight = vec3(0.0);
+    if (data0.w - more * 100.0 != 5.0) {
+        return false;
+    }
+    ClusteredLights_readRaw(int(more) - 1, data0, data1, data2);
+    light.halfHeight = data0.xyz;
+    return true;
+}
+
+/** Turns a light from the world to the space of the camera. */
+void AreaLights_toView(inout AreaLight light, mat4 viewMatrix) {
+    light.center = (viewMatrix * vec4(light.center, 1.0)).xyz;
+    light.halfWidth = mat3(viewMatrix) * light.halfWidth;
+    light.halfHeight = mat3(viewMatrix) * light.halfHeight;
+}
+
+/** The part of an integral over a polygon that belongs to an edge between two directions. */
+float AreaLights_integrateEdge(vec3 a, vec3 b) {
+    // The angle divided by its sine and 2 pi, without the errors of acos().
+    float x = dot(a, b);
+    float y = abs(x);
+    float v = (0.8543985 + (0.4965155 + 0.0145206 * y) * y) / (3.4175940 + (4.1616724 + y) * y);
+    float scale = x > 0.0 ? v : 0.5 * inversesqrt(max(1.0 - x * x, 1e-7)) - v;
+    return (a.x * b.y - a.y * b.x) * scale;
+}
+
+/**
+ * Returns how much of the light of a cosine lobe around the z axis comes from a polygon,
+ * from 0 to 1. The corners are on an ellipse.
+ *
+ * @param corner the first corner, as factors of right and up
+ * @param turn the cosine and sine of the angle between two corners
+ */
+float AreaLights_integrate(vec3 center, vec3 right, vec3 up, vec2 corner, int corners, vec2 turn) {
+    float sum = 0.0;
+    vec3 leaving = vec3(0.0);
+    vec3 entering = vec3(0.0);
+    vec3 last = center + right * corner.x + up * corner.y;
+    for (int i = 0; i < corners; i++) {
+        corner = vec2(corner.x * turn.x - corner.y * turn.y, corner.x * turn.y + corner.y * turn.x);
+        vec3 next = center + right * corner.x + up * corner.y;
+        if (last.z > 0.0 || next.z > 0.0) {
+            vec3 a = last;
+            vec3 b = next;
+            if (last.z <= 0.0) {
+                a = normalize(mix(last, next, last.z / (last.z - next.z)));
+                entering = a;
+            } else {
+                a = normalize(a);
+            }
+            if (next.z <= 0.0) {
+                b = normalize(mix(last, next, last.z / (last.z - next.z)));
+                leaving = b;
+            } else {
+                b = normalize(b);
+            }
+            sum += AreaLights_integrateEdge(a, b);
+        }
+        last = next;
+    }
+    // Where the horizon cuts the polygon, it is an edge too.
+    sum += AreaLights_integrateEdge(leaving, entering);
+    return clamp(abs(sum), 0.0, 1.0);
+}
+
+/**
+ * Finds the flat shape that looks like the light from a point.
+ *
+ * @param light relative to the point afterwards
+ * @return how much of the light is left at this distance, 0 if there is none
+ */
+float AreaLights_flatten(inout AreaLight light, vec3 position) {
+    light.center -= position;
+    float distanceSquared = dot(light.center, light.center);
+    float relative = distanceSquared * light.invRange * light.invRange;
+    float fade = clamp(1.0 - relative * relative, 0.0, 1.0);
+    if (light.shape < 1.5) {
+        float side = dot(cross(light.halfWidth, light.halfHeight), light.center);
+        return side < 0.0 || light.twoSided > 0.5 && side > 0.0 ? fade * fade : 0.0;
+    }
+    vec3 toLight = light.center;
+    float radius = length(light.halfHeight);
+    if (light.shape > 2.5) {
+        vec3 axis = normalize(light.halfWidth);
+        toLight -= axis * dot(axis, toLight);
+    }
+    float distance = length(toLight);
+    if (distance <= radius * 1.001) {
+        return 0.0;
+    }
+    toLight /= distance;
+    // The visible part ends where lines from the point touch the surface.
+    float sine = radius / distance;
+    float size = radius * sqrt(1.0 - sine * sine);
+    light.center -= toLight * radius * sine;
+    if (light.shape > 2.5) {
+        light.halfHeight = normalize(cross(light.halfWidth, toLight)) * size;
+    } else {
+        light.halfWidth = normalize(abs(toLight.y) < 0.9 ? vec3(toLight.z, 0.0, -toLight.x)
+                : vec3(0.0, -toLight.z, toLight.y)) * size;
+        light.halfHeight = cross(toLight, light.halfWidth);
+    }
+    return fade * fade;
+}
+
+/** Calculates how much light the shape gives in a space with the normal as z axis. */
+float AreaLights_integrate(AreaLight light, mat3 toSpace, int corners) {
+    vec3 center = toSpace * light.center;
+    vec3 right = toSpace * light.halfWidth;
+    vec3 up = toSpace * light.halfHeight;
+    if (light.shape < 0.5 || light.shape > 2.5) {
+        return AreaLights_integrate(center, right, up, vec2(1.0), 4, vec2(0.0, 1.0));
+    }
+    // The polygon is as large as the ellipse.
+    return corners == 8 ? AreaLights_integrate(center, right, up, vec2(1.0539074, 0.0), 8, vec2(0.7071068))
+            : AreaLights_integrate(center, right, up, vec2(1.0130016, 0.0), 16, vec2(0.9238795, 0.3826834));
+}
+
+/**
+ * Returns the light that a surface reflects.
+ *
+ * @param light in the same space as the position and the directions
+ * @param normal with a length of 1
+ * @param view the direction to the camera, with a length of 1
+ * @param diffuse the diffuse color
+ * @param specular the color of reflections from the front
+ * @param grazing the color of reflections at low angles, usually 1
+ * @param roughness perceptual
+ */
+vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
+        float grazing, float roughness) {
+    float fade = AreaLights_flatten(light, position);
+    if (fade <= 0.0) {
+        return vec3(0.0);
+    }
+    float cosine = dot(normal, view);
+    vec3 tangent = view - normal * cosine;
+    float tangentLength = length(tangent);
+    tangent = tangentLength > 1e-4 ? tangent / tangentLength
+            : normalize(abs(normal.y) < 0.9 ? vec3(normal.z, 0.0, -normal.x) : vec3(0.0, -normal.z, normal.y));
+    // The table is for normals on the side of the camera.
+    mat3 toSurface = transpose(mat3(tangent, cross(normal, tangent), normal));
+
+    vec2 place = vec2(roughness, sqrt(1.0 - clamp(abs(cosine), 0.0, 1.0)));
+    place = (clamp(place, 0.0, 1.0) * (AREA_LIGHT_TABLE_SIZE - 1.0) + 0.5) / AREA_LIGHT_TABLE_SIZE;
+    vec4 lobe = textureLod(m_AreaLightTable, vec2(place.x, place.y * 0.5), 0.0);
+    vec2 share = textureLod(m_AreaLightTable, vec2(place.x, place.y * 0.5 + 0.5), 0.0).xy;
+    mat3 toLobe = mat3(lobe.x, 0.0, lobe.z, 0.0, 1.0, 0.0, lobe.y, 0.0, lobe.w) * toSurface;
+
+    vec3 reflected = specular * share.x + grazing * share.y;
+    return light.color * fade * (diffuse * (1.0 - reflected) * AreaLights_integrate(light, toSurface, 8)
+            + reflected * AreaLights_integrate(light, toLobe, 16));
+}
+
+vec3 AreaLights_shade(AreaLight light, vec3 position, vec3 normal, vec3 view, vec3 diffuse, vec3 specular,
+        float roughness) {
+    return AreaLights_shade(light, position, normal, view, diffuse, specular, 1.0, roughness);
+}
+
+#endif
+#endif
