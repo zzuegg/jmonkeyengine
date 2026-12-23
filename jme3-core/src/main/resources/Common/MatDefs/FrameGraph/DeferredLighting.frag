@@ -5,6 +5,7 @@
 #import "Common/ShaderLib/GBuffer.glsllib"
 #define CLUSTERED_LIGHTS
 #import "Common/ShaderLib/ClusteredLights.glsllib"
+#import "Common/ShaderLib/AreaLights.glsllib"
 #import "Common/ShaderLib/DepthSurface.glsllib"
 #ifdef LAMP_SHADOWS
     #import "Common/ShaderLib/LampShadows.glsllib"
@@ -90,6 +91,14 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 viewDirection, Clu
     #endif
     float shininess = GBuffer_getShininess(surface);
     for (int i = 0; i < lights.count; i++) {
+        #ifdef AREA_LIGHTS
+            AreaLight area;
+            if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                color += AreaLights_shade(area, position, surface.normal, viewDirection, surface.baseColor,
+                        surface.emission, 0.0, surface.roughness);
+                continue;
+            }
+        #endif
         vec4 light0;
         vec4 light1;
         vec4 light2;
@@ -169,6 +178,14 @@ void main() {
         vec4 light0;
         vec4 light1;
         vec4 light2;
+        #ifdef AREA_LIGHTS
+            AreaLight area;
+            if (AreaLights_read(ClusteredLights_getIndex(lights, i), area)) {
+                surface.directLightContribution += AreaLights_shade(area, wPosition, surface.normal, surface.viewDir,
+                        surface.diffuseColor, surface.fZero, surface.roughness);
+                continue;
+            }
+        #endif
         readLight(ClusteredLights_getIndex(lights, i), surface.normal, light0, light1, light2);
         PBRLightingUtils_computeDirectLightContribution(light0, light1, light2, surface);
     }

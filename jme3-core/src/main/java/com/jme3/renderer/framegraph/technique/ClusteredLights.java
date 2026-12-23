@@ -31,6 +31,9 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
+import com.jme3.asset.AssetManager;
+import com.jme3.asset.TextureKey;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DefaultLightFilter;
 import com.jme3.light.Light;
 import com.jme3.light.LightFilter;
@@ -55,6 +58,7 @@ import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
+import com.jme3.texture.Texture;
 import com.jme3.util.SafeArrayList;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -104,6 +108,8 @@ public final class ClusteredLights {
      * points that it does not reach.
      */
     private static final String[] EXCLUDED_PARAMS = {"VertexLighting", "ColorRamp", "EnvMap"};
+    static final String AREA_TABLE_PARAM = "AreaLightTable";
+    private static final String[] AREA_TEXTURE_PARAMS = {LIGHTS_PARAM, "ClusterIndices", AREA_TABLE_PARAM};
     /** The parameters that need a texture unit. */
     private static final String[] TEXTURE_PARAMS = {LIGHTS_PARAM, "ClusterIndices"};
     private static final Bucket[] BUCKETS = {Bucket.Opaque, Bucket.Transparent, Bucket.Translucent};
@@ -152,6 +158,7 @@ public final class ClusteredLights {
             for (int i = 0; i < overrides.length; i++) {
                 overrides[i].setEnabled(clustered);
             }
+            areaOverride.setEnabled(clustered && canUseAreaLights(geometry));
             if (!clustered) {
                 lights = geometry.getWorldLightList();
             } else {
@@ -172,8 +179,11 @@ public final class ClusteredLights {
         }
     }
 
+    private final AssetManager assetManager;
     private final LightClusters clusters = new LightClusters();
     private final Filter filter = new Filter();
+    /** The table for area lights. */
+    private final MatParamOverride areaOverride = new MatParamOverride(VarType.Texture2D, AREA_TABLE_PARAM, null);
     private final MatParamOverride[] overrides = {
             new MatParamOverride(VarType.Texture2D, LIGHTS_PARAM, clusters.lightTexture.texture),
             new MatParamOverride(VarType.Texture2D, TEXTURE_PARAMS[1], clusters.indexTexture.texture),
@@ -191,6 +201,23 @@ public final class ClusteredLights {
     private Camera camera;
     private LampShadowMaps shadows;
     private boolean uploaded;
+    private boolean hasAreaLights;
+
+    /**
+     * Creates an instance that leaves out {@link AreaLight}.
+     */
+    public ClusteredLights() {
+        this(null);
+    }
+
+    /**
+     * Creates an instance for all kinds of lights.
+     *
+     * @param assetManager to load what area lights need, or null to leave them out
+     */
+    public ClusteredLights(AssetManager assetManager) {
+        this.assetManager = assetManager;
+    }
 
     /**
      * Tests whether the hardware can use clustered lights.
@@ -229,6 +256,7 @@ public final class ClusteredLights {
         this.opaqueFilter = opaqueFilter;
         owners.clear();
         lights.clear();
+        hasAreaLights = false;
         common = null;
         uploaded = false;
         for (Bucket bucket : BUCKETS) {
@@ -266,7 +294,8 @@ public final class ClusteredLights {
             if (!light.isEnabled()) {
                 continue;
             }
-            if (light instanceof PointLight || light instanceof SpotLight) {
+            if (light instanceof PointLight || light instanceof SpotLight || light instanceof AreaLight) {
+                hasAreaLights |= light instanceof AreaLight;
                 lights.add(light);
             } else {
                 common.others.add(light);
@@ -383,6 +412,11 @@ public final class ClusteredLights {
             override.setEnabled(false);
             manager.addForcedMatParam(override);
         }
+        if (hasAreaLights && assetManager != null) {
+            areaOverride.setValue(loadAreaLightTable(assetManager));
+            areaOverride.setEnabled(false);
+            manager.addForcedMatParam(areaOverride);
+        }
         manager.setLightFilter(filter);
         try {
             executor.execute(context);
@@ -391,6 +425,7 @@ public final class ClusteredLights {
             for (MatParamOverride override : overrides) {
                 manager.removeForcedMatParam(override);
             }
+            manager.removeForcedMatParam(areaOverride);
             filter.original = null;
             camera = null;
             this.shadows = null;
@@ -449,6 +484,23 @@ public final class ClusteredLights {
         viewPort = null;
         opaqueFilter = null;
         uploaded = false;
+    }
+
+    /**
+     * Loads the table that shaders need for area lights.
+     */
+    static Texture loadAreaLightTable(AssetManager assetManager) {
+        Texture table = assetManager.loadTexture(new TextureKey("Common/Textures/AreaLight.dds", false));
+        table.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+        table.setMagFilter(Texture.MagFilter.Bilinear);
+        table.setWrap(Texture.WrapMode.EdgeClamp);
+        return table;
+    }
+
+    private boolean canUseAreaLights(Geometry geometry) {
+        return hasAreaLights && assetManager != null
+                && geometry.getMaterial().getMaterialDef().getMaterialParam(AREA_TABLE_PARAM) != null
+                && TextureUnits.fit(geometry, renderManager, AREA_TEXTURE_PARAMS);
     }
 
     private boolean isSupported(Geometry geometry) {

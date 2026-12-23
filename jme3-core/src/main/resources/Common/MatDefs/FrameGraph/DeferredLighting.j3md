@@ -21,6 +21,8 @@ MaterialDef Deferred Lighting {
         Texture2D ClusterIndices -LINEAR
         Matrix4 ClusterMatrix
         Vector4 ClusterInfo
+        // Set if there are area lights
+        Texture2D AreaLightTable
 
         Matrix4 ClipToView
         Matrix3 ViewToWorld
@@ -43,6 +45,7 @@ MaterialDef Deferred Lighting {
             SHADOW_MASK : ShadowMask
             LAMP_SHADOWS : LampShadowMap
             AMBIENT_SPECULAR : AmbientSpecular
+            AREA_LIGHTS : AreaLightTable
         }
     }
 }

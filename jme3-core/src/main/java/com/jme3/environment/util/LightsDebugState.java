@@ -34,6 +34,7 @@ package com.jme3.environment.util;
 import com.jme3.app.Application;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.asset.AssetManager;
+import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
@@ -53,6 +54,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.BillboardControl;
 import com.jme3.scene.debug.Arrow;
+import com.jme3.scene.debug.WireBox;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.texture.Texture;
@@ -79,6 +81,7 @@ public class LightsDebugState extends BaseAppState {
     private static final String SPOT_LIGHT_RADIUS_NAME = "RadiusNode";
     private static final String POINT_LIGHT_RADIUS_NAME = "PointLightRadius";
     private static final String LIGHT_DIR_ARROW_NAME = "LightDirection";
+    private static final String AREA_LIGHT_SIZE_NAME = "AreaLightSize";
 
     private final Map<Light, Spatial> lightGizmoMap = new WeakHashMap<>();
     private final ArrayDeque<Light> lightDeque = new ArrayDeque<>();
@@ -183,6 +186,21 @@ public class LightsDebugState extends BaseAppState {
         return gizmo;
     }
 
+    private Spatial createAreaGizmo() {
+        Node gizmo = new Node("AreaLightNode");
+        gizmo.attachChild(createBulb());
+
+        Geometry size = new Geometry(AREA_LIGHT_SIZE_NAME, new WireBox(1f, 1f, 1f));
+        size.setMaterial(debugMaterial);
+        gizmo.attachChild(size);
+
+        Geometry arrow = new Geometry(LIGHT_DIR_ARROW_NAME, new Arrow(Vector3f.UNIT_Z));
+        arrow.setMaterial(debugMaterial);
+        gizmo.attachChild(arrow);
+
+        return gizmo;
+    }
+
     private Spatial createLightProbeGizmo() {
         Node gizmo = new Node("LightProbeNode");
 
@@ -275,6 +293,8 @@ public class LightsDebugState extends BaseAppState {
                 return createDirectionalGizmo();
             case Spot:
                 return createSpotGizmo();
+            case Area:
+                return createAreaGizmo();
             default:
                 // Unsupported light type
                 return null;
@@ -332,6 +352,17 @@ public class LightsDebugState extends BaseAppState {
                 lightNode.getChild(SPOT_LIGHT_OUTER_RADIUS_NAME).setLocalScale(outerRadius);
                 lightNode.getChild(SPOT_LIGHT_RADIUS_NAME).setLocalTranslation(0, 0, spotRange);
                 lightNode.getChild(LIGHT_DIR_ARROW_NAME).setLocalScale(spotRange);
+                break;
+
+            case Area:
+                AreaLight al = (AreaLight) light;
+                gizmo.setLocalTranslation(al.getPosition());
+                gizmo.setLocalRotation(al.getRotation());
+                boolean isFlat = al.getShape() == AreaLight.Shape.Rectangle || al.getShape() == AreaLight.Shape.Disk;
+                lightNode.getChild(AREA_LIGHT_SIZE_NAME).setLocalScale(al.getWidth() / 2f, al.getHeight() / 2f,
+                        isFlat ? 0.001f : al.getHeight() / 2f);
+                lightNode.getChild(LIGHT_DIR_ARROW_NAME).setCullHint(
+                        isFlat ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
                 break;
 
             case Directional:
