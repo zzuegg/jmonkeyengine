@@ -92,13 +92,23 @@ public final class BakedClips {
          */
         final float[] rows;
 
-        Skeleton(Armature armature, int numSamples) {
+        /**
+         * For each clip, how much its skinning matrices enlarge a mesh at most.
+         */
+        private final float[] maxScales;
+
+        Skeleton(Armature armature, int numSamples, int numClips) {
             jointNames = getJointNames(armature);
+            maxScales = new float[numClips];
             rows = new float[numSamples * jointNames.length * JointPalette.FLOATS_PER_JOINT];
         }
 
         int getNumJoints() {
             return jointNames.length;
+        }
+
+        float getMaxScale(Clip clip) {
+            return maxScales[clip.index];
         }
 
         boolean matches(Armature armature) {
@@ -192,7 +202,7 @@ public final class BakedClips {
             numSamples += count;
         }
         for (SkinningControl skinning : skinnings) {
-            result.skeletons.add(new Skeleton(skinning.getArmature(), numSamples));
+            result.skeletons.add(new Skeleton(skinning.getArmature(), numSamples, result.clips.size()));
         }
         for (Map.Entry<String, Clip> entry : result.clips.entrySet()) {
             result.sample(composer.getAnimClip(entry.getKey()), entry.getValue(), skinnings);
@@ -223,7 +233,10 @@ public final class BakedClips {
                 Armature armature = skinnings.get(s).getArmature();
                 armature.update();
                 Skeleton skeleton = skeletons.get(s);
-                JointPalette.copy(armature.computeSkinningMatrices(), skeleton.rows,
+                Matrix4f[] matrices = armature.computeSkinningMatrices();
+                skeleton.maxScales[clip.index] = Math.max(skeleton.maxScales[clip.index],
+                        JointBounds.getMaxScale(matrices));
+                JointPalette.copy(matrices, skeleton.rows,
                         (clip.firstSample + i) * skeleton.getNumJoints() * JointPalette.FLOATS_PER_JOINT);
             }
         }
