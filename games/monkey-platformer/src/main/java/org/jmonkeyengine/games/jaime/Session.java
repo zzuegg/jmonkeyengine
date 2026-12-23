@@ -255,6 +255,13 @@ public final class Session implements PlayerListener {
         }
     }
 
+    /** Takes him back to the last torch he lit, for a player who is stuck. */
+    public void returnToCheckpoint() {
+        if (isPlaying()) {
+            wakeUp(true);
+        }
+    }
+
     private void wakeUp(boolean rested) {
         if (rested) {
             player.restore();

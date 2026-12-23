@@ -34,7 +34,11 @@ public final class Storage {
 
     /** The saved game of a slot, or null for an empty one. */
     public Progress loadProgress(int slot) {
-        return load(file(slot), Progress.class);
+        Progress progress = load(file(slot), Progress.class);
+        if (progress != null) {
+            progress.check();
+        }
+        return progress;
     }
 
     /** @return false if it could not be saved */

@@ -2,6 +2,7 @@ package org.jmonkeyengine.games.jaime.save;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -10,7 +11,7 @@ public final class Progress {
 
     /** What was found in one world. */
     public static final class World {
-        private final Set<String> lanterns = new TreeSet<>();
+        private Set<String> lanterns = new TreeSet<>();
         private int lanternsInWorld;
         private int mostMangoes;
 
@@ -38,9 +39,18 @@ public final class Progress {
         }
     }
 
-    private final Map<String, World> worlds = new LinkedHashMap<>();
+    private Map<String, World> worlds = new LinkedHashMap<>();
     private String lastWorld;
     private double seconds;
+
+    /** Fills in what an edited file, or one from another version, leaves empty. */
+    void check() {
+        worlds = worlds == null ? new LinkedHashMap<>() : new LinkedHashMap<>(worlds);
+        worlds.values().removeIf(Objects::isNull);
+        for (World world : worlds.values()) {
+            world.lanterns = world.lanterns == null ? new TreeSet<>() : new TreeSet<>(world.lanterns);
+        }
+    }
 
     /** What was found in a world, never null. */
     public World getWorld(String level) {
