@@ -76,6 +76,8 @@ public final class Race {
     private Parcel parcel;
     /** Null in an ordinary race. */
     private Heist heist;
+    /** Null in an ordinary race. */
+    private Meddler meddler;
     private final List<Gong> gongs = new ArrayList<>();
     private final List<Turntable> turntables = new ArrayList<>();
     private boolean easy;
@@ -212,6 +214,17 @@ public final class Race {
     /** @return the fight for the mango, or null in an ordinary race */
     public Heist heist() {
         return heist;
+    }
+
+    /** Lets the last driver change the race, again and again. */
+    public Meddler startMeddler() {
+        meddler = new Meddler(this, random.nextLong());
+        return meddler;
+    }
+
+    /** @return the cards of the last driver, or null in an ordinary race */
+    public Meddler meddler() {
+        return meddler;
     }
 
     /** @return whether two karts are partners, which only exist in a heist */
@@ -413,6 +426,9 @@ public final class Race {
             gong.step(this, STEP);
         }
         rank();
+        if (meddler != null) {
+            meddler.step(STEP);
+        }
     }
 
     /** Tells about the seconds before the start signal, each of them once. */
@@ -870,7 +886,8 @@ public final class Race {
             a.hit(this);
         }
         // A small extra push makes light touches readable.
-        boolean bouncy = a.uses(Ability.NOSE_BALLOON) || b.uses(Ability.NOSE_BALLOON);
+        boolean isBumper = meddler != null && meddler.active() == Meddler.Card.BUMPERS;
+        boolean bouncy = isBumper || a.uses(Ability.NOSE_BALLOON) || b.uses(Ability.NOSE_BALLOON);
         float impulse = bouncy ? closing * 2f + 7f : closing * 1.4f + 1.2f;
         a.velocity.x -= nx * impulse * shareA;
         a.velocity.z -= nz * impulse * shareA;
@@ -1163,7 +1180,8 @@ public final class Race {
             int team = Heist.teamOf(kart);
             return 0.5f + 0.2f * (heist.points(1 - team) - heist.points(team));
         }
-        return karts.size() < 2 ? 0f : (kart.rank - 1f) / (karts.size() - 1f);
+        float standing = karts.size() < 2 ? 0f : (kart.rank - 1f) / (karts.size() - 1f);
+        return meddler != null && meddler.active() == Meddler.Card.TOPSY ? 1f - standing : standing;
     }
 
     private static boolean touchesBox(Kart kart, ItemBox box) {
@@ -1174,6 +1192,9 @@ public final class Race {
 
     private void stepItem(Kart kart) {
         if (heist != null && heist.control(kart)) {
+            return;
+        }
+        if (meddler != null && kart.input.useItem && meddler.control(kart)) {
             return;
         }
         if (kart.item == null) {
@@ -1363,6 +1384,24 @@ public final class Race {
         }
         track.locate(p.position, p.place.distance, p.place);
         projectiles.add(p);
+    }
+
+    /** Lets a peel fall from the sky. */
+    void drop(Kart owner, Vector3f place, float distance) {
+        Projectile peel = new Projectile(ItemType.BANANA_PEEL, owner, null);
+        peel.position.set(place);
+        track.locate(place, distance, peel.place);
+        peel.dropped = true;
+        projectiles.add(peel);
+    }
+
+    /** Takes away what is left of the peels from the sky. */
+    void removeDropped() {
+        projectiles.removeIf(projectile -> projectile.dropped);
+    }
+
+    boolean isComputer(Kart kart) {
+        return computerOf(kart) != null;
     }
 
     private void stepProjectiles() {

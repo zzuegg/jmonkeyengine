@@ -60,6 +60,8 @@ test {
     useJUnitPlatform()
     // Races online on all tracks, in real time: -Ponline=all
     systemProperty 'online.tracks', project.findProperty('online') ?: 'one'
+    // Every card of Meddler on every track: -Pcards=all
+    systemProperty 'kart.cards', project.findProperty('cards') ?: 'some'
     systemProperty 'heist.games', project.findProperty('heist') ?: 1
 }
 

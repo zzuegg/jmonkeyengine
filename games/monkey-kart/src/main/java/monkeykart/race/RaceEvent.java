@@ -39,7 +39,11 @@ public final class RaceEvent {
         HEIST_TAKEN,
         HEIST_STOLEN, HEIST_THROWN, HEIST_DROPPED,
         /** The value is how many points the team has now. */
-        HEIST_DELIVERED
+        HEIST_DELIVERED,
+        /** The last kart may choose how the race changes. */
+        CARDS_DEALT,
+        /** The value is the number of the card. */
+        CARD_PLAYED
     }
 
     public final Type type;
