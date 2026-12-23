@@ -11,18 +11,28 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import org.jmonkeyengine.games.jaime.entity.Bandit;
 import org.jmonkeyengine.games.jaime.entity.Checkpoint;
 import org.jmonkeyengine.games.jaime.entity.Crab;
 import org.jmonkeyengine.games.jaime.entity.Entity;
+import org.jmonkeyengine.games.jaime.entity.GlowFlower;
+import org.jmonkeyengine.games.jaime.entity.HookView;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.entity.Mango;
+import org.jmonkeyengine.games.jaime.entity.MetalCrate;
+import org.jmonkeyengine.games.jaime.entity.Scrap;
+import org.jmonkeyengine.games.jaime.entity.SkyRing;
+import org.jmonkeyengine.games.jaime.entity.Totem;
 import org.jmonkeyengine.games.jaime.entity.VineView;
+import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
+import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
 import org.jmonkeyengine.games.jaime.player.PlayerBody;
 import org.jmonkeyengine.games.jaime.player.PlayerListener;
 import org.jmonkeyengine.games.jaime.player.PlayerView;
 import org.jmonkeyengine.games.jaime.world.CollisionWorld;
+import org.jmonkeyengine.games.jaime.world.Hook;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Vine;
 import org.jmonkeyengine.games.jaime.worlds.WorldRules;
@@ -37,6 +47,9 @@ public final class Session implements PlayerListener {
     private static final ColorRGBA DUST = new ColorRGBA(.86f, .80f, .68f, .55f);
     private static final ColorRGBA FOAM = new ColorRGBA(.85f, .95f, 1, .8f);
 
+    private static final ColorRGBA FIREFLIES = new ColorRGBA(1, .8f, .3f, 1);
+    private static final float DRUM_RADIUS = 7;
+
     /** What the screen should tell the player. */
     public interface Messages {
         void lantern(String title);
@@ -47,6 +60,7 @@ public final class Session implements PlayerListener {
     private final AssetManager assets;
     private final Level level;
     private final WorldRules rules;
+    private final Camera camera;
     private final Node scene;
     private final Effects effects;
     private final Sounds sounds;
@@ -58,6 +72,7 @@ public final class Session implements PlayerListener {
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Random random = new Random(20261223);
     private final InputFrame input = new InputFrame();
+    private final Quests quests = new Quests();
     private final Set<String> lanterns = new LinkedHashSet<>();
 
     private final Vector3f previous = new Vector3f();
@@ -77,6 +92,7 @@ public final class Session implements PlayerListener {
         this.assets = assets;
         this.level = level;
         this.rules = rules;
+        this.camera = camera;
         this.sounds = sounds;
         this.messages = messages;
         scene = level.getScene();
@@ -85,6 +101,12 @@ public final class Session implements PlayerListener {
         scene.attachChild(sounds.getNode());
         player = new PlayerBody(level.getWorld(), level.getVines(), this);
         player.setSeaLevel(level.getSeaLevel());
+        player.setHooks(level.getHooks());
+        List<Vector3f> scraps = new ArrayList<>();
+        player.setScraps(scraps);
+        for (Ability ability : Ability.values()) {
+            player.learn(ability);                             // until the friends in the worlds teach them
+        }
         player.place(level.getSpawn(), level.getSpawnYaw());
         previous.set(player.getPosition());
         view = new PlayerView(assets, camera);
@@ -93,11 +115,25 @@ public final class Session implements PlayerListener {
         for (Vine vine : level.getVines()) {
             add(new VineView(this, vine));
         }
+        for (Hook hook : level.getHooks()) {
+            add(new HookView(this, hook));
+        }
         int number = 0;
         for (Level.Marker m : level.getMarkers()) {
             switch (m.kind()) {
                 case "mango" -> add(new Mango(this, m.position()));
-                case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"), m.position()));
+                case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
+                        m.text("group", null), m.position()));
+                case "glowflower" -> add(new GlowFlower(this, m.position()));
+                case "bandit" -> add(new Bandit(this, m.position(), m.yaw(), m.number("radius", 14)));
+                case "ring" -> add(new SkyRing(this, m));
+                case "totem" -> add(new Totem(this, m));
+                case "chime" -> add(new WindChime(this, m));
+                case "scrap" -> {
+                    scraps.add(m.position());
+                    add(new Scrap(this, m));
+                }
+                case "metal" -> add(new MetalCrate(this, m));
                 case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
                 case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
                 default -> {
@@ -134,6 +170,7 @@ public final class Session implements PlayerListener {
             e.show(this, alpha, tpf);
         }
         rules.show(this, alpha, tpf);
+        sounds.update(tpf);
         effects.update(tpf);
     }
 
@@ -145,6 +182,12 @@ public final class Session implements PlayerListener {
         arriving.clear();
         previous.set(player.getPosition());
         previousFacing = player.getFacing();
+        if (input.nextMask != 0 && player.getAbility() != null) {
+            changeMask(input.nextMask);
+        }
+        if (player.getMove() == Move.RUSH && random(STEP * 30)) {
+            effects.sparks(player.getPosition().add(0, .3f, 0), 1, 1, FIREFLIES);
+        }
         level.step(STEP);
         rules.step(this, STEP);
         player.step(input, cameraYaw, STEP);
@@ -162,6 +205,12 @@ public final class Session implements PlayerListener {
         } else if (player.getPosition().y < level.getKillHeight()) {
             wakeUp(false);
         }
+    }
+
+    private void changeMask(int by) {
+        List<Ability> known = new ArrayList<>(player.getAbilities());
+        player.wear(known.get(Math.floorMod(known.indexOf(player.getAbility()) + by, known.size())));
+        sounds.play(Sounds.Id.MENU, player.getPosition());
     }
 
     private void resume() {
@@ -190,6 +239,7 @@ public final class Session implements PlayerListener {
 
     public void addMango(Vector3f at) {
         mangoes++;
+        player.addGlow(.12f);
         player.heal(mangoes % 10 == 0 ? 1 : 0);
         mangoChain = mangoChainTime > 0 ? mangoChain + 1 : 0;
         mangoChainTime = .8f;
@@ -202,6 +252,13 @@ public final class Session implements PlayerListener {
             float a = FastMath.TWO_PI * (i + random.nextFloat() * .5f) / count;
             add(Mango.loose(this, at, new Vector3f(FastMath.sin(a) * 2.6f, 7, FastMath.cos(a) * 2.6f)));
         }
+    }
+
+    /** Takes mangoes away from him. Returns how many he really had. */
+    public int stealMangoes(int most) {
+        int stolen = Math.min(most, mangoes);
+        mangoes -= stolen;
+        return stolen;
     }
 
     public void collectLantern(Lantern lantern) {
@@ -268,6 +325,52 @@ public final class Session implements PlayerListener {
                 sounds.play(Sounds.Id.HURT, at);
                 effects.sparks(at.add(0, .7f, 0), 10, 3, new ColorRGBA(1, .5f, .3f, 1));
             }
+            case WINGS_OPEN -> {
+                sounds.play(Sounds.Id.CHECKPOINT, at, .6f, .05f);
+                effects.sparks(at.add(0, .7f, 0), 16, 3, FIREFLIES);
+            }
+            case FLAP -> {
+                view.flap();
+                sounds.play(Sounds.Id.SPIN, at, .8f, .1f);
+                effects.sparks(at.add(0, .6f, 0), 6, 1.5f, FIREFLIES);
+            }
+            case WINGS_CLOSE -> effects.sparks(at.add(0, .7f, 0), 12, 3, FIREFLIES);
+            case HOOK -> sounds.play(Sounds.Id.VINE, at, 1, .1f);
+            case SHRINK, GROW -> {
+                sounds.pitch(Sounds.Id.JUMP, at, event == Event.SHRINK ? 1.7f : .75f);
+                effects.sparks(at.add(0, .5f, 0), 14, 3, FIREFLIES);
+            }
+            case INFLATE -> sounds.pitch(Sounds.Id.JUMP, at, .55f);
+            case JET -> {
+                sounds.pitch(Sounds.Id.SPIN, at, .6f);
+                effects.dust(at.add(FastMath.sin(player.getFacing()) * .5f, .9f, FastMath.cos(player.getFacing()) * .5f), 14, 2, FOAM);
+            }
+            case RUSH -> {
+                sounds.play(Sounds.Id.SPIN, at, 1, .05f);
+                effects.dust(foot, 10, 1.2f, DUST);
+            }
+            case FIX -> {
+                Scrap nearest = null;
+                for (Entity e : entities) {
+                    if (e instanceof Scrap s && (nearest == null || s.getPosition().distance(at) < nearest.getPosition().distance(at))) {
+                        nearest = s;
+                    }
+                }
+                if (nearest != null) {
+                    nearest.fix(this);
+                }
+            }
+            case DRUM_HIT -> sounds.play(Sounds.Id.BONK, at, .6f, .02f);
+            case DRUM -> {
+                sounds.play(Sounds.Id.POUND_HIT, at, 1.2f, .02f);
+                effects.dust(foot, 24, 2.4f, DUST);
+                effects.ring(at, DRUM_RADIUS, new ColorRGBA(1, .8f, .4f, .9f));
+                effects.ring(at, DRUM_RADIUS * .6f, new ColorRGBA(1, .95f, .8f, .7f));
+                for (Entity e : entities) {
+                    e.drummed(this, at, DRUM_RADIUS);
+                }
+                rules.drummed(this, at, DRUM_RADIUS);
+            }
             case SLEEP -> {
                 sounds.play(Sounds.Id.SLEEP, at);
                 pause = 3;
@@ -282,12 +385,35 @@ public final class Session implements PlayerListener {
         return r;
     }
 
+    /** The camera that shows the level, for things that look different from afar. */
+    public Camera getCamera() {
+        return camera;
+    }
+
+    public WorldRules getRules() {
+        return rules;
+    }
+
+    public Quests getQuests() {
+        return quests;
+    }
+
+    /** What the player wants in the current step. */
+    public InputFrame getInput() {
+        return input;
+    }
+
     public boolean isJumpHeld() {
         return input.jumpHeld;
     }
 
     public float random() {
         return random.nextFloat();
+    }
+
+    /** True with the given chance. */
+    public boolean random(float chance) {
+        return random.nextFloat() < chance;
     }
 
     public float getTime() {
