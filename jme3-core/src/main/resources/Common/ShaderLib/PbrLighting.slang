@@ -96,13 +96,10 @@ public struct PbrSurface {
 }
 
 /**
- * Computes the light from a surface to the camera, for the lights of this
- * pass.
+ * Returns the squared roughness, increased where the normal changes quickly
+ * from pixel to pixel if the material asks for it.
  */
-public float3 shade(PbrSurface surface) {
-    float normalDotView = surface.getNormalDotView();
-    float3 diffuseColor = surface.getDiffuseColor();
-    float3 specularColor = surface.getSpecularColor();
+public float getFilteredAlpha(PbrSurface surface) {
     float alpha = surface.roughness * surface.roughness;
 #ifdef SPECULAR_AA
 #ifdef SPECULAR_AA_SCREEN_SPACE_VARIANCE
@@ -124,6 +121,18 @@ public float3 shade(PbrSurface surface) {
 #endif
     alpha = antiAliasSpecular(dx, dy, alpha, strength, threshold);
 #endif
+    return alpha;
+}
+
+/**
+ * Computes the light from a surface to the camera, for the lights of this
+ * pass.
+ */
+public float3 shade(PbrSurface surface) {
+    float normalDotView = surface.getNormalDotView();
+    float3 diffuseColor = surface.getDiffuseColor();
+    float3 specularColor = surface.getSpecularColor();
+    float alpha = getFilteredAlpha(surface);
 
     float3 result = 0.0;
     float strongestLocalLight = 0.0;

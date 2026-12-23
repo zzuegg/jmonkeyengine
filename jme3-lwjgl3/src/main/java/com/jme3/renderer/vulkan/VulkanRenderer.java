@@ -34,6 +34,8 @@ package com.jme3.renderer.vulkan;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.raytracing.RayTracingMesh;
+import com.jme3.raytracing.RayTracingScene;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderContext;
@@ -58,6 +60,7 @@ import com.jme3.texture.FrameBuffer.RenderBuffer;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.TextureImage;
+import com.jme3.texture.TextureTable;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.IntMap;
 import com.jme3.util.ListMap;
@@ -76,6 +79,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.lwjgl.system.MemoryStack;
@@ -101,6 +105,7 @@ import org.lwjgl.vulkan.VkRenderingInfo;
 import org.lwjgl.vulkan.VkSamplerCreateInfo;
 import org.lwjgl.vulkan.VkViewport;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
+import org.lwjgl.vulkan.VkWriteDescriptorSetAccelerationStructureKHR;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.util.spvc.Spvc.SPVC_BASETYPE_INT32;
@@ -124,10 +129,13 @@ public final class VulkanRenderer implements Renderer {
 
     private static final Logger logger = Logger.getLogger(VulkanRenderer.class.getName());
     private static final int UNITS = RenderContext.maxTextureUnits;
+    private static final Mesh NO_ATTRIBUTES = new Mesh();
     /** The number of timestamps in each query pool. */
     private static final int QUERY_COUNT = 256;
     /** Where the integer values start in the buffer for missing attributes. */
     private static final int DEFAULT_INTEGERS = 64;
+    /** How many steps each mipmap level has when it fades in. */
+    private static final int LOD_STEPS = 8;
 
     /** A vertex or index buffer on the GPU. */
     private static final class GeometryBuffer {
@@ -135,10 +143,8 @@ public final class VulkanRenderer implements Renderer {
         final int indexType;
         /** True if the GPU can't read the components as floats itself. */
         final boolean needsFloats;
-        /** The components as 32-bit floats, created when a shader reads them so. */
-        VulkanBuffer floats;
-        /** The components as 32-bit integers, for shaders that disagree about the sign. */
-        VulkanBuffer integers;
+        /** Attributes as 32-bit floats or integers, created when a shader can't read the original. */
+        final Map<Integer, VulkanBuffer> converted = new HashMap<>(2);
 
         GeometryBuffer(VulkanBuffer buffer, int indexType, boolean needsFloats) {
             this.buffer = buffer;
@@ -148,11 +154,8 @@ public final class VulkanRenderer implements Renderer {
 
         void destroy() {
             buffer.destroy();
-            if (floats != null) {
-                floats.destroy();
-            }
-            if (integers != null) {
-                integers.destroy();
+            for (VulkanBuffer copy : converted.values()) {
+                copy.destroy();
             }
         }
     }
@@ -221,6 +224,17 @@ public final class VulkanRenderer implements Renderer {
     private final Map<Integer, VulkanImage> placeholders = new HashMap<>();
     private VulkanBuffer defaultAttributes;
     private VulkanBuffer emptyBuffer;
+    private VulkanRayTracing rayTracing;
+    private final IntMap<VulkanRayTracing.Structure> meshStructures = new IntMap<>();
+    private final IntMap<VulkanRayTracing.Structure> sceneStructures = new IntMap<>();
+    private final IntMap<VulkanTextureTable> textureTables = new IntMap<>();
+    /** For shaders that read a texture table without having got one. */
+    private final TextureTable emptyTextureTable = new TextureTable();
+    /** The set for the current draw call. */
+    private long textureTableSet;
+    private long recordedTextureTableSet;
+    private final BiPredicate<RayTracingMesh, VulkanRayTracing.Structure> structureCheck = this::isCurrent;
+    private final VulkanRayTracing.Triangles triangles = new VulkanRayTracing.Triangles();
 
     // Render state as set by the engine
     private final ColorRGBA backgroundColor = new ColorRGBA(0, 0, 0, 0);
@@ -326,6 +340,7 @@ public final class VulkanRenderer implements Renderer {
         commands = new VulkanCommands(device);
         pipelines = new VulkanPipelines(device);
         compiler = new VulkanShaderCompiler();
+        rayTracing = new VulkanRayTracing(device, commands);
         swapchain = device.surface == 0L ? null : new VulkanSwapchain(device, window);
         loadCapabilities();
 
@@ -363,7 +378,7 @@ public final class VulkanRenderer implements Renderer {
                 Caps.TextureArray, Caps.FrameBuffer, Caps.FrameBufferBlit, Caps.FrameBufferMultisample,
                 Caps.TextureMultisample, Caps.FrameBufferMRT, Caps.Multisample, Caps.MeshInstancing,
                 Caps.IntegerIndexBuffer, Caps.Srgb, Caps.SeamlessCubemap, Caps.UniformBufferObject,
-                Caps.ShaderStorageBufferObject, Caps.UnpackRowLength));
+                Caps.ShaderStorageBufferObject, Caps.UnpackRowLength, Caps.TextureLevelStreaming));
         caps.addAll(EnumSet.of(Caps.HalfFloatTexture, Caps.HalfFloatTextureFilter, Caps.TextureShadowCompare,
                 Caps.Rgba8, Caps.Depth32, Caps.SrgbWriteControl,
                 Caps.FloatColorBufferR, Caps.FloatColorBufferRG, Caps.FloatColorBufferRGB,
@@ -391,6 +406,12 @@ public final class VulkanRenderer implements Renderer {
         }
         if (device.timestampPeriod > 0f) {
             caps.add(Caps.GpuTimerQuery);
+        }
+        if (device.rayQuery) {
+            caps.add(Caps.RayQuery);
+        }
+        if (device.bindlessTextures) {
+            caps.add(Caps.BindlessTexture);
         }
         if (device.samplerAnisotropy) {
             caps.add(Caps.TextureFilterAnisotropic);
@@ -547,6 +568,7 @@ public final class VulkanRenderer implements Renderer {
         currentFrameBuffer = null;
         mainOverride = null;
         target = null;
+        rayTracing.destroy();
         if (mainTarget != null) {
             destroyOwnedImages(mainTarget);
             mainTarget = null;
@@ -1016,7 +1038,8 @@ public final class VulkanRenderer implements Renderer {
      */
     private void flushStorageBarrier(boolean writes) {
         if (storageWritten || writes && (buffersRead || buffersReadBefore)) {
-            VulkanCommands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS,
+            VulkanCommands.memoryBarrier(commands.main(), VulkanCommands.ALL_SHADERS
+                    | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                     storageWritten ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : 0L, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
             storageWritten = false;
@@ -1320,6 +1343,7 @@ public final class VulkanRenderer implements Renderer {
             copyRect(source, level, layer, slice, 0, 0, copy, 0, 0, 0, 0, 0, copy.width, copy.height);
             source = copy;
             level = 0;
+            layer = 0;
             slice = 0;
         }
         if (raw) {
@@ -1602,6 +1626,9 @@ public final class VulkanRenderer implements Renderer {
         VulkanImage gpu = image.getId() == NativeObject.INVALID_ID ? null : images.get(image.getId());
         boolean generate = image.isGeneratedMipmapsRequired() && !image.hasMipmaps();
         if (gpu != null && !image.isUpdateNeeded()) {
+            if (gpu.firstLevel != image.getFirstLevel()) {
+                gpu = replaceLevels(image, gpu);
+            }
             boolean addLevels = generate && gpu.levels == 1 && gpu.samples == 1 && canGenerateMipmaps(gpu.format)
                     && fullLevelCount(gpu.width, gpu.height, gpu.depth) > 1;
             return (gpu.usage & usage) == usage && !addLevels ? gpu : extendImage(image, gpu, usage, addLevels);
@@ -1640,7 +1667,11 @@ public final class VulkanRenderer implements Renderer {
         } else if (type == Texture.Type.TwoDimensionalArray) {
             layers = Math.max(1, hasData ? data.size() : image.getDepth());
         }
-        int levels = source.hasMipmaps() ? source.getMipMapSizes().length
+        int firstLevel = source.getFirstLevel();
+        int width = Math.max(1, image.getWidth() >> firstLevel);
+        int height = Math.max(1, image.getHeight() >> firstLevel);
+        depth = Math.max(1, depth >> firstLevel);
+        int levels = source.hasMipmaps() ? source.getMipMapSizes().length - firstLevel
                 : generate ? fullLevelCount(image.getWidth(), image.getHeight(), depth) : 1;
         if (!hasData) {
             // Images without data are filled by the GPU.
@@ -1652,14 +1683,13 @@ public final class VulkanRenderer implements Renderer {
         }
 
         boolean reuse = gpu != null && gpu.format.format == format.format && gpu.viewType == viewType(type)
-                && gpu.width == image.getWidth() && gpu.height == image.getHeight() && gpu.depth == depth
+                && gpu.width == width && gpu.height == height && gpu.depth == depth
                 && gpu.levels == levels && gpu.layers == layers && gpu.samples == samples
                 && (gpu.usage & usage) == usage;
         if (!reuse) {
             checkSize(image, type);
             VulkanImage old = gpu;
-            gpu = createImage(format, viewType(type), image.getWidth(), image.getHeight(), depth, levels, layers,
-                    samples, usage, !hasData);
+            gpu = createImage(format, viewType(type), width, height, depth, levels, layers, samples, usage, !hasData);
             if (image.getId() == NativeObject.INVALID_ID) {
                 image.setId(nextId++);
                 objects.registerObject(image);
@@ -1670,8 +1700,9 @@ public final class VulkanRenderer implements Renderer {
                 replaceImage(old, gpu);
             }
         }
+        gpu.firstLevel = firstLevel;
         if (hasData) {
-            upload(source, gpu, !reuse);
+            upload(source, gpu, !reuse, levels);
             if (generate && levels > 1) {
                 generateMipmaps(gpu, !reuse);
                 image.setMipmapsGenerated(true);
@@ -1714,6 +1745,7 @@ public final class VulkanRenderer implements Renderer {
         int levels = addLevels ? fullLevelCount(old.width, old.height, old.depth) : old.levels;
         VulkanImage gpu = createImage(old.format, old.viewType, old.width, old.height, old.depth, levels,
                 old.layers, old.samples, old.usage | usage, false);
+        gpu.firstLevel = old.firstLevel;
         for (int level = 0; level < old.levels; level++) {
             for (int layer = 0; layer < old.layers; layer++) {
                 copyLevel(old, level, layer, gpu, level, layer);
@@ -1725,6 +1757,36 @@ public final class VulkanRenderer implements Renderer {
             generateMipmaps(gpu, false);
             image.setMipmapsGenerated(true);
         }
+        return gpu;
+    }
+
+    /**
+     * Adds or removes the largest mipmap levels. The size of an image is fixed, so this
+     * creates another one, and copies the levels that both have. Draws that were recorded
+     * before keep the old one.
+     */
+    private VulkanImage replaceLevels(Image image, VulkanImage old) {
+        flushClears();
+        endRendering();
+        flushStorageBarrier();
+        int first = image.getFirstLevel();
+        int levels = image.getMipMapSizes().length - first;
+        int depth = old.viewType == VK_IMAGE_VIEW_TYPE_3D ? Math.max(1, image.getDepth() >> first) : 1;
+        VulkanImage gpu = createImage(old.format, old.storedFormat, old.viewType,
+                Math.max(1, image.getWidth() >> first), Math.max(1, image.getHeight() >> first), depth, levels,
+                old.layers, old.samples, old.usage, false);
+        gpu.firstLevel = first;
+        int added = Math.max(0, old.firstLevel - first);
+        if (added > 0) {
+            upload(image, gpu, true, added);
+        }
+        for (int level = added; level < levels; level++) {
+            for (int layer = 0; layer < old.layers; layer++) {
+                copyLevel(old, level + first - old.firstLevel, layer, gpu, level, layer);
+            }
+        }
+        images.put(image.getId(), gpu);
+        replaceImage(old, gpu);
         return gpu;
     }
 
@@ -1745,14 +1807,18 @@ public final class VulkanRenderer implements Renderer {
         commands.whenUnused(old::destroy);
     }
 
-    private void upload(Image image, VulkanImage gpu, boolean isNew) {
+    /**
+     * @param isNew true if nothing has used the image yet
+     * @param levels the number of levels to upload, starting with the largest one
+     */
+    private void upload(Image image, VulkanImage gpu, boolean isNew, int levels) {
         VulkanFormat format = gpu.format;
         if (!format.isUploadable() || gpu.samples > 1) {
             throw new RendererException("Image data cannot be uploaded to " + image);
         }
         VkCommandBuffer cmd;
         if (isNew) {
-            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.Undefined,
+            commands.transitionUpload(gpu, 0, image.hasMipmaps() ? levels : gpu.levels, VulkanImage.Use.Undefined,
                     VulkanImage.Use.CopyDestination);
             cmd = commands.uploads();
         } else {
@@ -1765,7 +1831,7 @@ public final class VulkanRenderer implements Renderer {
             cmd = commands.main();
         }
         int[] mipSizes = image.getMipMapSizes();
-        int levels = mipSizes == null ? 1 : mipSizes.length;
+        int numUploads = mipSizes == null ? 1 : levels;
         List<ByteBuffer> data = image.getData();
         try (MemoryStack stack = stackPush()) {
             VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
@@ -1775,7 +1841,7 @@ public final class VulkanRenderer implements Renderer {
                     continue;
                 }
                 int offset = 0;
-                for (int level = 0; level < levels; level++) {
+                for (int level = 0; level < numUploads; level++) {
                     int w = gpu.levelWidth(level);
                     int h = gpu.levelHeight(level);
                     int d = gpu.levelDepth(level);
@@ -1790,12 +1856,12 @@ public final class VulkanRenderer implements Renderer {
                     region.imageExtent().set(w, h, d);
                     vkCmdCopyBufferToImage(cmd, commands.chunk.buffer.handle, gpu.handle,
                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
-                    offset += mipSizes == null ? 0 : mipSizes[level];
+                    offset += mipSizes == null ? 0 : mipSizes[gpu.firstLevel + level];
                 }
             }
         }
         if (isNew) {
-            commands.transitionUpload(gpu, 0, gpu.levels, VulkanImage.Use.CopyDestination,
+            commands.transitionUpload(gpu, 0, image.hasMipmaps() ? levels : gpu.levels, VulkanImage.Use.CopyDestination,
                     VulkanImage.Use.Sampled);
         }
     }
@@ -1976,7 +2042,11 @@ public final class VulkanRenderer implements Renderer {
         if (!device.samplerAnisotropy || (key & 8) == 0) {
             anisotropy = 1;
         }
-        return key | clamp(anisotropy, 1, Math.max(1, (int) device.maxSamplerAnisotropy)) << 12;
+        if (tex.getImage().getMinLod() > gpu.firstLevel && (key & 32) != 0) {
+            // Each value needs another sampler, so there are only some steps.
+            key |= clamp((int) Math.ceil((tex.getImage().getMinLod() - gpu.firstLevel) * LOD_STEPS), 0, 127) << 17;
+        }
+        return key | clamp(anisotropy, 1, clamp((int) device.maxSamplerAnisotropy, 1, 31)) << 12;
     }
 
     private static int wrap(Texture.WrapMode mode) {
@@ -1994,7 +2064,7 @@ public final class VulkanRenderer implements Renderer {
         Long sampler = samplers.get(key);
         if (sampler == null) {
             try (MemoryStack stack = stackPush()) {
-                int anisotropy = key >>> 12;
+                int anisotropy = key >> 12 & 31;
                 VkSamplerCreateInfo info = VkSamplerCreateInfo.calloc(stack).sType$Default()
                         .magFilter((key & 4) != 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
                         .minFilter((key & 8) != 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
@@ -2003,6 +2073,7 @@ public final class VulkanRenderer implements Renderer {
                         .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                         .compareEnable((key & 3) != 0)
                         .compareOp((key & 3) == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL)
+                        .minLod((float) (key >>> 17) / LOD_STEPS)
                         // A quarter selects the first level, but still allows different min and mag filters.
                         .maxLod((key & 32) != 0 ? VK_LOD_CLAMP_NONE : 0.25f);
                 LongBuffer lp = stack.mallocLong(1);
@@ -2076,33 +2147,61 @@ public final class VulkanRenderer implements Renderer {
     }
 
     /** Returns a buffer with the components converted to 32-bit floats or integers. */
-    private VulkanBuffer convertedBuffer(VertexBuffer vb, GeometryBuffer buffer, boolean integers) {
-        VulkanBuffer result = integers ? buffer.integers : buffer.floats;
+    private VulkanBuffer convertedBuffer(VertexBuffer vb, VertexBuffer storage, GeometryBuffer buffer,
+            boolean integers) {
+        int key = vb.getOffset() << 6 | vb.getFormat().ordinal() << 2 | (vb.isNormalized() ? 2 : 0)
+                | (integers ? 1 : 0);
+        VulkanBuffer result = buffer.converted.get(key);
         if (result != null) {
             return result;
         }
-        Buffer data = vb.getData();
-        int count = data instanceof ByteBuffer ? data.limit() / vb.getFormat().getComponentSize() : data.limit();
-        long source = MemoryUtil.memAddress0(data);
-        long size = count * 4L;
+        Buffer data = storage.getData();
+        long source = MemoryUtil.memAddress0(data) + vb.getOffset();
+        int components = vb.getNumComponents();
+        int vertexSize = components * vb.getFormat().getComponentSize();
+        int stride = vb.getStride() != 0 ? vb.getStride() : vertexSize;
+        long bytes = (long) data.limit() * (data instanceof ByteBuffer ? 1 : storage.getFormat().getComponentSize());
+        int vertices = (int) Math.max(0L, (bytes - vb.getOffset() - vertexSize + stride) / stride);
+        long size = Math.max(1, vertices) * components * 4L;
         result = new VulkanBuffer(device, size, VulkanBuffer.GEOMETRY_USAGE,
-                vb.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
+                storage.getUsage() == VertexBuffer.Usage.Static ? VulkanBuffer.Memory.Device
                         : VulkanBuffer.Memory.Upload);
         long address = result.address != 0L ? result.address : commands.allocate(size, 16);
-        for (int i = 0; i < count; i++) {
-            if (integers) {
-                MemoryUtil.memPutInt(address + i * 4L, (int) component(vb, source, i));
-            } else {
-                MemoryUtil.memPutFloat(address + i * 4L, component(vb, source, i));
+        for (int vertex = 0, i = 0; vertex < vertices; vertex++) {
+            for (int component = 0; component < components; component++, i++) {
+                if (integers) {
+                    MemoryUtil.memPutInt(address + i * 4L,
+                            integerComponent(vb.getFormat(), source + (long) vertex * stride, component));
+                } else {
+                    MemoryUtil.memPutFloat(address + i * 4L,
+                            component(vb, source + (long) vertex * stride, component));
+                }
             }
         }
         finishUpload(result, size);
-        if (integers) {
-            buffer.integers = result;
-        } else {
-            buffer.floats = result;
-        }
+        buffer.converted.put(key, result);
         return result;
+    }
+
+    private static int integerComponent(VertexBuffer.Format format, long source, int i) {
+        switch (format) {
+            case Byte:
+                return MemoryUtil.memGetByte(source + i);
+            case UnsignedByte:
+                return MemoryUtil.memGetByte(source + i) & 0xff;
+            case Short:
+                return MemoryUtil.memGetShort(source + i * 2L);
+            case UnsignedShort:
+                return MemoryUtil.memGetShort(source + i * 2L) & 0xffff;
+            default:
+                return MemoryUtil.memGetInt(source + i * 4L);
+        }
+    }
+
+    /** Returns true if the components of an interleaved buffer are not where the GPU can read them. */
+    private static boolean isMisaligned(VertexBuffer vb) {
+        int size = vb.getFormat().getComponentSize();
+        return vb.getOffset() % size != 0 || vb.getStride() % size != 0;
     }
 
     private static boolean isUnsigned(VertexBuffer.Format format) {
@@ -2285,14 +2384,17 @@ public final class VulkanRenderer implements Renderer {
 
     /** Creates a GPU buffer with all data of the object, replacing the old one. */
     private VulkanBuffer createBufferObject(BufferObject bo, VulkanBuffer old) {
-        ByteBuffer data = bo.getData();
-        long size = data.limit();
+        boolean gpuOnly = bo.getGpuOnlySize() > 0;
+        ByteBuffer data = gpuOnly ? null : bo.getData();
+        long size = gpuOnly ? bo.getGpuOnlySize() : data.limit();
         VulkanBuffer buffer = new VulkanBuffer(device, size, VulkanBuffer.SHADER_USAGE,
-                bo.getAccessHint() == BufferObject.AccessHint.Stream ? VulkanBuffer.Memory.Upload
+                !gpuOnly && bo.getAccessHint() == BufferObject.AccessHint.Stream ? VulkanBuffer.Memory.Upload
                         : VulkanBuffer.Memory.Device);
-        long address = buffer.address != 0L ? buffer.address : commands.allocate(size, 16);
-        MemoryUtil.memCopy(MemoryUtil.memAddress0(data), address, size);
-        finishUpload(buffer, size);
+        if (!gpuOnly) {
+            long address = buffer.address != 0L ? buffer.address : commands.allocate(size, 16);
+            MemoryUtil.memCopy(MemoryUtil.memAddress0(data), address, size);
+            finishUpload(buffer, size);
+        }
         if (bo.getId() == NativeObject.INVALID_ID) {
             bo.setId(nextId++);
             objects.registerObject(bo);
@@ -2510,6 +2612,43 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
+    @Override
+    public void drawIndirect(Mesh.Mode mode, BufferObject indices, BufferObject arguments, int offset) {
+        if (program == null) {
+            throw new IllegalStateException("Cannot draw without shader bound");
+        }
+        if (mode == Mesh.Mode.Hybrid || mode == Mesh.Mode.LineLoop || mode == Mesh.Mode.Patch) {
+            throw new IllegalArgumentException("Indirect drawing doesn't support the mode " + mode);
+        }
+        if (arguments.isUpdateNeeded()) {
+            updateBufferObject(arguments);
+        }
+        if (indices != null && indices.isUpdateNeeded()) {
+            updateBufferObject(indices);
+        }
+        gatherVertexBuffers(NO_ATTRIBUTES, null);
+        prepareResources();
+        if (storageWritten || program.writesStorage && buffersReadBefore) {
+            endRendering();
+        }
+        beginRendering(depthTest && depthWrite || stencilTest);
+        buffersRead = true;
+
+        VkCommandBuffer cmd = commands.main();
+        recordDynamicState(cmd);
+        recordVertexBuffers(cmd);
+        bindPipeline(cmd, topology(mode), 0);
+        bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        long argumentBuffer = bufferObjects.get(arguments.getId()).handle;
+        if (indices == null) {
+            vkCmdDrawIndirect(cmd, argumentBuffer, offset, 1, 0);
+        } else {
+            vkCmdBindIndexBuffer(cmd, bufferObjects.get(indices.getId()).handle, 0, VK_INDEX_TYPE_UINT32);
+            recordedIndexBuffer = 0L;
+            vkCmdDrawIndexedIndirect(cmd, argumentBuffer, offset, 1, 0);
+        }
+    }
+
     private static int topology(Mesh.Mode mode) {
         switch (mode) {
             case Points:
@@ -2634,13 +2773,17 @@ public final class VulkanRenderer implements Renderer {
                 vertexOffsets[i] = vb.getOffset();
                 int components = vb.getNumComponents();
                 int columnComponents = Math.min(4, components);
-                if (buffer.needsFloats && !input.isInteger()) {
-                    vertexHandles[i] = convertedBuffer(vb, buffer, false).handle;
+                boolean misaligned = isMisaligned(vb);
+                boolean needsFloats = storage == vb ? buffer.needsFloats : needsConversion(vb);
+                if ((needsFloats || misaligned) && !input.isInteger()) {
+                    vertexHandles[i] = convertedBuffer(vb, storage, buffer, false).handle;
+                    vertexOffsets[i] = 0;
                     format = vertexFormat(VertexBuffer.Format.Float, columnComponents, false, false);
                     stride = components * 4;
-                } else if (input.isInteger() && isSmallInteger(vb.getFormat())
-                        && vb.getStride() == 0 && isUnsigned(vb.getFormat()) != isUnsigned(input)) {
-                    vertexHandles[i] = convertedBuffer(vb, buffer, true).handle;
+                } else if (input.isInteger() && (misaligned || isSmallInteger(vb.getFormat())
+                        && isUnsigned(vb.getFormat()) != isUnsigned(input))) {
+                    vertexHandles[i] = convertedBuffer(vb, storage, buffer, true).handle;
+                    vertexOffsets[i] = 0;
                     format = vertexFormat(isUnsigned(input) ? VertexBuffer.Format.UnsignedInt
                             : VertexBuffer.Format.Int, columnComponents, false, true);
                     stride = components * 4;
@@ -2769,15 +2912,85 @@ public final class VulkanRenderer implements Renderer {
                                 VulkanImage.Use.Storage);
                     }
                     break;
+                case AccelerationStructure:
+                    sceneStructure(resource); // builds changes, which can't happen while rendering
+                    break;
                 default:
                     resourceBuffer(resource); // uploads changes, which can't happen while rendering
             }
+        }
+        if (program.textureTable != null) {
+            useTableImages(textureTable(), t);
         }
         for (int i = 0; i < usedImageCount; i++) {
             prepareImage(usedImages[i], imageUses[i]);
             usedImages[i] = null;
         }
         usedImageCount = 0;
+        if (program.textureTable != null) {
+            updateTextureTable(textureTable());
+        }
+    }
+
+    private TextureTable textureTable() {
+        TextureTable table = program.textureTable.table;
+        return table == null ? emptyTextureTable : table;
+    }
+
+    /** Uploads the images of a table and collects those that are not ready to be sampled. */
+    private void useTableImages(TextureTable table, VulkanTarget t) {
+        for (int i = 0; i < table.size(); i++) {
+            Texture texture = table.get(i);
+            if (texture != null) {
+                VulkanImage image = updateImage(texture.getImage(), texture.getType(), 0);
+                VulkanImage.Use use = sampledUse(image, t);
+                if (image.getUse() != use) {
+                    addUse(image, use);
+                }
+            }
+        }
+    }
+
+    /** Brings the descriptor set of a table up to date. */
+    private void updateTextureTable(TextureTable table) {
+        if (table.getId() == NativeObject.INVALID_ID) {
+            table.setId(nextId++);
+            objects.registerObject(table);
+            textureTables.put(table.getId(), new VulkanTextureTable(device, commands));
+        }
+        VulkanTextureTable gpuTable = textureTables.get(table.getId());
+        // An empty table still has one place, because shaders may read it.
+        int size = Math.max(1, table.size());
+        gpuTable.begin(size);
+        for (int i = 0; i < size; i++) {
+            Texture texture = i < table.size() ? table.get(i) : null;
+            VulkanImage image = texture == null ? null : images.get(texture.getImage().getId());
+            int key = 1 << 12;
+            if (image == null) {
+                image = placeholder(program.textureTable);
+                if (image.getUse() != VulkanImage.Use.Sampled) {
+                    prepareImage(image, VulkanImage.Use.Sampled);
+                }
+            } else {
+                key = samplerKey(texture, image) & ~3; // never compares
+            }
+            gpuTable.put(i, image, sampler(key));
+        }
+        textureTableSet = gpuTable.finish(size);
+    }
+
+    @Override
+    public void deleteTextureTable(TextureTable table) {
+        if (table.getId() == NativeObject.INVALID_ID) {
+            return;
+        }
+        VulkanTextureTable gpuTable = textureTables.remove(table.getId());
+        if (gpuTable != null) {
+            gpuTable.destroyLater();
+        }
+        recordedTextureTableSet = 0L;
+        objects.unregisterObject(table);
+        table.resetObject();
     }
 
     /** Collects how the images are used, because the same image can be bound in several ways. */
@@ -2877,6 +3090,13 @@ public final class VulkanRenderer implements Renderer {
                         stack.longs(set), null);
             }
         }
+        if (program.textureTable != null && (programChanged || textureTableSet != recordedTextureTableSet)) {
+            try (MemoryStack stack = stackPush()) {
+                vkCmdBindDescriptorSets(cmd, bindPoint, program.pipelineLayout,
+                        VulkanProgram.TEXTURE_TABLE_SET, stack.longs(textureTableSet), null);
+            }
+            recordedTextureTableSet = textureTableSet;
+        }
         resourcesDirty = false;
         recordedProgram = program;
         storageWritten |= program.writesStorage;
@@ -2962,6 +3182,11 @@ public final class VulkanRenderer implements Renderer {
                 key.add(VK_IMAGE_LAYOUT_GENERAL);
                 break;
             }
+            case AccelerationStructure:
+                key.add(sceneStructure(resource).handle);
+                key.add(0L);
+                key.add(0L);
+                break;
             default: {
                 VulkanBuffer buffer = resourceBuffer(resource);
                 key.add(buffer.handle);
@@ -3001,6 +3226,10 @@ public final class VulkanRenderer implements Renderer {
                                 .imageLayout((int) key.values[k + 2]);
                     }
                     write.pImageInfo(info);
+                } else if (resource.kind == VulkanProgram.ResourceKind.AccelerationStructure) {
+                    write.pNext(VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).sType$Default()
+                            .pAccelerationStructures(stack.longs(key.values[k])));
+                    k += 3;
                 } else {
                     VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(resource.count, stack);
                     for (int element = 0; element < resource.count; element++, k += 3) {
@@ -3015,6 +3244,16 @@ public final class VulkanRenderer implements Renderer {
 
     @Override
     public void dispatchCompute(Shader shader, int groupsX, int groupsY, int groupsZ) {
+        dispatch(shader, null, () -> vkCmdDispatch(commands.main(), groupsX, groupsY, groupsZ));
+    }
+
+    @Override
+    public void dispatchComputeIndirect(Shader shader, BufferObject arguments, int offset) {
+        dispatch(shader, arguments, () -> vkCmdDispatchIndirect(commands.main(),
+                bufferObjects.get(arguments.getId()).handle, offset));
+    }
+
+    private void dispatch(Shader shader, BufferObject arguments, Runnable command) {
         Shader previous = boundShader;
         setShader(shader);
         if (!program.compute) {
@@ -3023,6 +3262,12 @@ public final class VulkanRenderer implements Renderer {
         flushClears();
         endRendering();
         flushStorageBarrier(program.writesStorage);
+        if (arguments != null) {
+            if (arguments.isUpdateNeeded()) {
+                updateBufferObject(arguments);
+            }
+            buffersRead = true;
+        }
         prepareResources();
         commands.flushBarriers();
         VkCommandBuffer cmd = commands.main();
@@ -3030,12 +3275,188 @@ public final class VulkanRenderer implements Renderer {
         // Compute has its own bindings, so nothing that was recorded for drawing counts, and vice versa.
         recordedProgram = null;
         bindDescriptors(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
-        vkCmdDispatch(cmd, groupsX, groupsY, groupsZ);
+        command.run();
         recordedProgram = null;
         program = previous == null ? null : programs.get(previous.getId());
         boundShader = previous;
         pipelineDirty = true;
         resourcesDirty = true;
+    }
+
+    // Ray tracing
+
+    @Override
+    public void updateRayTracingScene(RayTracingScene scene) {
+        if (!device.rayQuery) {
+            throw new RendererException("Ray tracing is not supported by " + device.deviceName);
+        }
+        List<RayTracingScene.Instance> instances = scene.getInstances();
+        // Uploading a buffer may record copies, so all uploads come first.
+        for (int i = 0; i < instances.size(); i++) {
+            uploadTriangles(instances.get(i).getMesh());
+        }
+        flushClears();
+        endRendering();
+        flushStorageBarrier();
+        rayTracing.beginBuilds();
+        VulkanRayTracing.Structure[] meshes = new VulkanRayTracing.Structure[instances.size()];
+        boolean built = false;
+        for (int i = 0; i < meshes.length; i++) {
+            RayTracingMesh mesh = instances.get(i).getMesh();
+            built |= updateStructure(mesh);
+            meshes[i] = mesh.getId() == NativeObject.INVALID_ID ? null : meshStructures.get(mesh.getId());
+        }
+        if (built) {
+            rayTracing.finishBuilds();
+        }
+        if (scene.getId() == NativeObject.INVALID_ID) {
+            scene.setId(nextId++);
+            objects.registerObject(scene);
+        }
+        sceneStructures.put(scene.getId(),
+                rayTracing.buildScene(sceneStructures.get(scene.getId()), instances, meshes));
+        rayTracing.endBuilds();
+        scene.clearUpdateNeeded();
+        resourcesDirty = true;
+    }
+
+    /** Brings the buffers that hold the triangles of a mesh to the GPU. */
+    private void uploadTriangles(RayTracingMesh source) {
+        BufferObject positions = source.getPositions();
+        if (positions != null) {
+            if (positions.isUpdateNeeded()) {
+                updateBufferObject(positions);
+            }
+        } else {
+            VertexBuffer storage = positionStorage(source.getMesh());
+            if (storage.isUpdateNeeded()) {
+                updateBufferData(storage);
+            }
+        }
+        VertexBuffer indices = source.getTriangleIndices();
+        if (indices != null && indices.isUpdateNeeded()) {
+            updateBufferData(indices);
+        }
+    }
+
+    private static VertexBuffer positionStorage(Mesh mesh) {
+        VertexBuffer position = mesh.getBuffer(VertexBuffer.Type.Position);
+        VertexBuffer interleaved = mesh.getBuffer(VertexBuffer.Type.InterleavedData);
+        return position.getStride() != 0 && interleaved != null ? interleaved : position;
+    }
+
+    /** Finds the uploaded buffers that hold the triangles of a mesh. */
+    private void describeTriangles(RayTracingMesh source, VulkanRayTracing.Triangles t) {
+        Mesh mesh = source.getMesh();
+        if (source.getPositions() != null) {
+            t.vertices = bufferObjects.get(source.getPositions().getId());
+            t.vertexOffset = 0;
+            t.vertexStride = RayTracingMesh.POSITION_STRIDE;
+        } else {
+            VertexBuffer position = mesh.getBuffer(VertexBuffer.Type.Position);
+            t.vertices = geometryBuffers.get(positionStorage(mesh).getId()).buffer;
+            t.vertexOffset = position.getOffset();
+            t.vertexStride = position.getStride() != 0 ? position.getStride() : position.getNumComponents() * 4;
+        }
+        t.vertexCount = mesh.getVertexCount();
+        VertexBuffer indices = source.getTriangleIndices();
+        if (indices == null) {
+            t.indices = null;
+            t.indexType = 0;
+            t.triangleCount = t.vertexCount / 3;
+        } else {
+            GeometryBuffer buffer = geometryBuffers.get(indices.getId());
+            t.indices = buffer.buffer;
+            t.indexType = buffer.indexType;
+            t.triangleCount = indices.getData().limit() / 3;
+        }
+    }
+
+    /** Tests whether a structure matches its mesh. The mesh has none if it has no triangles. */
+    private boolean isCurrent(RayTracingMesh source, VulkanRayTracing.Structure structure) {
+        BufferObject positions = source.getPositions();
+        VertexBuffer indices = source.getTriangleIndices();
+        if (source.isUpdateNeeded() && structure != null || indices != null && isOutdated(indices)
+                || (positions != null ? positions.isUpdateNeeded()
+                        : isOutdated(positionStorage(source.getMesh())))) {
+            return false;
+        }
+        describeTriangles(source, triangles);
+        return structure == null ? triangles.triangleCount == 0 : structure.triangles.isSame(triangles)
+                && meshStructures.get(source.getId()) == structure;
+    }
+
+    private static boolean isOutdated(VertexBuffer buffer) {
+        return buffer.isUpdateNeeded() || buffer.getId() == NativeObject.INVALID_ID;
+    }
+
+    /**
+     * Builds the acceleration structure of a mesh if something changed.
+     *
+     * @return true if commands were recorded
+     */
+    private boolean updateStructure(RayTracingMesh source) {
+        VulkanRayTracing.Triangles t = triangles;
+        describeTriangles(source, t);
+        VulkanRayTracing.Structure old = source.getId() == NativeObject.INVALID_ID ? null
+                : meshStructures.get(source.getId());
+        if (t.triangleCount == 0) {
+            deleteRayTracingMesh(source);
+            return false;
+        }
+        if (old != null && !source.isUpdateNeeded() && old.triangles.isSame(t)) {
+            return false;
+        }
+        if (old == null) {
+            source.setId(nextId++);
+            objects.registerObject(source);
+        }
+        meshStructures.put(source.getId(), rayTracing.buildMesh(old, t, source.isDeforming()));
+        source.clearUpdateNeeded();
+        return true;
+    }
+
+    private VulkanRayTracing.Structure sceneStructure(VulkanProgram.Resource resource) {
+        RayTracingScene scene = resource.scene;
+        if (scene == null) {
+            if (!rayTracing.hasEmpty()) {
+                flushClears();
+                endRendering();
+            }
+            return rayTracing.empty();
+        }
+        if (scene.isUpdateNeeded() || VulkanRayTracing.hasChangedMeshes(
+                sceneStructures.get(scene.getId()), structureCheck)) {
+            updateRayTracingScene(scene);
+        }
+        return sceneStructures.get(scene.getId());
+    }
+
+    @Override
+    public void deleteRayTracingScene(RayTracingScene scene) {
+        if (scene.getId() == NativeObject.INVALID_ID) {
+            return;
+        }
+        VulkanRayTracing.Structure structure = sceneStructures.remove(scene.getId());
+        if (structure != null) {
+            rayTracing.destroyLater(structure);
+        }
+        resourcesDirty = true;
+        objects.unregisterObject(scene);
+        scene.resetObject();
+    }
+
+    @Override
+    public void deleteRayTracingMesh(RayTracingMesh mesh) {
+        if (mesh.getId() == NativeObject.INVALID_ID) {
+            return;
+        }
+        VulkanRayTracing.Structure structure = meshStructures.remove(mesh.getId());
+        if (structure != null) {
+            rayTracing.destroyLater(structure);
+        }
+        objects.unregisterObject(mesh);
+        mesh.resetObject();
     }
 
     // Settings and queries

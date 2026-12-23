@@ -158,6 +158,9 @@ final class VulkanShaderCompiler {
         if (type == ShaderType.Compute || STORAGE_BUFFER.matcher(source.getSource()).find()) {
             version = Math.max(version, 430);
         }
+        if (source.getSource().contains("GL_EXT_ray_query")) {
+            version = Math.max(version, 460);
+        }
         // Older versions don't know continued lines, but OpenGL drivers accept them.
         String code = CONTINUED_LINE.matcher(source.getDefines() + source.getSource()).replaceAll("");
 
@@ -188,7 +191,9 @@ final class VulkanShaderCompiler {
         if (convertDepth) {
             String fix = "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;";
             if (type == ShaderType.Geometry) {
-                code = EMIT_VERTEX.matcher(code).replaceAll("{ " + fix + " EmitVertex(); }");
+                code = EMIT_VERTEX.matcher(code).replaceAll(
+                        // Stays a single statement, also between "if" and "else".
+                        "do { " + fix + " EmitVertex(); } while (false)");
             } else {
                 code = MAIN.matcher(code).replaceAll("void jme_main()")
                         + "\nvoid main() {\n    jme_main();\n    " + fix + "\n}\n";
