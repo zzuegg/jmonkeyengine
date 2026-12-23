@@ -230,7 +230,7 @@ public class AudioOcclusionControl extends AbstractControl {
      */
     void prepareToPlay() {
         AudioNode sound = (AudioNode) spatial;
-        if (enabled && sound.isPositional() && sound.getStatus() == AudioSource.Status.Stopped) {
+        if (enabled && sound.isPositional() && sound.getStatus() != AudioSource.Status.Playing) {
             sound.setOcclusion(findOcclusion(sound.getWorldTranslation()));
         }
     }

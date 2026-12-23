@@ -207,6 +207,18 @@ public class WAVLoaderTest {
         assertEquals(1_200_000_000, stream.getUnqueuedBufferBytes());
     }
 
+    @Test
+    public void quietRecordingIsNotTakenForAChunk() throws IOException {
+        for (byte value : new byte[]{0x7e, 'd'}) {
+            byte[] sound = new byte[100];
+            Arrays.fill(sound, value);
+            byte[] file = riff(format(1, 8), chunk("data", sound));
+            Arrays.fill(file, file.length - 104, file.length - 100, (byte) 0);
+
+            assertArrayEquals(sound, readAll((AudioStream) load(file, true)));
+        }
+    }
+
     private static void assertSamples(double[] expected, byte[] actual, String message) {
         assertEquals(expected.length * 2, actual.length, message);
         ByteBuffer data = ByteBuffer.wrap(actual).order(ByteOrder.LITTLE_ENDIAN);

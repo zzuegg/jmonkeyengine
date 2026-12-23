@@ -38,6 +38,8 @@ import de.jarnbjo.vorbis.VorbisStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Provides the packets of a Vorbis stream, starting at any time. A decoder that
@@ -45,6 +47,7 @@ import java.util.List;
  */
 class SeekableVorbisStream implements LogicalOggStream {
 
+    private static final Logger logger = Logger.getLogger(SeekableVorbisStream.class.getName());
     private static final int HEADER_COUNT = 3;
 
     private final List<OggPage> pages;
@@ -80,7 +83,14 @@ class SeekableVorbisStream implements LogicalOggStream {
         firstPage = page;
         firstSegment = segment;
         findPackets();
-        startPosition = findStartPosition();
+        long start = 0;
+        try {
+            start = findStartPosition();
+        } catch (IOException | RuntimeException ex) {
+            // The sound ends where it can't be decoded, but it can be loaded.
+            logger.log(Level.FINE, "Can't decode the start of the sound", ex);
+        }
+        startPosition = start;
         reset();
     }
 
@@ -207,7 +217,13 @@ class SeekableVorbisStream implements LogicalOggStream {
 
     @Override
     public long getMaximumGranulePosition() {
-        return pages.get(pages.size() - 1).getAbsoluteGranulePosition();
+        for (int i = pages.size() - 1; i >= 0; i--) {
+            // Pages on which no packet ends have no position.
+            if (pages.get(i).getAbsoluteGranulePosition() >= 0) {
+                return pages.get(i).getAbsoluteGranulePosition();
+            }
+        }
+        return 0;
     }
 
     @Override

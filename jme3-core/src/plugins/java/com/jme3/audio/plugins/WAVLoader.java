@@ -108,8 +108,10 @@ public class WAVLoader implements AssetLoader {
 
         /**
          * Guesses if another chunk begins here, and not sound data.
+         *
+         * @param remaining the size of the rest of the file
          */
-        boolean isChunkNext() throws IOException {
+        boolean isChunkNext(long remaining) throws IOException {
             byte[] header = new byte[8];
             in.mark(header.length);
             int length = 0;
@@ -123,11 +125,12 @@ public class WAVLoader implements AssetLoader {
             }
 
             for (int i = 0; i < 4; i++) {
-                if (header[i] < ' ' || header[i] > '~') {
+                if (header[i] != ' ' && !(header[i] > 0 && Character.isLetterOrDigit(header[i]))) {
                     return false;
                 }
             }
-            return ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(4) >= 0;
+            int size = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(4);
+            return size >= 0 && size <= remaining - header.length;
         }
 
         /**
@@ -430,8 +433,8 @@ public class WAVLoader implements AssetLoader {
             throw new IOException("File is not a WAVE file");
         }
 
-        // Skip RIFF chunk size
-        in.readInt();
+        // The size of the whole file
+        long riffSize = 8 + (in.readInt() & 0xffffffffL);
 
         int waveId = in.readInt();
         if (waveId != i_WAVE)
@@ -469,7 +472,7 @@ public class WAVLoader implements AssetLoader {
                     int numChannels = audioData.getChannels();
                     int sampleRate = audioData.getSampleRate();
                     // Recorders write one of these sizes first and never correct it if they are interrupted.
-                    boolean sizeKnown = chunkSize == 0 ? in.isChunkNext() : chunkSize != -1;
+                    boolean sizeKnown = chunkSize == 0 ? in.isChunkNext(riffSize - inOffset) : chunkSize != -1;
                     long size = sizeKnown ? chunkSize & 0xffffffffL : Long.MAX_VALUE;
                     SampleInputStream samples = new SampleInputStream(info, in.getRest(), inOffset, size,
                             format, numChannels, sampleRate);

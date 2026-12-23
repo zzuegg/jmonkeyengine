@@ -1228,9 +1228,14 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
         }
 
         if (size == 0) {
-            throw new IllegalStateException("No data could be read from the stream."
-                    + (stream.isSeekable() ? "" : " It can only be played once, unless it is"
-                    + " loaded with the streamCache option set to true."));
+            if (!stream.isSeekable()) {
+                throw new IllegalStateException("No data could be read from the stream."
+                        + " It can only be played once, unless it is loaded with the streamCache option"
+                        + " set to true.");
+            }
+            // The sound is empty, so it ends with the next update.
+            logger.log(Level.WARNING, "There is nothing to play in the stream of {0}", queue.src);
+            return;
         }
         queueNextPart(queue, arrayBuf, size);
         wakeDecoderThread();
@@ -1525,12 +1530,12 @@ public class ALAudioRenderer implements AudioRenderer, Runnable {
     private void releaseChannel(int index) {
         AudioSource src = channelSources[index];
         boolean instance = index != src.getChannel();
-        boolean finished = false;
-        float time = playbackTimes[index];
-        // A lost device stops all sources, which then have no position.
-        if (!isDeviceDisconnected()) {
-            finished = convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) == Status.Stopped;
-            time = getChannelPlaybackTime(index, src.getAudioData());
+        boolean finished = convertStatus(al.alGetSourcei(channels[index], AL_SOURCE_STATE)) == Status.Stopped;
+        float time = getChannelPlaybackTime(index, src.getAudioData());
+        if (isDeviceDisconnected()) {
+            // This stopped all sources, which then have no position.
+            finished = false;
+            time = playbackTimes[index];
         }
         clearChannel(index);
 

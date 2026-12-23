@@ -680,6 +680,16 @@ public class AudioRendererTest {
     }
 
     @Test
+    public void emptyStreamsEndAtOnce() {
+        AudioNode node = node(stream(new byte[0], true));
+        node.play();
+        renderer.update(0.01f);
+
+        assertEquals(AudioSource.Status.Stopped, node.getStatus());
+        assertEquals(-1, node.getChannel());
+    }
+
+    @Test
     public void soundsCanStartOverRightAfterTheirEnd() {
         AudioNode node = node(buffer(level(0.5f, 0.2f)));
         node.play();
@@ -735,6 +745,7 @@ public class AudioRendererTest {
         paused.play();
         paused.pause();
         renderer.setEnvironment(new Environment());
+        waitForDecoder();
         alc.render(0.5f);
         waitForDecoder();
         assertEquals(0.5f, loudest(alc.render(0.1f)), TOLERANCE);
@@ -844,6 +855,7 @@ public class AudioRendererTest {
         late.play();
         AudioNode moved = node(stream(level(0.25f, 9f), true));
         moved.play();
+        waitForDecoder();
         alc.render(0.5f);
         waitForDecoder();
         assertEquals(4.5f, late.getPlaybackTime(), 0.05f);
