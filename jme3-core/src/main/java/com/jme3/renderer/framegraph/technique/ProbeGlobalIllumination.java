@@ -155,7 +155,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private int levelCount = 4;
     private float spacing = 1f;
     private float intensity = 1f;
-    private float reactionTime = 0.15f;
+    private float reactionTime = 0.1f;
     private int probesPerFrame = 16;
     private int drawCallsPerFrame = 400;
     private int litProbesPerFrame = 2048;
@@ -272,7 +272,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
      * Sets how fast the bounced light follows when lights change. After this time, about
      * two thirds of a change are visible.
      *
-     * @param seconds the time in seconds (at least 0, default=0.15)
+     * @param seconds the time in seconds (at least 0, default=0.1)
      */
     public void setReactionTime(float seconds) {
         if (!(seconds >= 0f)) {
@@ -819,7 +819,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         oc.write(levelCount, "levels", 4);
         oc.write(spacing, "spacing", 1f);
         oc.write(intensity, "intensity", 1f);
-        oc.write(reactionTime, "reactionTime", 0.15f);
+        oc.write(reactionTime, "reactionTime", 0.1f);
         oc.write(probesPerFrame, "probesPerFrame", 16);
         oc.write(drawCallsPerFrame, "drawCallsPerFrame", 400);
         oc.write(litProbesPerFrame, "litProbesPerFrame", 2048);
@@ -835,7 +835,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         levelCount = ic.readInt("levels", 4);
         spacing = ic.readFloat("spacing", 1f);
         intensity = ic.readFloat("intensity", 1f);
-        reactionTime = ic.readFloat("reactionTime", 0.15f);
+        reactionTime = ic.readFloat("reactionTime", 0.1f);
         probesPerFrame = ic.readInt("probesPerFrame", 16);
         drawCallsPerFrame = ic.readInt("drawCallsPerFrame", 400);
         litProbesPerFrame = ic.readInt("litProbesPerFrame", 2048);
