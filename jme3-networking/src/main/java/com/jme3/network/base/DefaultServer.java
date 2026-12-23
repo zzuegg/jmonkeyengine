@@ -420,6 +420,11 @@ public class DefaultServer implements Server
         // Generally this will only be called by one thread, but it's
         // so important that I won't take chances.
         synchronized( this ) {       
+            if( endpointConnections.containsKey(p) ) {
+                // The client repeats this message until it hears from us
+                return;
+            }
+
             // Grab the random ID that the client created when creating
             // its two registration messages
             long tempId = m.getId();
@@ -623,8 +628,9 @@ public class DefaultServer implements Server
                 throw new RuntimeException( "Channel has already been set:" + channel 
                                             + " = " + channels[channel] + ", cannot be set to:" + p );
             }
+            Endpoint previous = channels[channel];
             channels[channel] = p;
-            if( p != null )
+            if( p != null && previous == null )
                 setChannelCount++;
         }
         
