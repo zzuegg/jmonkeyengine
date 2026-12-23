@@ -76,7 +76,9 @@ public final class ComputerDriver {
         side = FastMath.clamp(side, -0.75f, 0.75f) * half;
         side = avoid(track, side, half);
         side = aimForRamp(track, side);
-        side = aimForFork(track, side);
+        if (track.roadAt(track.wrap(ahead)) == 0) {
+            side = aimForFork(track, side);
+        }
 
         track.point(ahead, side, target);
         float wanted = FastMath.atan2(target.x - kart.position.x, target.z - kart.position.z);
@@ -121,7 +123,7 @@ public final class ComputerDriver {
                 input.useAbility = straight && kart.grounded;
                 break;
             case QUICK_FIX:
-                input.useAbility = kart.grounded && Math.abs(kart.place.side) < track.halfWidth(distance) - 1.5f
+                input.useAbility = straight && race.canBuild(kart) && Math.abs(kart.place.side) < track.halfWidth(distance) - 1.5f
                         && !track.isOpenEdge(distance);
                 break;
             case TAIL_HOOK:
@@ -199,14 +201,14 @@ public final class ComputerDriver {
         float result = side;
         for (Projectile p : race.projectiles()) {
             float gap = track.ahead(kart.place.distance, p.place.distance);
-            if (p.resting && gap > 0f && gap < 10f + 16f * skill
+            if (p.resting && sameRoad(track, p.place.distance) && gap > 0f && gap < 10f + 16f * skill
                     && Math.abs(p.place.side - result) < 1.9f) {
                 result = p.place.side + (p.place.side > 0f ? -2.6f : 2.6f);
             }
         }
         for (Kart other : race.karts()) {
             float gap = track.ahead(kart.place.distance, other.place.distance);
-            if (other != kart && gap > 0.5f && gap < 7f
+            if (other != kart && gap > 0.5f && gap < 7f && sameRoad(track, other.place.distance)
                     && other.speed() < kart.speed() + 0.5f
                     && Math.abs(other.place.side - kart.place.side) < 1.7f) {
                 float away = kart.place.side >= other.place.side ? 1f : -1f;
@@ -214,6 +216,10 @@ public final class ComputerDriver {
             }
         }
         return FastMath.clamp(result, -half * 0.85f, half * 0.85f);
+    }
+
+    private boolean sameRoad(Track track, float distance) {
+        return track.roadAt(distance) == track.roadAt(kart.place.distance);
     }
 
     /** Moves over to the edge at which the chosen side road leaves. */
@@ -226,15 +232,19 @@ public final class ComputerDriver {
         if (gap < -4f || gap > 60f) {
             return side;
         }
-        float edge = track.definition().sideRoads.get(decidedRoad - 1).fromSide * track.halfWidth(fork);
+        float edge = track.definition().sideRoads.get(decidedRoad - 1).fromSide
+                * track.halfWidth(track.mainDistance(fork));
         return side + (edge - side) * FastMath.clamp((60f - gap) / 35f, 0f, 1f);
     }
 
     /** A gap can only be crossed from its ramp. */
     private float aimForRamp(Track track, float side) {
         for (TrackDefinition.Ramp ramp : track.definition().ramps) {
-            float start = ramp.at * track.length();
+            float start = track.at(ramp.sideRoad, ramp.at);
             float gap = track.ahead(kart.place.distance, start);
+            if (track.roadAt(track.wrap(kart.place.distance + Math.max(0f, gap))) != ramp.sideRoad) {
+                continue;
+            }
             if (gap > -ramp.length && gap < 45f && track.isGap(start + ramp.length + 3f)) {
                 float centre = ramp.side * track.halfWidth(start);
                 float room = Math.max(0f, ramp.width / 2f - 1.2f);

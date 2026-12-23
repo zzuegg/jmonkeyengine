@@ -29,13 +29,12 @@ final class RaceSounds {
     private final AudioNode drift;
     private final AudioNode gravel;
     private final AudioNode music;
-    private final float effectVolume;
+    private float effectVolume;
     private float rollTick;
     private int mangoRow;
     private float lastMango = -10f;
 
     RaceSounds(AssetManager assets, Race race, Kart player, float musicVolume, float effectVolume) {
-        this.effectVolume = effectVolume;
         this.assets = assets;
         this.race = race;
         this.player = player;
@@ -51,8 +50,15 @@ final class RaceSounds {
         if (music != null) {
             music.setPositional(false);
             music.setLooping(true);
-            music.setVolume(0.54f * musicVolume);
             node.attachChild(music);
+        }
+        setVolumes(musicVolume, effectVolume);
+    }
+
+    void setVolumes(float musicVolume, float effectVolume) {
+        this.effectVolume = effectVolume;
+        if (music != null) {
+            music.setVolume(0.54f * musicVolume);
         }
     }
 

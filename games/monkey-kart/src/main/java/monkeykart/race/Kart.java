@@ -12,6 +12,10 @@ public final class Kart {
     /** Top speed of an average kart on the road, in metres per second. */
     public static final float TOP_SPEED = 27f;
     public static final float RADIUS = 0.85f;
+    /** How far beyond an open edge a kart can fly, in metres. */
+    private static final float OPEN_EDGE_ROOM = 9f;
+    /** How fast a kart is brought back over the barrier, in metres per second. */
+    private static final float RETURN_SPEED = 22f;
     /** Seconds of drifting for each boost level. */
     static final float[] DRIFT_LEVELS = {0.7f, 1.5f, 2.5f};
     private static final float[] DRIFT_BOOSTS = {0.7f, 1.2f, 1.9f};
@@ -79,6 +83,8 @@ public final class Kart {
     /** The final place, or 0 while still racing. */
     public int finishPlace;
     public float bestLap = Float.MAX_VALUE;
+    /** The time of the lap that ended last. The first lap begins with the start signal. */
+    public float lastLap;
     float lapStart;
 
     private boolean driftHeld;
@@ -341,6 +347,8 @@ public final class Kart {
                 top = Math.max(top, TOP_SPEED * 1.45f);
             } else if (uses(Ability.LANTERN_WINGS)) {
                 top = Math.max(top, TOP_SPEED * 1.12f);
+            } else if (uses(Ability.ACORN_COPTER)) {
+                top = Math.max(top, TOP_SPEED * 1.1f);
             } else if (draftTime > 0f) {
                 top *= 1.12f;
             }
@@ -415,7 +423,7 @@ public final class Kart {
         track.locate(position, before, place);
         track.changeRoad(position, place, race.openRoads());
 
-        collideWithBarrier(race, track);
+        collideWithBarrier(race, track, dt);
         collideWithStep(race, track, before, sideBefore);
 
         progress += track.ahead(before, place.distance);
@@ -470,6 +478,7 @@ public final class Kart {
                     boost(race, 0.6f);
                     light(race, 0.12f);
                 }
+                airTime = 0f;
             }
         }
         if (grounded) {
@@ -555,29 +564,30 @@ public final class Kart {
         }
     }
 
-    private void collideWithBarrier(Race race, Track track) {
-        if (track.isOpenEdge(place.distance)) {
+    private void collideWithBarrier(Race race, Track track, float dt) {
+        // Where there is no barrier, a flying kart still can not leave for good.
+        boolean open = track.isOpenEdge(place.distance);
+        float limit = track.barrier(place.distance) - RADIUS + (open ? OPEN_EDGE_ROOM : 0f);
+        float outside = Math.abs(place.side) - limit;
+        if (outside <= 0f) {
             return;
         }
-        float limit = track.barrier(place.distance) - RADIUS;
-        float excess = Math.abs(place.side) - limit;
-        if (excess <= 0f) {
-            return;
-        }
+        // One that comes back from beyond an open edge glides in instead of jumping.
+        float excess = outside > 0.5f ? Math.min(outside, RETURN_SPEED * dt) : outside;
         float sign = Math.signum(place.side);
         track.direction(place.distance, normal);
         float rightX = -normal.z;
         float rightZ = normal.x;
         position.x -= rightX * sign * excess;
         position.z -= rightZ * sign * excess;
-        place.side = sign * limit;
+        place.side -= sign * excess;
         float outward = (velocity.x * rightX + velocity.z * rightZ) * sign;
         if (outward > 0f) {
             boolean onWall = uses(Ability.STRIPE_RUSH);
             float push = outward * (onWall ? 1f : 1.3f) * sign;
             velocity.x -= rightX * push;
             velocity.z -= rightZ * push;
-            if (outward > 3f && !onWall) {
+            if (outward > 3f && !onWall && !open) {
                 float scrub = Math.max(0.6f, 1f - outward * 0.02f);
                 velocity.x *= scrub;
                 velocity.z *= scrub;

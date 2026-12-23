@@ -256,9 +256,10 @@ public final class Race {
             return;
         }
         if (kart.lap > 0) {
-            kart.bestLap = Math.min(kart.bestLap, clock - kart.lapStart);
+            kart.lastLap = clock - kart.lapStart;
+            kart.bestLap = Math.min(kart.bestLap, kart.lastLap);
+            kart.lapStart = clock;
         }
-        kart.lapStart = clock;
         kart.lap = lap;
         if (lap > stage && lap <= track.definition().laps) {
             stage = lap;
@@ -396,7 +397,7 @@ public final class Race {
             gadget.age += STEP;
             gadget.gone |= gadget.age > Gadget.LIFE;
             for (Kart kart : karts) {
-                if (!gadget.gone && kart.grounded && gadget.age > 0.5f && touches(kart, gadget.position, 1.7f, 1f)
+                if (!gadget.gone && kart.grounded && gadget.age > 0.2f && touches(kart, gadget.position, 1.7f, 1f)
                         && FastMath.cos(kart.yaw - gadget.yaw) > 0.3f) {
                     kart.grounded = false;
                     kart.velocity.y = 8.5f;
@@ -433,7 +434,8 @@ public final class Race {
         Kart target = targetOf(kart);
         boolean needsTarget = kart.ability == Ability.TAIL_HOOK || kart.ability == Ability.HAT_TRICK
                 || kart.ability == Ability.SNATCH;
-        if (kart.lantern < 1f || kart.abilityTime > 0f || needsTarget && target == null) {
+        boolean blocked = kart.ability == Ability.QUICK_FIX && !canBuild(kart);
+        if (kart.lantern < 1f || kart.abilityTime > 0f || blocked || needsTarget && target == null) {
             emit(RaceEvent.Type.ABILITY_REFUSED, kart, null, kart.position, 1f);
             return;
         }
@@ -465,7 +467,12 @@ public final class Race {
                 continue;
             }
             float gap = track.ahead(kart.place.distance, other.place.distance);
-            float distance = Math.abs(gap);
+            // On another road, a kart can be far away although it is just as far along the track.
+            float distance = Math.max(Math.abs(gap), kart.position.distance(other.position));
+            if (kart.ability == Ability.TAIL_HOOK
+                    && track.roadAt(kart.place.distance) != track.roadAt(other.place.distance)) {
+                continue;
+            }
             if (kart.ability == Ability.SNATCH ? other.item == null || other.itemRoll > 0f : gap < 4f) {
                 continue;
             }
@@ -475,6 +482,17 @@ public final class Race {
             }
         }
         return best;
+    }
+
+    /** @return where the Quick Fix of a kart would put its ramp */
+    private float buildingPlace(Kart kart) {
+        return track.wrap(kart.place.distance + 9f + Math.max(0f, kart.speed()) * 0.35f);
+    }
+
+    /** @return whether there is ground for the ramp of a Quick Fix, and the kart can drive onto it */
+    boolean canBuild(Kart kart) {
+        float distance = buildingPlace(kart);
+        return kart.grounded && !track.isOpenEdge(distance);
     }
 
     private void use(Kart kart, Kart target) {
@@ -505,13 +523,15 @@ public final class Race {
                 break;
             case QUICK_FIX:
                 Gadget gadget = new Gadget(kart);
-                kart.forward(temp);
-                float distance = kart.place.distance - 3f;
-                track.point(distance, kart.place.side, gadget.position);
+                float distance = buildingPlace(kart);
+                boolean sameRoad = track.roadAt(distance) == track.roadAt(kart.place.distance);
+                float room = track.halfWidth(distance) - 1f;
+                float side = sameRoad ? FastMath.clamp(kart.place.side, -room, room) : 0f;
+                track.point(distance, side, gadget.position);
                 track.direction(distance, temp);
                 gadget.yaw = FastMath.atan2(temp.x, temp.z);
                 gadgets.add(gadget);
-                kart.boost(this, 1.2f);
+                kart.boost(this, 0.5f);
                 break;
             case TAIL_HOOK:
                 kart.hooked = target;

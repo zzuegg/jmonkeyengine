@@ -73,8 +73,8 @@ public final class RaceState extends BaseAppState {
 
         display = new RaceDisplay(app.getAssetManager(), race, player, drivers, setup.mode);
         if (app.getAudioRenderer() != null) {
-            sounds = new RaceSounds(app.getAssetManager(), race, player,
-                    records.number("music", 0f, 1f, 0.7f), records.number("effects", 0f, 1f, 1f));
+            sounds = new RaceSounds(app.getAssetManager(), race, player, records.musicVolume(),
+                    records.effectVolume());
             scene.node().attachChild(sounds.node());
         }
         if (setup.players > 0) {
@@ -85,7 +85,7 @@ public final class RaceState extends BaseAppState {
             recording = new Ghost();
             // Alone on the track there are no close calls, so the lantern starts lit.
             player.lantern = 1f;
-            best = records.trial(setup.track);
+            best = records.trial(setup.track, track);
             if (best != null) {
                 ghost = new GhostView(app.getAssetManager(), best.ghost, best.driver);
                 scene.node().attachChild(ghost.node());
@@ -156,9 +156,9 @@ public final class RaceState extends BaseAppState {
             }
         } else if (!saved) {
             saved = true;
-            records.offerLap(setup.track, player.bestLap);
+            records.offerLap(setup.track, race.track(), player.bestLap);
             if (best == null || player.finishTime < best.time) {
-                records.saveTrial(setup.track,
+                records.saveTrial(setup.track, race.track(),
                         new Records.Trial(view.driver(player), player.finishTime, recording));
                 newRecord = true;
             }
@@ -212,6 +212,13 @@ public final class RaceState extends BaseAppState {
             } else {
                 sounds.resume();
             }
+        }
+    }
+
+    /** Takes over the volumes from the options. */
+    void updateVolumes() {
+        if (sounds != null) {
+            sounds.setVolumes(records.musicVolume(), records.effectVolume());
         }
     }
 

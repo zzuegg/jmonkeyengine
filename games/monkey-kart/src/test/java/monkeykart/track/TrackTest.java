@@ -8,6 +8,7 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.ClasspathLocator;
 import com.jme3.math.Vector3f;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -97,5 +98,42 @@ class TrackTest {
             assertTrue(track.changeRoad(point, place, 1 << r - 1));
             assertEquals(0, track.roadAt(place.distance));
         }
+    }
+
+    /** Drives straight across a fork and a join in every direction. */
+    @ParameterizedTest
+    @ValueSource(strings = {"LagoonLoop"})
+    void noInvisibleWallsBetweenRoads(String name) {
+        Track track = load(name);
+        Vector3f point = new Vector3f();
+        TrackPosition place = new TrackPosition();
+        TrackPosition main = new TrackPosition();
+        for (int r = 1; r <= track.sideRoadCount(); r++) {
+            float length = track.sideRoadLength(r - 1);
+            for (float s = 1f; s < length - 1f; s += 1.7f) {
+                float distance = track.at(r, 0f) + s;
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    // Steps from the middle of the side road outwards, as long as the main road goes on there.
+                    place.distance = distance;
+                    for (float side = 0f; side < 30f; side += 0.25f) {
+                        track.point(distance, sign * side, point);
+                        track.locate(point, place.distance, place);
+                        track.changeRoad(point, place, 1 << r - 1);
+                        track.locate(point, track.mainDistance(distance), 40f, main);
+                        boolean outside = Math.abs(main.side) > track.barrier(main.distance) - 1f;
+                        if (outside && side > track.barrier(distance) - 2f) {
+                            break;
+                        }
+                        assertTrue(Math.abs(place.side) <= track.barrier(place.distance) - 0.9f,
+                                "wall " + side + " m beside the side road at " + s + " of " + length);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void fingerprintFollowsTheShape() {
+        assertEquals(load("LagoonLoop").fingerprint(), load("LagoonLoop").fingerprint());
     }
 }

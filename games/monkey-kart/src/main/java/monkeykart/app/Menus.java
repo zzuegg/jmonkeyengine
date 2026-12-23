@@ -93,10 +93,13 @@ public final class Menus extends BaseAppState {
 
     private void setVolumes() {
         if (move != null) {
-            float effects = records.number("effects", 0f, 1f, 1f);
+            float effects = records.effectVolume();
             move.setVolume(0.5f * effects);
             select.setVolume(0.7f * effects);
-            music.setVolume(0.4f * records.number("music", 0f, 1f, 0.7f));
+            music.setVolume(0.4f * records.musicVolume());
+        }
+        if (race != null && race.isInitialized()) {
+            race.updateVolumes();
         }
     }
 
@@ -183,6 +186,8 @@ public final class Menus extends BaseAppState {
 
     private void resume() {
         close();
+        // The options may have been open.
+        records.save();
         getApplication().getInputManager().setCursorVisible(false);
         race.setPaused(false);
     }
@@ -246,6 +251,16 @@ public final class Menus extends BaseAppState {
         return button;
     }
 
+    /** Shows what a choice means before the click, as moving there with the keys does. */
+    private void focusWhenPointedAt(Button button) {
+        button.on(EventType.POINTER_ENTER, event -> {
+            // Not for a pointer that only lies there while the keys are used.
+            if (pageAge > 0.2f) {
+                ui.getInput().setFocus(button, false);
+            }
+        });
+    }
+
     private void loading(Runnable next) {
         UiElement loading = page("loading").add(label("Loading...", "heading"));
         open(loading, null, null);
@@ -287,12 +302,12 @@ public final class Menus extends BaseAppState {
     }
 
     private void showOptions(Runnable back) {
-        Slider musicVolume = new Slider(0f, 1f, 0.05f, records.number("music", 0f, 1f, 0.7f));
+        Slider musicVolume = new Slider(0f, 1f, 0.05f, records.musicVolume());
         musicVolume.onChange(value -> {
             records.setNumber("music", value);
             setVolumes();
         });
-        Slider effectVolume = new Slider(0f, 1f, 0.05f, records.number("effects", 0f, 1f, 1f));
+        Slider effectVolume = new Slider(0f, 1f, 0.05f, records.effectVolume());
         effectVolume.onChange(value -> {
             records.setNumber("effects", value);
             setVolumes();
@@ -351,13 +366,11 @@ public final class Menus extends BaseAppState {
                 play(move);
                 look.accept(each);
             });
+            focusWhenPointedAt(button);
             button.onClick(event -> {
                 play(select);
-                if (driver == each) {
-                    next.run();
-                } else {
-                    look.accept(each);
-                }
+                look.accept(each);
+                next.run();
             });
             buttons.add(button);
             grid.add(button);
@@ -420,10 +433,10 @@ public final class Menus extends BaseAppState {
             map.setTrack(loaded);
             name.setText(loaded.definition().name);
             idea.setText(loaded.definition().idea);
-            Records.Trial best = records.trial(chosen);
+            Records.Trial best = records.trial(chosen, loaded);
             trial.setText(best == null ? "no time yet"
                     : RaceDisplay.formatTime(best.time) + " by " + best.driver.label);
-            float bestLap = records.bestLap(chosen);
+            float bestLap = records.bestLap(chosen, loaded);
             lap.setText(bestLap > 0f ? RaceDisplay.formatTime(bestLap) : "no time yet");
         };
         for (String each : tracks) {
@@ -432,6 +445,7 @@ public final class Menus extends BaseAppState {
                 play(move);
                 look.accept(each);
             });
+            focusWhenPointedAt(button);
             button.onClick(event -> {
                 play(select);
                 look.accept(each);

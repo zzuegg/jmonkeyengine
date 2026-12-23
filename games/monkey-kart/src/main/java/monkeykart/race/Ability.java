@@ -11,7 +11,7 @@ public enum Ability {
     /** A ramp on the road, most useful for its owner. */
     QUICK_FIX("Quick Fix", 0f, 0f),
     /** A rope to the kart ahead, for slinging past it. */
-    TAIL_HOOK("Tail Hook", 1.8f, 0f),
+    TAIL_HOOK("Tail Hook", 3.5f, 0f),
     /** Big and bouncy: throws back what hits it. */
     NOSE_BALLOON("Nose Balloon", 4f, 0.4f),
     /** A sprint that also runs along the barriers and pulls others along. */

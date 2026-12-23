@@ -10,10 +10,13 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import monkeykart.race.Ghost;
+import monkeykart.track.Track;
 import monkeykart.view.Driver;
 
 /** Best times, ghosts and options, kept in a folder of the player's. */
@@ -24,6 +27,8 @@ public final class Records {
     /** Null to keep everything only until the game ends. */
     private final Path folder;
     private final Properties values = new Properties();
+    /** Those of this session, which also stay when they can not be written. */
+    private final Map<String, Trial> trials = new HashMap<>();
 
     /** The best time trial of a track. */
     public static final class Trial {
@@ -64,6 +69,19 @@ public final class Records {
         values.setProperty(name, Float.toString(value));
     }
 
+    public float musicVolume() {
+        return number("music", 0f, 1f, 0.7f);
+    }
+
+    public float effectVolume() {
+        return number("effects", 0f, 1f, 1f);
+    }
+
+    /** Times on a track that has changed since are not compared. */
+    private static String key(String name, Track track) {
+        return name + "-" + Integer.toHexString(track.fingerprint());
+    }
+
     /** @return the driver that was chosen last */
     public Driver driver() {
         try {
@@ -78,17 +96,17 @@ public final class Records {
     }
 
     /** @return the best lap in seconds, or 0 if there is none */
-    public float bestLap(String track) {
-        return number(track + ".lap", 0f, 1e5f, 0f);
+    public float bestLap(String name, Track track) {
+        return number(key(name, track) + ".lap", 0f, 1e5f, 0f);
     }
 
     /** Keeps a lap time if it is the best. @return whether it is */
-    public boolean offerLap(String track, float seconds) {
-        float best = bestLap(track);
+    public boolean offerLap(String name, Track track, float seconds) {
+        float best = bestLap(name, track);
         if (best > 0f && best <= seconds) {
             return false;
         }
-        setNumber(track + ".lap", seconds);
+        setNumber(key(name, track) + ".lap", seconds);
         return true;
     }
 
@@ -98,22 +116,30 @@ public final class Records {
     }
 
     /** @return the best time trial, or null */
-    public Trial trial(String track) {
-        if (folder == null || !Files.isRegularFile(folder.resolve(track + ".ghost"))) {
+    public Trial trial(String name, Track track) {
+        String key = key(name, track);
+        Trial known = trials.get(key);
+        if (known != null) {
+            return known;
+        }
+        if (folder == null || !Files.isRegularFile(folder.resolve(key + ".ghost"))) {
             return null;
         }
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(
-                Files.newInputStream(folder.resolve(track + ".ghost"))))) {
+                Files.newInputStream(folder.resolve(key + ".ghost"))))) {
             Trial trial = new Trial(Driver.valueOf(in.readUTF()), in.readFloat(), Ghost.read(in));
-            return trial.ghost.isEmpty() ? null : trial;
+            // Also false for a time that is no number.
+            return trial.time > 0f && !trial.ghost.isEmpty() ? trial : null;
         } catch (IOException | IllegalArgumentException e) {
-            logger.log(Level.WARNING, "The ghost of " + track + " could not be read", e);
+            logger.log(Level.WARNING, "The ghost of " + name + " could not be read", e);
             return null;
         }
     }
 
-    public void saveTrial(String track, Trial trial) {
-        write(track + ".ghost", stream -> {
+    public void saveTrial(String name, Track track, Trial trial) {
+        String key = key(name, track);
+        trials.put(key, trial);
+        write(key + ".ghost", stream -> {
             DataOutputStream out = new DataOutputStream(stream);
             out.writeUTF(trial.driver.name());
             out.writeFloat(trial.time);

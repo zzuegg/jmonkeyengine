@@ -19,6 +19,7 @@ import com.jme3.ui.Picture;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -64,7 +65,6 @@ final class RaceDisplay {
     private final BitmapText abilityName;
     /** The times of the laps so far, in a time trial. */
     private final BitmapText lapTimes;
-    private float lapStart;
     private final Node map = new Node("Map");
     private final List<Picture> dots = new ArrayList<>();
     private float width = 1280f;
@@ -72,6 +72,7 @@ final class RaceDisplay {
     private float mapX;
     private float mapZ;
     private float messageTime;
+    private final ArrayDeque<String> nextMessages = new ArrayDeque<>();
     private float countAge = 10f;
     private float placePop;
     private int shownPlace;
@@ -234,8 +235,7 @@ final class RaceDisplay {
                 break;
             case LAP:
                 if (event.kart == player) {
-                    lapTimes.setText(lapTimes.getText() + formatTime(race.clock() - lapStart) + "\n");
-                    lapStart = race.clock();
+                    addLapTime();
                 }
                 if (event.kart == player && event.value == race.track().definition().laps) {
                     show("FINAL LAP!");
@@ -250,6 +250,9 @@ final class RaceDisplay {
                 break;
             case FINISH:
                 if (event.kart == player) {
+                    addLapTime();
+                    nextMessages.clear();
+                    messageTime = 0f;
                     show("FINISH!");
                 }
                 break;
@@ -263,7 +266,16 @@ final class RaceDisplay {
         }
     }
 
+    private void addLapTime() {
+        lapTimes.setText(lapTimes.getText() + formatTime(player.lastLap) + "\n");
+    }
+
+    /** Shows words, or queues them while others are shown. */
     private void show(String words) {
+        if (messageTime > 0f) {
+            nextMessages.add(words);
+            return;
+        }
         message.setText(words);
         messageTime = 2.4f;
     }
@@ -304,6 +316,9 @@ final class RaceDisplay {
         updateMap();
 
         messageTime -= tpf;
+        if (messageTime <= 0f && !nextMessages.isEmpty()) {
+            show(nextMessages.poll());
+        }
         message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
         center(message, 520f, 1f);
         message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));

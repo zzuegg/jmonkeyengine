@@ -28,6 +28,8 @@ public final class Track {
     private static final float ROAD_MARGIN = 1000f;
     /** The distance from the main road over which a side road gets a height of its own. */
     private static final float JOIN = 24f;
+    /** How close to its barrier a place changes to the road beside it. More than half a kart. */
+    private static final float EDGE = 1f;
 
     private final TrackDefinition definition;
     private final Road main;
@@ -452,12 +454,15 @@ public final class Track {
         if (now > 0) {
             Road road = sideRoads[now - 1];
             float s = place.distance - road.base;
-            if (Math.min(s, road.length - s) > 3f * JOIN && Math.abs(place.side) < barrier(place.distance)) {
+            if (Math.min(s, road.length - s) > 3f * JOIN && Math.abs(place.side) < barrier(place.distance) - EDGE) {
                 return false;
             }
             locateOn(main, position, mainDistance(place.distance), 40f, other);
             boolean ended = s < 0.5f || s > road.length - 0.5f;
-            if (!ended && Math.abs(other.side) > halfWidth(other.distance)) {
+            // The shoulder of the main road goes on where this road's barrier would cross it.
+            boolean crossed = Math.abs(place.side) > barrier(place.distance) - EDGE
+                    && Math.abs(other.side) < barrier(other.distance) - EDGE;
+            if (!ended && !crossed && Math.abs(other.side) > halfWidth(other.distance)) {
                 return false;
             }
             place.distance = other.distance;
@@ -476,7 +481,7 @@ public final class Track {
             float near = road.base + FastMath.clamp(s / road.span, 0f, 1f) * road.length;
             locateOn(road, position, near, 60f, other);
             float along = other.distance - road.base;
-            if (along > 0.5f && along < road.length - 0.5f && Math.abs(other.side) <= barrier(other.distance)) {
+            if (along > 0.5f && along < road.length - 0.5f && Math.abs(other.side) <= barrier(other.distance) - 2f * EDGE) {
                 place.distance = other.distance;
                 place.side = other.side;
                 return true;
@@ -598,6 +603,27 @@ public final class Track {
     /** @return whether karts can leave the track here */
     public boolean isOpenEdge(float distance) {
         return inRange(definition.openEdges, distance) || inRange(definition.gaps, distance);
+    }
+
+    /** @return a number that changes with the shape of the roads, so that old times are not compared */
+    public int fingerprint() {
+        int hash = definition.laps;
+        for (int road = 0; road <= sideRoads.length; road++) {
+            float end = road == 0 ? length : sideRoads[road - 1].length;
+            Vector3f point = new Vector3f();
+            for (float s = 0f; s < end; s += 5f) {
+                float distance = at(road, s / end);
+                for (int part = -1; part <= 1; part++) {
+                    float side = part * 0.6f * halfWidth(distance);
+                    point(distance, side, point);
+                    hash = 31 * hash + Math.round(point.x * 4f);
+                    hash = 31 * hash + Math.round(point.y * 4f);
+                    hash = 31 * hash + Math.round(point.z * 4f);
+                    hash = 31 * hash + surface(distance, side).ordinal();
+                }
+            }
+        }
+        return hash;
     }
 
     /** @return where a kart lost at a distance goes on: with room for a run-up if a gap follows */

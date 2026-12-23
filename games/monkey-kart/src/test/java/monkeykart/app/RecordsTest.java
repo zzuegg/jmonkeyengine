@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.asset.plugins.ClasspathLocator;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,11 +16,22 @@ import monkeykart.race.Ability;
 import monkeykart.race.Ghost;
 import monkeykart.race.Kart;
 import monkeykart.race.KartStats;
+import monkeykart.track.Track;
+import monkeykart.track.TrackLoader;
 import monkeykart.view.Driver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class RecordsTest {
+
+    private static final Track TRACK = track();
+
+    private static Track track() {
+        DesktopAssetManager assets = new DesktopAssetManager();
+        assets.registerLocator("/", ClasspathLocator.class);
+        assets.registerLoader(TrackLoader.class, "track");
+        return (Track) assets.loadAsset("Tracks/LagoonLoop.track");
+    }
 
     @TempDir
     Path folder;
@@ -54,18 +68,18 @@ class RecordsTest {
     @Test
     void recordsSurviveARestart() {
         Records records = new Records(folder.resolve("new"));
-        assertNull(records.trial("Loop"));
-        assertTrue(records.offerLap("Loop", 40f));
-        assertFalse(records.offerLap("Loop", 41f));
-        assertTrue(records.offerLap("Loop", 39.5f));
+        assertNull(records.trial("Loop", TRACK));
+        assertTrue(records.offerLap("Loop", TRACK, 40f));
+        assertFalse(records.offerLap("Loop", TRACK, 41f));
+        assertTrue(records.offerLap("Loop", TRACK, 39.5f));
         records.setDriver(Driver.PIP);
         records.save();
-        records.saveTrial("Loop", new Records.Trial(Driver.KIKI, 123.25f, drive(3f)));
+        records.saveTrial("Loop", TRACK, new Records.Trial(Driver.KIKI, 123.25f, drive(3f)));
 
         Records again = new Records(folder.resolve("new"));
-        assertEquals(39.5f, again.bestLap("Loop"));
+        assertEquals(39.5f, again.bestLap("Loop", TRACK));
         assertEquals(Driver.PIP, again.driver());
-        Records.Trial trial = again.trial("Loop");
+        Records.Trial trial = again.trial("Loop", TRACK);
         assertNotNull(trial);
         assertEquals(Driver.KIKI, trial.driver);
         assertEquals(123.25f, trial.time);
@@ -74,12 +88,38 @@ class RecordsTest {
 
     @Test
     void damagedFilesAreIgnored() throws IOException {
-        Files.writeString(folder.resolve("Loop.ghost"), "not a ghost");
-        Files.writeString(folder.resolve("options.properties"), "driver=NOBODY\nmusic=loud\nLoop.lap=-3\n");
+        String key = "Loop-" + Integer.toHexString(TRACK.fingerprint());
+        Files.writeString(folder.resolve(key + ".ghost"), "not a ghost");
+        Files.writeString(folder.resolve("options.properties"),
+                "driver=NOBODY\nmusic=loud\n" + key + ".lap=-3\n");
         Records records = new Records(folder);
-        assertNull(records.trial("Loop"));
+        assertNull(records.trial("Loop", TRACK));
         assertEquals(Driver.JAIME, records.driver());
         assertEquals(0.7f, records.number("music", 0f, 1f, 0.7f));
-        assertEquals(0f, records.bestLap("Loop"));
+        assertEquals(0f, records.bestLap("Loop", TRACK));
+    }
+
+    @Test
+    void timeThatIsNoNumberIsIgnored() throws IOException {
+        String key = "Loop-" + Integer.toHexString(TRACK.fingerprint());
+        try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(folder.resolve(key + ".ghost")))) {
+            out.writeUTF(Driver.KIKI.name());
+            out.writeFloat(Float.NaN);
+            drive(1f).write(out);
+        }
+        assertNull(new Records(folder).trial("Loop", TRACK));
+    }
+
+    @Test
+    void recordsStayForTheSessionWithoutAFolder() throws IOException {
+        Path file = Files.writeString(folder.resolve("file"), "");
+        for (Path place : new Path[] {null, file.resolve("impossible")}) {
+            Records records = new Records(place);
+            records.saveTrial("Loop", TRACK, new Records.Trial(Driver.KIKI, 100f, drive(1f)));
+            records.offerLap("Loop", TRACK, 33f);
+            records.save();
+            assertEquals(100f, records.trial("Loop", TRACK).time);
+            assertEquals(33f, records.bestLap("Loop", TRACK));
+        }
     }
 }

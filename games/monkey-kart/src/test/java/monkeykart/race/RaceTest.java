@@ -79,16 +79,118 @@ class RaceTest {
 
     @Test
     void sameSeedGivesTheSameRace() {
-        float[] progress = new float[2];
+        String[] ends = new String[2];
         for (int run = 0; run < 2; run++) {
             Race race = new Race(load("LagoonLoop"), 42);
-            for (int i = 0; i < 4; i++) {
-                race.addComputer(race.addKart(KartStats.BALANCED, Ability.LANTERN_WINGS), 0.5f);
+            Ability[] abilities = Ability.values();
+            for (int i = 0; i < 8; i++) {
+                race.addComputer(race.addKart(KartStats.BALANCED, abilities[i]), 0.3f + 0.08f * i);
             }
-            run(race, 40f);
-            progress[run] = race.standings().get(0).progress;
+            // Into the third lap, when the side road is open.
+            run(race, 90f);
+            assertEquals(3, race.stage());
+            StringBuilder end = new StringBuilder();
+            for (Kart kart : race.karts()) {
+                end.append(kart.progress).append(' ').append(kart.position).append(kart.lantern).append('\n');
+            }
+            ends[run] = end.toString();
         }
-        assertEquals(progress[0], progress[1]);
+        assertEquals(ends[0], ends[1]);
+    }
+
+    @Test
+    void timeTrialHasNoBoxesAndEndsAlone() {
+        Race race = new Race(load("LagoonLoop"), 1, false);
+        Kart kart = race.addKart(KartStats.BALANCED, Ability.ACORN_COPTER);
+        race.addComputer(kart, 0.7f);
+        float laps = 0f;
+        while (!kart.finished && race.clock() < 300f) {
+            float before = kart.lastLap;
+            race.step();
+            laps += kart.lastLap == before ? 0f : kart.lastLap;
+        }
+        assertTrue(race.boxes().isEmpty());
+        assertTrue(kart.finished);
+        assertEquals(kart.finishTime, laps, 0.05f, "the laps make up the whole time");
+        run(race, 5f);
+    }
+
+    /** Two karts beside each other along the track, one of them on the side road. */
+    @ParameterizedTest
+    @EnumSource(value = Ability.class, names = {"TAIL_HOOK", "HAT_TRICK", "SNATCH"})
+    void abilitiesDoNotReachAcrossRoads(Ability ability) {
+        Race race = pair(ability);
+        Track track = race.track();
+        Kart kart = race.karts().get(0);
+        Kart other = race.karts().get(1);
+        race.give(other, ItemType.COCONUT);
+        float farthest = 0f;
+        for (float part = 0.05f; part < 1f; part += 0.05f) {
+            float distance = track.at(1, part);
+            other.placeAt(track, distance, 0f);
+            kart.placeAt(track, track.mainDistance(distance) - 10f, 0f);
+            float apart = kart.position.distance(other.position);
+            farthest = Math.max(farthest, apart);
+            if (ability == Ability.TAIL_HOOK || apart > 45f) {
+                assertNull(race.targetOf(kart), apart + " m apart");
+            }
+        }
+        assertTrue(farthest > 30f, "the roads are only " + farthest + " m apart");
+    }
+
+    @Test
+    void ropeIsLongEnoughForItsReach() {
+        Race race = pair(Ability.TAIL_HOOK);
+        Kart front = race.karts().get(1);
+        front.placeAt(race.track(), 48f, 0f);
+        front.progress = 48f;
+        front.forward(front.velocity).multLocal(22f);
+        race.useAbility(race.karts().get(0));
+        run(race, 3.8f);
+        assertTrue(race.karts().get(0).progress > front.progress - 1.5f,
+                front.progress - race.karts().get(0).progress + " m missing");
+        assertTrue(race.karts().get(0).boostTime > 0f);
+    }
+
+    @Test
+    void ownerDrivesOverTheQuickFix() {
+        Race race = pair(Ability.QUICK_FIX);
+        Kart kart = race.karts().get(0);
+        race.useAbility(kart);
+        run(race, 1f);
+        assertTrue(race.events().stream().anyMatch(e -> e.type == RaceEvent.Type.GADGET_USED && e.kart == kart));
+    }
+
+    @Test
+    void quickFixNeedsGround() {
+        Race race = pair(Ability.QUICK_FIX);
+        Track track = race.track();
+        Kart kart = race.karts().get(0);
+        kart.placeAt(track, track.definition().gaps.get(0).from * track.length() - 8f, 0f);
+        kart.progress = kart.place.distance;
+        race.useAbility(kart);
+        run(race, 0.05f);
+        assertTrue(race.gadgets().isEmpty());
+        assertEquals(1f, kart.lantern);
+    }
+
+    @Test
+    void drumGivesItsVictimNoLandingBoost() {
+        Race race = pair(Ability.CHEST_DRUM);
+        Kart kart = race.karts().get(0);
+        Kart victim = race.karts().get(1);
+        victim.position.y += 12f;
+        victim.grounded = false;
+        run(race, 1.8f);
+        assertTrue(victim.grounded);
+        victim.boostTime = 0f;
+        victim.lantern = 0f;
+        victim.placeAt(race.track(), kart.place.distance + 6f, 0f);
+        race.clearEvents();
+        race.useAbility(kart);
+        run(race, 1f);
+        assertTrue(race.events().stream().anyMatch(e -> e.type == RaceEvent.Type.LAND && e.kart == victim));
+        assertEquals(0f, victim.boostTime);
     }
 
     @Test
