@@ -13,6 +13,7 @@ import org.jmonkeyengine.games.jaime.ui.Hud;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.jaime.world.Playground;
 import org.jmonkeyengine.games.shared.world.DaylightState;
+import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** Plays one level. */
 public final class GameState extends BaseAppState {
@@ -27,6 +28,7 @@ public final class GameState extends BaseAppState {
     private Hud hud;
     private Sounds sounds;
     private DaylightState daylight;
+    private Quality quality = Quality.HIGH;
     private boolean paused;
 
     /**
@@ -38,6 +40,11 @@ public final class GameState extends BaseAppState {
         this.script = script;
     }
 
+    /** Sets how much work goes into the picture. Has to be called before the state is attached. */
+    public void setQuality(Quality quality) {
+        this.quality = quality;
+    }
+
     @Override
     protected void initialize(Application application) {
         app = (SimpleApplication) application;
@@ -45,13 +52,13 @@ public final class GameState extends BaseAppState {
         if (levelName.equals("playground")) {
             scene = Playground.build(assets);
         } else {
-            scene = IslandScenery.load(assets, levelName);
+            scene = IslandScenery.load(assets, levelName, quality, app.getCamera());
         }
         Level level = new Level(scene);
         if (levelName.equals("playground")) {
             PlainScenery.add(assets, scene, app.getViewPort());
         } else {
-            daylight = IslandScenery.daylight(level.getSeaLevel());
+            daylight = IslandScenery.daylight(level.getSeaLevel(), quality);
             getStateManager().attach(daylight);
         }
         sounds = new Sounds(assets, app.getAudioRenderer() == null);

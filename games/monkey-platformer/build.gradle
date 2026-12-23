@@ -55,3 +55,12 @@ tasks.register('film', JavaExec) {
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('film') ?: '').tokenize()
 }
+
+// Flies to the sights of the first island, saves pictures and fails if anything flickers.
+// Example: ../gradlew :monkey-platformer:flyThrough -Pfly="640 360 build/fly-through HIGH beach waterfall"
+tasks.register('flyThrough', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.jaime.FlyThrough'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = (project.findProperty('fly') ?: '').tokenize()
+}
