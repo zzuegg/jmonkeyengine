@@ -926,22 +926,33 @@ public class StreamingTerrain extends Node implements Terrain {
 
         float[] heights = loaded.get(tempKey.set(0, tileX, tileZ));
         if (heights == null) {
-            heights = loadHeights(0, tileX, tileZ);
+            try {
+                heights = loadHeights(0, tileX, tileZ);
+            } catch (IOException exception) {
+                throw new IllegalStateException(
+                        "Could not load the terrain tile to modify.", exception);
+            }
             loaded.put(new TileKey().set(0, tileX, tileZ), heights);
         }
         return heights[(z - tileZ * tileSize + 1) * (tileSize + 3) + x - tileX * tileSize + 1];
     }
 
-    private float[] loadHeights(int level, int x, int z) {
+    /**
+     * Loads the heights of a tile, including all changes that were made to the terrain. This
+     * doesn't depend on which tiles the terrain has in memory. It may be called from any thread,
+     * and blocks until the tile is loaded.
+     *
+     * @param level the level of detail, 0 being the finest
+     * @param x the X coordinate of the tile
+     * @param z the Z coordinate of the tile
+     * @return a new array, laid out as described in
+     *     {@link TerrainTileSource#loadTile(int, int, int, float[])}
+     * @throws IOException if the tile can't be read
+     */
+    public float[] loadHeights(int level, int x, int z) throws IOException {
         int tileSize = source.getTileSize();
         float[] heights = new float[(tileSize + 3) * (tileSize + 3)];
-        boolean found;
-        try {
-            found = source.loadTile(level, x, z, heights);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not load the terrain tile to modify.", exception);
-        }
-        if (!found) {
+        if (!source.loadTile(level, x, z, heights)) {
             Tile tile = new Tile(new TileKey().set(level, x, z), 0, tileSize, patchSize, null);
             if (level < source.getNumLevels() - 1) {
                 float[] parent = loadHeights(level + 1, x >> 1, z >> 1);
