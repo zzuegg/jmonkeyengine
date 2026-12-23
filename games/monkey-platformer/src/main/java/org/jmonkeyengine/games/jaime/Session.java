@@ -114,6 +114,7 @@ public final class Session implements PlayerListener {
     private float cameraYaw;
     private float pause;
     private boolean cameraReset = true;
+    private final Vector3f cameraShift = new Vector3f();
     private Vector3f sight;
 
     /** Visits a level for the first time with all abilities, and does not remember anything. */
@@ -591,6 +592,28 @@ public final class Session implements PlayerListener {
         boolean r = cameraReset;
         cameraReset = false;
         return r;
+    }
+
+    /**
+     * Takes Jaime out of one place and throws him out of another in the same moment, as the hats of the circus do.
+     *
+     * @param to where his feet are then
+     * @param speed how he flies from there
+     * @param behind true if the camera should look where he flies, false to keep its direction
+     */
+    public void passThrough(Vector3f to, Vector3f speed, boolean behind) {
+        cameraShift.addLocal(to).subtractLocal(player.getPosition());
+        player.launch(speed);
+        player.getPosition().set(to);
+        previous.set(to);
+        cameraReset |= behind;
+    }
+
+    /** How far the camera has to jump because Jaime did, once. */
+    public Vector3f takeCameraShift() {
+        Vector3f shift = cameraShift.clone();
+        cameraShift.set(0, 0, 0);
+        return shift;
     }
 
     /** Asks the camera to show a place next to Jaime. Has to be repeated in every step in which it matters. */

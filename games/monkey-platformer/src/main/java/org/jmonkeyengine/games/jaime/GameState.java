@@ -182,6 +182,7 @@ public final class GameState extends BaseAppState {
         camera.turn(controls.takeLookX(tpf), controls.takeLookY(tpf));
         camera.zoom(controls.takeZoom());
         session.update(tpf, player, camera.getYaw());
+        camera.shift(session.takeCameraShift());
         if (session.takeCameraReset()) {
             camera.placeBehind(session.getPlayer().getFacing());
         }
