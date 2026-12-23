@@ -9,13 +9,25 @@
  *         transform.deform(position);
  *         output.position = transform.toClip(position);
  *
- * Defines: NUM_BONES, NUM_MORPH_TARGETS, NUM_TARGETS_BUFFERS, INSTANCING.
+ * Defines: NUM_BONES, NUM_MORPH_TARGETS, NUM_TARGETS_BUFFERS, INSTANCING, and
+ * JOINT_PALETTE or JOINT_PALETTE_MAP for the skinned instances of a CrowdNode.
  */
 module VertexTransform;
 
 import Common.ShaderLib.World;
 
-#ifdef NUM_BONES
+#if defined(JOINT_PALETTE) || defined(JOINT_PALETTE_MAP)
+// The joint matrices of all characters, in a buffer or a texture. A matrix is
+// stored as its three upper rows, since the last one is always 0, 0, 0, 1.
+#define SKINNED_INSTANCING
+#ifdef JOINT_PALETTE
+StructuredBuffer<float4> m_JointPalette;
+#else
+Sampler2D m_JointPaletteMap;
+// Keep in sync with JointPalette.TEXTURE_WIDTH.
+static const int JOINT_PALETTE_WIDTH = 1536;
+#endif
+#elif defined(NUM_BONES)
 // In a block of its own, because 255 bones nearly fill the smallest maximum size.
 cbuffer Bones {
     float4x4 m_BoneMatrices[NUM_BONES];
@@ -36,9 +48,13 @@ uniform float m_MorphWeights[NUM_MORPH_TARGETS];
 #endif
 
 public struct VertexTransform {
-#ifdef NUM_BONES
+#if defined(NUM_BONES) || defined(SKINNED_INSTANCING)
     float4 inHWBoneWeight;
     float4 inHWBoneIndex;
+#endif
+#ifdef SKINNED_INSTANCING
+    // x = first joint of the current pose, y = first joint of the previous pose
+    float4 inInstanceSkin;
 #endif
 #ifdef INSTANCING
     // Each element holds a column of the world matrix, and one component of the
@@ -104,7 +120,14 @@ public struct VertexTransform {
 
     public void deform(inout float3 position, inout float3 normal, inout float3 tangent) {
         morph(position, normal, tangent);
-#ifdef NUM_BONES
+#ifdef SKINNED_INSTANCING
+        if (inHWBoneWeight.x != 0.0) {
+            float3x4 joint = blendJoints(int(inInstanceSkin.x));
+            position = mul(joint, float4(position, 1));
+            normal = mul((float3x3) joint, normal);
+            tangent = mul((float3x3) joint, tangent);
+        }
+#elif defined(NUM_BONES)
         if (inHWBoneWeight.x != 0.0) {
             float4x4 bone = m_BoneMatrices[int(inHWBoneIndex.x)] * inHWBoneWeight.x
                     + m_BoneMatrices[int(inHWBoneIndex.y)] * inHWBoneWeight.y
@@ -175,6 +198,36 @@ public struct VertexTransform {
         return mul(g_NormalMatrix, normal);
 #endif
     }
+
+#ifdef SKINNED_INSTANCING
+    float3x4 blendJoints(int firstJoint) {
+        int4 joints = int4(inHWBoneIndex) + firstJoint;
+        float3x4 result = readJoint(joints.x) * inHWBoneWeight.x;
+        // Many vertices follow one or two joints only.
+        if (inHWBoneWeight.y != 0.0) {
+            result += readJoint(joints.y) * inHWBoneWeight.y;
+        }
+        if (inHWBoneWeight.z != 0.0) {
+            result += readJoint(joints.z) * inHWBoneWeight.z;
+        }
+        if (inHWBoneWeight.w != 0.0) {
+            result += readJoint(joints.w) * inHWBoneWeight.w;
+        }
+        return result;
+    }
+
+    static float3x4 readJoint(int joint) {
+        int row = joint * 3;
+#ifdef JOINT_PALETTE
+        return float3x4(m_JointPalette[row], m_JointPalette[row + 1], m_JointPalette[row + 2]);
+#else
+        // The width is a multiple of 3, so the rows of a joint are side by side.
+        int3 texel = int3(row % JOINT_PALETTE_WIDTH, row / JOINT_PALETTE_WIDTH, 0);
+        return float3x4(m_JointPaletteMap.Load(texel), m_JointPaletteMap.Load(texel + int3(1, 0, 0)),
+                m_JointPaletteMap.Load(texel + int3(2, 0, 0)));
+#endif
+    }
+#endif
 
     void morph(inout float3 position, inout float3 normal, inout float3 tangent) {
 #if NUM_MORPH_BUFFERS > 0

@@ -19,7 +19,8 @@ uniform int m_NumSamplesDepth;
 // NOTE: Only define multisample functions if multisample is available
 #if defined(GL_ARB_texture_multisample) || (defined GL_ES && (__VERSION__>=310 || defined(GL_EXT_multisampled_render_to_texture)))
 vec4 textureFetch(in sampler2DMS tex,in vec2 texC, in int numSamples){
-    ivec2 iTexC = ivec2(texC * vec2(textureSize(tex)));
+    // Outside of the texture, the result of texelFetch is undefined.
+    ivec2 iTexC = clamp(ivec2(texC * vec2(textureSize(tex))), ivec2(0), textureSize(tex) - 1);
     vec4 color = vec4(0.0);
     for (int i = 0; i < numSamples; i++){
        color += texelFetch(tex, iTexC, i);

@@ -36,7 +36,9 @@ import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
 
 import static com.jme3.scene.plugins.gltf.GltfMaterialData.*;
 import static com.jme3.scene.plugins.gltf.PBREmissiveStrengthExtensionLoader.EMISSIVE_STRENGTH_PARAM;
@@ -66,6 +68,7 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 
 		} else {
 			setMetallicRoughnessParams(material, gltfMaterialData);
+			PBRMaterialExtensionLoader.applyTo(material, gltfMaterialData);
 		}
 
 		return material;
@@ -85,7 +88,7 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 		if (gltfMaterialData.containsGltfParam(OCCLUSION_TEXTURE_PARAM)) {
 			// Gltf only supports AO maps (gray scales and only the r channel must be read)
 			material.setBoolean("LightMapAsAOMap", true);
-			setParam(material, "LightMap", gltfMaterialData.getGltfParam(OCCLUSION_TEXTURE_PARAM));
+			setOcclusionMap(material, (Texture) gltfMaterialData.getGltfParam(OCCLUSION_TEXTURE_PARAM));
 			setParam(material, "AoStrength", gltfMaterialData.getGltfParam(OCCLUSION_TEXTURE_STRENGTH_PARAM));
 
 			// Check if the occlusion texture is actually the same instance as the metallic-roughness texture.
@@ -124,6 +127,20 @@ public class PBRLightingMaterialFactory implements GltfMaterialFactory {
 		}
 
 		setParam(material, "UseVertexColor", gltfMaterialData.hasVertexColors());
+	}
+
+	private void setOcclusionMap(Material material, Texture texture) {
+		// Occlusion is linear, but "LightMap" is declared for colors, so the material would log a warning for a
+		// linear image. It doesn't change the image, so the color space can be restored afterwards.
+		Image image = texture.getImage();
+		ColorSpace colorSpace = image == null ? null : image.getColorSpace();
+		if (colorSpace == ColorSpace.Linear) {
+			image.setColorSpace(ColorSpace.sRGB);
+		}
+		setParam(material, "LightMap", texture);
+		if (image != null) {
+			image.setColorSpace(colorSpace);
+		}
 	}
 
 	protected void setMetallicRoughnessParams(Material material, GltfMaterialData gltfMaterialData) {

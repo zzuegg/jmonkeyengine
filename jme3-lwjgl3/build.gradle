@@ -1,6 +1,11 @@
 dependencies {
     api project(':jme3-core')
     api project(':jme3-desktop')
+
+    // The test of the Vulkan shader compiler reads their material definitions
+    testImplementation project(':jme3-effects')
+    testImplementation project(':jme3-terrain')
+
     api (libs.lwjgl3.awt) {
         exclude group: 'org.lwjgl', module: 'lwjgl'
     }
@@ -16,6 +21,10 @@ dependencies {
     api libs.lwjgl3.egl
     api libs.angle
 
+    api libs.lwjgl3.vulkan
+    api libs.lwjgl3.vma
+    api libs.lwjgl3.shaderc
+    api libs.lwjgl3.spvc
 
     runtimeOnly libs.angle
     runtimeOnly libs.saferalloc.natives.linux.x8664
@@ -66,5 +75,29 @@ dependencies {
     runtimeOnly(variantOf(libs.lwjgl3.sdl){ classifier('natives-linux-arm64') })
     runtimeOnly(variantOf(libs.lwjgl3.sdl){ classifier('natives-macos') })
     runtimeOnly(variantOf(libs.lwjgl3.sdl){ classifier('natives-macos-arm64') })
- 
+
+    runtimeOnly(variantOf(libs.lwjgl3.vma){ classifier('natives-windows') })
+    runtimeOnly(variantOf(libs.lwjgl3.vma){ classifier('natives-windows-arm64') })
+    runtimeOnly(variantOf(libs.lwjgl3.vma){ classifier('natives-linux') })
+    runtimeOnly(variantOf(libs.lwjgl3.vma){ classifier('natives-linux-arm64') })
+    runtimeOnly(variantOf(libs.lwjgl3.vma){ classifier('natives-macos') })
+    runtimeOnly(variantOf(libs.lwjgl3.vma){ classifier('natives-macos-arm64') })
+
+    runtimeOnly(variantOf(libs.lwjgl3.shaderc){ classifier('natives-windows') })
+    runtimeOnly(variantOf(libs.lwjgl3.shaderc){ classifier('natives-windows-arm64') })
+    runtimeOnly(variantOf(libs.lwjgl3.shaderc){ classifier('natives-linux') })
+    runtimeOnly(variantOf(libs.lwjgl3.shaderc){ classifier('natives-linux-arm64') })
+    runtimeOnly(variantOf(libs.lwjgl3.shaderc){ classifier('natives-macos') })
+    runtimeOnly(variantOf(libs.lwjgl3.shaderc){ classifier('natives-macos-arm64') })
+
+    runtimeOnly(variantOf(libs.lwjgl3.spvc){ classifier('natives-windows') })
+    runtimeOnly(variantOf(libs.lwjgl3.spvc){ classifier('natives-windows-arm64') })
+    runtimeOnly(variantOf(libs.lwjgl3.spvc){ classifier('natives-linux') })
+    runtimeOnly(variantOf(libs.lwjgl3.spvc){ classifier('natives-linux-arm64') })
+    runtimeOnly(variantOf(libs.lwjgl3.spvc){ classifier('natives-macos') })
+    runtimeOnly(variantOf(libs.lwjgl3.spvc){ classifier('natives-macos-arm64') })
+
+    // Vulkan itself comes from the system loader; only macOS needs the bundled MoltenVK.
+    runtimeOnly(variantOf(libs.lwjgl3.vulkan){ classifier('natives-macos') })
+    runtimeOnly(variantOf(libs.lwjgl3.vulkan){ classifier('natives-macos-arm64') })
 }

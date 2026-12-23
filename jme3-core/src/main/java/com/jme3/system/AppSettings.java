@@ -246,6 +246,17 @@ public final class AppSettings extends HashMap<String, Object> {
     public static final String LWJGL_OPENGL45 = "LWJGL-OpenGL45";
 
     /**
+     * Use LWJGL as the display system with the Vulkan renderer. Existing
+     * scenes, materials and shaders work without changes.
+     * <p>
+     * If the underlying system does not support Vulkan 1.3, then the context
+     * initialization will throw an exception.
+     *
+     * @see AppSettings#setRenderer(java.lang.String)
+     */
+    public static final String LWJGL_VULKAN = "LWJGL-Vulkan";
+
+    /**
      * Use the LWJGL OpenAL based renderer for audio capabilities.
      *
      * @see AppSettings#setAudioRenderer(java.lang.String)

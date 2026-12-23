@@ -439,11 +439,6 @@ public class Glsl100ShaderGenerator extends ShaderGenerator {
         source.append(leftVariable.getNameSpace());
         source.append("_");
         source.append(leftVariable.getName());
-        if (leftVariable.getMultiplicity() != null){
-            source.append("[");
-            source.append(leftVariable.getMultiplicity());
-            source.append("]");
-        }
 
         // left swizzle, the variable can't be declared and assigned on the same line.
         if (mapping.getLeftSwizzling().length() > 0) {
