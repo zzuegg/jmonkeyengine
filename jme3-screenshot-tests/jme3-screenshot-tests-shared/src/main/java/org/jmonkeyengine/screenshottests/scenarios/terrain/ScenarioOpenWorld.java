@@ -70,6 +70,7 @@ import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
+import com.jme3.water.ocean.HullVolume;
 import com.jme3.water.ocean.Ocean;
 import com.jme3.water.ocean.OceanFloatControl;
 import com.jme3.water.ocean.OceanTechnique;
@@ -160,6 +161,7 @@ public class ScenarioOpenWorld {
                 boat.setLocalTranslation(-290f, 0f, 6570f);
                 boat.addControl(new OceanFloatControl(ocean.getWaves(), 5f, 2f));
                 rootNode.attachChild(boat);
+                ocean.addDryVolume(HullVolume.attachTo((Node) boat));
 
                 DirectionalLightShadowRenderer shadows = new DirectionalLightShadowRenderer(assetManager, 1024, 4);
                 shadows.setLight(sun);
