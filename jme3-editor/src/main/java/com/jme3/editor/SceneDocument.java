@@ -323,6 +323,17 @@ final class SceneDocument {
         return found;
     }
 
+    /** Returns the nodes with nothing in them. Games use such nodes to mark places. */
+    List<Spatial> getEmptyNodes() {
+        List<Spatial> result = new ArrayList<>();
+        root.depthFirstTraversal(s -> {
+            if (s != root && s instanceof Node && ((Node) s).getQuantity() == 0 && outermostSealed(s) == null) {
+                result.add(s);
+            }
+        });
+        return result;
+    }
+
     /** Returns what a click on a part of the scene selects. */
     Spatial selectable(Spatial hit) {
         Spatial sealed = outermostSealed(hit);

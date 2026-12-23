@@ -32,6 +32,7 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.ModelKey;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.AreaLight;
 import com.jme3.light.DirectionalLight;
@@ -47,14 +48,18 @@ import com.jme3.material.Material;
 import com.jme3.math.FastMath;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
+import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.ui.editor.Asset;
 import com.jme3.ui.editor.AssetLibrary;
 import com.jme3.ui.editor.PropertyPanel;
+import com.jme3.ui.UiElement;
 import com.jme3.ui.widget.Button;
+import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
+import com.jme3.ui.widget.TextField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +79,7 @@ final class ObjectProperties {
     private static final Logger LOGGER = Logger.getLogger(ObjectProperties.class.getName());
 
     private final SceneDocument document;
+    private final SceneCommands commands;
     private final AssetManager assetManager;
     private final PropertyPanel panel = new PropertyPanel();
     private final Label empty = new Label("Select something in the view or in the hierarchy.");
@@ -81,8 +87,9 @@ final class ObjectProperties {
     private final Map<Material, Set<String>> opened = new WeakHashMap<>();
     private long shown;
 
-    ObjectProperties(SceneDocument document, AssetLibrary library) {
+    ObjectProperties(SceneDocument document, AssetLibrary library, SceneCommands commands) {
         this.document = document;
+        this.commands = commands;
         assetManager = library.getAssetManager();
         panel.setHistory(document.getHistory()).setAssets(library);
         empty.addClass("dim").css("padding: 14px; white-space: normal");
@@ -149,7 +156,14 @@ final class ObjectProperties {
         boolean unnamed = s.getName() == null;
         panel.text("Name", () -> s.getName() == null ? "" : s.getName(),
                 v -> s.setName(unnamed && v.isEmpty() ? null : v));
-        if (single && SceneDocument.isSealed(s)) {
+        if (single && s instanceof AssetLinkNode) {
+            for (ModelKey key : ((AssetLinkNode) s).getAssetLoaderKeys()) {
+                panel.row("Linked file", new Label(key.getName()));
+            }
+            Button own = new Button("Make own copy");
+            own.onClick(e -> commands.unlink());
+            panel.row("", own);
+        } else if (single && SceneDocument.isSealed(s)) {
             hint("The parts inside can't be changed here.");
         }
         panel.section("Transform");
@@ -163,7 +177,7 @@ final class ObjectProperties {
         if (s instanceof Geometry) {
             geometry((Geometry) s, single);
         }
-        userData(s);
+        userData(s, single);
         if (single && s.getNumControls() > 0) {
             panel.section("Controls");
             for (int i = 0; i < s.getNumControls(); i++) {
@@ -237,7 +251,7 @@ final class ObjectProperties {
         }
     }
 
-    private void userData(Spatial s) {
+    private void userData(Spatial s, boolean single) {
         List<String> keys = new ArrayList<>();
         for (String key : s.getUserDataKeys()) {
             Object value = s.getUserData(key);
@@ -245,7 +259,7 @@ final class ObjectProperties {
                 keys.add(key);
             }
         }
-        if (keys.isEmpty()) {
+        if (keys.isEmpty() && !single) {
             return;
         }
         keys.sort(null);
@@ -275,6 +289,45 @@ final class ObjectProperties {
                 panel.number(key, () -> s.<Double>getUserData(key), v -> s.setUserData(key, v));
             }
         }
+        if (single) {
+            userDataEditor(s, keys);
+        }
+    }
+
+    /** Lets the user add values, with which games find out what something is for, and take them away. */
+    private void userDataEditor(Spatial s, List<String> keys) {
+        TextField name = new TextField("");
+        name.setPlaceholder("Name");
+        panel.row("New value", name);
+        UiElement kinds = new UiElement().css("flex-direction: row; gap: 4px");
+        kinds.add(adder(s, name, "Text", ""), adder(s, name, "Number", 0.0), adder(s, name, "Switch", true));
+        panel.row("", kinds);
+        if (!keys.isEmpty()) {
+            String title = "Choose...";
+            List<String> names = new ArrayList<>(keys);
+            names.add(0, title);
+            Dropdown<String> remove = new Dropdown<>(names, title, key -> key);
+            remove.onChange(key -> {
+                Object value = s.getUserData(key);
+                if (value != null) {
+                    document.getHistory().run("remove " + key, () -> s.setUserData(key, null),
+                            () -> s.setUserData(key, value));
+                }
+            });
+            panel.row("Remove value", remove);
+        }
+    }
+
+    private Button adder(Spatial s, TextField name, String title, Object value) {
+        Button button = new Button(title);
+        button.onClick(e -> {
+            String key = name.getValue().trim();
+            if (!key.isEmpty() && s.getUserData(key) == null) {
+                document.getHistory().run("add " + key, () -> s.setUserData(key, value),
+                        () -> s.setUserData(key, null));
+            }
+        });
+        return button;
     }
 
     // --------------------------------------------------------------- lights

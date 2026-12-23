@@ -50,6 +50,7 @@ import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
 import com.jme3.ui.widget.Label;
 import com.jme3.util.BufferUtils;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -61,6 +62,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Uses the editor like a person, with a mouse and a keyboard, and saves
@@ -78,14 +82,15 @@ public final class EditorPictures {
         "Textures/Terrain/BrickWall/BrickWall.j3m"};
 
     private final Path pictures;
-    private Path assets;
+    private List<Path> assets;
     private final Deque<Runnable> steps = new ArrayDeque<>();
     private final CountDownLatch closed = new CountDownLatch(1);
     private SceneEditor editor;
+    private String scene;
     private int wait = 30;
     private Throwable failure;
 
-    private EditorPictures(Path pictures, Path assets) {
+    private EditorPictures(Path pictures, List<Path> assets) {
         this.pictures = pictures;
         this.assets = assets;
     }
@@ -94,11 +99,18 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first or motion
+     *     screens, saves, first or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
         Files.createDirectories(pictures);
+        if (args.length > 5) {
+            EditorPictures tour = new EditorPictures(pictures,
+                    Stream.of(args[4].split(Pattern.quote(File.pathSeparator))).map(Path::of).collect(Collectors.toList()));
+            tour.scene = args[5];
+            tour.run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), args[3]);
+            return;
+        }
         Path assets = Files.createTempDirectory("editor-assets");
         for (String name : ASSETS) {
             try (InputStream in = EditorPictures.class.getResourceAsStream("/" + name)) {
@@ -111,7 +123,7 @@ public final class EditorPictures {
             }
         }
         Files.createDirectories(assets.resolve("Scenes"));
-        new EditorPictures(pictures, assets).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
+        new EditorPictures(pictures, List.of(assets)).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
                 args.length > 3 ? args[3] : "screens");
     }
 
@@ -124,13 +136,16 @@ public final class EditorPictures {
                 assets = null;
                 planFirstStart();
                 break;
+            case "tour":
+                planTour();
+                break;
             case "motion":
                 planMotion();
                 break;
             default:
                 planScreens();
         }
-        editor = new SceneEditor(assets, null, List.of()) {
+        editor = new SceneEditor(assets == null ? List.of() : assets, null, List.of()) {
             @Override
             public void simpleUpdate(float tpf) {
                 next();
@@ -251,7 +266,7 @@ public final class EditorPictures {
         step(() -> editor.getWindow().paint((Geometry) part("Floor"), "Textures/Terrain/BrickWall/BrickWall.j3m"));
         step(() -> editor.getWindow().insert("Models/Oto/Oto.j3o", new Vector3f(0, 0, 0)));
         picture("s1-own-scene");
-        step(() -> editor.getWindow().write("Scenes/Own.j3o", () -> { }));
+        step(() -> write("Scenes/Own.j3o"));
         step(() -> expect(!editor.getWindow().getDocument().getHistory().isModified(), "The scene is still modified"));
         step(() -> editor.getWindow().open("Scenes/Own.j3o"));
         picture("s2-own-scene-again");
@@ -283,6 +298,31 @@ public final class EditorPictures {
             expect(editor.getWindow().getDocument().getHistory().isModified(), "The scene counts as saved");
             expect(part("Box").<Long>getUserData("long") == 9007199254740993L, "A number has changed");
         });
+    }
+
+    /** Opens a scene of a game, and saves it under another name. */
+    private void planTour() {
+        step(() -> timed("Opening", () -> editor.getWindow().open(scene)));
+        picture("t1-scene");
+        step(() -> {
+            Node root = (Node) editor.getWindow().getDocument().getRoot();
+            timed("Selecting", () -> editor.getWindow().getDocument().getSelection().set(root.getChild(0)));
+        });
+        picture("t2-selected");
+        step(() -> timed("Saving", () -> write("Scenes/Tour.j3o")));
+        picture("t3-saved");
+        step(() -> timed("Opening the copy", () -> editor.getWindow().open("Scenes/Tour.j3o")));
+        picture("t4-copy");
+        long[] start = new long[1];
+        step(() -> start[0] = System.nanoTime());
+        step(() -> wait = 30);
+        step(() -> System.out.printf("30 frames take %.0f ms%n", (System.nanoTime() - start[0]) / 1e6));
+    }
+
+    private static void timed(String what, Runnable command) {
+        long start = System.nanoTime();
+        command.run();
+        System.out.printf("%s takes %.0f ms%n", what, (System.nanoTime() - start) / 1e6);
     }
 
     /** Moves slowly past a scene, to see noise and flicker. */
@@ -324,7 +364,7 @@ public final class EditorPictures {
 
     private void expectSavedUnchanged(String model) {
         try {
-            editor.getWindow().write("Scenes/Copy.j3o", () -> { });
+            write("Scenes/Copy.j3o");
             SceneFiles files = new SceneFiles(editor.getAssetManager());
             Spatial original = files.open(model).scene;
             Spatial copy = files.open("Scenes/Copy.j3o").scene;
@@ -346,6 +386,10 @@ public final class EditorPictures {
         } catch (IOException | SceneFiles.SceneFileException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private void write(String name) {
+        editor.getWindow().write(name, assets.get(0).resolve(name), () -> { });
     }
 
     private Spatial part(String name) {

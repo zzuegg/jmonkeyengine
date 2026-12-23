@@ -33,12 +33,16 @@ package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.bounding.BoundingBox;
+import com.jme3.collision.CollisionResult;
+import com.jme3.collision.CollisionResults;
 import com.jme3.light.Light;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Ray;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
@@ -82,6 +86,10 @@ final class SceneCommands {
 
     private final SceneDocument document;
     private final AssetManager assetManager;
+    /** What was copied, with its places in the world. It stays when another scene is opened. */
+    private final List<Spatial> copied = new ArrayList<>();
+    private final List<Transform> copiedPlaces = new ArrayList<>();
+    private final List<Light> copiedLights = new ArrayList<>();
 
     SceneCommands(SceneDocument document, AssetManager assetManager) {
         this.document = document;
@@ -248,6 +256,150 @@ final class SceneCommands {
         // Only the item, and not what it hangs on.
         cloner.setClonedValue(item.getParent(), null);
         return cloner.clone(item);
+    }
+
+    /** Remembers what is selected, for {@link #paste}. */
+    void copy() {
+        List<Spatial> items = parts();
+        List<Light> lights = lights();
+        if (items.isEmpty() && lights.isEmpty()) {
+            return;
+        }
+        copied.clear();
+        copiedPlaces.clear();
+        copiedLights.clear();
+        for (Spatial item : items) {
+            copied.add(copyOf(item));
+            copiedPlaces.add(item.getWorldTransform().clone());
+        }
+        lights.forEach(light -> copiedLights.add(light.clone()));
+    }
+
+    /**
+     * Adds what was copied, at the same place in the world.
+     *
+     * @return false if the scene is a single object that can't hold others
+     */
+    boolean paste() {
+        if (copied.isEmpty() && copiedLights.isEmpty()) {
+            return true;
+        }
+        Node parent = document.nodeFor(document.getSelection().getLast());
+        if (parent == null && !copied.isEmpty()) {
+            return false;
+        }
+        Set<String> names = names();
+        List<Spatial> items = new ArrayList<>();
+        for (int i = 0; i < copied.size(); i++) {
+            Spatial item = copyOf(copied.get(i));
+            item.setName(uniqueName(item.getName(), names));
+            item.setLocalTransform(localOf(copiedPlaces.get(i), parent));
+            items.add(item);
+        }
+        List<Light> lights = new ArrayList<>();
+        for (Light light : copiedLights) {
+            Light copy = light.clone();
+            copy.setName(uniqueName(light.getName() == null ? LightHandle.describe(light) : light.getName(), names));
+            lights.add(copy);
+        }
+        Spatial owner = document.getRoot();
+        history().run("paste", () -> {
+            items.forEach(parent::attachChild);
+            lights.forEach(owner::addLight);
+        }, () -> {
+            items.forEach(Spatial::removeFromParent);
+            lights.forEach(owner::removeLight);
+        });
+        document.update();
+        List<Spatial> added = new ArrayList<>(items);
+        lights.forEach(light -> added.add(document.getHandle(light)));
+        select(added);
+        return true;
+    }
+
+    /** Moves what is selected down onto what is below, or onto the ground at height 0. */
+    void putDown() {
+        List<Spatial> items = new ArrayList<>();
+        List<Vector3f> before = new ArrayList<>();
+        List<Vector3f> after = new ArrayList<>();
+        List<Spatial> parts = parts();
+        for (Spatial item : parts) {
+            Vector3f place = item.getWorldTranslation();
+            float bottom = place.y;
+            Vector3f from = place.clone();
+            if (item.getWorldBound() instanceof BoundingBox) {
+                BoundingBox box = (BoundingBox) item.getWorldBound();
+                bottom = box.getCenter().y - box.getYExtent();
+                from.set(box.getCenter());
+            }
+            float ground = groundBelow(from, parts);
+            items.add(item);
+            before.add(item.getLocalTranslation().clone());
+            after.add(item.getParent().worldToLocal(place.add(0, ground - bottom, 0), null));
+        }
+        if (!items.isEmpty()) {
+            history().run("put down", () -> place(items, after), () -> place(items, before));
+        }
+    }
+
+    private static void place(List<Spatial> items, List<Vector3f> places) {
+        for (int i = 0; i < items.size(); i++) {
+            items.get(i).setLocalTranslation(places.get(i));
+        }
+    }
+
+    private float groundBelow(Vector3f from, List<Spatial> without) {
+        CollisionResults hits = new CollisionResults();
+        document.getRoot().collideWith(new Ray(from, new Vector3f(0, -1, 0)), hits);
+        for (CollisionResult hit : hits) {
+            Spatial at = hit.getGeometry();
+            while (at != null && !without.contains(at)) {
+                at = at.getParent();
+            }
+            if (at == null) {
+                return hit.getContactPoint().y;
+            }
+        }
+        return 0;
+    }
+
+    /** Puts own copies in the place of selected links, so that their parts can be changed. */
+    void unlink() {
+        List<Spatial> links = parts();
+        links.removeIf(item -> !(item instanceof AssetLinkNode));
+        if (links.isEmpty()) {
+            return;
+        }
+        List<Place> places = placesOf(links);
+        List<Spatial> copies = new ArrayList<>();
+        for (Spatial link : links) {
+            Node copy = new Node(link.getName());
+            copy.setLocalTransform(link.getLocalTransform().clone());
+            copy.setCullHint(link.getLocalCullHint());
+            copy.setShadowMode(link.getLocalShadowMode());
+            copy.setQueueBucket(link.getLocalQueueBucket());
+            for (String key : link.getUserDataKeys()) {
+                copy.setUserData(key, link.getUserData(key));
+            }
+            for (Light light : link.getLocalLightList()) {
+                copy.addLight(light.clone());
+            }
+            ((Node) link).getChildren().forEach(child -> copy.attachChild(copyOf(child)));
+            copies.add(copy);
+        }
+        history().run("make own copy", () -> swap(places, copies, false), () -> swap(places, copies, true));
+        select(copies);
+    }
+
+    private static void swap(List<Place> places, List<Spatial> copies, boolean back) {
+        for (int i = 0; i < places.size(); i++) {
+            Spatial old = back ? copies.get(i) : places.get(i).spatial;
+            Spatial next = back ? places.get(i).spatial : copies.get(i);
+            Node parent = old.getParent();
+            int index = parent.getChildIndex(old);
+            old.removeFromParent();
+            parent.attachChildAt(next, index);
+        }
     }
 
     /** Takes what is selected out of the scene. The outermost node always stays. */
