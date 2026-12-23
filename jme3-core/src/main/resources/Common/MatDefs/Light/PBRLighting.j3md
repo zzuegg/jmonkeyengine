@@ -61,7 +61,7 @@ MaterialDef PBR Lighting {
 
         // The parameters from here to Dispersion follow the material
         // extensions of glTF 2.0 and need a renderer with Slang shaders. The
-        // GLSL shaders ignore them.
+        // GLSL shaders ignore them, and draw glass like other materials.
 
         // Reflections of parts that are not metallic. The index of refraction is
         // 1.5 if it is not set.
@@ -409,6 +409,7 @@ MaterialDef PBR Lighting {
             FOG_EXP : ExpFog
             FOG_EXPSQ : ExpSqFog
             HSV_OFFSET : HSVOffset
+            TRANSMISSION : isSet(Transmission)
         }
     }
 
