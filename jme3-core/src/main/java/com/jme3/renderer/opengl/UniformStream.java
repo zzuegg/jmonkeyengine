@@ -34,6 +34,7 @@ package com.jme3.renderer.opengl;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * One large OpenGL buffer for the uniform blocks of all shaders. Every write goes
@@ -44,6 +45,10 @@ import java.nio.IntBuffer;
 final class UniformStream {
 
     private static final int MINIMUM_SIZE = 4 << 20;
+    /**
+     * Shared, because a shader can outlive the renderer that wrote its blocks.
+     */
+    private static final AtomicInteger GENERATIONS = new AtomicInteger();
 
     private final GL gl;
     private final GLExt glext;
@@ -72,7 +77,8 @@ final class UniformStream {
     }
 
     /**
-     * Returns a number that changes whenever the content is gone. It is never 0.
+     * Returns a number that changes whenever the content is gone. No other stream
+     * has the same number, and it is not 0 once there is a buffer.
      */
     int getGeneration() {
         return generation;
@@ -143,6 +149,6 @@ final class UniformStream {
     }
 
     private void startGeneration() {
-        generation = generation == Integer.MAX_VALUE ? 1 : generation + 1;
+        generation = GENERATIONS.incrementAndGet();
     }
 }

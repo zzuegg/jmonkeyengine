@@ -208,7 +208,10 @@ public final class GLRenderer implements Renderer {
      * Holds the plain uniforms of shaders with uniform blocks.
      */
     private final UniformStream uniformStream;
-    private boolean useUniformStream;
+    /**
+     * Whether OpenGL supports the uniform stream, or null if it was not needed yet.
+     */
+    private Boolean isUniformStreamSupported;
     private boolean mainFrameBufferSrgb;
     private HashSet<String> extensions;
     private boolean generateMipmapsForFramebuffers = true;
@@ -845,8 +848,6 @@ public final class GLRenderer implements Renderer {
             caps.add(Caps.UniformBufferObject);
             uniformBindingPointCount = Math.max(uniformBindingPointCount,
                     getInteger(GL3.GL_MAX_UNIFORM_BUFFER_BINDINGS));
-            useUniformStream = glext.supportsBufferRanges();
-            uniformStream.setAlignment(Math.max(1, getInteger(GL3.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT)));
             limits.put(Limits.UniformBufferObjectMaxBlockSize,
                     getInteger(GL3.GL_MAX_UNIFORM_BLOCK_SIZE));
             if (caps.contains(Caps.GeometryShader)) {
@@ -1876,6 +1877,12 @@ public final class GLRenderer implements Renderer {
             }
         }
 
+        if (isUniformStreamSupported == null) {
+            isUniformStreamSupported = glext.supportsBufferRanges();
+            uniformStream.setAlignment(
+                    Math.max(1, getInteger(GL3.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT)));
+        }
+        boolean useUniformStream = isUniformStreamSupported;
         if (useUniformStream) {
             writeUniformBlocks(blocks);
         }
