@@ -97,7 +97,7 @@ public class IBLGLEnvBaker extends GenericEnvBaker implements IBLEnvBaker {
 
         int[] sizes = new int[nbMipMaps];
         for (int i = 0; i < nbMipMaps; i++) {
-            int size = (int) FastMath.pow(2, nbMipMaps - 1 - i);
+            int size = Math.max(1, specular_size >> i);
             sizes[i] = size * size * (specular.getImage().getFormat().getBitsPerPixel() / 8);
         }
         specular.getImage().setMipMapSizes(sizes);
