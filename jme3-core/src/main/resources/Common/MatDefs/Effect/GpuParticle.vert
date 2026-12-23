@@ -119,17 +119,21 @@ float shadowTransmittance(vec3 position) {
 #import "Common/ShaderLib/SunShadows.glsllib"
 uniform mat4 g_ViewMatrix;
 
-// The part of the light of the sun that gets past objects and clouds, around a place. Several
-// samples let a particle fade when it moves into a shadow.
-float sunTransmittance(vec3 position, float radius) {
-    mat3 toView = mat3(g_ViewMatrix);
-    vec3 right = vec3(0.5 * radius, 0.0, 0.0);
-    vec3 up = right.yxz;
+// The part of the light of the sun that gets past objects and clouds, for a whole particle.
+// Several samples let it fade when it moves into a shadow. They are moved towards the sun by
+// the radius, because half of a particle on the ground is below the ground, where it is dark.
+float sunTransmittance(vec3 center, float radius) {
+    vec3 toSun = -m_SunShadowData[2].xyz;
     // Vectors times the matrix turn from the view back to the world.
-    return 0.25 * (SunShadows_getLightInAir((position + right) * toView)
-            + SunShadows_getLightInAir((position - right) * toView)
-            + SunShadows_getLightInAir((position + up) * toView)
-            + SunShadows_getLightInAir((position - up) * toView));
+    vec3 place = center * mat3(g_ViewMatrix) + toSun * radius;
+    float light = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float angle = float(i) * 2.39996323;
+        vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / 8.0) * 0.5 * radius;
+        light += SunShadows_getLightInAir(place + offset.x * m_SunShadowData[0].xyz
+                + offset.y * m_SunShadowData[1].xyz);
+    }
+    return light / 8.0;
 }
 #endif
 #ifdef NUM_LIGHTS
@@ -145,7 +149,7 @@ PARTICLE_LIGHT out vec3 vLightZ;
 PARTICLE_LIGHT out vec3 vRight;
 PARTICLE_LIGHT out vec3 vUp;
 
-// position: the center, where the light is computed; corner: where the shadow is
+// position: the center, where the light is computed; corner: where the shadow of the particles is
 void gatherLight(vec3 position, vec3 corner, float radius) {
     vLight = m_Ambient[0].rgb;
     vLightX = m_Ambient[1].rgb;
@@ -165,7 +169,7 @@ void gatherLight(vec3 position, vec3 corner, float radius) {
 #endif
 #ifdef SUN_SHADOWS
         if (m_LightColors[i].w < 0.5 && SunShadows_isSun(m_LightPositions[i].xyz * mat3(g_ViewMatrix))) {
-            color *= sunTransmittance(corner, radius);
+            color *= sunTransmittance(position, radius);
         }
 #endif
         if (m_LightColors[i].w > 1.5) {
