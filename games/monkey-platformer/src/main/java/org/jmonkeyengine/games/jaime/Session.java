@@ -428,6 +428,11 @@ public final class Session implements PlayerListener {
         return input;
     }
 
+    /** Where the camera looks; 0 is +Z. */
+    public float getCameraYaw() {
+        return cameraYaw;
+    }
+
     public boolean isJumpHeld() {
         return input.jumpHeld;
     }
