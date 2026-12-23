@@ -57,10 +57,13 @@ import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameHistory;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
 import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.ReflectionProbes;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.renderer.framegraph.technique.ReflectionProbeData;
 import com.jme3.renderer.queue.GeometryList;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
@@ -90,7 +93,9 @@ import java.util.List;
  * What is reflected looks exactly like in the picture if it is visible there. Otherwise it
  * is lit again with the 16 strongest lights and the light probes. That works for the
  * parameters of Unshaded, Lighting and PBRLighting, and other materials that use the same
- * names. Normal maps are left out.
+ * names. Normal maps are left out. With
+ * {@link com.jme3.renderer.framegraph.technique.LocalReflections} all light probes count,
+ * otherwise only three of them.
  * <p>
  * The sky can be a cube map from {@code SkyFactory}. With other kinds, reflections show the
  * light probes where the sky is not visible in the picture.
@@ -107,6 +112,7 @@ public class RayTracedReflections extends RayTracedTechnique {
     private final ReflectionResolver resolver = new ReflectionResolver();
     private Material trace;
     private final LightList probes = new LightList(new Geometry("Reflections"));
+    private final ReflectionProbeData probeData = new ReflectionProbeData();
     private final List<Light> lights = new ArrayList<>();
     private final Vector4f[] lightData = new Vector4f[MAX_LIGHTS * 3];
 
@@ -197,18 +203,23 @@ public class RayTracedReflections extends RayTracedTechnique {
         FrameHistory surface = resolver.createSurface(builder);
         FrameTexture picture = resolver.addEarlierReflections(builder);
         FrameTexture noisy = builder.createTexture("Reflected light", TextureDesc.screen(Format.RGBA16F));
-        builder.addPass("Reflection rays").write(noisy).write(surface.current()).fullscreen(trace)
+        ReflectionProbes localProbes = builder.find(FrameKeys.LOCAL_REFLECTIONS);
+        FramePass rays = builder.addPass("Reflection rays").write(noisy).write(surface.current()).fullscreen(trace)
                 .texture("Depth", builder.get(FrameKeys.SCENE_DEPTH))
                 .texture("Normals", builder.get(FrameKeys.NORMALS))
                 .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
                 .texture("GBufferMaterial", builder.get(FrameKeys.GBUFFER_MATERIAL))
                 .texture("AmbientSpecular", ambientSpecular)
                 .texture("SceneColor", picture)
-                .lights(context -> updateMaterial(context, world, objects));
+                .lights(context -> updateMaterial(context, world, objects, localProbes));
+        if (localProbes != null) {
+            localProbes.bind(rays);
+        }
         resolver.build(builder, noisy);
     }
 
-    private LightList updateMaterial(PassContext context, RayTracingWorld world, GBufferObjects objects) {
+    private LightList updateMaterial(PassContext context, RayTracingWorld world, GBufferObjects objects,
+            ReflectionProbes localProbes) {
         updateTraceMaterial(trace, context, world);
         trace.setFloat("DistanceShift", PreviousCamera.getDistanceShift(context.getCamera()));
         world.applySurfaces(trace);
@@ -221,8 +232,11 @@ public class RayTracedReflections extends RayTracedTechnique {
         updateLights(context.getCamera(), objects);
 
         probes.clear();
-        for (LightProbe probe : objects.getLightProbes()) {
-            probes.add(probe);
+        probeData.apply(trace, localProbes);
+        if (localProbes == null) {
+            for (LightProbe probe : objects.getLightProbes()) {
+                probes.add(probe);
+            }
         }
         return probes;
     }
@@ -335,6 +349,7 @@ public class RayTracedReflections extends RayTracedTechnique {
     protected void cleanup(RenderManager renderManager) {
         super.cleanup(renderManager);
         resolver.cleanup();
+        probeData.dispose();
     }
 
     @Override

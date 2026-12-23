@@ -169,7 +169,8 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 ```
 
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
-what is in the picture. Light probes fill in the rest, so they should look like the surroundings.
+what is in the picture. Light probes fill in the rest, so they should look like the surroundings. In buildings, add
+[`LocalReflections`](#rooms-that-reflect-themselves), and both kinds use the light probe of the right room.
 
 ### Rooms that reflect themselves
 

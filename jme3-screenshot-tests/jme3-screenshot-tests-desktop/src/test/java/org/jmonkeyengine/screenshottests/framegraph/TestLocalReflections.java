@@ -50,6 +50,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
+import com.jme3.post.technique.RayTracedReflections;
 import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.SubsurfaceScattering;
 import com.jme3.renderer.Caps;
@@ -68,7 +69,9 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.system.AppSettings;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
@@ -77,6 +80,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -253,10 +257,10 @@ class TestLocalReflections {
     @Test
     void roomsReflectThemselves() throws Exception {
         List<Frame> pictures = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             int variant = i;
             List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
-                setUp(app, variant < 2);
+                setUp(app, variant != 2);
                 if (variant == 2) {
                     // The rooms again, upside down, seen through the floors.
                     for (int j = walls.getQuantity() - 1; j >= 0; j--) {
@@ -269,16 +273,116 @@ class TestLocalReflections {
                     app.getRootNode().attachChild(copy);
                 }
                 look(app, new Vector3f(-5.8f, 2.2f, 0.4f), new Vector3f(0f, 0.6f, 0f));
-                setPipeline(app, variant == 0);
-            }, wait(3));
-            pictures.add(frames.get(2));
-            frames.get(2).save("local-rooms-" + i, 1f);
+                setPipeline(app, variant == 0 || variant == 3);
+                if (variant >= 3) {
+                    ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.REFLECTIONS,
+                            new ScreenSpaceReflections());
+                }
+            }, wait(variant < 3 ? 3 : 30));
+            pictures.add(frames.get(frames.size() - 1));
+            pictures.get(i).save("local-rooms-" + i, 1f);
         }
         double local = getDifference(pictures.get(0), pictures.get(2));
         double object = getDifference(pictures.get(1), pictures.get(2));
+        double localScreen = getDifference(pictures.get(3), pictures.get(2));
+        double objectScreen = getDifference(pictures.get(4), pictures.get(2));
+        System.out.println("difference with screen space reflections " + localScreen + ", with probes of objects "
+                + objectScreen);
+        assertTrue(objectScreen > 3 * localScreen, "Screen space reflections do not use the rooms: " + localScreen);
+        assertTrue(localScreen < 0.02, "Screen space reflections differ from the mirrored rooms: " + localScreen);
         System.out.println("difference to mirrored rooms " + local + ", with probes of objects " + object);
         assertTrue(object > 3 * local, "Not better than the probes of the object: " + local + ", " + object);
         assertTrue(local < 0.02, "Differs from the mirrored rooms: " + local);
+    }
+
+    /**
+     * Balls behind the camera, which reflect their own rooms, seen in a ray traced mirror. A
+     * camera at the place of its mirror image shows what is right.
+     */
+    @Test
+    void rayTracedMirrorShowsRooms() throws Exception {
+        Assumptions.assumeTrue(AppSettings.LWJGL_VULKAN.equals(System.getProperty("jme.screenshot.renderer")));
+        int still = 30;
+        int count = 60;
+        List<List<Frame>> pictures = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            int variant = i;
+            boolean mirrored = variant < 2;
+            float x = mirrored ? -3.5f : -7.5f;
+            float side = mirrored ? -1f : 1f;
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>(wait(still));
+            for (int j = still; j < count; j++) {
+                float z = -0.4f + 0.02f * (j - still);
+                steps.add(app -> app.getCamera().setLocation(new Vector3f(x, 1.6f, z)));
+            }
+            pictures.add(HdrRenderer.render(WIDTH, HEIGHT, app -> {
+                setUp(app, false);
+                // Without the wall between the rooms, more of the other one is visible.
+                for (int j = walls.getQuantity() - 1; j >= 0; j--) {
+                    if (Math.abs(walls.getChild(j).getLocalTranslation().x) < 0.1f) {
+                        walls.detachChildAt(j);
+                    }
+                }
+                addFloor(app, -3f, 0.4f);
+                addFloor(app, 3f, 0.4f);
+                // Other probes far away, so that there are more than an object can use.
+                app.getRootNode().removeLight(warm);
+                app.getRootNode().removeLight(cold);
+                addProbes(app.getRootNode(), 3);
+                app.getRootNode().addLight(warm);
+                app.getRootNode().addLight(cold);
+                for (int j = 0; j < 4; j++) {
+                    add(app, things, new Sphere(48, 48, 0.7f), ColorRGBA.LightGray, null, j % 2, 0.3f + 0.2f * j)
+                            .setLocalTranslation(-1.6f + 1.2f * j, 1.3f + 0.1f * j, -2f + 1.3f * j);
+                }
+                if (mirrored) {
+                    Geometry mirror = add(app, things, new Quad(6f, 3f), ColorRGBA.White, null, 1f, 0f);
+                    mirror.setLocalTranslation(-5.5f, 0f, 3f);
+                    mirror.rotate(0f, FastMath.HALF_PI, 0f);
+                }
+                look(app, new Vector3f(x, 1.6f, -0.4f), new Vector3f(x + side, 1.6f, -0.4f));
+                if (!mirrored) {
+                    // Without what is behind the mirror
+                    app.getCamera().setFrustumPerspective(65f, (float) WIDTH / HEIGHT, 2f, 100f);
+                }
+                setPipeline(app, variant != 1);
+                if (mirrored) {
+                    ((FrameGraph) app.getViewPort().getPipeline()).setTechnique(RenderSlots.REFLECTIONS,
+                            new RayTracedReflections());
+                }
+            }, steps));
+        }
+        double local = 0;
+        double object = 0;
+        double noise = 0;
+        for (int i = still - 1; i < count; i++) {
+            Frame expected = flip(pictures.get(2).get(i));
+            local = Math.max(local, getDifference(pictures.get(0).get(i), expected));
+            object = Math.max(object, getDifference(pictures.get(1).get(i), expected));
+        }
+        for (int i = still - 8; i < still; i++) {
+            noise = Math.max(noise, getDifference(pictures.get(0).get(i - 1), pictures.get(0).get(i)));
+        }
+        for (int i : new int[]{still - 1, count - 1}) {
+            pictures.get(0).get(i).save("local-traced-" + i, 1f);
+            pictures.get(1).get(i).save("local-traced-objects-" + i, 1f);
+            flip(pictures.get(2).get(i)).save("local-traced-expected-" + i, 1f);
+        }
+        String values = local + ", without rooms " + object + ", noise " + noise;
+        System.out.println("difference of the ray traced mirror " + values);
+        assertTrue(object > 2 * local, "Not better than without rooms: " + values);
+        assertTrue(local < 0.02, "The mirror shows something else: " + values);
+        assertTrue(noise < 0.002, "The mirror flickers: " + values);
+    }
+
+    /** Mirrors a picture from left to right. */
+    private static Frame flip(Frame frame) {
+        Frame result = new Frame(frame.width, frame.height);
+        for (int i = 0; i < result.rgba.length; i++) {
+            int x = i / 4 % frame.width;
+            result.rgba[i] = frame.rgba[i + 4 * (frame.width - 1 - 2 * x)];
+        }
+        return result;
     }
 
     /** A camera that walks from room to room must not see reflections that jump. */

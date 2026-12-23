@@ -3,7 +3,8 @@
  * LocalReflections.glsllib, which describes the data and the parameters. Change
  * both together.
  *
- * Defines: LOCAL_REFLECTIONS, and CLUSTERED_LIGHTS with it.
+ * Defines: LOCAL_REFLECTIONS, and CLUSTERED_LIGHTS with it. With ALL_LOCAL_PROBES, every point
+ * looks at all probes, for places outside of the view. ReflectionProbeData.java sets that up.
  */
 module LocalReflections;
 
@@ -186,10 +187,14 @@ public LocalProbes findLocalProbes(float3 position, float3 normal) {
     if (last < 0) {
         return result;
     }
+#ifdef ALL_LOCAL_PROBES
+    int listed = last;
+#else
     int list = int(m_LocalReflectionInfo.w)
             + getCluster(mul(g_ViewMatrix, float4(position, 1)).xyz) * 2;
     int first = readClusterIndex(list);
     int listed = readClusterIndex(list + 1);
+#endif
     float rest = 1.0;
     // Neighbors have the same layer and share the light. Larger areas around them have
     // later layers, and get what is left.
@@ -199,7 +204,11 @@ public LocalProbes findLocalProbes(float3 position, float3 normal) {
     float shares = 0.0;
     for (int i = 0; i <= listed; i++) {
         bool isLast = i == listed;
+#ifdef ALL_LOCAL_PROBES
+        int probe = i;
+#else
         int probe = isLast ? last : readClusterIndex(first + i);
+#endif
         float weight = getProbeWeight(probe, position, normal);
         if (weight <= 0.0 && !isLast) {
             continue;
