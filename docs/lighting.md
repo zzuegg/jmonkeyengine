@@ -86,6 +86,8 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling) |
+| `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
+| `MOTION_BLUR` | `MotionBlur`: blurs what moves |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
@@ -170,6 +172,24 @@ rootNode.attachChild(mist);
 With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
 lamps, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
 camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
+
+### Depth of field and motion blur
+
+<!-- given: FrameGraph graph -->
+```java
+DepthOfField depthOfField = new DepthOfField(); // focuses on the center of the picture
+depthOfField.setFStop(0.5f);                    // smaller blurs more
+graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
+graph.setTechnique(RenderSlots.MOTION_BLUR, new MotionBlur());
+```
+
+The blur is that of a real camera, for a world in which a unit is a meter. Set the scale with `setUnitsPerMeter` if yours
+is different. For scenes that you direct yourself, set a fixed focus with `setFocusDistance`. When the camera jumps to
+another place, call `resetFocus()` on the depth of field and `reset()` on the motion blur, or the first picture there is
+smeared.
+
+Give players a switch for motion blur, because some feel sick from it: `motionBlur.setEnabled(false)`.
+`jme3test.post.TestCameraEffects` shows both.
 
 ### Ray tracing
 
@@ -302,5 +322,7 @@ part in fewer techniques:
   `TemporalAntiAliasing`.
 * Transparent objects get no `VolumetricLight` fog yet. They also show no reflections of these techniques, and can
   leave short trails with temporal anti-aliasing.
+* Depth of field and motion blur treat a transparent object like what is behind it. Where two things move in very
+  different directions close to each other, motion blur leaves out a part of the slower one.
 * `ToneMapping` needs gamma correction, which is on by default in the application settings.
 * A graph must only be changed on the render thread.

@@ -237,6 +237,53 @@ class TestMotionBlur {
         compareWithShutter("both", 1f, 1f, 0.5);
     }
 
+    /**
+     * Upscaling gives the effect a picture that is larger than the motion vectors. The movement is fast,
+     * because upscaling alone already softens a moving picture about as much as short streaks do.
+     */
+    @Test
+    void worksAfterUpscaling() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < MOMENTS; i++) {
+            float time = NOW + EXPOSURE_TIME * ((i + 0.5f) / MOMENTS - 0.5f);
+            steps.add(app -> move(app, time, 1.5f, 1.5f));
+        }
+        for (int run = 0; run < 2; run++) {
+            MotionBlur technique = run == 0 ? null : createTechnique();
+            for (int i = 0; i < 20; i++) {
+                float time = NOW + (i - 19) / 60f;
+                steps.add(app -> {
+                    graph.setRenderScale(0.5f);
+                    graph.setTechnique(RenderSlots.MOTION_BLUR, technique);
+                    if (graph.getTechnique(RenderSlots.ANTI_ALIASING) == null) {
+                        graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
+                    }
+                    move(app, time, 1.5f, 1.5f);
+                });
+            }
+        }
+        HdrRenderer.Frame reference = new HdrRenderer.Frame(WIDTH, HEIGHT);
+        List<HdrRenderer.Frame> kept = new ArrayList<>();
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+            int step = next[0]++;
+            if (step < MOMENTS) {
+                for (int i = 0; i < frame.rgba.length; i++) {
+                    reference.rgba[i] += frame.rgba[i] / MOMENTS;
+                }
+            } else if ((step - MOMENTS) % 20 == 19) {
+                kept.add(frame);
+            }
+        });
+        reference.save("motion-upscaled-shutter", 0.7f);
+        kept.get(0).save("motion-upscaled-off", 0.7f);
+        kept.get(1).save("motion-upscaled-on", 0.7f);
+        double off = difference(reference, kept.get(0));
+        double on = difference(reference, kept.get(1));
+        System.out.printf("upscaled: difference from the shutter %.4f without and %.4f with motion blur%n", off, on);
+        assertTrue(on < off * 0.8, on + " instead of " + off);
+    }
+
     /** The same moment must look the same, whatever the frame rate. */
     @Test
     void streaksDoNotDependOnTheFrameRate() throws Exception {
