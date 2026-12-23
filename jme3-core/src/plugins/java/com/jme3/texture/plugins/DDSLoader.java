@@ -586,7 +586,10 @@ public class DDSLoader implements AssetLoader {
                     //else
                     //    dataBuffer.position(offset + (y * width + x) * targetBytesPP);
 
-                    if (alphaMask == 0) {
+                    if (pixelFormat == Image.Format.RGBA16F) {
+                        // There are no masks for this format.
+                        dataBuffer.put(b);
+                    } else if (alphaMask == 0) {
                         dataBuffer.put(red).put(green).put(blue);
                     } else {
                         dataBuffer.put(red).put(green).put(blue).put(alpha);
@@ -729,7 +732,10 @@ public class DDSLoader implements AssetLoader {
                         //else
                         //    dataBuffer.position(offset + (y * width + x) * targetBytesPP);
 
-                        if (alphaMask == 0) {
+                        if (pixelFormat == Image.Format.RGBA16F) {
+                            // There are no masks for this format.
+                            dataBuffer.put(b);
+                        } else if (alphaMask == 0) {
                             dataBuffer.put(red).put(green).put(blue);
                         } else {
                             dataBuffer.put(red).put(green).put(blue).put(alpha);
