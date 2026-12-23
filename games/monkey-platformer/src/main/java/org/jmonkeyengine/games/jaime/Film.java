@@ -58,7 +58,7 @@ public final class Film extends SimpleApplication {
         this.fps = fps;
         this.out = out;
         Script script = new Script(plan);
-        state = new GameState(level, in -> script.play(state().getSession(), state().getCamera().getYaw(), in));
+        state = new GameState(level, in -> script.play(state().getSession(), in));
     }
 
     private GameState state() {
