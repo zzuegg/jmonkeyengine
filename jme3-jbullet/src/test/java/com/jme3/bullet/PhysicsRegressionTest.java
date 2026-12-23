@@ -98,4 +98,18 @@ public class PhysicsRegressionTest {
         Assertions.assertEquals(0.2f, copy.getTau(), 0f);
         Assertions.assertEquals(5f, copy.getImpulseClamp(), 0f);
     }
+
+    /**
+     * Loading a static body used to fail when assertions were enabled.
+     */
+    @Test
+    public void testLoadStaticBody() {
+        PhysicsRigidBody body = box(0f);
+        body.setPhysicsLocation(new Vector3f(1f, 2f, 3f));
+
+        PhysicsRigidBody copy = copy(body);
+
+        Assertions.assertEquals(0f, copy.getMass(), 0f);
+        Assertions.assertEquals(new Vector3f(1f, 2f, 3f), copy.getPhysicsLocation());
+    }
 }
