@@ -33,6 +33,7 @@ package com.jme3.bullet;
 
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
+import com.jme3.bullet.joints.Point2PointJoint;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.export.Savable;
 import com.jme3.export.binary.BinaryExporter;
@@ -79,5 +80,22 @@ public class PhysicsRegressionTest {
         Assertions.assertEquals(Arrays.asList(1, 3), calls);
         Assertions.assertTrue(first.isDone());
         space.destroy();
+    }
+
+    /**
+     * Point2PointJoint used to load every tuning value into its damping.
+     */
+    @Test
+    public void testPoint2PointJointSettings() {
+        Point2PointJoint joint = new Point2PointJoint(box(1f), box(1f), new Vector3f(), new Vector3f(0f, 2f, 0f));
+        joint.setDamping(0.7f);
+        joint.setTau(0.2f);
+        joint.setImpulseClamp(5f);
+
+        Point2PointJoint copy = copy(joint);
+
+        Assertions.assertEquals(0.7f, copy.getDamping(), 0f);
+        Assertions.assertEquals(0.2f, copy.getTau(), 0f);
+        Assertions.assertEquals(5f, copy.getImpulseClamp(), 0f);
     }
 }
