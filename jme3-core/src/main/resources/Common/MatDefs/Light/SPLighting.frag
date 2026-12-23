@@ -53,6 +53,8 @@ varying vec3 SpecularSum;
   
 #ifdef NORMALMAP
   uniform sampler2D m_NormalMap;   
+#endif
+#if defined(NORMALMAP) || defined(PARALLAXMAP)
   varying vec4 vTangent;
 #endif
 varying vec3 vNormal;
@@ -85,7 +87,7 @@ uniform float m_Shininess;
 
 void main(){
     #if !defined(VERTEX_LIGHTING)
-        #if defined(NORMALMAP)
+        #if defined(NORMALMAP) || defined(PARALLAXMAP)
             vec3 tbnNormal = normalize(vNormal.xyz);
             vec3 tbnTangent = normalize(vTangent.xyz - tbnNormal * dot(vTangent.xyz, tbnNormal));
             vec3 tbnBinormal = normalize(cross(tbnNormal, tbnTangent)) * vTangent.w;
@@ -96,7 +98,10 @@ void main(){
                 tbnMat[2] = -tbnMat[2];
             }
 
-            vec3 viewDir = normalize(-vPos.xyz * tbnMat);
+            vec3 tangentViewDir = normalize(-vPos.xyz * tbnMat);
+        #endif
+        #if defined(NORMALMAP)
+            vec3 viewDir = tangentViewDir;
         #else
             vec3 viewDir = normalize(-vPos.xyz);
         #endif
@@ -109,18 +114,18 @@ void main(){
        #ifdef STEEP_PARALLAX
            #ifdef NORMALMAP_PARALLAX
                //parallax map is stored in the alpha channel of the normal map         
-               newTexCoord = steepParallaxOffset(m_NormalMap, viewDir, texCoord, m_ParallaxHeight);
+               newTexCoord = steepParallaxOffset(m_NormalMap, tangentViewDir, texCoord, m_ParallaxHeight);
            #else
                //parallax map is a texture
-               newTexCoord = steepParallaxOffset(m_ParallaxMap, viewDir, texCoord, m_ParallaxHeight);         
+               newTexCoord = steepParallaxOffset(m_ParallaxMap, tangentViewDir, texCoord, m_ParallaxHeight);         
            #endif
        #else
            #ifdef NORMALMAP_PARALLAX
                //parallax map is stored in the alpha channel of the normal map         
-               newTexCoord = classicParallaxOffset(m_NormalMap, viewDir, texCoord, m_ParallaxHeight);
+               newTexCoord = classicParallaxOffset(m_NormalMap, tangentViewDir, texCoord, m_ParallaxHeight);
            #else
                //parallax map is a texture
-               newTexCoord = classicParallaxOffset(m_ParallaxMap, viewDir, texCoord, m_ParallaxHeight);
+               newTexCoord = classicParallaxOffset(m_ParallaxMap, tangentViewDir, texCoord, m_ParallaxHeight);
            #endif
        #endif
     #else
