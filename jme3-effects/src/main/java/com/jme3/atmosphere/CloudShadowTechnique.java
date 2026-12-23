@@ -83,6 +83,7 @@ public class CloudShadowTechnique extends RenderTechnique {
         private CloudShadow shadow;
         /** Where the map was rendered to. */
         private Texture texture;
+        private double time = Double.NaN;
     }
 
     /**
@@ -152,6 +153,8 @@ public class CloudShadowTechnique extends RenderTechnique {
         if (clouds.getNoise(assetManager).update(context.getRenderManager()) || Clouds.isLost(view.texture)) {
             view.shadow.invalidate();
         }
+        // The clouds are drawn later in this frame, at the same time.
+        view.time = clouds.getParameters().advance(view.time, context.getTpf());
         view.shadow.update(clouds.getAtmosphere(), clouds.getParameters(),
                 context.getViewPort().getCamera().getLocation());
     }
