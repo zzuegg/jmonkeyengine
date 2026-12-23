@@ -700,7 +700,7 @@ final class OnlineMenus {
                     match.settle();
                     isSettled = true;
                 }
-                menus.start(() -> game.race() == null ? null : new RaceState(game, records, menus.held()));
+                menus.start(() -> game.race() == null ? null : new RaceState(game, records, menus.controls()));
             } else {
                 menus.backToMenu(!isQuick ? this::showLobby : this::showNextQuick);
             }

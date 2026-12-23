@@ -23,6 +23,7 @@ import monkeykart.race.Heist;
 import monkeykart.race.Kart;
 import monkeykart.race.Race;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 
 /** What only Mango Heist shows: points, the way to the mango, and who belongs to which team. */
 final class HeistDisplay {
@@ -45,6 +46,7 @@ final class HeistDisplay {
 
     private final AssetManager assets;
     private final Race race;
+    private final PlayerControls<KartAction> controls;
     private final Heist heist;
     private final Kart player;
     private final int team;
@@ -103,7 +105,9 @@ final class HeistDisplay {
         }
     }
 
-    HeistDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers) {
+    HeistDisplay(AssetManager assets, Race race, Kart player, List<Driver> drivers,
+            PlayerControls<KartAction> controls) {
+        this.controls = controls;
         this.assets = assets;
         this.race = race;
         this.heist = race.heist();
@@ -224,8 +228,8 @@ final class HeistDisplay {
         hint.setCullHint(carrier == player ? CullHint.Never : CullHint.Always);
         if (carrier == player) {
             Kart partner = heist.partnerOf(player);
-            hint.setText(partner != null ? "Item button: throw to " + nameOf(partner)
-                    : player.input.lookBack ? "Item button: throw back" : "Item button: throw ahead");
+            hint.setText(controls.nameOf(KartAction.ITEM, "Item button") + ": throw " + (partner != null
+                    ? "to " + nameOf(partner) : player.input.lookBack ? "back" : "ahead"));
             hint.setLocalTranslation(28f, PAGE_HEIGHT - 226f, 0f);
         }
     }

@@ -16,6 +16,7 @@ import monkeykart.view.ChaseView;
 import monkeykart.view.Driver;
 import monkeykart.view.GhostView;
 import monkeykart.view.RaceView;
+import org.jmonkeyengine.games.shared.controls.PlayerControls;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
 
 /** Runs and shows one race. */
@@ -23,7 +24,7 @@ public final class RaceState extends BaseAppState {
 
     private final RaceSetup setup;
     private final Records records;
-    private final HeldControls held;
+    private final PlayerControls<KartAction> controls;
     /** The group whose race this is, or null. */
     private final OnlineGame online;
     /** The names of the other players, or null. */
@@ -49,21 +50,21 @@ public final class RaceState extends BaseAppState {
     private boolean saved;
     private boolean newRecord;
 
-    /** @param held what the player holds already when the race begins */
-    public RaceState(RaceSetup setup, Records records, HeldControls held) {
-        this(setup, null, records, held);
+    /** @param controls what the player does, and holds already when the race begins */
+    public RaceState(RaceSetup setup, Records records, PlayerControls<KartAction> controls) {
+        this(setup, null, records, controls);
     }
 
     /** Shows the race that a group of players on several computers has begun. */
-    RaceState(OnlineGame online, Records records, HeldControls held) {
-        this(online.setup(), online, records, held);
+    RaceState(OnlineGame online, Records records, PlayerControls<KartAction> controls) {
+        this(online.setup(), online, records, controls);
     }
 
-    private RaceState(RaceSetup setup, OnlineGame online, Records records, HeldControls held) {
+    private RaceState(RaceSetup setup, OnlineGame online, Records records, PlayerControls<KartAction> controls) {
         this.setup = setup;
         this.online = online;
         this.records = records;
-        this.held = held;
+        this.controls = controls;
         if (online != null) {
             // The group may have gone on to another race before this one is loaded.
             race = online.race();
@@ -87,14 +88,14 @@ public final class RaceState extends BaseAppState {
         Camera camera = app.getCamera();
         chase = new ChaseView(camera, player, track);
 
-        display = new RaceDisplay(app.getAssetManager(), race, player, drivers, setup.mode);
+        display = new RaceDisplay(app.getAssetManager(), race, player, drivers, setup.mode, controls);
         if (app.getAudioRenderer() != null) {
             sounds = new RaceSounds(app.getAssetManager(), race, player, records.musicVolume(),
                     records.effectVolume());
             scene.node().attachChild(sounds.node());
         }
         if (setup.players > 0) {
-            input = new PlayerInput(app.getInputManager(), held);
+            input = new PlayerInput(controls);
         }
 
         if (online != null) {
@@ -271,7 +272,7 @@ public final class RaceState extends BaseAppState {
     /** Takes over what was pressed while the race was loading behind a page. */
     void takeHeld() {
         if (input != null) {
-            input.takeHeld();
+            input.resume();
         }
     }
 
@@ -377,9 +378,6 @@ public final class RaceState extends BaseAppState {
 
     @Override
     protected void cleanup(Application app) {
-        if (input != null) {
-            input.dispose();
-        }
         if (sounds != null) {
             sounds.stop();
         }

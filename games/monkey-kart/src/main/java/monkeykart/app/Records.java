@@ -74,8 +74,13 @@ public final class Records {
         return values.getProperty(name, otherwise);
     }
 
+    /** @param text what to keep, or null to forget it */
     public void setText(String name, String text) {
-        values.setProperty(name, text);
+        if (text == null) {
+            values.remove(name);
+        } else {
+            values.setProperty(name, text);
+        }
     }
 
     public float musicVolume() {
