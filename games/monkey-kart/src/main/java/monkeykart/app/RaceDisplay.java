@@ -45,7 +45,6 @@ final class RaceDisplay {
     private static final ColorRGBA CLOSED_ROAD = new ColorRGBA().setAsSrgb(0.45f, 0.38f, 0.34f, 0.8f);
     private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
     private static final ColorRGBA CREAM = new ColorRGBA().setAsSrgb(1f, 0.96f, 0.86f, 1f);
-    private static final String WAITING = "WAITING FOR THE OTHERS";
     private static final String TOUCH = "TOUCH SOMEONE!";
     private static final String[] ORDINALS = {"st", "nd", "rd", "th"};
 
@@ -70,6 +69,8 @@ final class RaceDisplay {
     private final Node lantern = new Node("Lantern");
     private final Picture lanternFull;
     private final BitmapText abilityName;
+    /** What the race waits for, or null. */
+    private String waiting;
     /** The times of the laps so far, in a time trial. */
     private final BitmapText lapTimes;
     /** The seconds that are left, while the player has the parcel. */
@@ -330,12 +331,14 @@ final class RaceDisplay {
         messageTime = 2.4f;
     }
 
-    /** @param isWaiting whether somebody is still loading, so that the race can't begin */
-    void setWaiting(boolean isWaiting) {
-        if (isWaiting) {
-            message.setText(WAITING);
+    /** @param reason why the race can't go on, or null */
+    void setWaiting(String reason) {
+        if (reason != null) {
+            waiting = reason;
+            message.setText(reason);
             messageTime = 0.5f;
-        } else if (message.getText().equals(WAITING)) {
+        } else if (waiting != null) {
+            waiting = null;
             messageTime = 0f;
         }
     }

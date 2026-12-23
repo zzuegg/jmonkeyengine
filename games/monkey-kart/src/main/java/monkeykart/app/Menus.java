@@ -45,6 +45,9 @@ public final class Menus extends BaseAppState {
     private final RaceSetup first;
     private UiElement page;
     private float pageAge;
+    private boolean isPageNew;
+    /** Whether the page came by itself, so that a press can still be meant for what was there before. */
+    private boolean isCareful;
     /** Whether the mouse was used last, and not the keyboard or a gamepad. */
     private boolean pointing = true;
     private Backdrop backdrop;
@@ -174,7 +177,12 @@ public final class Menus extends BaseAppState {
     @Override
     public void update(float tpf) {
         fitWindow();
-        pageAge += tpf;
+        if (isPageNew) {
+            // This frame can be very long, because it holds everything that was loaded before the page came.
+            isPageNew = false;
+        } else {
+            pageAge += tpf;
+        }
         if (work == null) {
             online.update(tpf, race != null && race.isInitialized());
         } else if (online.game() != null) {
@@ -256,6 +264,8 @@ public final class Menus extends BaseAppState {
         close();
         page = next;
         pageAge = 0f;
+        isPageNew = true;
+        isCareful = race != null;
         ui.getScreen().add(next);
         ui.getInput().addModal(next, back);
         if (chosen != null) {
@@ -297,7 +307,7 @@ public final class Menus extends BaseAppState {
     Button button(String text, Runnable action) {
         Button button = new Button(text);
         button.onClick(event -> {
-            if (pageAge > SAFE_TIME || race == null) {
+            if (pageAge > SAFE_TIME || !isCareful) {
                 play(select);
                 action.run();
             }
@@ -341,6 +351,7 @@ public final class Menus extends BaseAppState {
                     music.play();
                 }
                 next.run();
+                isCareful = true;
             };
             workDelay = 2;
         });
@@ -733,6 +744,7 @@ public final class Menus extends BaseAppState {
         start(() -> new RaceState(setup, records, held));
     }
 
+    /** @param next makes the race after the words that it is loading are visible, or gives null if it is over */
     void start(Supplier<RaceState> next) {
         loading(() -> {
             if (music != null) {
@@ -744,11 +756,16 @@ public final class Menus extends BaseAppState {
             }
             leaveRace();
             race = next.get();
+            if (race == null) {
+                // It has ended already.
+                return;
+            }
             getStateManager().attach(race);
             // The race takes its time to load during the next frame, behind this page.
             work = () -> {
                 close();
                 getApplication().getInputManager().setCursorVisible(false);
+                race.takeHeld();
             };
             workDelay = 2;
         });

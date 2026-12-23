@@ -64,15 +64,17 @@ public final class RaceState extends BaseAppState {
         this.online = online;
         this.records = records;
         this.held = held;
+        if (online != null) {
+            // The group may have gone on to another race before this one is loaded.
+            race = online.race();
+            player = online.kart();
+        }
     }
 
     @Override
     protected void initialize(Application app) {
         Track track = (Track) app.getAssetManager().loadAsset("Tracks/" + setup.track + ".track");
-        if (online != null) {
-            race = online.race();
-            player = online.kart();
-        } else {
+        if (online == null) {
             race = setup.createRace(track);
             setup.addComputers(race);
             player = setup.kartOf(race, 0);
@@ -154,6 +156,11 @@ public final class RaceState extends BaseAppState {
         if (drawn) {
             scene.light();
         }
+        if (online != null && online.race() != race) {
+            // The others are back in the lobby, and the menus are about to follow.
+            online.update(tpf);
+            return;
+        }
         if (online != null) {
             if (drawn) {
                 online.ready();
@@ -178,10 +185,10 @@ public final class RaceState extends BaseAppState {
         } else {
             online.update(tpf);
             if (online.race() != race) {
-                // The others are back in the lobby, and the menus are about to follow.
                 return;
             }
-            display.setWaiting(online.isWaiting());
+            display.setWaiting(online.isWaiting() ? "WAITING FOR THE OTHERS"
+                    : online.isHostSilent() ? "WAITING FOR THE HOST" : null);
             ahead = online.ahead();
             timeAhead = online.timeAhead();
         }
@@ -253,6 +260,13 @@ public final class RaceState extends BaseAppState {
     /** @return whether the player was faster than ever before on this track */
     boolean isNewRecord() {
         return newRecord;
+    }
+
+    /** Takes over what was pressed while the race was loading behind a page. */
+    void takeHeld() {
+        if (input != null) {
+            input.takeHeld();
+        }
     }
 
     /** @return the name of the driver, or of the player with the driver */

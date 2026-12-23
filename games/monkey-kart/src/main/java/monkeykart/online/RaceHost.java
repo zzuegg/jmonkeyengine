@@ -94,6 +94,7 @@ public final class RaceHost extends OnlineGame {
     private final Map<Projectile, HostedObject> projectiles = new IdentityHashMap<>();
     private final Map<Gadget, HostedObject> gadgets = new IdentityHashMap<>();
     private HostedObject world;
+    private static volatile Thread closing;
     /** For tests. */
     Runnable afterStep = () -> { };
     private final Map<Integer, List<RaceEvent>> news = new HashMap<>();
@@ -143,7 +144,21 @@ public final class RaceHost extends OnlineGame {
 
     /** Must be called before the server is made. */
     public static void prepareNetwork() {
+        awaitClosed();
         Message.register(true);
+    }
+
+    /** Waits until the last race that this computer has hosted is closed for everybody. */
+    public static void awaitClosed() {
+        Thread thread = closing;
+        if (thread != null) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            closing = null;
+        }
     }
 
     @Override
@@ -599,7 +614,10 @@ public final class RaceHost extends OnlineGame {
             }
         }
         if (server.isRunning()) {
-            server.close();
+            // Takes seconds if a guest does not answer, because the last messages are sent again and again.
+            Thread thread = new Thread(server::close, "Close race");
+            closing = thread;
+            thread.start();
         }
     }
 }

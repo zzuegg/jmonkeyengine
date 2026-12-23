@@ -113,6 +113,11 @@ public abstract class OnlineGame {
     /** @return whether the race waits for somebody who is still loading */
     public abstract boolean isWaiting();
 
+    /** @return whether nothing has been heard of the host for a moment, so that the race stands still */
+    public boolean isHostSilent() {
+        return false;
+    }
+
     /** @return where to put what the player does */
     public abstract KartInput controls();
 
@@ -143,11 +148,15 @@ public abstract class OnlineGame {
 
     /** @return a name that is safe to show */
     public static String cleanName(String name) {
-        String clean = name.replaceAll("[\\p{Cntrl}\\p{Cf}\\p{Co}\\p{Cn}]", "").strip();
-        if (clean.codePointCount(0, clean.length()) > LONGEST_NAME) {
-            clean = clean.substring(0, clean.offsetByCodePoints(0, LONGEST_NAME)).strip();
-        }
+        String clean = cleanText(name, LONGEST_NAME);
         return clean.isEmpty() ? "Monkey" : clean;
+    }
+
+    /** @return a text from another computer as one line of at most this many letters */
+    public static String cleanText(String text, int longest) {
+        String clean = text.replaceAll("[\\p{Cntrl}\\p{Cf}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}]", "").strip();
+        return clean.codePointCount(0, clean.length()) > longest
+                ? clean.substring(0, clean.offsetByCodePoints(0, longest)).strip() : clean;
     }
 
     static List<Driver> drivers(List<? extends Player> players) {

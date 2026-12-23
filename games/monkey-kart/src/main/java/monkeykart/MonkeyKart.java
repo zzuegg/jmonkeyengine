@@ -117,6 +117,7 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
         inputManager.addListener(this, PAUSE);
         // Before the menus, which take all buttons of a gamepad while they are open.
         inputManager.addRawInputListener(held, START_PRIORITY + 1);
+        inputManager.addJoystickConnectionListener(held);
         inputManager.addRawInputListener(new RawInputListenerAdapter() {
             @Override
             public void onMouseMotionEvent(MouseMotionEvent event) {

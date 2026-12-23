@@ -43,6 +43,9 @@ import monkeykart.view.Driver;
  */
 public final class RaceGuest extends OnlineGame {
 
+    private static final int LONGEST_REASON = 80;
+    /** After this many seconds without news the player is told. */
+    private static final double SILENCE = 0.5;
     private static final Logger LOG = Logger.getLogger(RaceGuest.class.getName());
     /** For how many seconds a mango stays away that the own kart has touched, until the host has confirmed it. */
     private static final float BELIEF = 0.6f;
@@ -154,7 +157,7 @@ public final class RaceGuest extends OnlineGame {
             @Override
             public void clientDisconnected(Client disconnected, DisconnectInfo info) {
                 String reason = info == null || info.error != null || info.reason == null ? "The connection to the host is lost."
-                        : info.reason;
+                        : cleanText(info.reason, LONGEST_REASON);
                 arrived.add(() -> fail(reason));
             }
         });
@@ -163,6 +166,7 @@ public final class RaceGuest extends OnlineGame {
 
     /** Must be called before the client is made. */
     public static void prepareNetwork() {
+        RaceHost.awaitClosed();
         Message.register(false);
     }
 
@@ -230,7 +234,9 @@ public final class RaceGuest extends OnlineGame {
     }
 
     private void readLobby(DataInputStream in) throws IOException {
-        track = in.readUTF();
+        String chosen = in.readUTF();
+        checkTrack(chosen);
+        track = chosen;
         difficulty = in.readFloat();
         racing = in.readBoolean();
         self = in.readByte();
@@ -239,6 +245,13 @@ public final class RaceGuest extends OnlineGame {
         if (greeted && self >= 0) {
             // The host decides who gets a driver that two of them want.
             driver = players.get(self).driver;
+        }
+    }
+
+    /** The name becomes the name of a file. */
+    private static void checkTrack(String name) throws IOException {
+        if (!name.matches("[A-Za-z0-9]+")) {
+            throw new IOException("No track: " + name);
         }
     }
 
@@ -258,9 +271,7 @@ public final class RaceGuest extends OnlineGame {
         leaveRace();
         number = in.readInt();
         String trackName = in.readUTF();
-        if (!trackName.matches("[A-Za-z0-9]+")) {
-            throw new IOException("No track: " + trackName);
-        }
+        checkTrack(trackName);
         int fingerprint = in.readInt();
         float level = in.readFloat();
         long seed = in.readLong();
@@ -321,6 +332,11 @@ public final class RaceGuest extends OnlineGame {
     @Override
     public boolean isWaiting() {
         return race != null && startTick < 0;
+    }
+
+    @Override
+    public boolean isHostSilent() {
+        return race != null && startTick >= 0 && sync.getSilence() > SILENCE;
     }
 
     @Override
