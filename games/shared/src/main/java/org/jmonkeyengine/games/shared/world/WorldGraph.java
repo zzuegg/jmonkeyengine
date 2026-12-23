@@ -39,6 +39,9 @@ public final class WorldGraph {
     /** How much ambient light the materials of the engine are taken to have, as in ShaderLib/AmbientShare.glsllib. */
     private static final float UNKNOWN_AMBIENT_SHARE = 0.36f;
 
+    /** Medium quality draws a smaller picture, and the anti-aliasing puts a full one together from several of them. */
+    private static final float MEDIUM_RENDER_SCALE = 0.67f;
+
     private WorldGraph() {
     }
 
@@ -62,7 +65,13 @@ public final class WorldGraph {
         }
         FrameGraph graph = new FrameGraph(assets);
         shadows.setMapSize(2048);
-        shadows.setCascadeCount(quality == Quality.HIGH ? 4 : 3);
+        if (quality == Quality.HIGH) {
+            shadows.setCascadeCount(4);
+        } else {
+            shadows.setCascadeCount(2);
+            shadows.setMaxSoftness(0f);
+            graph.setRenderScale(MEDIUM_RENDER_SCALE);
+        }
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.LIGHTING, lighting);
 

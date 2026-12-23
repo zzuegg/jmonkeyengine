@@ -59,7 +59,7 @@ public class DaylightState extends BaseAppState {
     public enum Quality {
         /** Two shadow maps of 1024, no ambient occlusion, light models and little grass. */
         LOW(14f, 9f, 22f, 1),
-        /** The frame graph with three shadow maps of 2048. */
+        /** The frame graph with two shadow maps of 2048 and two thirds of the pixels each way, scaled up over time. */
         MEDIUM(24f, 14f, 34f, 1),
         /** Four shadow maps of 2048, finer occlusion and sea reflections, grass far into the distance. */
         HIGH(38f, 20f, 46f, 4);
