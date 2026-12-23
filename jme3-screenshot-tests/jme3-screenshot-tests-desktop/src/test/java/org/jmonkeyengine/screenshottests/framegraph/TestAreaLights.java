@@ -51,6 +51,7 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
@@ -388,6 +389,21 @@ class TestAreaLights {
             }
         }
         assertTrue(problems.length() == 0, problems.toString());
+    }
+
+    @Test
+    void worksWithGlobalIllumination() throws Exception {
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH / 2, HEIGHT / 2, app -> {
+            setUp(app, new DeferredLighting(), app.getRenderer().getCaps().contains(Caps.Slang));
+            graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+            addScene(app);
+            look(app, new Vector3f(0.5f, 3f, 7f), new Vector3f(0f, 0.6f, 0f));
+        }, List.of(app -> { }, app -> { }, app -> { }));
+        // In the light of the lamps
+        assertTrue(frames.get(2).get(WIDTH / 4, HEIGHT / 8, 0) > 0.05f, "no light");
+        for (float value : frames.get(2).rgba) {
+            assertTrue(Float.isFinite(value));
+        }
     }
 
     /** Light that moves slowly through the floor must fade without jumps. */
