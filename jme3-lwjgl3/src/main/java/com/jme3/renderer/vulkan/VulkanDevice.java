@@ -157,6 +157,8 @@ final class VulkanDevice {
     final int apiVersion;
     final int driverVersion;
     final int vendorId;
+    /** Changes whenever pipelines that the driver compiled before can't be used any more. */
+    final String pipelineCacheId;
 
     // Limits, copied so that no native structure has to be kept.
     final int maxImageDimension2D;
@@ -183,6 +185,7 @@ final class VulkanDevice {
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
     private final VkFormatProperties[] formatProperties = new VkFormatProperties[256];
     private final Map<Integer, Integer> sampleCounts = new HashMap<>();
+    private long lastId;
 
     VulkanDevice(VulkanSurface window, boolean debug) {
         // Releases what was created when a later step fails.
@@ -259,6 +262,13 @@ final class VulkanDevice {
             apiVersion = properties.apiVersion();
             driverVersion = properties.driverVersion();
             vendorId = properties.vendorID();
+            StringBuilder cacheId = new StringBuilder(Integer.toHexString(vendorId)).append('-')
+                    .append(Integer.toHexString(properties.deviceID())).append('-')
+                    .append(Integer.toHexString(driverVersion)).append('-');
+            for (int i = 0; i < VK_UUID_SIZE; i++) {
+                cacheId.append(String.format("%02x", properties.pipelineCacheUUID(i)));
+            }
+            pipelineCacheId = cacheId.toString();
             VkPhysicalDeviceLimits limits = properties.limits();
             maxImageDimension2D = limits.maxImageDimension2D();
             maxImageDimensionCube = limits.maxImageDimensionCube();
@@ -455,6 +465,11 @@ final class VulkanDevice {
             undo.forEach(Runnable::run);
             throw exception;
         }
+    }
+
+    /** @return a number for a new object that no other object of this device has or had */
+    long nextId() {
+        return ++lastId;
     }
 
     private long createTextureTableLayout(MemoryStack stack) {

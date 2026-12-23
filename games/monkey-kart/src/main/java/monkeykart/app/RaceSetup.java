@@ -8,6 +8,13 @@ import monkeykart.view.Driver;
 
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
+    /** What the race is about. */
+    public enum Mode { RACE, TIME_TRIAL }
+
+    /** How many karts race. */
+    private static final int FIELD = 8;
+
+    public final Mode mode;
     public final String track;
     public final List<Driver> drivers;
     /** The first karts of the list belong to players, the others to the computer. */
@@ -16,7 +23,8 @@ public final class RaceSetup {
     public final float difficulty;
     public final long seed;
 
-    public RaceSetup(String track, List<Driver> drivers, int players, float difficulty, long seed) {
+    public RaceSetup(Mode mode, String track, List<Driver> drivers, int players, float difficulty, long seed) {
+        this.mode = mode;
         this.track = track;
         this.drivers = List.copyOf(drivers);
         this.players = players;
@@ -24,16 +32,17 @@ public final class RaceSetup {
         this.seed = seed;
     }
 
-    /** One player as Jaime against everyone else. */
-    public static RaceSetup quickRace(String track) {
-        return forPlayer(track, Driver.JAIME, 0.6f, System.nanoTime());
+    /** One player alone, against the clock. */
+    public static RaceSetup timeTrial(String track, Driver player) {
+        return new RaceSetup(Mode.TIME_TRIAL, track, List.of(player), 1, 0f, 1L);
     }
 
+    /** One player against everyone else. */
     public static RaceSetup forPlayer(String track, Driver player, float difficulty, long seed) {
         List<Driver> drivers = new ArrayList<>(List.of(Driver.values()));
         drivers.remove(player);
         Collections.shuffle(drivers, new Random(seed));
         drivers.add(0, player);
-        return new RaceSetup(track, drivers, 1, difficulty, seed);
+        return new RaceSetup(Mode.RACE, track, drivers.subList(0, FIELD), 1, difficulty, seed);
     }
 }

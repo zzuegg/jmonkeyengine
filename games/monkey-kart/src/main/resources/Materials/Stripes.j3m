@@ -1,0 +1,7 @@
+Material Stripes : MatDefs/Glow.j3md {
+    MaterialParameters {
+        Color : 1.6 1.6 1.7 0.75
+        SecondColor : 1.9 0.5 0.08 0.75
+        Stripes : 1.0
+    }
+}

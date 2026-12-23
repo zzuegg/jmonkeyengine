@@ -1,0 +1,5 @@
+Material Wave : MatDefs/Glow.j3md {
+    MaterialParameters {
+        Color : 1.5 1.0 0.35 0.45
+    }
+}
