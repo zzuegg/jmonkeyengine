@@ -336,32 +336,10 @@ public class InstancedNode extends GeometryGroupNode {
     public InstancedNode clone(boolean cloneMaterials) {
         InstancedNode clone = (InstancedNode)super.clone(cloneMaterials);
 
-        if (instancesMap.size() > 0) {
-            // Remove all instanced geometries from the clone
-            for (int i = 0; i < clone.children.size(); i++) {
-                if (clone.children.get(i) instanceof InstancedGeometry) {
-                    clone.children.remove(i);
-                } else if (clone.children.get(i) instanceof Geometry) {
-                    Geometry geom = (Geometry) clone.children.get(i);
-                    if (geom.isGrouped()) {
-                        throw new AssertionError();
-                    }
-                }
-            }
+        if (instancesMap.isEmpty()) {
+            clone.instance();
         }
-
-        // remove original control from the clone
-        clone.controls.remove(this.control);
-
-        // put clone's control in
-        clone.control = new InstancedNodeControl(clone);
-        clone.controls.add(clone.control);
-
-        clone.lookUp = new InstanceTypeKey();
-        clone.igByGeom = new HashMap<Geometry, InstancedGeometry>();
-        clone.instancesMap = new HashMap<InstanceTypeKey, InstancedGeometry>();
-
-        clone.instance();
+        // Otherwise cloneFields() has already cloned the groups.
 
         return clone;
     }
