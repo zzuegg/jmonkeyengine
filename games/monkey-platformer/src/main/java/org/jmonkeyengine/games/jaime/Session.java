@@ -17,7 +17,10 @@ import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.entity.GlowFlower;
 import org.jmonkeyengine.games.jaime.entity.Lantern;
 import org.jmonkeyengine.games.jaime.entity.Mango;
+import org.jmonkeyengine.games.jaime.entity.SkyRing;
+import org.jmonkeyengine.games.jaime.entity.Totem;
 import org.jmonkeyengine.games.jaime.entity.VineView;
+import org.jmonkeyengine.games.jaime.entity.WindChime;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
 import org.jmonkeyengine.games.jaime.player.Ability;
 import org.jmonkeyengine.games.jaime.player.Move;
@@ -63,6 +66,7 @@ public final class Session implements PlayerListener {
     private final CollisionWorld.Hit hit = new CollisionWorld.Hit();
     private final Random random = new Random(20261223);
     private final InputFrame input = new InputFrame();
+    private final Quests quests = new Quests();
     private final Set<String> lanterns = new LinkedHashSet<>();
 
     private final Vector3f previous = new Vector3f();
@@ -104,8 +108,12 @@ public final class Session implements PlayerListener {
         for (Level.Marker m : level.getMarkers()) {
             switch (m.kind()) {
                 case "mango" -> add(new Mango(this, m.position()));
-                case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"), m.position()));
+                case "lantern" -> add(new Lantern(this, m.text("id", "lantern" + number++), m.text("name", "A lost lantern"),
+                        m.text("group", null), m.position()));
                 case "glowflower" -> add(new GlowFlower(this, m.position()));
+                case "ring" -> add(new SkyRing(this, m));
+                case "totem" -> add(new Totem(this, m));
+                case "chime" -> add(new WindChime(this, m));
                 case "crab" -> add(new Crab(this, m.position(), m.number("radius", 3)));
                 case "checkpoint" -> add(new Checkpoint(this, m.position(), m.yaw()));
                 default -> {
@@ -319,6 +327,10 @@ public final class Session implements PlayerListener {
         boolean r = cameraReset;
         cameraReset = false;
         return r;
+    }
+
+    public Quests getQuests() {
+        return quests;
     }
 
     /** What the player wants in the current step. */

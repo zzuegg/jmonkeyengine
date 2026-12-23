@@ -199,6 +199,58 @@ def wings():
     m.save()
 
 
+def skyring():
+    """A wreath of leaves and small lights, of radius 1. The view scales it."""
+    m = Model("SkyRing")
+    m.node("SkyRing")
+    m.part("SkyRing", torus((0, 0, 0), 1, .035), (-1.1, -.1, -1.1), (1.1, .1, 1.1), .03, 1600, material("#ffcf5a", .4, glow=("#ffb040", .9)))
+    for i in range(16):
+        t = i * np.pi / 8
+        a = np.array((np.cos(t), 0, np.sin(t)))
+        b = a * 1.16 + np.array((-np.sin(t), .3 * (-1) ** i, np.cos(t))) * .30
+        m.part("SkyRing", leaf(a, b, .075, .010, .02), np.minimum(a, b) - .12, np.maximum(a, b) + .12, .012, 160, material("#6fbf4a", .5, glow=("#3f8f2c", .3)))
+    # the shapes lie flat, the game wants them to face +Z
+    m.nodes[0]["rotation"] = [float(np.sin(np.pi / 4)), 0, 0, float(np.cos(np.pi / 4))]
+    m.nodes[0]["name"] = "Wreath"
+    m.save()
+
+
+def totem():
+    """A sleeping stone face with a crown; the eyes are a node of their own that the game opens."""
+    m = Model("Totem")
+    m.node("Totem")
+    stone = lambda p, n: (.80 + .20 * np.sin(p[:, 0] * 9 + 3 * np.sin(p[:, 1] * 7)) * np.sin(p[:, 2] * 11 + 2))[:, None] * np.where(
+        (n[:, 1] > .55)[:, None], linear("#8fb070"), linear("#c9c2b2"))
+    body = box((0, 1.05, 0), (.58, 1.05, .46), .14)
+    brow = box((0, 1.62, .46), (.52, .10, .12), .05)
+    nose = smooth(.05, ellipsoid((0, 1.20, .52), (.15, .30, .14)), ellipsoid((.10, 1.02, .52), (.10, .08, .09)), ellipsoid((-.10, 1.02, .52), (.10, .08, .09)))
+    ears = both(torus((.64, 1.32, 0), .17, .075))
+    crown = [box((x, 2.22 + .10 * (x == 0), 0), (.13, .22 + .10 * (x == 0), .34), .05) for x in (-.40, 0, .40)]
+    mouth = lambda p: np.maximum(np.maximum(np.abs(p[:, 1] - .60 - .35 * p[:, 0] ** 2) - .085, np.abs(p[:, 0]) - .38), .36 - p[:, 2])
+    teeth = [box((x, .60, .42), (.055, .10, .05), .015) for x in (-.24, -.08, .08, .24)]
+    sockets = both(ellipsoid((.27, 1.40, .48), (.17, .12, .10)))
+    f = union(cut(smooth(.06, body, brow, nose, ears, *crown), mouth, sockets, k=.03), *teeth)
+    m.part("Totem", f, (-1, -.05, -.65), (1, 2.75, .8), .035, 7000, material("#ffffff", .9), stone)
+    m.node("Eyes", (0, 1.40, .43), "Totem")
+    m.part("Eyes", both(ellipsoid((.27, 0, 0), (.135, .09, .06))), (-.45, -.12, -.1), (.45, .12, .1), .015, 500, material("#ffb040", .4, glow=("#ff8a20", 2.0)))
+    m.save()
+
+
+def windchime():
+    """Five metal tubes under a round of wood, hung from its middle."""
+    m = Model("WindChime")
+    m.node("WindChime")
+    m.part("WindChime", cylinder((0, .20, 0), (0, .25, 0), .17), (-.2, .15, -.2), (.2, .3, .2), .012, 400, material("#8a5a34", .6))
+    m.part("WindChime", torus((0, .37, 0), .05, .011), (-.08, .33, -.08), (.08, .41, .08), .007, 200, material("#e8b84a", .3, 1))
+    for i in range(5):
+        t = i * np.pi * 2 / 5
+        x, z, low = np.cos(t) * .125, np.sin(t) * .125, -.10 - .07 * i
+        m.part("WindChime", cylinder((x, low, z), (x, .14, z), .021), (x - .05, low - .03, z - .05), (x + .05, .18, z + .05), .008, 260, material("#cfe6f2", .18, 1))
+        m.part("WindChime", cylinder((x, .12, z), (x, .22, z), .005), (x - .03, .1, z - .03), (x + .03, .24, z + .03), .004, 60, material("#e8dcc0", .9))
+    m.part("WindChime", ellipsoid((0, -.02, 0), (.045, .05, .045)), (-.07, -.1, -.07), (.07, .06, .07), .01, 200, material("#c8321e", .5))
+    m.save()
+
+
 def crab():
     """The coconut crab: half a coconut for a shell, big claws, eyes on stalks. Its parts are nodes that the game moves."""
     m = Model("Crab")
@@ -273,6 +325,6 @@ def vine():
     m.save()
 
 
-ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings)
+ALL = dict(mango=mango, lantern=lantern, crab=crab, torch=torch, vine=vine, glowflower=glowflower, wings=wings, skyring=skyring, totem=totem, windchime=windchime)
 for name in sys.argv[1:] or ALL:
     ALL[name]()

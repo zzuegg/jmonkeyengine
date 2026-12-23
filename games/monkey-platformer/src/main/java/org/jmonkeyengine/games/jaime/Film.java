@@ -90,6 +90,15 @@ public final class Film extends SimpleApplication {
                     in.jump = body.getVelocity().length() < 7;
                     yield wait >= f(w, 3) || body.isGrounded();
                 }
+                case "flyto" -> {                                    // flyto x y z
+                    Vector3f d = new Vector3f(f(w, 1), f(w, 2), f(w, 3)).subtractLocal(body.getPosition());
+                    float flat = FastMath.sqrt(d.x * d.x + d.z * d.z);
+                    float turn = FastMath.normalize(FastMath.atan2(d.x, d.z) - body.getFacing(), -FastMath.PI, FastMath.PI);
+                    in.moveX = FastMath.clamp(-turn * 2.5f, -1, 1);
+                    in.moveY = FastMath.clamp(-FastMath.atan2(d.y, flat) * 1.6f, -1, 1);
+                    in.jump = body.getVelocity().length() < 7;
+                    yield flat < 1 || body.isGrounded();
+                }
                 case "drum" -> {
                     if (presses == 0) {
                         body.wear(Ability.CHEST_DRUM);
