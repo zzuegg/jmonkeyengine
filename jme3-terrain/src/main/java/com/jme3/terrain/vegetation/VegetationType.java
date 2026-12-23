@@ -257,7 +257,7 @@ public class VegetationType implements Savable, Cloneable {
     /**
      * Limits the slope of the ground.
      *
-     * @param min the least slope, in radians
+     * @param min the least slope in radians, or 0 to include flat ground without fading
      * @param max the greatest slope, in radians
      * @param fade the angle, inside the range, over which plants become sparse
      */
@@ -492,8 +492,10 @@ public class VegetationType implements Savable, Cloneable {
      * @param slope the slope in radians
      */
     float getGroundDensity(float height, float slope) {
-        return fade(height - minHeight, heightFade) * fade(maxHeight - height, heightFade)
-                * fade(slope - minSlope, slopeFade) * fade(maxSlope - slope, slopeFade);
+        float result = fade(height - minHeight, heightFade) * fade(maxHeight - height, heightFade)
+                * fade(maxSlope - slope, slopeFade);
+        // No ground is flatter than 0, so there is nothing to fade to.
+        return minSlope > 0f ? result * fade(slope - minSlope, slopeFade) : result;
     }
 
     private static float fade(float distance, float range) {

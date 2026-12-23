@@ -123,11 +123,13 @@ public class ImpostorBaker {
         }
         Vector3f center = plant.bounds.getCenter().clone();
         float radius = 1.02f * plant.getRadius(center);
+        boolean linear = renderManager.getRenderer().isLinearizeSrgbImages();
         float roughness = 0f;
         for (Geometry part : plant.parts) {
             Float value = part.getMaterial().getParamValue("Roughness");
             roughness += (value == null ? 1f : value) / plant.parts.size();
             part.getMaterial().setBoolean("BakeLeaf", PlantModel.isLeaf(part.getMaterial()));
+            part.getMaterial().setBoolean("BakeSrgb", linear);
             part.updateGeometricState();
         }
 

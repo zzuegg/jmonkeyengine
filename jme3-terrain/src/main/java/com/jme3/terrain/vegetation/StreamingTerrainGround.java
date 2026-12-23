@@ -34,6 +34,7 @@ package com.jme3.terrain.vegetation;
 import com.jme3.math.Vector3f;
 import com.jme3.terrain.streaming.StreamingTerrain;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -81,7 +82,7 @@ final class StreamingTerrainGround implements VegetationGround {
     }
 
     private float[] getTile(int tileX, int tileZ) throws IOException {
-        long key = ((long) tileX << 32) | (tileZ & 0xFFFFFFFFL);
+        long key = getKey(tileX, tileZ);
         FutureTask<float[]> task;
         synchronized (cache) {
             task = cache.get(key);
@@ -106,11 +107,32 @@ final class StreamingTerrainGround implements VegetationGround {
         }
     }
 
+    private static long getKey(int tileX, int tileZ) {
+        return ((long) tileX << 32) | (tileZ & 0xFFFFFFFFL);
+    }
+
     private class TileReader implements Reader {
 
         private int tileX;
         private int tileZ;
         private float[] heights;
+        /**
+         * The tiles of the last rows. The cache is shared by all threads, and could lose them
+         * before the next row of plants needs them again.
+         */
+        private final Map<Long, float[]> recent = new HashMap<>();
+
+        private float[] getRecentTile(int neededX, int neededZ) throws IOException {
+            float[] result = recent.get(getKey(neededX, neededZ));
+            if (result == null) {
+                result = getTile(neededX, neededZ);
+                // Plants are placed row by row, so earlier tiles are done. One row can cover
+                // three rows of tiles, because plants are not exactly in line.
+                recent.keySet().removeIf(key -> key.intValue() < neededZ - 2);
+                recent.put(getKey(neededX, neededZ), result);
+            }
+            return result;
+        }
 
         @Override
         public float getHeight(double x, double z) throws IOException {
@@ -129,7 +151,7 @@ final class StreamingTerrainGround implements VegetationGround {
             int neededX = Math.floorDiv(column, tileSize);
             int neededZ = Math.floorDiv(row, tileSize);
             if (heights == null || neededX != tileX || neededZ != tileZ) {
-                heights = getTile(neededX, neededZ);
+                heights = getRecentTile(neededX, neededZ);
                 tileX = neededX;
                 tileZ = neededZ;
             }

@@ -34,9 +34,11 @@ package com.jme3.terrain.vegetation;
 import com.jme3.asset.AssetManager;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.export.binary.BinaryExporter;
+import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -46,21 +48,27 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
+import com.jme3.shader.VarType;
 import com.jme3.system.NullRenderer;
 import com.jme3.terrain.collision.BaseAWTTest;
+import com.jme3.terrain.geomipmap.TerrainGrid;
 import com.jme3.terrain.geomipmap.TerrainQuad;
 import com.jme3.terrain.streaming.NoiseTileSource;
 import com.jme3.terrain.streaming.StreamingTerrain;
 import com.jme3.texture.Image;
+import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Random;
 import java.util.concurrent.RejectedExecutionException;
@@ -217,6 +225,9 @@ public class VegetationTest extends BaseAWTTest {
         type.setSlopeRange(0f, 30f * FastMath.DEG_TO_RAD, 0f);
         Assertions.assertEquals(32 * 32, place(type, new Slope(0.55f), 0, 32).ranks.length);
         Assertions.assertEquals(0, place(type, new Slope(0.6f), 0, 32).ranks.length);
+        // A fade must not remove plants from flat ground.
+        type.setSlopeRange(0f, 30f * FastMath.DEG_TO_RAD, 10f * FastMath.DEG_TO_RAD);
+        Assertions.assertEquals(32 * 32, place(type, new Slope(0f), 0, 32).ranks.length);
 
         // Nothing grows where there is no ground.
         Assertions.assertEquals(0, place(createType(1f), new Slope(0f), 201, 32).ranks.length);
@@ -477,6 +488,68 @@ public class VegetationTest extends BaseAWTTest {
         Assertions.assertEquals(count, countShown(vegetation, 1));
     }
 
+    /**
+     * Verifies that refreshing a small area doesn't hide that the whole terrain has moved.
+     */
+    @Test
+    public void testRefreshAfterMove() {
+        Camera camera = createCamera();
+        TerrainQuad terrain = createQuad();
+        Vegetation vegetation = new Vegetation("vegetation", getAssetManager(), terrain);
+        VegetationType type = createType(0.25f);
+        type.addModel(createBox("plant", 2f), 25f);
+        vegetation.addType(type);
+        vegetation.setCamera(camera);
+        vegetation.loadNow();
+
+        terrain.setLocalTranslation(0f, 10f, 0f);
+        terrain.updateGeometricState();
+        vegetation.refresh(0f, 0f, 1f, 1f);
+        vegetation.loadNow();
+        List<VegetationGeometry> shown = getShown(vegetation, 0);
+        Assertions.assertFalse(shown.isEmpty());
+        for (VegetationGeometry geometry : shown) {
+            Assertions.assertTrue(getTop(geometry) > 10f);
+        }
+    }
+
+    /**
+     * Verifies that a cell which is wider than the cache of tiles loads each tile only once.
+     */
+    @Test
+    public void testWideCellsLoadTilesOnce() throws IOException {
+        Map<String, Integer> loads = new HashMap<>();
+        NoiseTileSource source = new NoiseTileSource(16, 1, 1, 200f, 40f) {
+            @Override
+            public boolean loadTile(int level, int x, int z, float[] heights) {
+                loads.merge(x + " " + z, 1, Integer::sum);
+                return super.loadTile(level, x, z, heights);
+            }
+        };
+        StreamingTerrain terrain = new StreamingTerrain("terrain", source, 8);
+        // 64 * 64 plants, 25 units apart, on more than 64 tiles in a row
+        place(createType(1f / 625f), new StreamingTerrainGround(terrain), 0, 64);
+        Assertions.assertTrue(loads.size() > 64 * 60, "only " + loads.size());
+        for (int count : loads.values()) {
+            Assertions.assertEquals(1, count);
+        }
+    }
+
+    /**
+     * Verifies that techniques can ask where each instance is, as MotionVectors does.
+     */
+    @Test
+    public void testVisibleInstancesNeverMove() {
+        Vegetation vegetation = createVegetation(new Slope(0f), createCamera());
+        vegetation.loadNow();
+        vegetation.updateGeometricState();
+        VegetationGeometry geometry = getShown(vegetation, 0).get(0);
+        for (int i = 0; i < geometry.getNumVisibleInstances(); i++) {
+            Assertions.assertEquals(Matrix4f.IDENTITY, geometry.getVisibleInstance(i).getWorldMatrix());
+        }
+        Assertions.assertTrue(geometry.isIgnoreTransform());
+    }
+
     private static float getTop(Geometry geometry) {
         return ((BoundingBox) geometry.getWorldBound()).getMax(null).y;
     }
@@ -567,11 +640,82 @@ public class VegetationTest extends BaseAWTTest {
 
     // ---- copies ----
 
+    private TerrainQuad createQuad() {
+        TerrainQuad terrain = new TerrainQuad("terrain", 33, 65, new float[65 * 65]);
+        terrain.setMaterial(new Material(getAssetManager(), "Common/MatDefs/Terrain/Terrain.j3md"));
+        return terrain;
+    }
+
+    private static Object getField(Vegetation vegetation, String name)
+            throws ReflectiveOperationException {
+        Field field = Vegetation.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(vegetation);
+    }
+
+    @Test
+    public void testCloneSharesTerrainOutside() throws ReflectiveOperationException {
+        TerrainQuad terrain = createQuad();
+        Vegetation vegetation = new Vegetation("vegetation", getAssetManager(), terrain);
+        Node group = new Node("group");
+        group.attachChild(vegetation);
+        Node scene = new Node("scene");
+        scene.attachChild(terrain);
+        scene.attachChild(group);
+
+        Assertions.assertSame(terrain, getField((Vegetation) vegetation.clone(), "terrain"));
+        Vegetation copy = (Vegetation) ((Node) group.clone()).getChild("vegetation");
+        Assertions.assertSame(terrain, getField(copy, "terrain"));
+        Node sceneCopy = (Node) scene.clone();
+        copy = (Vegetation) sceneCopy.getChild("vegetation");
+        Assertions.assertNotSame(terrain, getField(copy, "terrain"));
+        Assertions.assertSame(sceneCopy.getChild("terrain"), getField(copy, "terrain"));
+
+        terrain.removeFromParent();
+        Assertions.assertSame(terrain, getField((Vegetation) vegetation.clone(), "terrain"));
+    }
+
+    @Test
+    public void testCopiesKeepOverridesOfUser() {
+        Vegetation original = new Vegetation("vegetation", getAssetManager(), createQuad());
+        original.addMatParamOverride(new MatParamOverride(VarType.Float, "Roughness", 0.3f));
+        for (Spatial copy : new Spatial[]{original.clone(),
+            BinaryExporter.saveAndLoad(getAssetManager(), original)}) {
+            List<String> names = new ArrayList<>();
+            for (MatParamOverride override : copy.getLocalMatParamOverrides()) {
+                names.add(override.getName());
+            }
+            Collections.sort(names);
+            Assertions.assertEquals(Arrays.asList("Roughness", "VegetationCamera", "VegetationGust",
+                    "VegetationWind"), names);
+        }
+    }
+
+    @Test
+    public void testTerrainGridIsRejected() {
+        TerrainGrid grid = new TerrainGrid();
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new Vegetation("vegetation", getAssetManager(), grid));
+    }
+
+    @Test
+    public void testImpostorHasFogOfModel() {
+        Geometry box = createBox("box", 2f);
+        box.getMaterial().setBoolean("UseFog", true);
+        box.getMaterial().setColor("FogColor", ColorRGBA.Red);
+        PlantModel model = PlantModel.create(getAssetManager(), box, 0);
+        Texture2D texture = new Texture2D(4, 4, Image.Format.RGBA8);
+        Impostor impostor = new Impostor(texture, texture, 9, new Vector3f(), 1f, 1f);
+        Material material = PlantModel.createImpostor(getAssetManager(), impostor, model)
+                .parts.get(0).getMaterial();
+        Assertions.assertEquals(true, material.getParamValue("UseFog"));
+        Assertions.assertEquals(ColorRGBA.Red, material.getParamValue("FogColor"));
+    }
+
     @Test
     public void testCloneAndSave() {
         Camera camera = createCamera();
-        TerrainQuad terrain = new TerrainQuad("terrain", 33, 65, new float[65 * 65]);
-        terrain.setMaterial(new Material(getAssetManager(), "Common/MatDefs/Terrain/Terrain.j3md"));
+        TerrainQuad terrain = createQuad();
         Vegetation original = new Vegetation("vegetation", getAssetManager(), terrain);
         VegetationType type = createType(0.25f);
         type.addModel(createBox("near", 2f), 20f);

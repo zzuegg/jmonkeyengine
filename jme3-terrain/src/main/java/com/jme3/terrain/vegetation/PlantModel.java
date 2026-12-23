@@ -65,8 +65,10 @@ final class PlantModel {
         "MetallicRoughnessMap", "AoPackedInMRMap", "AoStrength", "Emissive", "EmissiveMap",
         "EmissivePower", "EmissiveIntensity", "NormalMap", "NormalType", "NormalScale",
         "AlphaDiscardThreshold", "UseVertexColor", "HSVOffset", "UseSpecularAA",
-        "SpecularAASigma", "SpecularAAKappa", "UseFog", "FogColor", "LinearFog", "ExpFog",
-        "ExpSqFog", "Blades", "FixedNormals"
+        "SpecularAASigma", "SpecularAAKappa", "Blades", "FixedNormals"
+    };
+    private static final String[] FOG_PARAMETERS = {
+        "UseFog", "FogColor", "LinearFog", "ExpFog", "ExpSqFog"
     };
 
     /** The meshes, each with its material. */
@@ -162,8 +164,11 @@ final class PlantModel {
 
     /**
      * Creates the quad on which an impostor is drawn. The vertex shader puts it in place.
+     *
+     * @param model the model that the impostor replaces, whose fog it takes over, or null
      */
-    static PlantModel createImpostor(AssetManager assetManager, Impostor impostor) {
+    static PlantModel createImpostor(AssetManager assetManager, Impostor impostor,
+            PlantModel model) {
         Mesh mesh = new Mesh();
         mesh.setBuffer(VertexBuffer.Type.Position, 3,
                 new float[]{-1f, -1f, 0f, 1f, -1f, 0f, 1f, 1f, 0f, -1f, 1f, 0f});
@@ -179,6 +184,9 @@ final class PlantModel {
         material.setVector4("ImpostorSphere", new Vector4f(center.x, center.y, center.z, radius));
         material.setFloat("Roughness", impostor.getRoughness());
         material.setFloat("Metallic", 0f);
+        if (model != null && !model.parts.isEmpty()) {
+            copyFog(model.parts.get(0).getMaterial(), material);
+        }
         material.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
 
         Geometry part = new Geometry("impostor", mesh);
@@ -231,6 +239,7 @@ final class PlantModel {
         for (String name : COPIED_PARAMETERS) {
             copyParameter(source, name, result, name);
         }
+        copyFog(source, result);
         String color = null;
         if (source.getParam("DiffuseMap") != null || source.getParam("Diffuse") != null
                 || source.getParam("Shininess") != null) {
@@ -265,6 +274,12 @@ final class PlantModel {
             result.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
         }
         return result;
+    }
+
+    private static void copyFog(Material source, Material target) {
+        for (String name : FOG_PARAMETERS) {
+            copyParameter(source, name, target, name);
+        }
     }
 
     /**

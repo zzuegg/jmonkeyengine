@@ -74,6 +74,10 @@ void main() {
         #ifdef HSV_OFFSET
             result.rgb = alterColorWithHsvOffset(result.rgb, m_HSVOffset);
         #endif
-        gl_FragColor = vec4(toSrgb(result.rgb), 1.0);
+        #ifdef BAKE_SRGB
+            result.rgb = toSrgb(result.rgb);
+        #endif
+        // Without gamma correction, colors are in sRGB all the time.
+        gl_FragColor = vec4(result.rgb, 1.0);
     #endif
 }

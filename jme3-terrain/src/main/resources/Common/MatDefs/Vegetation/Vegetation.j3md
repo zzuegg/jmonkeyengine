@@ -66,6 +66,8 @@ MaterialDef Vegetation {
         // ---- set by ImpostorBaker ----
         Boolean BakeLeaf
         Boolean BakeSurface
+        // Whether colors are linear, so that they must be encoded
+        Boolean BakeSrgb
 
         // ---- shadows ----
         Int FilterMode
@@ -289,6 +291,7 @@ MaterialDef Vegetation {
             FIXED_NORMALS : FixedNormals
             BAKE_LEAF : BakeLeaf
             BAKE_SURFACE : BakeSurface
+            BAKE_SRGB : BakeSrgb
         }
 
         ForcedRenderState {

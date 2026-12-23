@@ -35,6 +35,7 @@ import com.jme3.bounding.BoundingBox;
 import com.jme3.material.Material;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.instancing.InstancedGeometry;
@@ -58,6 +59,8 @@ final class VegetationGeometry extends InstancedGeometry {
         setMaterial(material);
         setQueueBucket(Bucket.Opaque);
         setTransformUserInstanceData(instances);
+        // The matrices are in world space, wherever the vegetation is attached.
+        setIgnoreTransform(true);
         this.worldBound = bounds;
     }
 
@@ -71,6 +74,16 @@ final class VegetationGeometry extends InstancedGeometry {
     @Override
     public int getNumVisibleInstances() {
         return numShown;
+    }
+
+    /**
+     * Returns this geometry for all plants. They have none of their own, but techniques such as
+     * {@link com.jme3.renderer.framegraph.technique.MotionVectors} ask for them to find out what
+     * has moved. Plants stay where they are.
+     */
+    @Override
+    public Geometry getVisibleInstance(int index) {
+        return this;
     }
 
     @Override

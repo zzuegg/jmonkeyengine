@@ -47,6 +47,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.shader.VarType;
 import com.jme3.terrain.Terrain;
+import com.jme3.terrain.geomipmap.TerrainGrid;
 import com.jme3.terrain.streaming.StreamingTerrain;
 import com.jme3.util.SafeArrayList;
 import com.jme3.util.clone.Cloner;
@@ -142,10 +143,16 @@ public class Vegetation extends Node {
      * @param assetManager for loading the material definition
      * @param terrain the terrain to grow on (alias created), such as a {@link StreamingTerrain} or
      *     a {@link com.jme3.terrain.geomipmap.TerrainQuad}. It must not be rotated. After its
-     *     heights change, call {@link #refresh(float, float, float, float)}.
+     *     heights change, call {@link #refresh(float, float, float, float)}. A
+     *     {@link TerrainGrid} isn't supported, because its heights move with the camera: use a
+     *     StreamingTerrain.
      */
     public Vegetation(String name, AssetManager assetManager, Terrain terrain) {
         super(name);
+        if (terrain instanceof TerrainGrid) {
+            throw new IllegalArgumentException(
+                    "TerrainGrid isn't supported. Use a StreamingTerrain for large terrain.");
+        }
         this.assetManager = assetManager;
         this.terrain = terrain;
         initialize();
@@ -169,11 +176,21 @@ public class Vegetation extends Node {
         cameraParam = new Vector4f();
         windParam = new Vector4f();
         gustParam = new Vector4f();
-        clearMatParamOverrides();
-        addMatParamOverride(
-                new MatParamOverride(VarType.Vector4, "VegetationCamera", cameraParam));
-        addMatParamOverride(new MatParamOverride(VarType.Vector4, "VegetationWind", windParam));
-        addMatParamOverride(new MatParamOverride(VarType.Vector4, "VegetationGust", gustParam));
+        setOverride("VegetationCamera", cameraParam);
+        setOverride("VegetationWind", windParam);
+        setOverride("VegetationGust", gustParam);
+    }
+
+    /**
+     * Adds a parameter for the shaders, in place of the one that came with a clone or a file.
+     */
+    private void setOverride(String name, Vector4f value) {
+        for (MatParamOverride override : getLocalMatParamOverrides().getArray()) {
+            if (override.getName().equals(name)) {
+                removeMatParamOverride(override);
+            }
+        }
+        addMatParamOverride(new MatParamOverride(VarType.Vector4, name, value));
     }
 
     /**
@@ -321,6 +338,10 @@ public class Vegetation extends Node {
         if (layers == null) {
             return;
         }
+        if (hasTerrainMoved()) {
+            refresh();
+            return;
+        }
         ground = createGround();
         // The slope depends on the neighborhood.
         float border = 2f * ground.getSampleDistance();
@@ -330,6 +351,18 @@ public class Vegetation extends Node {
             }
         }
         complete = false;
+    }
+
+    /**
+     * Returns whether the terrain has moved since the plants were placed.
+     */
+    private boolean hasTerrainMoved() {
+        if (customGround != null) {
+            return false;
+        }
+        Spatial spatial = (Spatial) terrain;
+        return !spatial.getWorldTranslation().equals(terrainTranslation)
+                || !spatial.getWorldScale().equals(terrainScale);
     }
 
     private VegetationGround createGround() {
@@ -368,6 +401,7 @@ public class Vegetation extends Node {
             VegetationType type = original.clone();
             List<VegetationLayer> typeLayers = new ArrayList<>();
             VegetationLayer previous = null;
+            PlantModel previousModel = null;
             float plantHeight = 0f;
             int numModels = type.getNumModels();
             boolean hasImpostor = type.getImpostor() != null && (numModels == 0
@@ -375,11 +409,12 @@ public class Vegetation extends Node {
             for (int i = 0; i < numModels + (hasImpostor ? 1 : 0); i++) {
                 boolean impostor = i == numModels;
                 PlantModel model = impostor
-                        ? PlantModel.createImpostor(assetManager, type.getImpostor())
+                        ? PlantModel.createImpostor(assetManager, type.getImpostor(), previousModel)
                         : PlantModel.create(assetManager, type.getModel(i), type.getMeshLod(i));
                 if (i == 0) {
                     plantHeight = model.bounds.getCenter().y + model.bounds.getYExtent();
                 }
+                previousModel = model;
                 boolean last = i == numModels - (hasImpostor ? 0 : 1);
                 previous = new VegetationLayer(type, model,
                         impostor ? type.getImpostorDistance() : type.getDistance(i),
@@ -436,12 +471,8 @@ public class Vegetation extends Node {
     }
 
     private void prepare(Vector3f center) {
-        if (layers != null && customGround == null) {
-            Spatial spatial = (Spatial) terrain;
-            if (!spatial.getWorldTranslation().equals(terrainTranslation)
-                    || !spatial.getWorldScale().equals(terrainScale)) {
-                refresh();
-            }
+        if (layers != null && hasTerrainMoved()) {
+            refresh();
         }
         if (layers == null) {
             createLayers();
@@ -560,7 +591,7 @@ public class Vegetation extends Node {
         children = getOtherChildren();
         super.cloneFields(cloner, original);
 
-        terrain = cloner.clone(terrain);
+        terrain = cloneTerrain(cloner);
         List<VegetationType> originalTypes = types;
         types = new ArrayList<>();
         for (VegetationType type : originalTypes) {
@@ -574,6 +605,19 @@ public class Vegetation extends Node {
         layers = null;
         refresh();
         initialize();
+    }
+
+    /**
+     * Returns the copy of the terrain if it is cloned as well, or else the terrain itself.
+     */
+    private Terrain cloneTerrain(Cloner cloner) {
+        for (Spatial spatial = (Spatial) terrain; spatial != null; spatial = spatial.getParent()) {
+            if (cloner.isCloned(spatial)) {
+                // The parent of everything that is cloned counts as cloned too, but as null.
+                return cloner.clone(spatial) != null ? cloner.clone(terrain) : terrain;
+            }
+        }
+        return terrain;
     }
 
     @Override
