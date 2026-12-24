@@ -11,6 +11,8 @@ MaterialDef Occlusion Trace {
         Matrix3 WorldToView
         Vector2 PixelsPerUnit
         Float NoiseIndex
+        // For FastAmbientOcclusion: repeats every 4x4 texels, and only uses Distance0
+        Boolean Pattern
         Int Slices
         Int Steps
         Boolean BentNormals
@@ -38,6 +40,7 @@ MaterialDef Occlusion Trace {
             NORMALS : Normals
             SLICES : Slices
             STEPS : Steps
+            PATTERN : Pattern
             BENT_NORMALS : BentNormals
             ORTHOGRAPHIC : Orthographic
         }
