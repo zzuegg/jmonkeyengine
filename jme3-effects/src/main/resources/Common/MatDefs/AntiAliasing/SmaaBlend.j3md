@@ -1,0 +1,28 @@
+MaterialDef SMAA Blend {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Weights
+        // From DisplayColors
+        Boolean ToneMapped
+        Float Exposure : 1.0
+        Texture2D SceneExposure
+        Boolean ExposureKnown
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/AntiAliasing/SmaaBlend.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            TONE_MAPPED : ToneMapped
+            SCENE_EXPOSURE : SceneExposure
+            EXPOSURE_KNOWN : ExposureKnown
+        }
+    }
+}

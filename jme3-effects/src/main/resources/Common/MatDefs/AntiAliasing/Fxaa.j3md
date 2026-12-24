@@ -1,0 +1,32 @@
+MaterialDef FXAA {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Display
+        Int Quality : 1
+        // How much things as small as a pixel are softened
+        Float Smoothing : 0.75
+        // From DisplayColors
+        Boolean ToneMapped
+        Float Exposure : 1.0
+        Texture2D SceneExposure
+        Boolean ExposureKnown
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/AntiAliasing/Fxaa.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            QUALITY : Quality
+            TONE_MAPPED : ToneMapped
+            SCENE_EXPOSURE : SceneExposure
+            EXPOSURE_KNOWN : ExposureKnown
+        }
+    }
+}

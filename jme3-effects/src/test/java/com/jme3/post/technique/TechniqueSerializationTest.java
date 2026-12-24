@@ -107,6 +107,15 @@ class TechniqueSerializationTest {
         TemporalAntiAliasing antiAliasing = new TemporalAntiAliasing();
         antiAliasing.setFrames(8);
 
+        Smaa smaa = new Smaa();
+        smaa.setQuality(Quality.ULTRA);
+        Fxaa fxaa = new Fxaa();
+        fxaa.setSmoothing(0.3f);
+        SpatialUpscaling upscaling = new SpatialUpscaling();
+        upscaling.setQuality(Quality.LOW);
+        Sharpening sharpening = new Sharpening();
+        sharpening.setStrength(0.2f);
+
         AutoExposure autoExposure = new AutoExposure();
         autoExposure.setLimits(-2f, 3f);
         autoExposure.setStrength(0.9f);
@@ -211,13 +220,18 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion, fastOcclusion);
         graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections, mirrors);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
-        graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
+        graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing, smaa, fxaa, upscaling);
+        graph.setTechnique(RenderSlots.SHARPENING, sharpening);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
         graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
         graph.setTechnique(RenderSlots.LENS_FLARES, flares);
         graph.setTechnique(RenderSlots.LENS_EFFECTS, lens);
         FrameGraph loaded = BinaryExporter.saveAndLoad(assetManager, graph);
 
+        assertEquals(Quality.ULTRA, loaded.getTechnique(Smaa.class).getQuality());
+        assertEquals(0.3f, loaded.getTechnique(Fxaa.class).getSmoothing());
+        assertEquals(Quality.LOW, loaded.getTechnique(SpatialUpscaling.class).getQuality());
+        assertEquals(0.2f, loaded.getTechnique(Sharpening.class).getStrength());
         FftBloom loadedFft = loaded.getTechnique(FftBloom.class);
         assertEquals(0.1f, loadedFft.getIntensity());
         assertEquals(512, loadedFft.getResolution());
