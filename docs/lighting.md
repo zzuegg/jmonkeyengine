@@ -99,6 +99,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens), `ThresholdBloom` (a strong glow only around bright things, like neon) |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
+| `SHARPENING` | Empty so far. Works on the picture after tone mapping |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
@@ -457,7 +458,7 @@ void main() {
 }
 ```
 
-Use it like the others, with `graph.setTechnique(RenderSlots.FINISHING, new Vignette())`.
+Use it like the others, with `graph.setTechnique(RenderSlots.LENS_EFFECTS, new Vignette())`.
 
 What to know:
 

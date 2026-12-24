@@ -48,6 +48,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.PixelReader;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
@@ -188,7 +189,9 @@ public class LampShadows extends RenderTechnique {
         double tiledDetail = 1.0;
     }
 
-    private int mapSize = 4096;
+    /** 0 to choose it by the quality. */
+    private int mapSize;
+    private int maxTextureSize = 16384;
     /** 0 to choose it by the quality. */
     private int maxFaceSize;
     /** 0 to choose it by the quality. */
@@ -239,7 +242,7 @@ public class LampShadows extends RenderTechnique {
     }
 
     public int getMapSize() {
-        return mapSize;
+        return mapSize > 0 ? mapSize : Math.min(byQuality(2048, 4096, 4096, 8192), maxTextureSize);
     }
 
     /**
@@ -249,7 +252,7 @@ public class LampShadows extends RenderTechnique {
      * All visible lamps share it, so shadows get blurry if it is too small. 1024 is enough
      * for about a dozen lamps. With a hundred point lights, it leaves hardly any shadows.
      *
-     * @param mapSize the width and height, a power of two from 1024 to 16384 (default=4096)
+     * @param mapSize the width and height, a power of two from 1024 to 16384 (default=4096, or by the quality)
      */
     public void setMapSize(int mapSize) {
         if (mapSize < 1024 || mapSize > 16384 || !FastMath.isPowerOfTwo(mapSize)) {
@@ -268,7 +271,8 @@ public class LampShadows extends RenderTechnique {
      * this size, a narrow spot light has one. Finer parts can have a higher resolution, see
      * {@link #setTiled(boolean)}.
      *
-     * @param maxFaceSize the width and height, a power of two from 128 to 4096 (default=1024, or by the quality)
+     * @param maxFaceSize the width and height, a power of two from 128 to 4096 (default=1024, or by the quality).
+     *     At most a quarter of the map is used.
      */
     public void setMaxFaceSize(int maxFaceSize) {
         if (maxFaceSize < 128 || maxFaceSize > 4096 || !FastMath.isPowerOfTwo(maxFaceSize)) {
@@ -428,6 +432,8 @@ public class LampShadows extends RenderTechnique {
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        Integer size = renderManager.getRenderer().getLimits().get(Limits.TextureSize);
+        maxTextureSize = size == null ? 4096 : size;
         this.renderManager = renderManager;
         casterRenderer = new ShadowCasterRenderer(assetManager, renderManager.getRenderer());
         points = new VisiblePoints(assetManager, renderManager.getRenderer());
@@ -445,9 +451,9 @@ public class LampShadows extends RenderTechnique {
             // The last pass did not run.
             view.texture = null;
         }
-        if (view.mapSize != mapSize || view.texture == null || view.texture.getImage().getId() == -1) {
+        if (view.mapSize != getMapSize() || view.texture == null || view.texture.getImage().getId() == -1) {
             // The texture is new, or has lost its contents after a display restart.
-            view.mapSize = mapSize;
+            view.mapSize = getMapSize();
             view.texture = null;
             view.allocator.clear();
             for (LampShadowMap m : view.maps.values()) {
@@ -480,7 +486,7 @@ public class LampShadows extends RenderTechnique {
         view.records.clear();
         for (LampShadowMap m : view.visible) {
             if (m.isAllocated()) {
-                m.updateRecord(mapSize, lampRadius);
+                m.updateRecord(getMapSize(), lampRadius);
                 view.records.put(m.light, m.record);
             }
         }
@@ -601,7 +607,7 @@ public class LampShadows extends RenderTechnique {
      * @param tiles true for the faces of lamps with tiles, false for whole maps of all lamps
      */
     private double findDetail(boolean tiles) {
-        double available = (double) mapSize * mapSize * (tiles ? TILED_FILL : FILL);
+        double available = (double) getMapSize() * getMapSize() * (tiles ? TILED_FILL : FILL);
         double wanted = 1.0;
         while (getArea(wanted, tiles) > available && wanted > 0.01) {
             wanted *= 0.85;
@@ -610,8 +616,8 @@ public class LampShadows extends RenderTechnique {
     }
 
     private float getWantedSize(LampShadowMap m, double scale, boolean tiles) {
-        int smallest = mapSize / TileAllocator.UNITS * 2;
-        int largest = Math.min(tiles ? Math.min(getMaxFaceSize(), TILED_FACE) : getMaxFaceSize(), mapSize / 4);
+        int smallest = getMapSize() / TileAllocator.UNITS * 2;
+        int largest = Math.min(tiles ? Math.min(getMaxFaceSize(), TILED_FACE) : getMaxFaceSize(), getMapSize() / 4);
         return FastMath.clamp((float) (m.wantedSize * scale), smallest * 0.25f, LampShadowMap.getInnerSize(largest));
     }
 
@@ -628,7 +634,7 @@ public class LampShadows extends RenderTechnique {
     }
 
     private int getFaceSize(int level) {
-        return mapSize / TileAllocator.UNITS << level;
+        return getMapSize() / TileAllocator.UNITS << level;
     }
 
     /** Returns the smallest level with enough texels between the borders. */
@@ -905,7 +911,7 @@ public class LampShadows extends RenderTechnique {
             return;
         }
         if (view.tiles == null) {
-            view.tiles = new ShadowTiles(view.allocator, mapSize);
+            view.tiles = new ShadowTiles(view.allocator, getMapSize());
         }
         List<LampShadowMap> still = new ArrayList<>();
         int area = 0;
@@ -1197,7 +1203,7 @@ public class LampShadows extends RenderTechnique {
         Format format = renderManager.getRenderer().getCaps().contains(Caps.FloatDepthBuffer)
                 ? Format.Depth32F : Format.Depth24;
         FrameTexture texture = builder.createPersistentTexture("Lamp shadow maps",
-                TextureDesc.fixed(format, mapSize, mapSize));
+                TextureDesc.fixed(format, getMapSize(), getMapSize()));
         builder.addPass("Lamp shadow maps").write(texture)
                 .onlyIf(() -> v.plannedFaces > 0 || v.plannedTiles > 0)
                 .execute(context -> render(context, v));
@@ -1231,11 +1237,11 @@ public class LampShadows extends RenderTechnique {
                 }
                 if (isNew) {
                     m.planAll();
-                    m.updateRecord(mapSize, lampRadius);
+                    m.updateRecord(getMapSize(), lampRadius);
                 }
                 for (int i = 0; i < LampShadowMap.FACES; i++) {
                     if (m.planned[i]) {
-                        m.setCamera(faceCamera, i, mapSize);
+                        m.setCamera(faceCamera, i, getMapSize());
                         casterRenderer.render(faceCamera, m.casters[i], null);
                         m.planned[i] = false;
                     }
@@ -1268,7 +1274,7 @@ public class LampShadows extends RenderTechnique {
                 tileCasters.add(casters.get(i));
             }
         }
-        tile.map.setCamera(faceCamera, tile, view.tiles, mapSize);
+        tile.map.setCamera(faceCamera, tile, view.tiles, getMapSize());
         casterRenderer.render(faceCamera, tileCasters, null);
     }
 
@@ -1290,7 +1296,7 @@ public class LampShadows extends RenderTechnique {
     public void write(JmeExporter ex) throws IOException {
         super.write(ex);
         OutputCapsule oc = ex.getCapsule(this);
-        oc.write(mapSize, "mapSize", 4096);
+        oc.write(mapSize, "mapSize", 0);
         oc.write(maxFaceSize, "maxFaceSize", 0);
         oc.write(facesPerFrame, "facesPerFrame", 0);
         oc.write(detail, "detail", 1f);
@@ -1303,7 +1309,7 @@ public class LampShadows extends RenderTechnique {
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
-        mapSize = ic.readInt("mapSize", 4096);
+        mapSize = ic.readInt("mapSize", 0);
         maxFaceSize = ic.readInt("maxFaceSize", 0);
         facesPerFrame = ic.readInt("facesPerFrame", 0);
         detail = ic.readFloat("detail", 1f);

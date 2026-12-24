@@ -65,7 +65,7 @@ public class CameraExposure extends RenderTechnique {
     private float fStop = 4f;
     private float exposureTime = 1f / 60f;
     private float sensitivity = 100f;
-    private float neutralValue = 9.9f;
+    private float neutralValue = 9.906891f;
     private Material material;
 
     public float getFStop() {
@@ -176,7 +176,7 @@ public class CameraExposure extends RenderTechnique {
         oc.write(fStop, "fStop", 4f);
         oc.write(exposureTime, "exposureTime", 1f / 60f);
         oc.write(sensitivity, "sensitivity", 100f);
-        oc.write(neutralValue, "neutralValue", 9.9f);
+        oc.write(neutralValue, "neutralValue", 9.906891f);
     }
 
     @Override
@@ -186,6 +186,6 @@ public class CameraExposure extends RenderTechnique {
         fStop = ic.readFloat("fStop", 4f);
         exposureTime = ic.readFloat("exposureTime", 1f / 60f);
         sensitivity = ic.readFloat("sensitivity", 100f);
-        neutralValue = ic.readFloat("neutralValue", 9.9f);
+        neutralValue = ic.readFloat("neutralValue", 9.906891f);
     }
 }
