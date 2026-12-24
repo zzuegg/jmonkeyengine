@@ -40,7 +40,6 @@ MaterialDef Screen Light Trace {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
-            NORMALS : Normals
             SLICES : Slices
             STEPS : Steps
             KEEP_UNKNOWN : KeepUnknown
