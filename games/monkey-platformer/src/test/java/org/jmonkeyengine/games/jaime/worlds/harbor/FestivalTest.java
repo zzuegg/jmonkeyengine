@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
@@ -63,22 +64,33 @@ class FestivalTest {
             run.play("wait 8", 9);                      // to the last seconds of the night
         }
         Vector3f direction = null;
-        float glow = 1;
+        float glow = 1;                                     // what is seen, not what was asked for
         boolean risen = false;
+        boolean crossed = false;
         for (int i = 0; i < 100; i++) {
             run.play("wait .25", 1);
             festival.show(daylight, fog);
-            assertEquals(glow, daylight.getSunGlow(), .12f, "the sky must not change at once");
-            glow = daylight.getSunGlow();
+            assertEquals(glow, strongest(daylight), .12f, "the sky must not change at once");
+            glow = strongest(daylight);
             Vector3f now = daylight.getSunDirection().clone();
             if (direction != null && now.dot(direction) < .99f) {
                 assertEquals(0, glow, .12f, "nobody may see how the moon becomes the sun");
                 assertTrue(now.y > 0, "the sun starts below the horizon");
                 risen = true;
             }
+            if (risen && now.y < 0 && now.y > -.01f) {
+                assertTrue(glow > .25f, "the sun is seen when it crosses the horizon");
+                crossed = true;
+            }
             direction = now;
         }
         assertTrue(risen);
-        assertEquals(1, glow);
+        assertTrue(crossed);
+        assertEquals(1, glow, .001f);
+    }
+
+    private static float strongest(DaylightState daylight) {
+        ColorRGBA seen = daylight.getSunGlow();
+        return Math.max(seen.r, Math.max(seen.g, seen.b));
     }
 }

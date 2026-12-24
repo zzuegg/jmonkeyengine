@@ -144,13 +144,13 @@ public final class Festival extends Story {
         if (dawn < SUNRISE) {                                  // the moon goes, and then the sun comes out of the sea
             float moon = 1 - dawn / SUNRISE;
             daylight.setSun(MOON, NIGHT.mult(moon));
-            daylight.setSunGlow(moon);
+            daylight.setSunGlow(NIGHT, moon);
         } else {
             float up = (dawn - SUNRISE) / (1 - SUNRISE);
             float height = .23f * up - .03f;                   // it starts below the horizon, and nothing is lit from there
             float light = Math.max(height, 0) / .20f;
             daylight.setSun(new Vector3f(-.16f, -height, -1), MORNING.mult(light * (2 - light)));
-            daylight.setSunGlow(FastMath.saturate(up * 3));
+            daylight.setSunGlow(MORNING, FastMath.saturate(up * 3));
         }
         daylight.setSkyColors(mix(dawn, NIGHT_SKY[0], MORNING_SKY[0]), mix(dawn, NIGHT_SKY[1], MORNING_SKY[1]),
                 mix(dawn, NIGHT_SKY[2], MORNING_SKY[2]));

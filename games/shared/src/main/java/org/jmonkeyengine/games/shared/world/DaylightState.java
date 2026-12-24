@@ -135,6 +135,8 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA seaLight = new ColorRGBA(1f, 0.95f, 0.85f, 1f);
     private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private float cloudCoverage = -1f;
+    /** The color of the sun in the sky, null for that of its light. */
+    private ColorRGBA sunHue;
     private float sunGlow = 1f;
     private float exposure;
     private float viewScale = 1f;
@@ -288,28 +290,32 @@ public class DaylightState extends BaseAppState {
     }
 
     /**
-     * Sets how much of the sun is seen in the sky: its disc, the glow around it and its path on the sea. The strength of
-     * its light does not change them, so a sun that rises or sets needs both. Can be called as often as once per picture.
+     * Sets how the sun is seen in the sky: its disc, the glow around it and its path on the sea. Without this it has the
+     * color of its light in full strength, so a sun that rises or sets needs both. Can be called as often as once per
+     * picture.
      *
+     * @param color its color; only the ratio of the parts counts, so it can't be black
      * @param glow 0 for none, 1 is usual
      */
-    public void setSunGlow(float glow) {
+    public void setSunGlow(ColorRGBA color, float glow) {
+        sunHue = color.clone();
         sunGlow = FastMath.saturate(glow);
         applySunGlow();
     }
 
     /**
-     * Returns how much of the sun is seen in the sky.
+     * Returns how the sun is seen in the sky.
      *
-     * @return from 0 to 1
+     * @return its color, with a strongest part from 0 to 1
      */
-    public float getSunGlow() {
-        return sunGlow;
+    public ColorRGBA getSunGlow() {
+        return skyColors.getOrDefault("SunColor", ColorRGBA.White).clone();
     }
 
     private void applySunGlow() {
-        float strongest = Math.max(Math.max(sunColor.r, sunColor.g), Math.max(sunColor.b, 1e-4f));
-        ColorRGBA seen = sunColor.mult(sunGlow / strongest);
+        ColorRGBA hue = sunHue == null ? sunColor : sunHue;
+        float strongest = Math.max(Math.max(hue.r, hue.g), Math.max(hue.b, 1e-4f));
+        ColorRGBA seen = hue.mult(sunGlow / strongest);
         seen.a = 1f;
         skyColors.put("SunColor", seen);
         applySkyColors();
