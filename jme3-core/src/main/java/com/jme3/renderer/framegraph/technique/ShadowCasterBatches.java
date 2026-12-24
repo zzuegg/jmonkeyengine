@@ -79,8 +79,8 @@ final class ShadowCasterBatches {
             "Common/MatDefs/Shadow/PreShadow.frag", "Common/MatDefs/Shadow/PreShadowPBR.frag",
             "Common/MatDefs/Shadow/PreShadow.slang");
     /** What changes nothing in these shaders, as long as nothing is cut out. */
-    private static final Set<String> HARMLESS_DEFINES = Set.of("BOUND_DRAW_BUFFER", "COLOR_MAP", "DIFFUSEMAP",
-            "BASECOLORMAP", "TEXTURE_TRANSFORMS", "IGNORE_ALPHA", "NUM_TARGETS_BUFFERS");
+    private static final Set<String> HARMLESS_DEFINES = Set.of("BOUND_DRAW_BUFFER", "COLOR_MAP", "HAS_COLORMAP",
+            "DIFFUSEMAP", "BASECOLORMAP", "TEXTURE_TRANSFORMS", "IGNORE_ALPHA", "NUM_TARGETS_BUFFERS");
     /** Stands for materials whose shaders decide about the shape. */
     static final List<String> OWN_SHAPE = List.of("*");
     private static final String BONE_COUNT = "NumberOfBones";
@@ -430,7 +430,9 @@ final class ShadowCasterBatches {
         }
         List<String> result = new ArrayList<>();
         for (TechniqueDef technique : techniques) {
-            if (technique.isUsingShaderNodes()
+            // The prologue holds the defines that are always set.
+            String prologue = technique.getShaderPrologue();
+            if (technique.isUsingShaderNodes() || (prologue != null && !prologue.isBlank())
                     || !SOLID_VERTEX_SHADERS.contains(technique.getShaderProgramName(ShaderType.Vertex))
                     || !SOLID_FRAGMENT_SHADERS.contains(technique.getShaderProgramName(ShaderType.Fragment))
                     || technique.getShaderProgramNames().size() > 2) {

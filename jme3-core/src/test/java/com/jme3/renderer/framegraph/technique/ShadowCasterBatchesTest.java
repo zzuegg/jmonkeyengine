@@ -34,6 +34,7 @@ package com.jme3.renderer.framegraph.technique;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParamOverride;
 import com.jme3.material.Material;
+import com.jme3.material.TechniqueDef;
 import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -297,5 +298,21 @@ public class ShadowCasterBatchesTest {
         changed.addMatParamOverride(new MatParamOverride(VarType.Float, "AlphaDiscardThreshold", 0.5f));
         changed.updateGeometricState();
         assertFalse(batches.add(changed));
+    }
+
+    @Test
+    public void fixedDefinesCanChangeTheShape() {
+        // It can be loaded in GLSL or Slang, whose names for the color map differ.
+        Material unshaded = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        unshaded.setTexture("ColorMap", new Texture2D(4, 4, Image.Format.RGBA8));
+        batches.begin();
+        assertTrue(batches.add(createObject(box, unshaded, 0f)));
+        batches.draw(renderManager);
+
+        for (TechniqueDef technique : unshaded.getMaterialDef().getTechniqueDefs("PreShadow")) {
+            technique.setShaderPrologue("#define SMALLER 1\n");
+        }
+        batches.begin();
+        assertFalse(batches.add(createObject(box, unshaded, 0f)));
     }
 }

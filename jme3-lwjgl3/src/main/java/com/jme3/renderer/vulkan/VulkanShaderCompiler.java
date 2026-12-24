@@ -80,6 +80,9 @@ final class VulkanShaderCompiler {
             "\\buniform\\s+((?:(?:lowp|mediump|highp)\\s+)?mat4\\s+(\\w+)\\s*\\[[^\\]]*\\])\\s*;");
     private static final Pattern CONSTRUCTOR = Pattern.compile("\\w+\\s*\\(([^()]*)\\)");
 
+    /** Each block needs a dynamic uniform buffer, and some devices allow only 8 for all shaders. */
+    private static final int MAX_MATRIX_BLOCKS = 2;
+
     /** The native compiler, or 0 until something is not in the cache. */
     private long compiler;
     private final VulkanCache cache;
@@ -250,11 +253,13 @@ final class VulkanShaderCompiler {
     private static String separateMatrixArrays(String code) {
         Matcher matcher = MATRIX_ARRAY.matcher(code);
         StringBuilder sb = new StringBuilder(code.length() + 64);
-        while (matcher.find()) {
+        int blocks = 0;
+        while (blocks < MAX_MATRIX_BLOCKS && matcher.find()) {
             String name = matcher.group(2);
             // The compiler accepts the same uniform twice, but not the same block.
             boolean unique = Pattern.compile("\\buniform\\s[^;{]*\\b" + name + "\\b").matcher(code)
                     .results().count() == 1;
+            blocks += unique ? 1 : 0;
             matcher.appendReplacement(sb, Matcher.quoteReplacement(unique
                     ? "uniform jme_Block_" + name + " { " + matcher.group(1) + "; };" : matcher.group()));
         }
