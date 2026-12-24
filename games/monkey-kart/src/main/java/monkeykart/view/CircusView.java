@@ -37,6 +37,12 @@ final class CircusView {
 
     private final Race race;
     private final List<Spatial> beams = new ArrayList<>();
+    /** Movements of the Baron. */
+    static final String IDLE = "Idle";
+    static final String LAUGH = "Laugh";
+    static final String CHEER = "Victory";
+    static final String WAVE = "Wave";
+
     private final Quaternion turn = new Quaternion();
     private final Vector3f towards = new Vector3f();
     /** Null on a track without him. */
@@ -60,7 +66,7 @@ final class CircusView {
             master.setShadowMode(ShadowMode.CastAndReceive);
             TrackView.fogAll(master, definition.theme);
             world.attachChild(master);
-            play("Idle", 0f);
+            play(IDLE, 0f);
         }
         int count = 0;
         for (TrackDefinition.Landmark landmark : definition.landmarks) {
@@ -172,15 +178,15 @@ final class CircusView {
     void handle(RaceEvent event) {
         switch (event.type) {
             case STAGE:
-                play("Victory", GESTURE);
+                play(CHEER, GESTURE);
                 break;
             case HOOP:
-                play("Wave", GESTURE);
+                play(WAVE, GESTURE);
                 break;
             case SPIN_OUT:
             case FELL:
                 if (gestureTime <= 0f) {
-                    play("Ability_ChestDrum", 1.8f);
+                    play(LAUGH, 1.8f);
                 }
                 break;
             default:
@@ -209,7 +215,7 @@ final class CircusView {
         }
         gestureTime -= tpf;
         if (gestureTime <= 0f) {
-            play("Idle", 0f);
+            play(IDLE, 0f);
         }
         Kart leader = race.standings().get(0);
         towards.set(leader.position).subtractLocal(master.getLocalTranslation());

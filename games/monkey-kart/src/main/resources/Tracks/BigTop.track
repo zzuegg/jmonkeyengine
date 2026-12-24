@@ -12,7 +12,7 @@
     "waterMaterial": null,
     "sunDirection": [0.45, -0.70, 0.40],
     "sunColor": [1.0, 0.89, 0.74],
-    "sunBrightness": 4.2,
+    "sunBrightness": 5.4,
     "fogColor": [0.42, 0.19, 0.13],
     "fogDensity": 0.0014,
     "waterHeight": -16,
