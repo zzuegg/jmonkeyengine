@@ -1,0 +1,11 @@
+Material Blossom : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.72 0.27 0.36 1.0
+        Metallic : 0
+        Roughness : 0.7
+        UseVertexColor : true
+    }
+    AdditionalRenderState {
+        FaceCull Off
+    }
+}

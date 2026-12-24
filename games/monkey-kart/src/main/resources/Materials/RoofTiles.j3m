@@ -1,0 +1,14 @@
+Material RoofTiles : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : 0.42
+        UseVertexColor : true
+        BaseColorMap : Repeat Textures/Props/RoofTiles.jpg
+        NormalMap : Repeat Textures/Props/RoofTilesNormal.jpg
+        NormalType : 1.0
+    }
+    AdditionalRenderState {
+        FaceCull Off
+    }
+}

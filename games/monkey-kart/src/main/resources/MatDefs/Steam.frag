@@ -20,5 +20,7 @@ void main() {
     float rim = smoothstep(0.05, 0.85, abs(facing.x) / max(facing.y, 0.001));
     float ends = smoothstep(0.0, 0.05, at.y) * (1.0 - smoothstep(0.45, 1.0, at.y + 0.3 * (a - 0.5)));
     vec3 color = mix(m_Foot.rgb, m_Color.rgb, smoothstep(0.0, max(0.02, m_Glow), at.y + 0.25 * (0.5 - b)));
-    gl_FragColor = vec4(color * (0.6 + 0.7 * b), clamp(body * rim * ends * m_Strength, 0.0, 0.92));
+    // Whoever drives through it still sees the road.
+    float seen = smoothstep(2.0, 11.0, 1.0 / gl_FragCoord.w);
+    gl_FragColor = vec4(color * (0.6 + 0.7 * b), clamp(seen * body * rim * ends * m_Strength, 0.0, 0.92));
 }

@@ -61,6 +61,7 @@ public final class TrackView {
     /** Holds what sinks into the mist when a side road is closed, by the number of the road. */
     private final Map<Integer, Bridge> bridges = new HashMap<>();
     private final List<Patch> patches = new ArrayList<>();
+    private final List<Spatial> bells = new ArrayList<>();
     private final List<Moving> moving = new ArrayList<>();
     /** Null on tracks without water. */
     private Geometry water;
@@ -703,6 +704,18 @@ public final class TrackView {
         }
     }
 
+    /** Swings the bells in their towers. @param angle from their rest, in radians */
+    void swingBells(float angle) {
+        for (Spatial bell : bells) {
+            bell.setLocalRotation(new Quaternion().fromAngles(angle, 0f, 0f));
+        }
+    }
+
+    /** Lets the wind move the sea of clouds. @param moved how far it has moved so far, in metres along x and z */
+    void moveClouds(Vector2f moved) {
+        water.getMaterial().setVector2("Moved", moved);
+    }
+
     /** Moves the lava of a track that has some, and heats the ground just above it. */
     void showLava(float height) {
         float risen = height - definition.theme.waterHeight;
@@ -1047,6 +1060,10 @@ public final class TrackView {
                 if (part instanceof Node && name.startsWith("Wheel")) {
                     // One turn in 90 seconds.
                     moving.add(new Moving(part, Vector3f.UNIT_Z, FastMath.TWO_PI / 90f, 0f));
+                } else if (part instanceof Node && name.startsWith("Bell")
+                        && !String.valueOf(part.getParent().getName()).startsWith("Bell")) {
+                    // Loaded models have two nodes of this name, one in the other.
+                    bells.add(part);
                 } else if (part instanceof Node && name.startsWith("Hand")) {
                     // The faces of a clock look away from its middle.
                     Vector3f axis = part.getLocalTranslation().clone().setY(0f).normalizeLocal();

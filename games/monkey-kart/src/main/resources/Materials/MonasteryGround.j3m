@@ -1,0 +1,13 @@
+Material MonasteryGround : MatDefs/Ground.j3md {
+    MaterialParameters {
+        Color0 : Repeat Textures/Ground/Flagstones.jpg
+        Detail0 : Repeat Textures/Ground/FlagstonesDetail.png
+        Color1 : Repeat Textures/Ground/RakedGravel.jpg
+        Detail1 : Repeat Textures/Ground/RakedGravelDetail.png
+        Color2 : Repeat Textures/Ground/PetalMoss.jpg
+        Detail2 : Repeat Textures/Ground/PetalMossDetail.png
+        Color3 : Repeat Textures/Ground/Karst.jpg
+        Detail3 : Repeat Textures/Ground/KarstDetail.png
+        Repeat : 0.165 0.13 0.085 0.045
+    }
+}

@@ -177,7 +177,7 @@ final class Terrain {
             strength *= 0.46f;
         }
         float height = theme.waterHeight + 5f + theme.hillHeight * hills * 1.25f;
-        float shore = smooth(80f, 165f, distance + 26f * noise(x * 0.011f + 7f, z * 0.011f));
+        float shore = smooth(theme.landReach, 2.0625f * theme.landReach, distance + 0.325f * theme.landReach * noise(x * 0.011f + 7f, z * 0.011f));
         float beyond = theme.rimHeight > 0f ? theme.rimHeight * (1f + 0.6f * hills) : theme.waterHeight - 9f;
         return height * (1f - shore) + beyond * shore;
     }
@@ -320,7 +320,11 @@ final class Terrain {
                         position.set(minX + (k % columns) * CELL, theme.waterHeight,
                                 minZ + (k / columns) * CELL);
                         index[k] = data.vertex(position, Vector3f.UNIT_Y, 0f, 0f);
-                        data.color((theme.waterHeight - heights[k]) / 8f, 0f, 0f, 1f);
+                        // Metres to the flat part around the land.
+                        int column = k % columns;
+                        int row = k / columns;
+                        float inside = CELL * Math.min(Math.min(column, columns - 1 - column), Math.min(row, rows - 1 - row));
+                        data.color((theme.waterHeight - heights[k]) / 8f, smooth(0f, 50f, inside), 0f, 1f);
                     }
                 }
                 data.quad(index[corners[0]], index[corners[1]], index[corners[2]], index[corners[3]]);

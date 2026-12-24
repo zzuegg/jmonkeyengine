@@ -1,0 +1,5 @@
+Material CloudSea : MatDefs/CloudSea.j3md {
+    MaterialParameters {
+        Noise : Repeat Textures/Sky/CloudNoise.png
+    }
+}

@@ -36,6 +36,8 @@ public final class TrackDefinition {
     public List<Range> ice = new ArrayList<>();
     /** Whether the water is lava, which lies over the lowest stretches of road when it has risen. Karts hop through it. */
     public boolean lava;
+    /** A wind that turns with the beat, or null. */
+    public Wind wind;
     /** Pieces of road that change with the beat. */
     public List<Tiles> tiles = new ArrayList<>();
     /** Round pieces of road that turn. The road has to be straight and level there. */
@@ -44,6 +46,18 @@ public final class TrackDefinition {
     public List<Scenery> scenery = new ArrayList<>();
     public List<Row> rows = new ArrayList<>();
     public List<Landmark> landmarks = new ArrayList<>();
+
+    /** See {@code monkeykart.race.Wind}. */
+    public static final class Wind {
+        /** Where it blows to, one direction after the other: 0 is z, 90 is x. */
+        public float[] turns = {90f, 270f};
+        /** How many beats it blows in each direction. */
+        public int beats = 16;
+        /** So many beats before it turns the bells begin to ring. */
+        public int warning = 4;
+        /** Where the main road is open to it. */
+        public List<Range> open = new ArrayList<>();
+    }
 
     /** A control point of the closed curve along the middle of the road. */
     public static final class Point {
@@ -81,6 +95,8 @@ public final class TrackDefinition {
         public String message = "A NEW ROAD!";
         /** How much more often than other side roads computer drivers take it, from 0 to 1. */
         public float draw;
+        /** Whether it is open to the wind of the track. */
+        public boolean windy;
         public List<Point> road = new ArrayList<>();
     }
 
@@ -182,7 +198,7 @@ public final class TrackDefinition {
 
     /** Animals or plants that get in the way. */
     public static final class Creatures {
-        /** crab, snapvine, toucan, totem, pendulum, snowball or bomb. */
+        /** crab, snapvine, toucan, totem, pendulum, snowball, bomb or skylantern. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -296,6 +312,8 @@ public final class TrackDefinition {
         public float hillHeight = 26f;
         /** The height of the mountains around the land, or 0 for an island in the sea. */
         public float rimHeight;
+        /** Metres from the road at which the land begins to fall into the water. */
+        public float landReach = 80f;
         /** Whether the roads are bridges high above the land instead of lying on it. */
         public boolean raised;
         /** How many layers of mist hide the land, the highest one at mistHeight. */

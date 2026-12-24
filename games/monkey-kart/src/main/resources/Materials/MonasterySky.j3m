@@ -1,0 +1,9 @@
+Material MonasterySky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Monastery.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+        CloudCover : 0.40
+        CloudSpeed : 1.4
+        Brightness : 0.95
+    }
+}

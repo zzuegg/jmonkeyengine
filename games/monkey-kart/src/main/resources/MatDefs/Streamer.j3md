@@ -1,0 +1,58 @@
+MaterialDef Streamer {
+
+    // Long tubes of cloth on poles, which fly where the wind blows to. Every vertex is at the top of its pole; the normal
+    // holds how far along the tube it is (0 to 1), its angle around the tube, and a number of its own. The texture
+    // coordinates are the tube's length and radius.
+    MaterialParameters {
+        // Where the wind blows to along x and z. It is shorter than 1 when there is less of it
+        Vector2 Wind : 1.0 0.0
+        // How strong it is, for the speed of the waves
+        Float Flutter : 0.0
+        Color Second : 0.94 0.88 0.76 1.0
+        Vector3 SunDirection : 0.0 1.0 0.0
+        Color SunColor : 1.0 0.86 0.68 1.0
+        Color FogColor : 0.78 0.74 0.82 1.0
+        Float FogDensity : 0.002
+        Boolean SceneSurface : true
+        Texture2D SunShadowMap -LINEAR
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Streamer.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Streamer.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+
+        Defines {
+            SUN_SHADOWS : SunShadowMap
+        }
+
+        RenderState {
+            FaceCull Off
+        }
+    }
+
+    // What bounced light sees, see ShaderLib/SceneSurface.glsllib
+    Technique GBuffer {
+        VertexShader GLSL330 GLSL300:   MatDefs/Streamer.vert
+        FragmentShader GLSL330 GLSL300: MatDefs/Streamer.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+
+        Defines {
+            SCENE_SURFACE : SceneSurface
+        }
+
+        RenderState {
+            FaceCull Off
+        }
+    }
+}

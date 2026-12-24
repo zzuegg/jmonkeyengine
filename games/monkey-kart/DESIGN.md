@@ -64,7 +64,7 @@ Each track has one idea that no other track uses, and it changes the race from l
 | 4 | Clockwork Carnival | **Turning ground.** The road crosses a carousel and the teeth of a giant gear, and it turns the other way every lap. Pendulums swing on the way around the gears  *Done* |
 | 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, until too many turn them into ice. Snowballs grow until they block the road, unless somebody pushes them on. From lap 2 a way leads over the frozen lake  *Done* |
 | 6 | Ember Caldera | **Rising lava.** With each lap it floods another low stretch of road. Karts hop through it slowly, climb a ledge around it, or hit one of three geysers that take turns with the beat. On the last lap a great geyser throws karts across the lake. The volcano drops rocks into rings on the road  *Done* |
-| 7 | Cloud Monastery | **Wind.** Bells show which way the wind blows next: with it the long way is the fast one |
+| 7 | Cloud Monastery | **Wind.** It turns every 16 beats, and bells ring four beats before. Karts are fast with it and slow against it on two open ridge roads beside the sheltered courtyards. The east wind brings a short cut of clouds into the pass, the west wind takes it away. It carries sky lanterns across the road, whose light fills a kart's own lantern. On the last lap it is a storm  *Done* |
 | 8 | Baron's Big Top | **Cheating.** Before each lap the Baron changes one rule, shown by a card: mirrored road, low gravity, no brakes |
 
 Tracks 1 to 4 are the Mango Cup, 5 to 8 the Mandrill Cup.

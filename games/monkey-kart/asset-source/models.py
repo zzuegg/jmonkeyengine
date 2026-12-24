@@ -35,6 +35,14 @@ COLOURS = {
     "PalmLeaf": (0.10, 0.27, 0.035, 0.0, 0.5, 0),
     "Needles": (0.045, 0.11, 0.06, 0.0, 0.75, 0),
     "Planks": (0.40, 0.26, 0.13, 0.0, 0.8, 0),
+    "RoofTiles": (0.04, 0.16, 0.17, 0.0, 0.35, 0),
+    "Plaster": (0.80, 0.74, 0.64, 0.0, 0.85, 0),
+    "Lacquer": (0.46, 0.035, 0.022, 0.0, 0.42, 0),
+    "PaperGlow": (1.0, 0.62, 0.28, 0.0, 0.8, 1.6),
+    "Blossom": (0.80, 0.36, 0.44, 0.0, 0.7, 0),
+    "BlossomLight": (0.95, 0.66, 0.70, 0.0, 0.7, 0),
+    "KarstStone": (0.52, 0.49, 0.47, 0.0, 0.9, 0),
+    "CloudPuff": (0.95, 0.92, 0.95, 0.0, 1.0, 0.2),
     "SnowCap": (0.86, 0.90, 0.97, 0.0, 0.75, 0),
     "SnowLumps": (0.86, 0.90, 0.97, 0.0, 0.75, 0),
     "Ice": (0.45, 0.72, 0.88, 0.0, 0.12, 0),
@@ -601,9 +609,9 @@ def bush():
     bake_occlusion([join("Bush", parts)], .8, .30)
 
 
-def rock():
+def rock(mat="Rock"):
     from mathutils import noise
-    made = ball(1, "Rock", segments=40, rings=26)
+    made = ball(1, mat, segments=40, rings=26)
     cuts = random.Random(5)
     planes = []
     for _ in range(16):
@@ -2084,7 +2092,362 @@ def stone_monkey():
     join("Glow", glow)
 
 
+# --- The Cloud Monastery ------------------------------------------------------------------------
+
+def curved_roof(half_x, half_y, height, z, top_x=.0, top_y=.0, lift=.0, mat="RoofTiles"):
+    """A roof whose sides sag and whose corners rise, from a ridge or a small square down to its eaves. @return its parts"""
+    parts = []
+    lift = lift or height * .32
+    down, across = 9, 14
+
+    def point(k, u, t):
+        x, y = top_x + (half_x - top_x) * t, top_y + (half_y - top_y) * t
+        rise = height * (1 - t) ** 1.7 + lift * abs(u) ** 3.5 * t ** 2.5
+        # Corners also reach a little further out.
+        out = 1 + .07 * abs(u) ** 3 * t
+        a, b = (u * x * out, y * out) if k % 2 == 0 else (u * y * out, x * out)
+        return ((a, b, z + rise), (-b, a, z + rise), (-a, -b, z + rise), (b, -a, z + rise))[k]
+    for k in range(4):
+        v, uv, f = [], [], []
+        wide = half_x if k % 2 == 0 else half_y
+        long = math.hypot(half_y - top_y if k % 2 == 0 else half_x - top_x, height)
+        for i in range(down + 1):
+            t = i / down
+            for j in range(across + 1):
+                u = 2 * j / across - 1
+                v.append(point(k, u, t))
+                uv.append((u * (.15 + .85 * t) * wide / 3.0, (1 - t) * long / 2.4))
+                if i and j:
+                    a = i * (across + 1) + j
+                    f.append((a - across - 2, a - 1, a, a - across - 1))
+        parts.append(mesh_object("roof", v, f, mat, uv))
+        # The edge, and the underside of painted wood.
+        edge = [Vector(point(k, 2 * j / across - 1, 1)) for j in range(across + 1)]
+        parts.append(tube(edge, .10 + .012 * wide, "Lacquer", 6))
+        under = [(p.x, p.y, p.z - .06) for p in edge] + [(p.x * .45, p.y * .45, z - .05) for p in edge]
+        n = across + 1
+        parts.append(mesh_object("under", under, [(j, j + 1, j + 1 + n, j + n) for j in range(across)], "Lacquer"))
+        # Ridges down to the corners, with a curl of gold.
+        ridge = [Vector(point(k, 1, i / down)) + Vector((0, 0, .08)) for i in range(down + 1)]
+        parts.append(tube(ridge, [.11 + .006 * wide] * (down + 1), mat, 7))
+        parts.append(ball(.17 + .012 * wide, "Gold", tuple(ridge[-1] + Vector((0, 0, .12))), segments=10, rings=6))
+    if top_x > 0:
+        parts.append(tube([(-top_x - .2, 0, z + height + .12), (top_x + .2, 0, z + height + .12)], .22, mat, 9))
+        for side in (-1, 1):
+            parts.append(ball(.36, "Gold", (side * (top_x + .1), 0, z + height + .35), scale=(.6, .6, 1.2), segments=12, rings=8))
+    return parts
+
+
+def paper_windows(x0, x1, y, z, high, count, lights, parts, around=False):
+    """Lit windows of paper behind bars, on a wall that faces along Y, or X."""
+    step = (x1 - x0) / count
+    for i in range(count):
+        x = x0 + (i + .5) * step
+        wide = step * .72
+        for mat, size, out, where in (("PaperGlow", (wide, .05, high), .0, lights), ("Lacquer", (wide + .16, .06, .1), .04, parts)):
+            sides = ((0,),) if mat == "PaperGlow" else ((-high / 2,), (high / 2,), (0,))
+            for (dz,) in sides:
+                at = (x, y + math.copysign(out, y), z + dz)
+                size_now, place_now = size, at
+                if around:
+                    size_now, place_now = (size[1], size[0], size[2]), (at[1], at[0], at[2])
+                where.append(box(size_now, mat, place_now, round_edges=0))
+        for dx in (-wide / 2, -wide / 6, wide / 6, wide / 2):
+            at = (x + dx, y + math.copysign(.04, y), z)
+            size_now = (.06, .06, high)
+            if around:
+                at = (at[1], at[0], at[2])
+            parts.append(box(size_now, "Lacquer", at, round_edges=0))
+
+
+def pagoda():
+    """A tower of four floors, 25 m high. Its door faces -Y."""
+    parts, lights = [box((11, 11, 9), "KarstStone", (0, 0, -3.7), round_edges=.12), box((9.6, 9.6, .5), "KarstStone", (0, 0, 1.0), round_edges=.08)], []
+    z = 1.2
+    for floor in range(4):
+        half = 3.7 - .55 * floor
+        high = 3.5 - .3 * floor
+        parts.append(box((2 * half, 2 * half, high), "Plaster", (0, 0, z + high / 2), round_edges=.03))
+        for x in (-1, -.34, .34, 1):
+            for y in (-1, -.34, .34, 1):
+                if max(abs(x), abs(y)) == 1:
+                    parts.append(tube([(x * half, y * half, z), (x * half, y * half, z + high)], .19 - .02 * floor, "Lacquer", 9))
+        for s in (-1, 1):
+            paper_windows(-half * .92, half * .92, s * (half + .04), z + high * .52, high * .42, 3, lights, parts)
+            paper_windows(-half * .92, half * .92, s * (half + .04), z + high * .52, high * .42, 3, lights, parts, True)
+        parts.append(box((2 * half + .5, 2 * half + .5, .28), "Lacquer", (0, 0, z + high), round_edges=.04))
+        roof = 1.9 if floor < 3 else 3.2
+        inner = half - .6 if floor < 3 else .15
+        parts += curved_roof(half + 2.3 - .2 * floor, half + 2.3 - .2 * floor, roof, z + high + .1, inner, inner, .75 - .07 * floor)
+        z += high + (1.5 if floor < 3 else 3.2)
+    parts.append(tube([(0, 0, z - .4), (0, 0, z + 3.0)], [.12, .05], "Gold", 8))
+    for k in range(5):
+        parts.append(ball(.52 - .07 * k, "Gold", (0, 0, z + .3 + .5 * k), scale=(1, 1, .28), segments=16, rings=8))
+    bake_occlusion([join("Pagoda", parts)], 1.6, .34)
+    join("Windows", lights)
+
+
+def monastery_hall():
+    """A low wide hall with an open porch, 22 m wide. It faces -Y."""
+    parts, lights = [box((23, 13.5, 9), "KarstStone", (0, 0, -3.6), round_edges=.12), box((8, 2.4, 3), "KarstStone", (0, -7.6, -1.05), round_edges=.08)], []
+    parts.append(box((18, 8.4, 4.2), "Plaster", (0, .6, 3.0), round_edges=.03))
+    for x in range(7):
+        for y in (-5.0, 5.4):
+            parts.append(tube([(-10 + x * 3.33, y, .9), (-10 + x * 3.33, y, 5.2)], .24, "Lacquer", 10))
+            parts.append(ball(.38, "KarstStone", (-10 + x * 3.33, y, .95), scale=(1, 1, .5), segments=12, rings=6))
+    for y in (-5.0, 5.4):
+        parts.append(box((21, .3, .5), "Lacquer", (0, y, 4.95), round_edges=.05))
+    for s in (-1, 1):
+        parts.append(box((.3, 10.4, .5), "Lacquer", (s * 10, .2, 4.95), round_edges=.05))
+    paper_windows(-8.6, 8.6, -3.64, 2.85, 2.7, 7, lights, parts)
+    paper_windows(-8.6, 8.6, 4.84, 3.2, 1.8, 7, lights, parts)
+    for piece in curved_roof(12.6, 7.8, 4.4, 5.1, 7.0, .2, 1.25):
+        parts.append(place(piece, (0, .2, 0)))
+    for x in (-6.6, 0, 6.6):
+        lights.append(ball(.42, "PaperGlow", (x, -5.0, 4.05), scale=(1, 1, 1.15), segments=14, rings=10))
+        parts.append(tube([(x, -5, 4.45), (x, -5, 4.8)], .03, "Rope", 5))
+    bake_occlusion([join("Hall", parts)], 2.0, .34)
+    join("Windows", lights)
+
+
+def painted_gate():
+    """A gate over the road, 24 m wide inside. The way through goes along Y."""
+    parts = []
+    for s in (-1, 1):
+        for y in (-1.3, 1.3):
+            parts.append(tube([(s * 12.4, y, -1.5), (s * 12.4, y, 8.2)], [.48, .42], "Lacquer", 14))
+            parts.append(box((1.5, 1.5, 1.9), "KarstStone", (s * 12.4, y, -.1), round_edges=.12))
+        parts.append(box((.5, 2.6, .6), "Lacquer", (s * 12.4, 0, 7.0), round_edges=.06))
+    for y in (-1.3, 1.3):
+        parts.append(box((27.6, .6, .8), "Lacquer", (0, y, 7.9), round_edges=.08))
+        parts.append(box((25.4, .4, .5), "Lacquer", (0, y, 6.6), round_edges=.06))
+        for k in range(8):
+            parts.append(box((.7, .5, .5), "Gold", (-10.5 + 3 * k, y, 7.25), round_edges=.08))
+    for piece in curved_roof(16.2, 3.4, 2.6, 8.4, 12.6, .15, 1.0):
+        parts.append(piece)
+    # A bright disc with three swirls, the sign of the wind.
+    for y in (-1.75, 1.75):
+        parts.append(ball(1.25, "Gold", (0, y, 7.3), scale=(1, .12, 1), segments=30, rings=14))
+        for k in range(3):
+            a = 2 * math.pi * k / 3
+            swirl = [(.95 * (1 - i / 12) * math.cos(a + i * .30), y + math.copysign(.16, y), 7.3 + .95 * (1 - i / 12) * math.sin(a + i * .30)) for i in range(10)]
+            parts.append(tube(swirl, [.13 - .009 * i for i in range(10)], "Lacquer", 7))
+    bake_occlusion([join("Gate", parts)], 1.6, .36)
+
+
+def bell_tower():
+    """An open tower with a great bell, 13 m high. The bell swings around the X axis of its own node."""
+    parts = [box((9, 9, 10), "KarstStone", (0, 0, -3.1), round_edges=.2), box((7.6, 7.6, .5), "KarstStone", (0, 0, 2.1), round_edges=.08)]
+    for x in (-1, 1):
+        for y in (-1, 1):
+            parts.append(tube([(x * 3.1, y * 3.1, 2.2), (x * 2.75, y * 2.75, 8.4)], [.36, .30], "Lacquer", 12))
+        parts.append(box((.36, 6.4, .5), "Lacquer", (x * 2.85, 0, 7.6), round_edges=.05))
+        parts.append(box((6.4, .36, .5), "Lacquer", (0, x * 2.85, 7.6), round_edges=.05))
+        parts.append(box((.2, 6.0, .22), "Lacquer", (x * 3.0, 0, 3.2), round_edges=.03))
+    parts.append(box((6.6, .5, .6), "Lacquer", (0, 0, 7.9), round_edges=.06))
+    parts += curved_roof(5.4, 5.4, 3.4, 8.3, .12, .12, 1.3)
+    parts.append(ball(.5, "Gold", (0, 0, 12.0), scale=(1, 1, 1.4), segments=16, rings=10))
+    bake_occlusion([join("Tower", parts)], 1.6, .36)
+    profile = [(0, .25), (.55, .2), (.95, .0), (1.12, -.5), (1.18, -1.4), (1.28, -2.2), (1.5, -2.75), (1.46, -2.8), (1.2, -2.7), (1.0, -1.0), (0, -.3)]
+    shell = place(lathe([(r, z) for r, z in profile], "Bronze", 40), (0, 0, 7.0), (0, -90, 0))
+    bell = [shell, tube([(0, 0, 7.15), (0, 0, 7.7)], .14, "Bronze", 8)]
+    for z, r in ((6.4, 1.17), (5.1, 1.27)):
+        ring = [(r * math.cos(2 * math.pi * i / 32), r * math.sin(2 * math.pi * i / 32), z) for i in range(33)]
+        bell.append(tube(ring, .05, "Gold", 6, caps=False))
+    for k in range(12):
+        a = 2 * math.pi * k / 12
+        for z in (6.05, 5.7):
+            bell.append(ball(.075, "Gold", (1.19 * math.cos(a), 1.19 * math.sin(a), z), segments=8, rings=5))
+    made = join("Bell", bell, (0, 0, 7.7))
+    bake_occlusion([made], .8, .5)
+
+
+def stone_lantern():
+    """A lantern of stone, 2.5 m high, with paper in its window."""
+    parts = [box((1.1, 1.1, .9), "KarstStone", (0, 0, -.1), round_edges=.09),
+             tube([(0, 0, .3), (0, 0, 1.3)], [.24, .20], "KarstStone", 10),
+             tube([(0, 0, 1.25), (0, 0, 1.45)], [.36, .56], "KarstStone", 6)]
+    for k in range(6):
+        a = 2 * math.pi * (k + .5) / 6
+        parts.append(tube([(.40 * math.cos(a), .40 * math.sin(a), 1.4), (.40 * math.cos(a), .40 * math.sin(a), 2.0)], .07, "KarstStone", 5))
+    parts.append(tube([(0, 0, 1.98), (0, 0, 2.08), (0, 0, 2.2), (0, 0, 2.42)], [.86, .84, .46, .12], "KarstStone", 6))
+    parts.append(ball(.13, "KarstStone", (0, 0, 2.5), segments=10, rings=6))
+    bake_occlusion([join("Lantern", parts)], .6, .4)
+    join("Light", [tube([(0, 0, 1.45), (0, 0, 1.98)], .33, "PaperGlow", 6)])
+
+
+def monastery_wall():
+    """A piece of garden wall, 8 m long, with a small roof."""
+    parts = [box((8.05, .7, 3.4), "KarstStone", (0, 0, -1.1), round_edges=.05), box((8.02, .5, 1.9), "Plaster", (0, 0, 1.4), round_edges=0),
+             box((8.05, .62, .16), "Lacquer", (0, 0, 2.3), round_edges=.02)]
+    for s in (-1, 1):
+        v = [(-4.02, 0, 3.0), (4.02, 0, 3.0), (4.02, s * .5, 2.62), (-4.02, s * .5, 2.62), (4.02, s * .95, 2.42), (-4.02, s * .95, 2.42)]
+        faces = [(0, 3, 2, 1), (3, 5, 4, 2)] if s < 0 else [(0, 1, 2, 3), (3, 2, 4, 5)]
+        faces = [tuple(reversed(f)) for f in faces]
+        uv = [(0, .5), (2.68, .5), (2.68, .22), (0, .22), (2.68, 0), (0, 0)]
+        parts.append(mesh_object("roof", v, faces, "RoofTiles", uv))
+        parts.append(tube([(-4.02, s * .95, 2.42), (4.02, s * .95, 2.42)], .06, "Lacquer", 6))
+        # A round window with a lattice.
+        ring = [(.62 * math.cos(2 * math.pi * i / 24), s * .27, 1.35 + .62 * math.sin(2 * math.pi * i / 24)) for i in range(25)]
+        parts.append(tube(ring, .07, "Lacquer", 6, caps=False))
+        parts.append(ball(.60, "Coconut", (0, s * .25, 1.35), scale=(1, .03, 1), segments=20, rings=8))
+        for k in (-.3, 0, .3):
+            half = math.sqrt(.62 ** 2 - k * k)
+            parts.append(box((.05, .05, 2 * half), "Lacquer", (k, s * .285, 1.35), round_edges=0))
+            parts.append(box((2 * half, .05, .05), "Lacquer", (0, s * .285, 1.35 + k), round_edges=0))
+    parts.append(tube([(-4.02, 0, 3.05), (4.02, 0, 3.05)], .15, "RoofTiles", 8))
+    bake_occlusion([join("Wall", parts)], .8, .38)
+
+
+def blossom_tree():
+    """An old tree that leans, with clouds of blossom, 8 m high."""
+    rng = random.Random(61)
+    trunk = [(0, 0, -.6), (.15, 0, .8), (.7, .1, 2.2), (.5, .2, 3.6), (1.0, .1, 4.8)]
+    path = curve(trunk, 5)
+    parts = [tube(path, [.50 - .30 * (i / (len(path) - 1)) ** .8 for i in range(len(path))], "Bark", 11, uv_length=.4)]
+    ends = [Vector((1.3, .2, 6.6))]
+    for a, low, reach, up in ((.4, 2.4, 3.0, 2.4), (2.3, 2.9, 3.1, 2.0), (4.0, 3.3, 2.6, 2.6), (5.3, 3.8, 2.7, 2.1), (3.2, 4.4, 2.2, 2.3)):
+        start = min(path, key=lambda p: abs(p.z - low))
+        out = Vector((math.cos(a), math.sin(a), 0))
+        end = start + out * reach + Vector((0, 0, up))
+        parts.append(tube(curve([start, start + out * reach * .5 + Vector((0, 0, up * .25)), end], 5),
+                          [.20 - .014 * i for i in range(11)], "Bark", 7, uv_length=.4))
+        ends.append(end)
+    blades, light = [], []
+    for end in ends:
+        for k in range(130):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(.2, .8))).normalized()
+            at = end + Vector((d.x * 1.75, d.y * 1.75, d.z * .95)) * rng.uniform(.6, 1.05)
+            tangent = d.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))))
+            (light if k % 3 == 0 else blades).append(
+                blade(at, tangent + d * .4, d, rng.uniform(.42, .66), rng.uniform(.17, .24), "Blossom", droop=.2, steps=2))
+    parts.append(leaves(blades, "Blossom", (.9, 0, 5.4)))
+    parts.append(leaves(light, "BlossomLight", (.9, 0, 5.4)))
+    bake_occlusion([join("BlossomTree", parts)], 1.6, .42)
+
+
+def karst_tower():
+    """A tall rock that stands in the sea of clouds, 60 m high, with moss and trees on it."""
+    from mathutils import noise
+    rng = random.Random(67)
+    v, uv, f = [], [], []
+    rings, around = 34, 36
+
+    def radius(z, a):
+        t = z / 60
+        base = 11.5 * (1 - .45 * t) * (1 if t < .9 else math.sqrt(max(.0, 1 - ((t - .9) / .1) ** 2)) * .92 + .08)
+        ribs = noise.noise(Vector((math.cos(a) * 1.7, math.sin(a) * 1.7, z * .018))) * .45
+        ledges = noise.noise(Vector((math.cos(a) * .7, math.sin(a) * .7, z * .16))) * .20
+        rough = noise.noise(Vector((math.cos(a) * 5, math.sin(a) * 5, z * .30))) * .10
+        return base * (1 + ribs + ledges + rough)
+    for i in range(rings + 1):
+        z = 60 * i / rings
+        for s in range(around + 1):
+            a = 2 * math.pi * s / around
+            r = radius(z, a) if i < rings else .1
+            v.append((r * math.cos(a), r * math.sin(a), z))
+            uv.append((s / around * 5, z / 13))
+            if i and s:
+                k = i * (around + 1) + s
+                f.append((k - around - 2, k - around - 1, k, k - 1))
+    parts = [mesh_object("rock", v, f, "KarstStone", uv)]
+    blades, light = [], []
+    for i in range(26):
+        a = rng.uniform(0, 6.28)
+        z = rng.uniform(18, 53) if i > 9 else rng.uniform(54, 59)
+        r = radius(z, a) * (.95 if i > 9 else rng.uniform(.1, .8))
+        end = Vector((r * math.cos(a), r * math.sin(a), z + 1.2))
+        for k in range(26):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(.35, .6))).normalized()
+            at = end + Vector((d.x * 2.3, d.y * 2.3, d.z * 1.4)) * rng.uniform(.6, 1)
+            tangent = d.cross(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))))
+            (light if k % 4 == 0 else blades).append(blade(at, tangent + d * .4, d, rng.uniform(1.3, 1.9), rng.uniform(.45, .6), "Leaf", droop=.3, steps=2))
+    parts.append(leaves(blades, "Leaf", (0, 0, 34)))
+    parts.append(leaves(light, "LeafLight", (0, 0, 34)))
+    bake_occlusion([join("KarstTower", parts)], 5.0, .35)
+
+
+def cloud_floor():
+    """A cloud that carries karts, 1 m long and wide, whose upper side is flat at the height 0."""
+    rng = random.Random(71)
+    v, f, uv = [], [], []
+    count = 28
+
+    def edge(a):
+        # A square with round corners and bulges.
+        c, d = math.cos(a), math.sin(a)
+        r = .5 / max(abs(c), abs(d)) if max(abs(c), abs(d)) > .84 else .5 / .84
+        return r * (.965 + .035 * math.cos(a * 11 + 1))
+    parts = []
+    for i, (scale, z) in enumerate(((0, .012), (.5, .012), (.85, .008), (.97, -.004), (1.03, -.035), (.98, -.07), (.75, -.095), (0, -.10))):
+        for s in range(count * 2 + 1):
+            a = 2 * math.pi * s / (count * 2)
+            r = edge(a) * scale
+            v.append((r * math.cos(a), r * math.sin(a), z))
+            uv.append((r * math.cos(a) + .5, r * math.sin(a) + .5))
+            if i and s:
+                k = i * (count * 2 + 1) + s
+                f.append((k - count * 2 - 2, k - 1, k, k - count * 2 - 1))
+    parts.append(mesh_object("cloud", v, f, "CloudPuff", uv))
+    for i in range(30):
+        a = 2 * math.pi * i / 30 + rng.uniform(-.08, .08)
+        r = edge(a) * rng.uniform(.90, .99)
+        size = rng.uniform(.055, .095)
+        # Higher at both sides than where karts drive on and off.
+        beside = max(0, abs(math.cos(a)) - .62) / .38
+        parts.append(ball(size, "CloudPuff", (r * math.cos(a) * (1 + .04 * beside), r * math.sin(a), -.035 - size * .45 + .07 * beside),
+                          scale=(1, 1, .75), segments=14, rings=9))
+    for i in range(16):
+        a, r = rng.uniform(0, 6.28), rng.uniform(0, .36)
+        parts.append(ball(rng.uniform(.08, .14), "CloudPuff", (r * math.cos(a), r * math.sin(a), -.09), scale=(1, 1, .7), segments=14, rings=9))
+    bake_occlusion([join("Cloud", parts)], .12, .72)
+
+
+def sky_lantern():
+    """A lantern of paper that hot air carries, 1.5 m high, with a flame under it. Its middle is the origin."""
+    v, uv, f = [], [], []
+    profile = [(.40, -.72), (.47, -.45), (.56, -.05), (.60, .30), (.52, .58), (.30, .74), (0, .80)]
+    for i, (r, z) in enumerate(profile):
+        for s in range(33):
+            a = 2 * math.pi * s / 32
+            rib = 1 + .035 * abs(math.cos(a * 4))
+            v.append((r * rib * math.cos(a), r * rib * math.sin(a), z))
+            uv.append((s / 8, i / 6))
+            if i and s:
+                k = i * 33 + s
+                f.append((k - 34, k - 33, k, k - 1))
+    join("Paper", [mesh_object("paper", v, f, "LanternPaper", uv)])
+    ring = [(.41 * math.cos(2 * math.pi * i / 24), .41 * math.sin(2 * math.pi * i / 24), -.72) for i in range(25)]
+    frame = [tube(ring, .025, "Wood", 6, caps=False), box((.82, .03, .03), "Wood", (0, 0, -.72), round_edges=0), box((.03, .82, .03), "Wood", (0, 0, -.72), round_edges=0)]
+    for k in range(4):
+        a = math.pi * k / 2 + .785
+        frame.append(tube([(.48 * math.cos(a), .48 * math.sin(a), -.4), (.61 * math.cos(a), .61 * math.sin(a), .0), (.63 * math.cos(a), .63 * math.sin(a), .3)], .012, "Lacquer", 5))
+    for s in (-1, 1):
+        frame.append(tube([(0, s * .41, -.74), (0, s * .43, -1.1)], [.03, .055], "Lacquer", 6))
+    join("Frame", frame)
+    join("Flame", [ball(.10, "Fire", (0, 0, -.60), scale=(1, 1, 1.7), segments=10, rings=8)])
+
+
+def streamer_pole():
+    """A pole 7.5 m high for a streamer, with a ring at the top."""
+    parts = [tube([(0, 0, -1.2), (0, 0, 7.4)], [.13, .075], "Lacquer", 9), ball(.17, "Gold", (0, 0, 7.5), segments=12, rings=8),
+             box((.7, .7, .8), "KarstStone", (0, 0, 0), round_edges=.08), tube([(0, 0, 6.9), (0, 0, 7.05)], .13, "Gold", 9)]
+    bake_occlusion([join("Pole", parts)], .5, .45)
+
+
 MODELS = {
+    "Scenery/Pagoda": pagoda,
+    "Scenery/MonasteryHall": monastery_hall,
+    "Scenery/PaintedGate": painted_gate,
+    "Scenery/BellTower": bell_tower,
+    "Scenery/StoneLantern": stone_lantern,
+    "Scenery/MonasteryWall": monastery_wall,
+    "Scenery/BlossomTree": blossom_tree,
+    "Scenery/KarstTower": karst_tower,
+    "Scenery/CloudFloor": cloud_floor,
+    "Scenery/SkyLantern": sky_lantern,
+    "Scenery/StreamerPole": streamer_pole,
+    "Scenery/MossRock": lambda: rock("KarstStone"),
     "Scenery/BasaltColumns": basalt_columns,
     "Scenery/BurntTree": burnt_tree,
     "Scenery/CinderRock": cinder_rock,

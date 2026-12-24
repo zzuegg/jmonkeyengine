@@ -200,7 +200,8 @@ final class HeistDisplay {
     /** @return what the clock shows */
     String clock() {
         float now = player.finished ? player.finishTime : race.clock();
-        return now < Heist.LIMIT ? RaceDisplay.formatTime(Heist.LIMIT - Math.max(0f, now))
+        // The time stands still at 0 for whoever has won when it was up.
+        return now < Heist.LIMIT || heist.winner() >= 0 ? RaceDisplay.formatTime(Heist.LIMIT - Math.max(0f, now))
                 : "NEXT POINT WINS  " + RaceDisplay.formatTime(Math.max(0f, Heist.LAST_LIMIT - now));
     }
 

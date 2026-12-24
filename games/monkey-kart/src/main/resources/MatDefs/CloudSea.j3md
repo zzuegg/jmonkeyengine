@@ -1,0 +1,43 @@
+MaterialDef CloudSea {
+
+    // A sea of clouds. The vertex colour's red channel is the depth of the land below it, as in Lagoon: hills come out of
+    // it softly. Green is 0 where its billows have to end because the flat far part begins.
+    MaterialParameters {
+        // r billows, g detail, b coverage
+        Texture2D Noise -LINEAR
+        Vector3 SunDirection
+        Color SunColor : 1.0 0.86 0.68 1.0
+        Color Light : 1.0 0.90 0.82 1.0
+        Color Shade : 0.42 0.45 0.66 1.0
+        Color FogColor : 0.78 0.74 0.82 1.0
+        Float FogDensity : 0.002
+        // Metres between the lowest and the highest billows
+        Float Height : 4.5
+        // How far wind has moved it, in metres along x and z
+        Vector2 Moved : 0.0 0.0
+        Float Drop : 0.0
+        // Set by the frame graph
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/CloudSea.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/CloudSea.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            Time
+        }
+
+        Defines {
+            SUN_SHADOWS : SunShadowMap
+        }
+
+        RenderState {
+            Blend Alpha
+        }
+    }
+}

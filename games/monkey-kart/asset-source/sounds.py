@@ -876,6 +876,97 @@ def caldera(out):
     save(out, "Music/EmberCaldera", soft(song.sides / np.abs(song.sides).max() * 1.6, 1.2), .8, 5)
 
 
+def temple_bell(f, seconds):
+    """A large bronze bell, whose two halves beat against each other."""
+    t = times(seconds)
+    x = bell(f, seconds, ((.5, .8, .5), (1, 1, .8), (1.004, .7, .8), (1.19, .5, 1.2), (1.51, .35, 1.6), (2.0, .4, 1.8), (2.74, .2, 3), (4.1, .1, 5)), 1.6)
+    return fade(x + noise(seconds, 800, 5000, 340) * np.exp(-90 * t) * .25, .002, .3)
+
+
+def monastery(out):
+    """
+    The music of the Cloud Monastery in D and B minor without half steps. Exactly 100 beats a minute, because the wind
+    turns every 16 of them: the parts with the east wind are open and bright, those with the west wind low and restless.
+    """
+    song = Song(128, 100)
+    east = [("D2", ["D4", "A4", "E5"]), ("G2", ["D4", "G4", "B4"]), ("A2", ["E4", "A4", "B4"]), ("D2", ["D4", "A4", "D5"])]
+    west = [("B1", ["B3", "F#4", "D5"]), ("G2", ["B3", "D4", "G4"]), ("E2", ["B3", "E4", "G4"]), ("F#2", ["C#4", "F#4", "A4"])]
+    for bar in range(32):
+        at = bar * 4
+        part = bar // 4
+        is_east = part % 2 == 0
+        root, notes = (east if is_east else west)[bar % 4]
+        f = hz(root)
+        full = part in (2, 3, 6, 7)
+        drums = ((0, .55, 58), (1.5, .24, 88), (2.5, .34, 66), (3, .22, 98)) if is_east else (
+            (0, .60, 52), (.75, .24, 80), (1.5, .36, 62), (2, .28, 88), (2.75, .24, 80), (3.25, .34, 70))
+        for beat, level, tone in drums:
+            song.add(big_drum(tone, .8, 1.0), at + beat, level, -.2 if tone < 70 else .3)
+        for i in range(8):
+            song.add(shaker(.07, .9 if i % 2 else .4), at + i / 2, .12, .45)
+            if full:
+                song.add(log_drum((520, 410, 470, 410)[i % 4], .10), at + i / 2 + .25, .11, -.45)
+        for beat, k in ((0, 1), (1.5, 1), (2.5, 1.5), (3.5, 2)):
+            song.add(bass(f * k * (2 if f < 60 else 1), .9 * song.beat), at + beat, .36)
+        # A zither that runs up with the east wind and down with the west wind.
+        scale = [notes[0], notes[1], notes[2]]
+        run = [hz(n) * k for k in (1, 2) for n in scale]
+        run = run if is_east else run[::-1]
+        for i in range(8):
+            song.add(pluck(run[(i if i < 6 else 10 - i)], .8), at + i / 2, .17 if i % 2 else .22, .5 - .14 * i)
+        for k, note in enumerate(notes):
+            song.add(strings(hz(note) * (1 if full else .5), 3.9 * song.beat), at, .085, -.5 + .5 * k)
+        if bar % 4 == 3:
+            # The bells, before the wind turns.
+            for beat in range(4):
+                song.add(temple_bell((220, 293.66)[beat % 2], 2.6), at + beat, .20 + .04 * beat, -.35 if beat % 2 else .35)
+    bright = [(0, "A5", 1.5), (1.5, "B5", .5), (2, "D6", 2), (4, "B5", 1), (5, "A5", .5), (5.5, "G5", 1.5), (7, "A5", 1),
+              (8, "E5", 1.5), (9.5, "A5", .5), (10, "B5", 1), (11, "E6", 1), (12, "D6", 3)]
+    bright2 = [(0, "D6", 1), (1, "E6", .5), (1.5, "D6", 1.5), (3, "A5", 1), (4, "B5", 1.5), (5.5, "D6", .5), (6, "G5", 2),
+               (8, "A5", 1), (9, "B5", .5), (9.5, "A5", .5), (10, "E5", 2), (12, "F#5", 1), (13, "A5", .5), (13.5, "D5", 2)]
+    dark = [(0, "F#5", .75), (.75, "F#5", .75), (1.5, "E5", .5), (2, "D5", 1), (3, "B4", 1), (4, "D5", .75), (4.75, "E5", .75), (5.5, "G5", 1),
+            (6.5, "F#5", 1), (8, "E5", .75), (8.75, "G5", .75), (9.5, "B5", 1.5), (11, "A5", .5), (11.5, "G5", .5), (12, "F#5", 1.5), (13.5, "C#5", 2)]
+    dark2 = [(0, "B5", 1.5), (1.5, "A5", .5), (2, "F#5", 1.5), (4, "G5", .75), (4.75, "B5", .75), (5.5, "D6", 2), (8, "B5", .75), (8.75, "G5", .75),
+             (9.5, "E5", 1.5), (11, "G5", 1), (12, "A5", .75), (12.75, "F#5", .75), (13.5, "E5", .5), (14, "C#5", 2)]
+    for part, melody in enumerate((bright, dark, bright2, dark2, bright, dark, bright2, dark2)):
+        for at, note, length in melody:
+            seconds = length * song.beat * .98
+            start = part * 16 + at
+            if part not in (1, 4):
+                song.add(flute(hz(note), seconds), start, .27, .1)
+            if part in (1, 3, 4, 7):
+                song.add(pluck(hz(note), max(.5, seconds)), start, .30, -.2)
+                song.add(pluck(hz(note) * .5, max(.5, seconds)), start + .02, .20, .2)
+            if part in (4, 6, 7):
+                song.add(celesta(hz(note) * (2 if part == 4 else 1), max(.6, seconds)), start, .13, .35)
+            if part in (6, 7):
+                song.add(strings(hz(note) * .5, seconds), start, .11, -.3)
+    song.room(.32, 2.4)
+    save(out, "Music/CloudMonastery", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.15), .8, 5)
+
+
+def wind(out):
+    """The bells that ring before the wind turns, the wind on a ridge, and a paper lantern that is caught."""
+    x = np.zeros(int(5.2 * RATE))
+    for i, f in enumerate((220, 293.66, 220, 293.66)):
+        # One in every beat of the music.
+        start = int(i * .6 * RATE)
+        part = temple_bell(f, 3.2)
+        x[start:start + len(part)] += part[:len(x) - start] * (.8 + .07 * i)
+    save(out, "WindBells", fade(soft(x, 1.2), .001, .5), .8)
+    seconds = 5.0
+    t = times(seconds + .4)
+    gust = .62 + .38 * np.sin(2 * np.pi * 2 / seconds * t + 1) * np.sin(2 * np.pi * 3 / seconds * t)
+    x = noise(seconds + .4, 180, 950, 351) * gust * 1.3 + noise(seconds + .4, 900, 3600, 352) * gust ** 3 * .5 + noise(seconds + .4, 60, 220, 353) * .6
+    save(out, "WindLoop", looped(x, .4), .6)
+    t = times(1.0)
+    x = noise(1.0, 600, 5000, 354) * np.exp(-22 * t) * .5
+    for i, f in enumerate((587.33, 880, 1174.66)):
+        start = int(.07 * i * RATE)
+        x[start:] += celesta(f, 1.0)[:len(x) - start] * .5
+    save(out, "LanternTaken", fade(x, .002, .3), .7)
+
+
 def lava(out):
     """Wheels on lava, a geyser, a rock from the volcano, and lava that rises."""
     t = times(.7)
@@ -1020,6 +1111,10 @@ if __name__ == "__main__":
         frost(sys.argv[1])
     if "caldera" in only or not only or "music" in only:
         caldera(sys.argv[1])
+    if "monastery" in only or not only or "music" in only:
+        monastery(sys.argv[1])
+    if "wind" in only:
+        wind(sys.argv[1])
     if "lava" in only:
         lava(sys.argv[1])
     if "snow" in only:

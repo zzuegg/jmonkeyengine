@@ -1,0 +1,9 @@
+Material KarstStone : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.88 0.86 0.84 1.0
+        Metallic : 0
+        Roughness : 0.9
+        UseVertexColor : true
+        BaseColorMap : Repeat Textures/Ground/Karst.jpg
+    }
+}

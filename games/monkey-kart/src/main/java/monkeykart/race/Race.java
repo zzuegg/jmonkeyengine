@@ -52,6 +52,8 @@ public final class Race {
     private final List<Creature> creatures = new ArrayList<>();
     /** Null on tracks without snow. */
     private final Snow snow;
+    /** Null on tracks without wind. */
+    private final Wind wind;
     private final List<RaceEvent> events = new ArrayList<>();
     private final Random random;
     private final Vector3f temp = new Vector3f();
@@ -122,6 +124,7 @@ public final class Race {
             }
         }
         snow = track.definition().snow ? new Snow(track) : null;
+        wind = track.definition().wind == null ? null : new Wind(this);
         for (TrackDefinition.MangoRow row : track.definition().mangoes) {
             for (int i = 0; i < row.count; i++) {
                 float t = row.count == 1 ? 0f : i / (row.count - 1f);
@@ -276,6 +279,11 @@ public final class Race {
         return Collections.unmodifiableList(mangoes);
     }
 
+    /** @return the wind over the track, or null */
+    public Wind wind() {
+        return wind;
+    }
+
     /** @return the snow on the road, or null */
     public Snow snow() {
         return snow;
@@ -422,7 +430,11 @@ public final class Race {
         tick++;
         float clock = clock();
         countDown();
+        float beatBefore = (float) beat;
         beat = beatAt(clock);
+        if (wind != null && clock > 0f && wind.isRinging((float) beat) && !wind.isRinging(beatBefore)) {
+            emit(RaceEvent.Type.BELLS, null, null, Vector3f.ZERO, 1f);
+        }
         for (ComputerDriver driver : computers) {
             driver.update(STEP);
         }
@@ -741,6 +753,11 @@ public final class Race {
             }
         }
         return null;
+    }
+
+    /** @return the lap of the leader now, also while a step of the past is repeated */
+    int lapNow() {
+        return lapAt(clock());
     }
 
     /** @return the lap of the leader at a moment */

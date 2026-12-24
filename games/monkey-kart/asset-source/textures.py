@@ -265,6 +265,83 @@ def caldera(out):
         spectrum(2, 16, 1.4, seed=132), spectrum(30, 300, .7, seed=133)]))
 
 
+def monastery(out):
+    """The Cloud Monastery: flagstones, raked gravel, moss with petals, pale rock, tiles of a roof."""
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    # The road: long worn flagstones in shifted rows, with moss in the joints.
+    bend = (spectrum(3, 9, 1.4, seed=141) - .5) * .010
+    rows = (y + bend) * 7
+    row = np.floor(rows).astype(int) % 7
+    columns = (x + np.roll(bend, 300, 0)) * 3 + np.array([0, .45, .15, .62, .28, .8, .5])[row]
+    stone = row * 3 + np.floor(columns).astype(int) % 3
+    fy, fx = rows % 1, columns % 1
+    edge = np.minimum(np.minimum(fy, 1 - fy) / 7, np.minimum(fx, 1 - fx) / 3)
+    joint = smooth(.003, .013, edge + .004 * (spectrum(30, 200, .6, seed=142) - .5))
+    source = np.random.default_rng(143)
+    tone, warm = source.uniform(0, 1, 21)[stone], source.uniform(0, 1, 21)[stone]
+    rough = spectrum(6, 300, .9, seed=144)
+    worn = spectrum(2, 14, 1.2, seed=145)
+    colour = mix((.52, .49, .47), (.68, .63, .58), np.clip(.15 + .6 * tone + .5 * (worn - .4) + .3 * (rough - .5), 0, 1))
+    colour = mix(colour, colour * (1.06, .97, .88), warm)
+    moss = smooth(.50, .68, spectrum(3, 40, 1.1, seed=146))
+    colour = mix(colour, mix((.27, .25, .22), (.24, .31, .13), moss), 1 - joint)
+    ground(out, "Flagstones", colour, np.clip(.36 + .34 * joint + .08 * tone + .2 * (rough - .5), 0, 1), .84 - .12 * worn * joint, 1.3)
+
+    # Gravel that monks have raked into lines around nothing in particular.
+    near, second, which = cells(16000, 147)
+    pebble = smooth(.95, .2, near / np.maximum(second, 1e-5))
+    tone = np.random.default_rng(148).uniform(0, 1, 16000)[which]
+    way = (spectrum(1, 4, 1.8, seed=149) - .5) * .30
+    line = .5 + .5 * np.sin(2 * np.pi * (y + way) * 14)
+    colour = mix((.60, .565, .53), (.83, .79, .73), np.clip(.1 + .45 * tone * pebble + .45 * line, 0, 1))
+    ground(out, "RakedGravel", colour, np.clip(.15 + .5 * line + .3 * pebble * (.5 + .5 * tone), 0, 1), .95 - .08 * tone, 3.0)
+
+    # Moss: soft cushions, a little grass, and petals that lie on it.
+    near, _, which = cells(240, 150)
+    cushion = np.clip(1 - near * near * 1.1, 0, 1)
+    soft = spectrum(4, 40, 1.2, seed=151)
+    fine = spectrum(90, 500, .2, seed=152)
+    height = np.clip(.45 * cushion + .3 * soft + .25 * fine, 0, 1)
+    colour = mix((.10, .165, .055), (.40, .49, .165), np.clip(height * 1.5 - .3, 0, 1))
+    colour = mix(colour, (.47, .45, .20), .5 * smooth(.58, .78, spectrum(2, 10, 1.2, seed=153)))
+    near, _, which = cells(1500, 154)
+    source = np.random.default_rng(155)
+    size = source.uniform(-.1, .30, 1500)[which]
+    petals = smooth(size, size - .06, near) * smooth(.44, .60, spectrum(2, 12, 1.2, seed=156))
+    colour = mix(colour, mix((.80, .42, .50), (.95, .76, .78), source.uniform(0, 1, 1500)[which]), petals * .9)
+    ground(out, "PetalMoss", colour, np.clip(height + .12 * petals, 0, 1), .92 - .15 * petals, 2.6)
+
+    # Pale rock in layers, with dark streaks where water runs, and moss on the ledges.
+    layers = spectrum(2, 70, 1.05, stretch=(1, 7), seed=157)
+    rough = spectrum(4, 300, 1.1, seed=158)
+    near, second, which = cells(46, 159)
+    crack = smooth(.07, 0, second - near + .10 * (rough - .5))
+    streak = smooth(.52, .75, spectrum(2, 50, 1.0, stretch=(6, 1), seed=160))
+    height = np.clip(.55 * layers + .42 * rough - .30 * crack, 0, 1)
+    colour = mix((.50, .475, .47), (.84, .78, .72), np.clip(height * 1.6 - .20, 0, 1))
+    colour = mix(colour, (.42, .40, .41), .45 * streak)
+    colour = mix(colour, (.25, .31, .13), .65 * smooth(.60, .74, layers * .6 + spectrum(3, 30, 1.1, seed=161) * .4))
+    ground(out, "Karst", colour, height, .90 - .1 * rough, 2.8)
+
+    # The upper side of a cloud, with soft billows and lavender between them.
+    near, second, which = cells(60, 164)
+    billow = np.clip(1 - near ** 2 * 1.5, 0, 1) * .6 + .4 * np.clip(1 - cells(260, 165)[0] ** 2 * 1.5, 0, 1)
+    billow = ndimage.gaussian_filter(billow, 9, mode="wrap") + .25 * (spectrum(2, 30, 1.4, seed=166) - .5)
+    colour = mix((.50, .51, .68), (.93, .89, .90), smooth(.12, .80, billow))
+    surface(out, "CloudTop", colour, np.clip(billow, 0, 1), 10.0)
+
+    # A roof: rows of round tiles, glazed. The way down goes down in the picture.
+    across = (x * 8) % 1
+    tile = np.sqrt(np.clip(1 - ((across - .5) / .36) ** 2, 0, 1))
+    way = (y * 6) % 1
+    step = smooth(0, .05, way) * (.72 + .28 * way)
+    height = np.clip(.12 + .75 * tile * step + .12 * step, 0, 1)
+    tone = np.random.default_rng(162).uniform(.72, 1.12, 48)[np.floor(x * 8).astype(int) % 8 * 6 + np.floor(y * 6).astype(int) % 6]
+    colour = mix((.018, .07, .085), (.07, .27, .28), np.clip(height * tone, 0, 1))
+    colour = mix(colour, (.20, .25, .16), .45 * smooth(.6, .8, spectrum(4, 80, 1.0, seed=163)))
+    surface(out, "RoofTiles", colour, height, 7.0)
+
+
 def temple(out):
     """The Drum Temple: paving, the stone of the moving floor and the skin of the giant drums."""
     # Paving: stones in shifted rows, each a little different, with moss in the joints.
@@ -727,6 +804,8 @@ if __name__ == "__main__":
         frost(out)
     if not only or "caldera" in only:
         caldera(out)
+    if not only or "monastery" in only:
+        monastery(out)
     if not only or "treetops" in only:
         treetops(out)
     if not only or "carnival" in only:
@@ -753,3 +832,5 @@ if __name__ == "__main__":
         sky(out, "Frost", (.62, -.36, .55), air=1.3, haze=1.6, tint=(1.16, .94, .98))
     if not only or "sky" in only or "embersky" in only:
         sky(out, "Ember", (-.62, -.42, .45), haze=4.0, tint=(1.34, .47, .25))
+    if not only or "sky" in only or "monasterysky" in only:
+        sky(out, "Monastery", (.55, -.46, .60), air=1.2, haze=2.6, tint=(1.12, .92, .98))

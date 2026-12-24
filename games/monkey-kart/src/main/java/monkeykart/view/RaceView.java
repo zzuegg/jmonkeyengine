@@ -62,6 +62,8 @@ public final class RaceView {
     private SnowView snow;
     /** Null on tracks without lava. */
     private EmberView embers;
+    /** Null on tracks without wind. */
+    private WindView wind;
     private final List<GumView> gums = new ArrayList<>();
     /** One kart of the pair that each strand is between, or null. */
     private final List<Kart> gumOwners = new ArrayList<>();
@@ -217,6 +219,10 @@ public final class RaceView {
             case BURNT:
                 burst(event.position, 0.1f, new ColorRGBA(1f, 0.32f, 0.03f, 1f));
                 break;
+            case LANTERN_TAKEN:
+                burst(event.position, 0.3f, new ColorRGBA(1f, 0.75f, 0.35f, 1f));
+                burst(event.position, -0.3f, new ColorRGBA(1f, 0.55f, 0.15f, 1f));
+                break;
             case GEYSER:
                 burst(event.position, 0.3f, new ColorRGBA(1f, 0.75f, 0.45f, 1f));
                 break;
@@ -358,6 +364,9 @@ public final class RaceView {
         if (race.track().definition().lava) {
             embers = new EmberView(assets, node, race, track);
         }
+        if (race.wind() != null) {
+            wind = new WindView(assets, models, node, race, track);
+        }
     }
 
     /** Moves what surrounds the cameras, once it is known where they are. */
@@ -367,6 +376,9 @@ public final class RaceView {
         }
         if (embers != null) {
             embers.surround(tpf, cameras);
+        }
+        if (wind != null) {
+            wind.surround(tpf, cameras);
         }
         if (meddler != null) {
             meddler.update(tpf, cameras);

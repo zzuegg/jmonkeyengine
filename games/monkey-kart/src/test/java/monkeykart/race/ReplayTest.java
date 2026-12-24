@@ -48,7 +48,7 @@ class ReplayTest {
 
     /** Drives a race alone, then goes back again and again and repeats what came after. */
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
     void aRepeatedDriveEndsAtTheSamePlace(String name) {
         Track track = load(name);
         Race race = new Race(track, 1, false);

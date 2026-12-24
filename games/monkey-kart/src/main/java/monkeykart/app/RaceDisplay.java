@@ -85,6 +85,8 @@ final class RaceDisplay {
     private final BitmapText fuse;
     /** Null without a heist. */
     private final MeddlerDisplay meddler;
+    /** Null on tracks without wind. */
+    private final WindSign windSign;
     private final HeistDisplay heist;
     private final Picture carried;
     private final Node map = new Node("Map");
@@ -155,6 +157,10 @@ final class RaceDisplay {
                 : new MeddlerDisplay(assets, race.meddler(), player, drivers, controls);
         if (meddler != null) {
             node.attachChild(meddler.node());
+        }
+        windSign = race.wind() == null ? null : new WindSign(assets, font, race, player);
+        if (windSign != null) {
+            node.attachChild(windSign.node());
         }
         carried = heist == null ? null : heist.picture(100f);
         buildMap();
@@ -300,6 +306,9 @@ final class RaceDisplay {
                     if (road.fromLap == event.value) {
                         show(road.message);
                     }
+                }
+                if (race.wind() != null && event.value == race.track().definition().laps) {
+                    show("THE WIND GROWS TO A STORM!");
                 }
                 break;
             case TURNED_AROUND:
@@ -500,6 +509,14 @@ final class RaceDisplay {
             meddler.update(tpf, width, height);
         }
 
+        if (windSign != null) {
+            windSign.update(tpf, textScale);
+            // The middle belongs to the cards or the news of other modes.
+            boolean isMiddle = meddler == null && heist == null && height >= 600f;
+            windSign.node().setLocalTranslation(isMiddle ? width / 2f : width - MARGIN - windSign.halfWidth(),
+                    height - (isMiddle ? 54f : 138f + 84f * (textScale - 1f)), 0f);
+        }
+
         messageTime -= tpf;
         if (messageTime <= 0f && !nextMessages.isEmpty()) {
             show(nextMessages.poll());
@@ -513,8 +530,10 @@ final class RaceDisplay {
         count.setCullHint(countAge < 0.95f ? CullHint.Never : CullHint.Always);
         center(count, height - 250f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
         if (heist != null && height < 600f) {
-            // Beside the rules, which take the middle of a low part of the screen.
-            count.move(-0.27f * width, 0f, 0f);
+            // Above the rules, which take the middle of a low part of the screen.
+            count.setLocalScale(0.55f * count.getLocalScale().x);
+            count.setLocalTranslation((width - count.getLineWidth() * count.getLocalScale().x) / 2f,
+                    0.36f * height + 0.55f * count.getLineHeight(), 2f);
         }
         count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
 
@@ -591,7 +610,7 @@ final class RaceDisplay {
             fuse.setLocalTranslation(108f, 82f, 1f);
             float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
             parcel.setLocalScale(grow);
-            boolean isBesideCards = meddler != null;
+            boolean isBesideCards = meddler != null || windSign != null;
             // In a heist the middle belongs to the news and the pointer.
             parcel.setLocalTranslation(heist == null && !isBesideCards ? width / 2f - 80f * grow : MARGIN,
                     height - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);
