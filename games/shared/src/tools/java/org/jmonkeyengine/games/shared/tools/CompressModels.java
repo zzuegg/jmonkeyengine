@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -29,7 +30,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.meshoptimizer.MeshOptimizer;
 
 /**
- * Makes glTF files several times smaller with EXT_meshopt_compression, which the engine unpacks while loading. Numbers
+ * Makes glTF files, .gltf and .glb, several times smaller with EXT_meshopt_compression, which the engine unpacks while loading. Numbers
  * are rounded to a precision that nobody can see. Vertices and triangles are sorted, except where something shines
  * through. Parts that are drawn the same way become one, see {@link JoinParts}. Files that are done already are left
  * alone, so it can run over whole asset folders again after an art script.
@@ -49,6 +50,9 @@ public final class CompressModels {
     private static final Pattern DEFINITION = Pattern.compile(":\\s*(\\S+\\.j3md)");
     /** Light on top of light, which is the same in every order. */
     private static final Pattern ORDERED = Pattern.compile("Blend (?!Additive|AlphaAdditive)");
+    private static final int GLB = 0x46546C67;
+    private static final int GLB_TEXT = 0x4E4F534A;
+    private static final int GLB_DATA = 0x004E4942;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     /** All materials that something shines through, such as "Nature/Cascade". */
@@ -75,7 +79,7 @@ public final class CompressModels {
         for (String arg : args) {
             if (!arg.startsWith("--")) {
                 try (Stream<Path> files = Files.walk(Path.of(arg))) {
-                    files.filter(f -> f.toString().endsWith(".gltf")).sorted().forEach(f -> tool.convert(f, expand));
+                    files.filter(f -> f.toString().endsWith(".gltf") || f.toString().endsWith(".glb")).sorted().forEach(f -> tool.convert(f, expand));
                 }
             }
         }
@@ -118,6 +122,10 @@ public final class CompressModels {
 
     private void convert(Path file, boolean expand) {
         try {
+            if (file.toString().endsWith(".glb")) {
+                convertSingle(file, expand);
+                return;
+            }
             JsonObject doc = GSON.fromJson(Files.readString(file), JsonObject.class);
             JsonArray buffers = doc.getAsJsonArray("buffers");
             if (buffers == null) {
@@ -152,6 +160,35 @@ public final class CompressModels {
         } catch (RuntimeException e) {
             throw new IllegalStateException("Cannot convert " + file, e);
         }
+    }
+
+    /** Converts a .glb file, which holds the description and the data. Its parts stay as they are. */
+    private void convertSingle(Path file, boolean expand) throws IOException {
+        byte[] all = Files.readAllBytes(file);
+        ByteBuffer in = ByteBuffer.wrap(all).order(ByteOrder.LITTLE_ENDIAN);
+        int textLength = in.getInt(12);
+        JsonObject doc = GSON.fromJson(new String(all, 20, textLength, StandardCharsets.UTF_8), JsonObject.class);
+        int dataStart = 20 + textLength + 8;
+        if (!doc.has("buffers") || dataStart > all.length || isCompressed(doc) != expand) {
+            return;
+        }
+        byte[] data = Arrays.copyOfRange(all, dataStart, dataStart + in.getInt(20 + textLength));
+        byte[] result = expand ? expand(doc, data) : compress(doc, data, n -> blended.contains(n) || isUnknown(n));
+        byte[] text = GSON.toJson(doc).getBytes(StandardCharsets.UTF_8);
+        int textSize = (text.length + 3) / 4 * 4;
+        int dataSize = (result.length + 3) / 4 * 4;
+        ByteBuffer out = ByteBuffer.allocate(28 + textSize + dataSize).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(GLB).putInt(2).putInt(out.capacity());
+        out.putInt(textSize).putInt(GLB_TEXT).put(text);
+        while (out.position() < 20 + textSize) {
+            out.put((byte) ' ');
+        }
+        out.putInt(dataSize).putInt(GLB_DATA).put(result);
+        Path newFile = file.resolveSibling(file.getFileName() + ".new");
+        Files.write(newFile, out.array());
+        Files.move(newFile, file, StandardCopyOption.REPLACE_EXISTING);
+        before += all.length;
+        after += out.capacity();
     }
 
     private static boolean isCompressed(JsonObject doc) {

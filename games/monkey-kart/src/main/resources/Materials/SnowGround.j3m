@@ -1,13 +1,13 @@
 Material SnowGround : MatDefs/Ground.j3md {
     MaterialParameters {
         Color0 : Repeat Textures/Ground/PackedSnow.jpg
-        Detail0 : Repeat Textures/Ground/PackedSnowDetail.png
+        Detail0 : Repeat Textures/Ground/PackedSnowDetail.ktx2
         Color1 : Repeat Textures/Ground/Snow.jpg
-        Detail1 : Repeat Textures/Ground/SnowDetail.png
+        Detail1 : Repeat Textures/Ground/SnowDetail.ktx2
         Color2 : Repeat Textures/Ground/Snow.jpg
-        Detail2 : Repeat Textures/Ground/SnowDetail.png
+        Detail2 : Repeat Textures/Ground/SnowDetail.ktx2
         Color3 : Repeat Textures/Ground/FrostRock.jpg
-        Detail3 : Repeat Textures/Ground/FrostRockDetail.png
+        Detail3 : Repeat Textures/Ground/FrostRockDetail.ktx2
         Repeat : 0.25 0.17 0.06 0.05
     }
 }

@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Replaces the large surface textures, &lt;Name&gt;_Color.png and &lt;Name&gt;_Surface.png, by KTX2 files. They need half of
- * the space, a quarter of the graphics memory, and bring their mipmaps along. Run it after the art scripts, which write
+ * Replaces the large surface textures, &lt;Name&gt;_Color.png, &lt;Name&gt;_Surface.png and &lt;Name&gt;Detail.png, by KTX2
+ * files. They need half of the space, a quarter of the graphics memory, and bring their mipmaps along. Run it after the art scripts, which write
  * PNG files. Small pictures, and those with sharp edges such as icons, stay PNG files.
  *
  * <p>Arguments: folders.
@@ -36,7 +36,7 @@ public final class CompressTextures {
             Path folder = Path.of(arg);
             List<Path> files;
             try (Stream<Path> all = Files.walk(folder)) {
-                files = all.filter(f -> f.toString().endsWith("_Color.png") || f.toString().endsWith("_Surface.png")).sorted().toList();
+                files = all.filter(f -> f.toString().matches(".*(_Color|_Surface|Detail)\\.png")).sorted().toList();
             }
             for (Path file : files) {
                 boolean color = file.toString().endsWith("_Color.png");
