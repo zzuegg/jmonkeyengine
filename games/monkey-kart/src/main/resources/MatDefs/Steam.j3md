@@ -1,0 +1,37 @@
+MaterialDef Steam {
+
+    // A column of steam, smoke or molten rock that rises. Texture coordinates run around it and up from 0 to 1.
+    MaterialParameters {
+        Texture2D Noise -LINEAR
+        Color Color : 0.9 0.9 0.95 1.0
+        // The colour at the foot, for what glows below
+        Color Foot : 1.0 0.4 0.08 1.0
+        // How much of the column is lit from below, from 0 to 1
+        Float Glow : 0.5
+        Float Strength : 1.0
+        // Heights per second
+        Float Speed : 1.6
+        // How high it stands now, from 0 to 1
+        Float Height : 1.0
+        // How far wind bends the upper end, in metres along x and z
+        Vector2 Lean : 0.0 0.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Steam.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Steam.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            Time
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

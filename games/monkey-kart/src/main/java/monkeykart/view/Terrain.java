@@ -19,6 +19,7 @@ final class Terrain {
     private static final float CLEARANCE = 0.5f;
 
     private final TrackDefinition.Theme theme;
+    private final int laps;
     private final float minX;
     private final float minZ;
     private final int columns;
@@ -29,6 +30,7 @@ final class Terrain {
     private final int[] permutation = new int[512];
 
     Terrain(Track track) {
+        laps = track.definition().laps;
         theme = track.definition().theme;
         Random random = new Random(theme.terrainSeed);
         for (int i = 0; i < 256; i++) {
@@ -136,10 +138,33 @@ final class Terrain {
                     float bed = theme.waterHeight - 2.5f;
                     height = Math.min(height, bed + (height - bed) * smooth(-22f, 24f, out));
                 }
+                for (TrackDefinition.Peak peak : theme.peaks) {
+                    height = Math.max(height, peakHeight(peak, px, pz));
+                }
                 heights[r * columns + c] = height;
                 distances[r * columns + c] = best;
             }
         }
+    }
+
+    /** Steep at the top, with a crater, and ribs that run down. */
+    private float peakHeight(TrackDefinition.Peak peak, float x, float z) {
+        float ex = x - peak.x;
+        float ez = z - peak.z;
+        float away = FastMath.sqrt(ex * ex + ez * ez) / peak.radius;
+        if (away > 1.2f) {
+            return -1000f;
+        }
+        float angle = FastMath.atan2(ez, ex);
+        float ribs = noise(FastMath.cos(angle) * 3.1f + 5f, FastMath.sin(angle) * 3.1f + away * 1.4f);
+        float t = Math.max(0f, 1f - away * (1f + 0.22f * ribs));
+        float height = peak.height * (0.35f * t + 0.65f * t * t) + 2.5f * noise(x * 0.11f, z * 0.11f) * Math.min(1f, 3f * t);
+        float crater = 0.17f;
+        if (away < crater) {
+            float edge = peak.height * (0.35f * (1f - crater) + 0.65f * (1f - crater) * (1f - crater));
+            height = Math.min(height, edge - 9f * (1f - away * away / (crater * crater)));
+        }
+        return theme.waterHeight - 3f + height;
     }
 
     private float wild(float x, float z, float distance) {
@@ -277,6 +302,8 @@ final class Terrain {
     Mesh buildWater() {
         MeshData data = new MeshData();
         Vector3f position = new Vector3f();
+        // It may rise during the race.
+        float highest = theme.waterHeight + Math.max(0f, -theme.tide * (laps - 1));
         int[] index = new int[columns * rows];
         java.util.Arrays.fill(index, -1);
         for (int r = 0; r < rows - 1; r++) {
@@ -284,7 +311,7 @@ final class Terrain {
                 int i = r * columns + c;
                 float lowest = Math.min(Math.min(heights[i], heights[i + 1]),
                         Math.min(heights[i + columns], heights[i + columns + 1]));
-                if (lowest > theme.waterHeight) {
+                if (lowest > highest) {
                     continue;
                 }
                 int[] corners = {i, i + columns, i + columns + 1, i + 1};

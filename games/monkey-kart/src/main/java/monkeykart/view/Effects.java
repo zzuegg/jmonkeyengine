@@ -100,6 +100,21 @@ final class Effects {
         return e;
     }
 
+    /** Fire and smoke behind something that falls. */
+    ParticleEmitter trail() {
+        ParticleEmitter e = emitter("Smoke", 60, false);
+        e.setShape(new EmitterSphereShape(Vector3f.ZERO, 0.5f));
+        e.setStartSize(0.7f);
+        e.setEndSize(1.7f);
+        e.setStartColor(new ColorRGBA(1f, 0.36f, 0.06f, 0.8f));
+        e.setEndColor(new ColorRGBA(0.12f, 0.09f, 0.09f, 0f));
+        e.setLowLife(0.4f);
+        e.setHighLife(0.9f);
+        e.setGravity(0f, -1f, 0f);
+        e.getParticleInfluencer().setVelocityVariation(0.5f);
+        return e;
+    }
+
     /** One burst at a place, for things that break. */
     ParticleEmitter burst(ColorRGBA color) {
         ParticleEmitter e = emitter("Spark", 26, true);

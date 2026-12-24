@@ -42,6 +42,10 @@ final class KartView {
     private final AnimComposer animations;
     private final LinearBlendSpace steeringBlend = new LinearBlendSpace(-1f, 1f);
     private final ParticleEmitter dust;
+    /** For how long tyres smoke after touching lava. */
+    private static final float SMOKE_TIME = 1.4f;
+    /** Seconds for which they still smoke. */
+    private float smoking;
     /** Null on tracks without snow. */
     private Snow snow;
     private final ParticleEmitter sparks;
@@ -172,6 +176,13 @@ final class KartView {
             case FINISH:
                 play("Kart_Cheer", 1e9f);
                 break;
+            case BURNT:
+                smoking = SMOKE_TIME;
+                bounce.push(-0.7f);
+                break;
+            case GEYSER:
+                bounce.push(-1.4f);
+                break;
             case LAND:
                 bounce.push(-Math.min(1.6f, event.value * 0.12f));
                 break;
@@ -264,7 +275,7 @@ final class KartView {
         shield.setLocalScale(Math.max(0.03f, shieldSize));
         shield.rotate(0f, tpf * 2.6f, 0f);
 
-        effects(vars, speed);
+        effects(vars, speed, tpf);
         vars.release();
         ability.update(tpf, node.getLocalTranslation(), node.getLocalRotation(), hooked);
     }
@@ -294,7 +305,7 @@ final class KartView {
         this.snow = snow;
     }
 
-    private void effects(TempVars vars, float speed) {
+    private void effects(TempVars vars, float speed, float tpf) {
         Quaternion rotation = node.getLocalRotation();
         Vector3f rear = rotation.mult(vars.vect3.set(0f, 0.08f, -WHEEL_BASE * 0.5f), vars.vect3)
                 .addLocal(node.getLocalTranslation());
@@ -308,9 +319,15 @@ final class KartView {
                 * Math.min(1f, Math.abs(speed) / 14f);
         dust.setParticlesPerSec(moving && inSnow ? 8f + 64f * powder + (kart.driftDirection != 0 ? 24f : 0f)
                 : moving && onDirt ? 46f : moving && kart.driftDirection != 0 || windy ? 26f : 0f);
-        if (inSnow) {
-            dust.setStartColor(new ColorRGBA(0.86f, 0.90f, 0.98f, 0.62f));
-            dust.setEndColor(new ColorRGBA(0.92f, 0.95f, 1f, 0f));
+        smoking = Math.max(0f, smoking - tpf);
+        if (smoking > 0f) {
+            // Black smoke from tyres that touched lava.
+            dust.setParticlesPerSec(60f * smoking / SMOKE_TIME);
+            dust.setStartColor(new ColorRGBA(0.10f, 0.08f, 0.08f, 0.6f));
+            dust.setEndColor(new ColorRGBA(0.22f, 0.19f, 0.18f, 0f));
+        } else if (inSnow) {
+            dust.setStartColor(new ColorRGBA(1f, 1f, 1f, 0.75f));
+            dust.setEndColor(new ColorRGBA(1f, 1f, 1f, 0f));
         } else if (onDirt) {
             dust.setStartColor(new ColorRGBA(0.62f, 0.50f, 0.33f, 0.55f));
             dust.setEndColor(new ColorRGBA(0.70f, 0.60f, 0.44f, 0f));

@@ -40,6 +40,8 @@ public final class TrackView {
     private static final float FENCE_GAP = 0.45f;
 
     private static final float ROW = 1f;
+    /** The directions in which lava runs down a volcano. */
+    private static final float[] STREAMS = {0.5f, 2.5f, 3.9f, 5.3f};
     private static final float SCENERY_CELL = 90f;
 
     private final AssetManager assets;
@@ -94,6 +96,9 @@ public final class TrackView {
 
         ground = Blending.load(assets, theme.groundMaterial);
         fog(ground);
+        if (definition.lava) {
+            ground.setFloat("LavaHeight", theme.waterHeight);
+        }
         snowyGround = definition.snow ? ground.clone() : ground;
         Node land = new Node("Land");
         for (Mesh mesh : terrain.buildMeshes()) {
@@ -130,6 +135,7 @@ public final class TrackView {
         buildRows();
         buildLandmarks();
         buildMist();
+        buildPeaks();
         buildArch();
     }
 
@@ -681,7 +687,7 @@ public final class TrackView {
         if (tpf <= 0f) {
             tide = wanted;
         }
-        if (water != null) {
+        if (water != null && !definition.lava) {
             water.setLocalTranslation(0f, -tide, 0f);
             water.getMaterial().setFloat("Drop", tide / 8f);
         }
@@ -695,6 +701,65 @@ public final class TrackView {
             fence.setLocalTranslation(0f, depth, 0f);
             fence.setCullHint(depth < -2.1f ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
         }
+    }
+
+    /** Moves the lava of a track that has some, and heats the ground just above it. */
+    void showLava(float height) {
+        float risen = height - definition.theme.waterHeight;
+        water.setLocalTranslation(0f, risen, 0f);
+        water.getMaterial().setFloat("Drop", -risen / 8f);
+        ground.setFloat("LavaHeight", height);
+    }
+
+    /** What rises from the craters of volcanoes: fountains of lava, and smoke. */
+    private void buildPeaks() {
+        for (TrackDefinition.Peak peak : definition.theme.peaks) {
+            float mouth = terrain.height(peak.x, peak.z);
+            ColorRGBA hot = new ColorRGBA(1.5f, 0.42f, 0.04f, 1f);
+            SteamColumn fountain = new SteamColumn(assets, 2.2f, 6.5f, 24f, new ColorRGBA(0.75f, 0.10f, 0.015f, 1f), hot, 0.7f, 0.9f);
+            SteamColumn smoke = new SteamColumn(assets, 7f, 26f, 120f, new ColorRGBA(0.105f, 0.075f, 0.075f, 1f),
+                    new ColorRGBA(0.85f, 0.18f, 0.03f, 1f), 0.30f, 0.09f);
+            fountain.node().setLocalTranslation(peak.x, mouth, peak.z);
+            smoke.node().setLocalTranslation(peak.x, mouth + 2f, peak.z);
+            smoke.lean(34f, -26f);
+            node.attachChild(smoke.node());
+            node.attachChild(fountain.node());
+            if (definition.lava) {
+                // They do not rise with the lake.
+                Material stream = water.getMaterial().clone();
+                for (float angle : STREAMS) {
+                    add(node, "Stream", stream(peak, angle), stream, ShadowMode.Off);
+                }
+            }
+        }
+    }
+
+    /** Lava that runs down the side of a volcano, from a notch in the edge of its crater. */
+    private Mesh stream(TrackDefinition.Peak peak, float angle) {
+        MeshData data = new MeshData();
+        Vector3f position = new Vector3f();
+        int rows = 60;
+        int across = 4;
+        for (int r = 0; r <= rows; r++) {
+            float t = r / (float) rows;
+            float away = peak.radius * (0.13f + 0.95f * t);
+            // It winds, and gets wider on the way down.
+            float a = angle + 0.10f * FastMath.sin(t * 9f + angle * 5f) + 0.05f * FastMath.sin(t * 21f + angle);
+            float half = 1.0f + 3.2f * t + 0.6f * FastMath.sin(t * 17f + angle * 3f);
+            for (int k = 0; k <= across; k++) {
+                float beside = (k / (float) across * 2f - 1f);
+                float x = peak.x + FastMath.cos(a) * away - FastMath.sin(a) * beside * half;
+                float z = peak.z + FastMath.sin(a) * away + FastMath.cos(a) * beside * half;
+                position.set(x, terrain.height(x, z) + 0.45f * (1f - beside * beside) - 0.05f, z);
+                data.vertex(position, Vector3f.UNIT_Y, 0f, 0f);
+                data.color(0.12f * (1f - beside * beside), 0f, 0f, 1f);
+                if (r > 0 && k > 0) {
+                    int i = r * (across + 1) + k;
+                    data.quad(i - across - 2, i - across - 1, i, i - 1);
+                }
+            }
+        }
+        return data.build(false);
     }
 
     private void buildRampsAndPads() {
@@ -779,7 +844,9 @@ public final class TrackView {
             water.setColor("FogColor", color(theme.fogColor));
             water.setFloat("FogDensity", theme.fogDensity);
             this.water = add(node, "Water", terrain.buildWater(), water, ShadowMode.Off);
-            this.water.setQueueBucket(Bucket.Transparent);
+            if (!definition.lava) {
+                this.water.setQueueBucket(Bucket.Transparent);
+            }
         }
     }
 

@@ -1,0 +1,5 @@
+Material Steam : MatDefs/Steam.j3md {
+    MaterialParameters {
+        Noise : Repeat Textures/Water/LavaNoise.png
+    }
+}

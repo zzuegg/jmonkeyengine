@@ -812,6 +812,94 @@ def frost(out):
     save(out, "Music/FrostcapRun", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.15), .8, 5)
 
 
+def brass(f, seconds):
+    """Low horns that swell."""
+    t = times(seconds)
+    swell = np.minimum(1, t / .09)
+    x = sum(np.sin(2 * np.pi * k * f * t + .3 * k) / k ** 1.1 * np.clip(swell * 9 - k * .7, 0, 1) for k in range(1, 9))
+    return fade(x * .3, .02, .12)
+
+
+def caldera(out):
+    """The music of the Ember Caldera in D minor with a sharp seventh. Exactly 138 beats a minute, because the geysers follow it."""
+    song = Song(128, 138)
+    a = [("D2", ["D4", "F4", "A4"]), ("D2", ["D4", "F4", "A4"]), ("Bb1", ["D4", "F4", "Bb4"]), ("A1", ["C#4", "E4", "A4"]),
+         ("D2", ["D4", "F4", "A4"]), ("G2", ["D4", "G4", "Bb4"]), ("Eb2", ["Eb4", "G4", "Bb4"]), ("A1", ["C#4", "E4", "G4"])]
+    b = [("F2", ["C4", "F4", "A4"]), ("C2", ["C4", "E4", "G4"]), ("G2", ["D4", "G4", "Bb4"]), ("D2", ["D4", "F4", "A4"]),
+         ("Bb1", ["D4", "F4", "Bb4"]), ("F2", ["C4", "F4", "A4"]), ("Eb2", ["Eb4", "G4", "Bb4"]), ("A1", ["C#4", "E4", "G4"])]
+    for bar in range(32):
+        at = bar * 4
+        root, notes = (b if bar // 8 == 2 else a)[bar % 8]
+        f = hz(root)
+        slow = bar // 8 == 2
+        # Drums that gallop.
+        for beat, level, tone in ((0, .62, 52), (.75, .24, 90), (1, .40, 74), (1.5, .22, 90), (2, .55, 56), (2.75, .26, 90), (3, .42, 74), (3.5, .28, 110)):
+            if not slow or beat in (0, 2, 3):
+                song.add(big_drum(tone, .7, 1.2), at + beat, level, -.25 if tone < 60 else .3)
+        for i in range(16):
+            song.add(shaker(.06, 1.0 if i % 4 == 2 else .45), at + i / 4, .10, .45)
+        for beat in (1, 3):
+            song.add(log_drum(410, .14), at + beat, .24, -.4)
+        for i in range(8):
+            k = (1, 1, 2, 1, 1.5, 1, 2, 1)[i]
+            song.add(bass(f * k * (2 if f < 60 else 1), .42 * song.beat), at + i / 2, .34)
+        for beat in (.5, 1.5, 2.5, 3.25):
+            for k, note in enumerate(notes):
+                song.add(pluck(hz(note), .22), at + beat + .01 * k, .15, .35)
+        for k, note in enumerate(notes):
+            song.add((strings if slow else brass)(hz(note) * (1 if slow else .5), 3.7 * song.beat), at, .10 if slow else .085, -.5 + .5 * k)
+        if bar % 8 == 7:
+            for i in range(8):
+                song.add(big_drum(130 - 9 * i, .5, 1.4), at + 2 + i / 4, .24 + .02 * i, -.6 + .17 * i)
+    tune = [(0, "D5", .5), (.5, "D5", .5), (1, "F5", .5), (1.5, "E5", .5), (2, "D5", .5), (2.5, "A5", 1.5), (4, "G#5", .5), (4.5, "A5", 1),
+            (5.5, "F5", .5), (6, "E5", .5), (6.5, "D5", 1.5), (8, "D5", .5), (8.5, "F5", .5), (9, "Bb5", 1), (10, "A5", .5), (10.5, "G5", .5),
+            (11, "F5", 1), (12, "E5", .5), (12.5, "C#5", .5), (13, "E5", .5), (13.5, "G5", .5), (14, "A5", 2),
+            (16, "D5", .5), (16.5, "D5", .5), (17, "F5", .5), (17.5, "E5", .5), (18, "D5", .5), (18.5, "D6", 1.5), (20, "Bb5", .5),
+            (20.5, "A5", .5), (21, "G5", 1), (22, "A5", .5), (22.5, "Bb5", 1.5), (24, "G5", .5), (24.5, "Bb5", .5), (25, "Eb6", 1),
+            (26, "D6", .5), (26.5, "Bb5", 1.5), (28, "A5", 1), (29, "C#6", .5), (29.5, "A5", .5), (30, "D6", 1.5)]
+    high = [(0, "C6", 3), (3, "A5", 1), (4, "G5", 2.5), (6.5, "E5", .5), (7, "G5", 1), (8, "Bb5", 3), (11, "G5", 1), (12, "A5", 3.5),
+            (16, "D6", 2), (18, "Bb5", 1), (19, "D6", 1), (20, "C6", 2), (22, "A5", 1), (23, "F5", 1), (24, "G5", 1.5), (25.5, "Bb5", .5),
+            (26, "Eb6", 2), (28, "D6", 1), (29, "C#6", 1), (30, "E6", 2)]
+    for start, melody, voice in ((0, tune, 0), (32, tune, 1), (64, high, 2), (96, tune, 3)):
+        for at, note, length in melody:
+            seconds = length * song.beat * .95
+            if voice in (0, 1, 3):
+                song.add(marimba(hz(note), seconds), start + at, .34, -.15)
+                song.add(marimba(hz(note) * .5, seconds), start + at, .18, .25)
+            if voice in (1, 3):
+                song.add(brass(hz(note) * .5, seconds), start + at, .17, .2)
+            if voice in (2, 3):
+                song.add(flute(hz(note), seconds), start + at, .24, .1)
+            if voice == 2:
+                song.add(strings(hz(note), seconds), start + at, .10, -.3)
+    song.room(.24, 1.7)
+    save(out, "Music/EmberCaldera", soft(song.sides / np.abs(song.sides).max() * 1.6, 1.2), .8, 5)
+
+
+def lava(out):
+    """Wheels on lava, a geyser, a rock from the volcano, and lava that rises."""
+    t = times(.7)
+    hiss = noise(.7, 2200, 12000, 301) * np.exp(-6.5 * t) * .9
+    bloop = np.sin(2 * np.pi * np.cumsum(110 + 260 * np.minimum(1, t / .12)) / RATE) * np.exp(-15 * t)
+    save(out, "LavaHop", fade(soft(hiss + bloop * 1.2, 1.3), .001, .1), .7)
+    t = times(1.7)
+    rush = noise(1.7, 250, 5200, 302) * np.minimum(1, t / .05) * np.exp(-2.1 * t) * 1.5
+    rush += np.sin(2 * np.pi * sweep(60, 210, 1.7, .5)) * np.exp(-3.5 * t) * .8 + noise(1.7, 40, 200, 303) * np.exp(-3 * t) * 1.2
+    save(out, "Geyser", fade(soft(rush, 1.4), .002, .4), .85)
+    t = times(1.1)
+    boom = np.sin(2 * np.pi * sweep(120, 34, 1.1, .5)) * np.exp(-4.5 * t) * 1.8 + noise(1.1, 60, 1800, 304) * np.exp(-8 * t) * 1.3
+    for i in range(16):
+        start = int(np.random.default_rng(310 + i).uniform(.05, .7) * RATE)
+        piece = noise(.05, 700, 5000, 330 + i) * np.exp(-90 * times(.05)) * .6
+        boom[start:start + len(piece)] += piece[:len(boom) - start]
+    save(out, "BombLands", fade(soft(boom, 1.6), .001, .2), .9)
+    t = times(4.2)
+    shape = np.sin(np.pi * np.minimum(1, t / 4.2)) ** .7
+    low = noise(4.2, 28, 160, 305) * 2.2 + noise(4.2, 300, 1500, 306) * .25 * (.6 + .4 * np.sin(2 * np.pi * 7 * t))
+    low += np.sin(2 * np.pi * sweep(44, 66, 4.2)) * .8
+    save(out, "LavaRises", fade(soft(low * shape, 1.5), .2, .8), .85)
+
+
 def snow(out):
     """Tyres in fresh snow, a ball of snow that breaks, one that is pushed, and one that rolls."""
     seconds = 1.6
@@ -930,6 +1018,10 @@ if __name__ == "__main__":
         carnival(sys.argv[1])
     if "frost" in only or not only or "music" in only:
         frost(sys.argv[1])
+    if "caldera" in only or not only or "music" in only:
+        caldera(sys.argv[1])
+    if "lava" in only:
+        lava(sys.argv[1])
     if "snow" in only:
         snow(sys.argv[1])
     if "clockwork" in only:

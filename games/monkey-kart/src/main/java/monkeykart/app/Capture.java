@@ -197,9 +197,18 @@ public final class Capture {
                     case "above":
                         look(kart.add(-60f, 95f, -90f), kart);
                         break;
+                    case "place":
+                        // From one point to another: from=x,y,z to=x,y,z
+                        look(point(options.get("from")), point(options.get("to")));
+                        break;
                     default:
                         break;
                 }
+            }
+
+            private Vector3f point(String text) {
+                String[] parts = text.split(",");
+                return new Vector3f(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), Float.parseFloat(parts[2]));
             }
 
             private void look(Vector3f eye, Vector3f kart) {

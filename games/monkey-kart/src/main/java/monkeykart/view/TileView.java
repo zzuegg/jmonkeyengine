@@ -33,6 +33,8 @@ final class TileView {
     private final Material material;
     /** The part of a drum that moves, or null. */
     private final Spatial skin;
+    /** What a geyser throws up, or null. */
+    private SteamColumn steam;
 
     TileView(AssetManager assets, Models models, Track track, Tile tile) {
         this.tile = tile;
@@ -48,13 +50,25 @@ final class TileView {
                 material = Models.own(model, "DrumSkin");
                 TrackView.fogAll(model, track.definition().theme);
                 moving = ((Node) model).getChild("Skin");
-                float middle = tile.start + tile.length / 2f;
-                track.point(middle, tile.side, model.getLocalTranslation());
-                Vector3f normal = track.normal(middle, tile.side, new Vector3f());
-                Vector3f direction = track.direction(middle, new Vector3f());
-                direction.y = (track.roadHeight(middle + 1f, tile.side) - track.roadHeight(middle - 1f, tile.side)) / 2f;
-                model.setLocalRotation(new Quaternion().lookAt(direction, normal));
+                lay(model, track, tile);
                 model.setLocalScale(tile.width / 9f, 1f, tile.length / 8f);
+                break;
+            case GEYSER:
+                Node vent = (Node) models.load("Models/Scenery/Vent.glb");
+                material = Models.own(vent, "Magma");
+                TrackView.fogAll(vent, track.definition().theme);
+                vent.setShadowMode(ShadowMode.Receive);
+                lay(vent, track, tile);
+                vent.setLocalScale(tile.width / 2f, 1f, tile.length / 2f);
+                // As high as it throws karts.
+                float height = 0.036f * tile.lift * tile.lift;
+                steam = new SteamColumn(assets, tile.width * 0.28f, tile.width * 0.62f, height,
+                        new ColorRGBA(0.92f, 0.80f, 0.74f, 1f), new ColorRGBA(1.25f, 0.42f, 0.07f, 1f), 0.42f, 1.9f);
+                steam.node().setLocalTranslation(vent.getLocalTranslation());
+                Node both = new Node("Geyser");
+                both.attachChild(vent);
+                both.attachChild(steam.node());
+                model = both;
                 break;
             default:
                 material = assets.loadMaterial("Materials/FloorStone.j3m");
@@ -66,6 +80,16 @@ final class TileView {
                 break;
         }
         skin = moving;
+    }
+
+    /** Puts a model on the road, in the middle of the tile. */
+    private static void lay(Spatial model, Track track, Tile tile) {
+        float middle = tile.start + tile.length / 2f;
+        track.point(middle, tile.side, model.getLocalTranslation());
+        Vector3f normal = track.normal(middle, tile.side, new Vector3f());
+        Vector3f direction = track.direction(middle, new Vector3f());
+        direction.y = (track.roadHeight(middle + 1f, tile.side) - track.roadHeight(middle - 1f, tile.side)) / 2f;
+        model.setLocalRotation(new Quaternion().lookAt(direction, normal));
     }
 
     Spatial node() {
@@ -171,9 +195,28 @@ final class TileView {
                 material.setFloat("EmissiveIntensity", 2f * light);
                 skin.setLocalScale(1f, 1f + 1.6f * FastMath.exp(-3.5f * since) * FastMath.cos(since * 22f), 1f);
                 break;
+            case GEYSER:
+                updateGeyser(beat);
+                break;
             default:
                 break;
         }
+    }
+
+    private void updateGeyser(float beat) {
+        float until = tile.untilChange(beat);
+        if (tile.isOn(beat)) {
+            boolean isEndless = until > 1000f;
+            float up = isEndless ? 1f : Math.min(1f, 4f * tile.sinceStart(beat));
+            float end = Math.min(1f, until * 2.5f);
+            steam.set(0.35f + 0.65f * up, end);
+            material.setFloat("EmissiveIntensity", 1.3f);
+            return;
+        }
+        // Small clouds and a growing glow tell which one is next.
+        float near = FastMath.clamp(1f - until / WARNING_BEATS, 0f, 1f);
+        steam.set(0.05f + 0.12f * near, 0.25f + 0.6f * near);
+        material.setFloat("EmissiveIntensity", 0.2f + 1.1f * near * near);
     }
 
     private void updateFloor(float beat) {

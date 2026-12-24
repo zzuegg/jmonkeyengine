@@ -204,6 +204,67 @@ def frost(out):
     save(f"{out}/Textures/Water/LakeIce.png", np.dstack([white, white, white, snow]))
 
 
+def caldera(out):
+    """The Ember Caldera: a road of old lava, cinders, ash, cracked basalt, and the noise that lava is made of."""
+    # The road: slabs of smooth old lava, worn by wheels, with cinders in the joints.
+    near, second, which = cells(120, 111)
+    edge = second - near
+    joint = smooth(.02, .10, edge + .06 * (spectrum(20, 120, .8, seed=112) - .5))
+    tone = np.random.default_rng(113).uniform(0, 1, 120)[which]
+    rough = spectrum(6, 300, .9, seed=114)
+    flow = spectrum(3, 60, 1.1, stretch=(1, 5), seed=115)
+    height = np.clip(.38 + .30 * joint + .10 * tone + .18 * rough, 0, 1)
+    colour = mix((.40, .36, .345), (.56, .51, .47), np.clip(.2 + .45 * tone + .7 * (flow - .4) + .3 * (rough - .5), 0, 1))
+    colour = mix(colour, (.23, .185, .17), (1 - joint) * .8)
+    ground(out, "LavaRoad", colour, height, .82 - .14 * tone * joint, 1.5)
+
+    # Cinders: small red and black stones.
+    near, second, which = cells(9000, 116)
+    stone = smooth(.95, .25, near / np.maximum(second, 1e-5))
+    tone = np.random.default_rng(117).uniform(0, 1, 9000)[which]
+    patches = spectrum(2, 12, 1.2, seed=118)
+    colour = mix((.20, .115, .095), (.44, .245, .185), np.clip(.15 + .7 * tone * stone + .5 * (patches - .4), 0, 1))
+    ground(out, "Cinder", colour, np.clip(.25 + .6 * stone * (.6 + .4 * tone), 0, 1), .93 - .1 * tone, 2.4)
+
+    # Ash that the wind has blown into drifts, with stones and a little sulphur.
+    drift = spectrum(3, 26, 1.2, stretch=(1, 2.8), seed=119)
+    grain = spectrum(120, 500, .2, seed=120)
+    near, second, which = cells(420, 121)
+    size = np.random.default_rng(122).uniform(.1, .8, 420)[which]
+    stones = smooth(.42 * size, .26 * size, near) * smooth(.35, .6, spectrum(2, 14, 1.1, seed=123))
+    colour = mix((.215, .19, .18), (.36, .325, .305), np.clip(drift * 1.4 - .2 + .3 * (grain - .5), 0, 1))
+    sulphur = smooth(.62, .82, spectrum(3, 40, 1.15, seed=124))
+    colour = mix(colour, (.56, .47, .17), .55 * sulphur)
+    colour = mix(colour, (.15, .13, .125), stones)
+    ground(out, "Ash", colour, np.clip(.45 * drift + .2 * grain + .5 * stones, 0, 1), .95 - .1 * stones, 2.6)
+
+    # Basalt: tall columns side by side, cracked across. The cracks are lowest, and glow near the lava.
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    bend = (spectrum(2, 10, 1.3, seed=125) - .5) * .05
+    column = (x + bend) * 12
+    number = np.floor(column).astype(int) % 12
+    across = np.abs(column % 1 - .5) * 2
+    source = np.random.default_rng(126)
+    tone, shift = source.uniform(0, 1, 12)[number], source.uniform(0, 1, 12)[number]
+    rough = spectrum(5, 300, 1.05, seed=127)
+    breaks = (y + shift + .012 * np.sin(across * 2) + .02 * (rough - .5)) * 5
+    step = np.floor(breaks).astype(int) % 5
+    piece = source.uniform(0, 1, (12, 5))[number, step]
+    crack = np.maximum(smooth(.80, .97, across), smooth(.06, .015, np.abs(breaks % 1 - .5) * 2 * .5))
+    height = np.clip(.34 + .24 * (1 - across ** 3) + .22 * piece + .25 * (rough - .3), 0, 1) * (1 - .85 * crack)
+    colour = mix((.115, .10, .105), (.30, .265, .255), np.clip(.55 * height + .4 * tone + .35 * (rough - .4), 0, 1))
+    colour = mix(colour, (.40, .20, .13), .45 * smooth(.6, .8, spectrum(3, 30, 1.1, seed=128)))
+    ground(out, "Basalt", colour, height, .86 - .14 * rough, 4.0)
+
+    # Lava: r is 0 in the cracks between plates, g flows, b glows slowly, a is a fine grain.
+    near, second, _ = cells(46, 129)
+    warp = spectrum(3, 40, 1.1, seed=130)
+    plates = smooth(0, .42, second - near + .16 * (warp - .5))
+    save(f"{out}/Textures/Water/LavaNoise.png", np.dstack([
+        plates * (.72 + .28 * warp), spectrum(3, 60, 1.25, stretch=(1, 1.8), seed=131),
+        spectrum(2, 16, 1.4, seed=132), spectrum(30, 300, .7, seed=133)]))
+
+
 def temple(out):
     """The Drum Temple: paving, the stone of the moving floor and the skin of the giant drums."""
     # Paving: stones in shifted rows, each a little different, with moss in the joints.
@@ -664,6 +725,8 @@ if __name__ == "__main__":
         temple(out)
     if not only or "frost" in only:
         frost(out)
+    if not only or "caldera" in only:
+        caldera(out)
     if not only or "treetops" in only:
         treetops(out)
     if not only or "carnival" in only:
@@ -688,3 +751,5 @@ if __name__ == "__main__":
         sky(out, "Mist", (-.42, -.40, .55), haze=3.5, tint=(.80, 1.02, .86))
     if not only or "sky" in only or "frostsky" in only:
         sky(out, "Frost", (.62, -.36, .55), air=1.3, haze=1.6, tint=(1.16, .94, .98))
+    if not only or "sky" in only or "embersky" in only:
+        sky(out, "Ember", (-.62, -.42, .45), haze=4.0, tint=(1.34, .47, .25))

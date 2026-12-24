@@ -9,12 +9,17 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial.CullHint;
+import com.jme3.scene.VertexBuffer.Type;
+import com.jme3.util.BufferUtils;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 
-/** Rain or snow around the cameras. It is made of equal blocks, which repeat in all directions. */
+/** Rain, snow or embers around the cameras. It is made of equal blocks, which repeat in all directions. */
 final class Weather {
 
     /** The size of a block in metres. */
@@ -33,7 +38,7 @@ final class Weather {
 
     /**
      * @param drops one block of them, from 0 to {@link #BLOCK} on all axes
-     * @param speed metres that they fall in a second
+     * @param speed metres that they fall in a second, negative if they rise
      */
     Weather(String name, Node world, Mesh drops, Material material, float speed) {
         this.name = name;
@@ -42,6 +47,34 @@ final class Weather {
         this.speed = speed;
         node = new Node(name);
         world.attachChild(node);
+    }
+
+    /** @return one block of small squares, whose shader turns them to the camera */
+    static Mesh flakes(int count, long seed) {
+        Random random = new Random(seed);
+        FloatBuffer positions = BufferUtils.createFloatBuffer(count * 12);
+        FloatBuffer corners = BufferUtils.createFloatBuffer(count * 8);
+        IntBuffer indices = BufferUtils.createIntBuffer(count * 6);
+        for (int i = 0; i < count; i++) {
+            float x = random.nextFloat() * BLOCK;
+            float y = random.nextFloat() * BLOCK;
+            float z = random.nextFloat() * BLOCK;
+            for (int k = 0; k < 4; k++) {
+                positions.put(x).put(y).put(z);
+            }
+            corners.put(-1f).put(-1f).put(1f).put(-1f).put(1f).put(1f).put(-1f).put(1f);
+            int v = i * 4;
+            indices.put(v).put(v + 1).put(v + 2).put(v).put(v + 2).put(v + 3);
+        }
+        positions.flip();
+        corners.flip();
+        indices.flip();
+        Mesh mesh = new Mesh();
+        mesh.setBuffer(Type.Position, 3, positions);
+        mesh.setBuffer(Type.TexCoord, 2, corners);
+        mesh.setBuffer(Type.Index, 3, indices);
+        mesh.updateBound();
+        return mesh;
     }
 
     void setVisible(boolean visible) {

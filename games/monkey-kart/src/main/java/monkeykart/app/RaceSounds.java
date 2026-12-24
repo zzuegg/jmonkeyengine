@@ -253,6 +253,20 @@ final class RaceSounds {
             case DRUM_HIT:
                 play(event.value > 0f ? "DrumHigh" : "DrumLow", own ? 0.9f : 0.5f, event);
                 break;
+            case BURNT:
+                play("LavaHop", own ? 0.7f : 0.35f, event);
+                break;
+            case GEYSER:
+                play("Geyser", own ? 0.95f : 0.5f, event);
+                break;
+            case BOMB_LANDED:
+                play("BombLands", 0.8f, event);
+                break;
+            case STAGE:
+                if (race.track().definition().lava) {
+                    play("LavaRises", 0.9f, 1f, null);
+                }
+                break;
             case TURNED_AROUND:
                 play("Crank", 0.9f, 1f, null);
                 break;
