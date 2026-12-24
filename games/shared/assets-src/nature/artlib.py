@@ -253,14 +253,18 @@ def distant(part, keep=0.45, ratio=0.3, small=16):
 def write_model(path, nodes, far=True):
     """Writes a model and, unless far is false, a light version for the distance with _Far at the end of its name.
 
-    Each node is a name, whether it is solid, and its parts with their materials.
+    Each node is a name, whether it is solid, and its parts with their materials. The first one says with "far" that
+    there is a light version, so that the game need not look for a file that may be missing.
     """
     for end, change in ("", lambda p: p), ("_Far", distant):
         if end and not far:
             continue
         g = Gltf()
-        for name, solid, parts in nodes:
-            g.node(name, g.mesh(name, [(m, change(p)) for m, p in parts]), extras=None if solid else {"collide": False})
+        for i, (name, solid, parts) in enumerate(nodes):
+            extras = {} if solid else {"collide": False}
+            if far and not end and i == 0:
+                extras["far"] = True
+            g.node(name, g.mesh(name, [(m, change(p)) for m, p in parts]), extras=extras or None)
         g.write(Path(path).with_name(Path(path).name + end + ".gltf"))
 
 
