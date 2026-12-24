@@ -104,6 +104,9 @@ public final class Menus extends BaseAppState {
 
     private AudioNode move;
     private AudioNode select;
+    /** The podium has a crowd and a fanfare. */
+    private AudioNode fanfare;
+    private AudioNode applause;
     private AudioNode music;
 
     /**
@@ -130,6 +133,8 @@ public final class Menus extends BaseAppState {
         if (app.getAudioRenderer() != null) {
             move = sound("Sounds/MenuMove.ogg");
             select = sound("Sounds/MenuSelect.ogg");
+            fanfare = sound("Sounds/Finish.ogg");
+            applause = sound("Sounds/Applause.ogg");
             music = sound("Sounds/Music/LagoonLoop.ogg");
             music.setLooping(true);
             setVolumes();
@@ -166,6 +171,8 @@ public final class Menus extends BaseAppState {
             float effects = records.effectVolume();
             move.setVolume(0.5f * effects);
             select.setVolume(0.7f * effects);
+            fanfare.setVolume(0.7f * effects);
+            applause.setVolume(0.6f * effects);
             music.setVolume(0.4f * records.musicVolume());
         }
         if (race != null && race.isInitialized()) {
@@ -1348,6 +1355,8 @@ public final class Menus extends BaseAppState {
     private void showPodium(Cup done) {
         List<Driver> standings = done.standings();
         backdrop.showPodium(standings);
+        play(fanfare);
+        play(applause);
         Driver first = Collections.min(done.players(), Comparator.comparing(done::placeOf));
         int place = done.placeOf(first);
         boolean isBest = records.offerCupPlace(done.name, cupLevel, place);

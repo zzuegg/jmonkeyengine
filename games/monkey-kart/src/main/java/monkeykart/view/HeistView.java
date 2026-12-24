@@ -25,6 +25,8 @@ final class HeistView {
     private static final float COLUMN_HEIGHT = 14f;
     private static final int SIDES = 32;
     private static final ColorRGBA GOLD = new ColorRGBA(1f, 0.56f, 0.05f, 1f);
+    /** Darker, because the light of the evening would bleach it. */
+    private static final ColorRGBA SKIN = new ColorRGBA(0.48f, 0.28f, 0.02f, 1f);
 
     private final Heist heist;
     private final Spatial mango;
@@ -43,7 +45,7 @@ final class HeistView {
         this.heist = heist;
         mango = models.load("Models/Items/Mango.glb");
         Material skin = Models.own(mango, "MangoSkin");
-        skin.setColor("BaseColor", GOLD);
+        skin.setColor("BaseColor", SKIN);
         skin.setFloat("Metallic", 0.55f);
         skin.setFloat("Roughness", 0.24f);
         skin.setColor("Emissive", GOLD);

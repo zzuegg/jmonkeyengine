@@ -1,6 +1,6 @@
 Material LanternPaper : Common/MatDefs/Light/PBRLighting.j3md {
     MaterialParameters {
-        BaseColor : 0.85 0.36 0.08 1.0
+        BaseColor : 0.55 0.22 0.035 1.0
         Metallic : 0
         Roughness : .8
         UseVertexColor : true
