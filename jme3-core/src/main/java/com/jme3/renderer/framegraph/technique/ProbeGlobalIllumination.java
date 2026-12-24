@@ -335,7 +335,8 @@ public class ProbeGlobalIllumination extends RenderTechnique {
 
     /**
      * Limits around how many probes the scene is drawn in a frame. More react faster to
-     * moving objects and a fast camera, for more work.
+     * moving objects and a fast camera, for more work. A change starts the bounced light from
+     * nothing, also one of the quality if this was not set.
      *
      * @param probes 1 to 320 (default=32, or by the quality)
      * @see #setDrawCallsPerFrame(int)

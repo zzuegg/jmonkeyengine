@@ -65,6 +65,9 @@ public abstract class AdaptiveExposure extends RenderTechnique {
     private int resets;
     private final Map<ViewPort, Integer> seenResets = new WeakHashMap<>();
 
+    AdaptiveExposure() {
+    }
+
     public float getMinExposure() {
         return minExposure;
     }

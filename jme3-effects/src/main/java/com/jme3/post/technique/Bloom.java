@@ -51,7 +51,7 @@ import com.jme3.renderer.framegraph.TextureDesc;
 import java.io.IOException;
 
 /**
- * Base class of the glow effects for {@link RenderSlots#BLOOM}. They imitate how a
+ * Base class of the glow effects for {@link RenderSlots#BLOOM}. Most of them imitate how a
  * lens spreads a small part of all light, so there is no brightness threshold: only
  * areas much brighter than the rest visibly glow. This needs HDR colors, so use it
  * together with a {@link ToneMapping}.
@@ -70,7 +70,7 @@ public abstract class Bloom extends RenderTechnique {
     /**
      * Returns the part of the light that is spread.
      *
-     * @return the intensity, between 0 and 1
+     * @return the intensity
      */
     public float getIntensity() {
         return intensity;
@@ -86,6 +86,10 @@ public abstract class Bloom extends RenderTechnique {
         if (!(intensity >= 0f && intensity <= 1f)) {
             throw new IllegalArgumentException("intensity must be between 0 and 1: " + intensity);
         }
+        applyIntensity(intensity);
+    }
+
+    void applyIntensity(float intensity) {
         this.intensity = intensity;
         if (composite != null) {
             composite.setFloat("Intensity", intensity);

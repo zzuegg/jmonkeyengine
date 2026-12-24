@@ -399,7 +399,6 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
 
     private void detach(RenderTechnique technique) {
         technique.graph = null;
-        technique.updateQuality();
         if (technique.initialized && !removed.contains(technique)) {
             removed.add(technique);
             technique.cleanupOwner = this;
