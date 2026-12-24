@@ -62,12 +62,12 @@
         {"x": 126, "y": 26, "z": -178, "width": 11, "shoulder": 2},
         {"x": 76, "y": 24, "z": -170, "width": 11, "shoulder": 2}
       ]},
-    {"from": 0.458, "to": 0.668, "fromSide": -0.9, "toSide": -0.9, "width": 11, "shoulder": 2, "fromLap": 2, "draw": 0.4, "message": "THE EAST WIND BRINGS CLOUDS INTO THE PASS!", "ground": "rock",
+    {"from": 0.458, "to": 0.702, "fromSide": -0.9, "toSide": -0.9, "width": 11, "shoulder": 2, "fromLap": 2, "draw": 0.4, "message": "THE EAST WIND BRINGS CLOUDS INTO THE PASS!", "ground": "rock",
       "road": [
         {"x": 303, "y": 24.6, "z": 66, "width": 11, "shoulder": 2},
         {"x": 298, "y": 23.6, "z": 18, "width": 11, "shoulder": 2},
-        {"x": 296, "y": 22, "z": -34, "width": 11, "shoulder": 2},
-        {"x": 289, "y": 20, "z": -80, "width": 11, "shoulder": 2}
+        {"x": 296, "y": 22, "z": -32, "width": 11, "shoulder": 2},
+        {"x": 289.5, "y": 20.2, "z": -79, "width": 11, "shoulder": 2}
       ]}
   ],
   "tiles": [
