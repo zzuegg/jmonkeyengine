@@ -181,6 +181,7 @@ final class KartView {
                 bounce.push(-0.7f);
                 break;
             case GEYSER:
+            case TRAMPOLINE:
                 bounce.push(-1.4f);
                 break;
             case LAND:

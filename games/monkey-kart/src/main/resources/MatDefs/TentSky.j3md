@@ -1,0 +1,30 @@
+MaterialDef Tent Sky {
+    MaterialParameters {
+        Vector3 SunDirection
+        Color SunColor
+        Float Rain : 0.0
+        // The middle of the tent on the ground as x and z, its radius, and the height of its walls
+        Vector4 Tent : -95.0 -12.0 235.0 34.0
+        // How high the tip is
+        Float Top : 104.0
+        Color Red : 0.50 0.024 0.022 1.0
+        Color Cream : 0.92 0.66 0.38 1.0
+        Color Gold : 1.0 0.62 0.16 1.0
+        Float Brightness : 1.0
+    }
+    Technique {
+        VertexShader GLSL300 GLSL150 : MatDefs/CloudySky.vert
+        FragmentShader GLSL300 GLSL150 : MatDefs/TentSky.frag
+        WorldParameters {
+            ViewMatrix
+            ProjectionMatrix
+            WorldMatrixInverse
+            CameraPosition
+            Time
+        }
+        RenderState {
+            FaceCull Off
+            DepthWrite Off
+        }
+    }
+}

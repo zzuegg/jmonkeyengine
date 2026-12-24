@@ -5,6 +5,7 @@ import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.BaseAppState;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
@@ -15,8 +16,10 @@ import monkeykart.online.OnlineGame;
 import monkeykart.race.Ability;
 import monkeykart.race.Ghost;
 import monkeykart.race.Kart;
+import monkeykart.race.KartInput;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
+import monkeykart.race.Trick;
 import monkeykart.track.Track;
 import monkeykart.view.ChaseView;
 import monkeykart.view.Driver;
@@ -56,6 +59,9 @@ public final class RaceState extends BaseAppState {
     private boolean saved;
     private boolean newRecord;
 
+    /** How fast the picture turns over, where 2 is all of the way, each second. */
+    private static final float TURNING = 4.5f;
+
     /** A player, with a kart and a part of the screen. */
     private static final class Seat {
         final Kart kart;
@@ -64,6 +70,8 @@ public final class RaceState extends BaseAppState {
         /** Null when the computer drives everyone. */
         final PlayerInput input;
         boolean isLapOffered;
+        /** How far the picture has turned: 1 is as usual, -1 mirrored. */
+        float turn = 1f;
 
         Seat(Kart kart, ChaseView chase, RaceDisplay display, PlayerInput input) {
             this.kart = kart;
@@ -216,7 +224,11 @@ public final class RaceState extends BaseAppState {
         }
         for (Seat seat : seats) {
             if (seat.input != null && !seat.kart.finished) {
-                seat.input.apply(online == null ? seat.kart.input : online.controls(), tpf);
+                KartInput controls = online == null ? seat.kart.input : online.controls();
+                seat.input.apply(controls, tpf);
+                if (seat.turn < 0f) {
+                    controls.steer = -controls.steer;
+                }
                 if (paused) {
                     // Only online, where the race goes on behind the menu.
                     online.controls().clear();
@@ -269,10 +281,12 @@ public final class RaceState extends BaseAppState {
         view.update(tpf, ahead, timeAhead);
         for (Seat seat : seats) {
             seat.chase.update(tpf, view.position(seat.kart));
+            turn(seat, tpf);
         }
         if (names != null) {
             Camera camera = getApplication().getCamera();
-            names.update(camera, view::position, seats.get(0).display.scale(), records.isOn("large") ? Menus.LARGE_TEXT : 1f);
+            names.update(camera, view::position, seats.get(0).display.scale(), records.isOn("large") ? Menus.LARGE_TEXT : 1f,
+                    seats.get(0).turn);
         }
         updateDisplay(tpf);
         view.surround(tpf, scene.eyes());
@@ -287,11 +301,24 @@ public final class RaceState extends BaseAppState {
         }
     }
 
+    /** Turns the picture over when the mirror road begins or ends for a player. */
+    private void turn(Seat seat, float tpf) {
+        float wanted = race.trick(seat.kart) == Trick.MIRROR && !seat.kart.finished ? -1f : 1f;
+        if (tpf <= 0f || records.isOn("calm")) {
+            seat.turn = wanted;
+        } else {
+            seat.turn += FastMath.clamp(wanted - seat.turn, -TURNING * tpf, TURNING * tpf);
+        }
+        // As wide as something that turns evenly is seen.
+        scene.setTurn(seats.indexOf(seat), FastMath.sin(seat.turn * FastMath.HALF_PI));
+    }
+
     private void updateDisplay(float tpf) {
         Camera window = getApplication().getCamera();
         for (int i = 0; i < seats.size(); i++) {
             RaceDisplay display = seats.get(i).display;
             Vector4f part = SplitScreen.part(i, seats.size());
+            display.setTurn(seats.get(i).turn);
             display.setTextScale(records.isOn("large") ? Menus.LARGE_TEXT : 1f);
             display.update(tpf, part.x * window.getWidth(), part.y * window.getHeight(), part.z * window.getWidth(),
                     part.w * window.getHeight(), window.getHeight() / 720f * SplitScreen.signSize(seats.size()));
@@ -373,7 +400,10 @@ public final class RaceState extends BaseAppState {
         scene.update(0f, race.stage(), race.openRoads());
         scene.view().updateBridges(0f, race.openRoads(), race.usedRoads());
         view.update(0f, 0f, 0f);
-        seats.forEach(seat -> seat.chase.reset());
+        for (Seat seat : seats) {
+            seat.chase.reset();
+            turn(seat, 0f);
+        }
     }
 
     public boolean isPaused() {

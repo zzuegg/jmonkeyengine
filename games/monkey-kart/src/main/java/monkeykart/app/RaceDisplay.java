@@ -24,6 +24,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import monkeykart.race.Heist;
@@ -32,6 +33,7 @@ import monkeykart.race.Kart;
 import monkeykart.race.Parcel;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
+import monkeykart.race.Trick;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 import monkeykart.view.Driver;
@@ -87,6 +89,12 @@ final class RaceDisplay {
     private final MeddlerDisplay meddler;
     /** Null on tracks without wind. */
     private final WindSign windSign;
+    /** Null on tracks whose rules stay the same. */
+    private final TrickSign trickSign;
+    /** The rule that the news have told about. */
+    private Trick lastTrick;
+    /** How far the picture of the race has turned, -1 being mirrored. */
+    private float turn = 1f;
     private final HeistDisplay heist;
     private final Picture carried;
     private final Node map = new Node("Map");
@@ -161,6 +169,10 @@ final class RaceDisplay {
         windSign = race.wind() == null ? null : new WindSign(assets, font, race, player);
         if (windSign != null) {
             node.attachChild(windSign.node());
+        }
+        trickSign = race.tricks().isEmpty() ? null : new TrickSign(assets, font, race, player);
+        if (trickSign != null) {
+            node.attachChild(trickSign.node());
         }
         carried = heist == null ? null : heist.picture(100f);
         buildMap();
@@ -438,6 +450,14 @@ final class RaceDisplay {
         }
     }
 
+    /** Turns what shows directions like the picture of the race. @param turn from 1 as usual to -1 mirrored */
+    void setTurn(float turn) {
+        this.turn = turn;
+        if (heist != null) {
+            heist.setMirrored(turn < 0f);
+        }
+    }
+
     /** @return the size of a unit of this display in pixels */
     float scale() {
         return node.getLocalScale().x;
@@ -517,13 +537,25 @@ final class RaceDisplay {
                     height - (isMiddle ? 54f : 138f + 84f * (textScale - 1f)), 0f);
         }
 
+        if (trickSign != null) {
+            boolean isMiddleFree = meddler == null && heist == null;
+            trickSign.update(tpf, width, height, textScale, isMiddleFree);
+            Trick trick = race.trick(player);
+            if (trick != lastTrick && race.isRunning() && !player.finished) {
+                if (!isMiddleFree) {
+                    show(trick.label.toUpperCase(Locale.ROOT) + "!");
+                }
+                lastTrick = trick;
+            }
+        }
+
         messageTime -= tpf;
         if (messageTime <= 0f && !nextMessages.isEmpty()) {
             show(nextMessages.poll());
         }
         message.setCullHint(messageTime > 0f ? CullHint.Never : CullHint.Always);
         // Below the cards of a race with cards.
-        center(message, height - (meddler != null ? 300f + 160f * (textScale - 1f) : heist == null ? 200f : 148f), 1f);
+        center(message, height - (trickSign != null && trickSign.isLarge() ? 306f + 40f * (textScale - 1f) : meddler != null ? 300f + 160f * (textScale - 1f) : heist == null ? 200f : 148f), 1f);
         message.setAlpha(FastMath.clamp(messageTime * 3f, 0f, 1f));
 
         countAge += tpf;
@@ -619,6 +651,7 @@ final class RaceDisplay {
 
     private void updateMap() {
         map.setLocalTranslation(width - MARGIN - MAP_SIZE / 2f - 8f, 40f + MAP_SIZE / 2f, 0f);
+        map.setLocalScale(Math.abs(turn) < 0.05f ? 0.05f : turn, 1f, 1f);
         for (Map.Entry<Integer, Material> line : sideLines.entrySet()) {
             boolean open = (race.openRoads() >> line.getKey() - 1 & 1) != 0;
             line.getValue().setColor("Color", open ? OPEN_ROAD : CLOSED_ROAD);

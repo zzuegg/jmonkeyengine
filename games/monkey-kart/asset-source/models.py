@@ -31,6 +31,9 @@ COLOURS = {
     "Eye": (0.9, 0.9, 0.88, 0.0, 0.15, 0),
     "Pupil": (0.012, 0.009, 0.007, 0.0, 0.1, 0),
     "Cloth": (0.1, 0.25, 0.7, 0.0, 0.8, 0),
+    "Crowd": (1.0, 1.0, 1.0, 0.0, 0.8, 0),
+    "Varnish": (1.0, 1.0, 1.0, 0.0, 0.25, 0),
+    "TrampolineCloth": (0.85, 0.12, 0.10, 0.0, 0.6, 0),
     "Bark": (0.36, 0.25, 0.15, 0.0, 0.9, 0),
     "PalmLeaf": (0.10, 0.27, 0.035, 0.0, 0.5, 0),
     "Needles": (0.045, 0.11, 0.06, 0.0, 0.75, 0),
@@ -235,6 +238,16 @@ def tube(points, radii, mat, segments=12, caps=True, uv_length=1.0):
             loop = list(range(start, start + segments))
             f.append(tuple(reversed(loop)) if flip else tuple(loop))
     return mesh_object("tube", v, f, mat, uv)
+
+
+def star(radius, height, mat):
+    """A star with five points that lies flat, raised in the middle. One point looks along y."""
+    v = [Vector((0, 0, height))]
+    for i in range(10):
+        a, r = math.pi * (.5 + i / 5), radius * (.45 if i % 2 else 1)
+        v.append(Vector((r * math.cos(a), r * math.sin(a), 0)))
+    f = [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)]
+    return mesh_object("star", v, f, mat, [(p.x / radius * .5 + .5, p.y / radius * .5 + .5) for p in v])
 
 
 def curve(points, steps=8):
@@ -2435,7 +2448,217 @@ def streamer_pole():
     bake_occlusion([join("Pole", parts)], .5, .45)
 
 
+def coloured(obj, rgb):
+    """Gives a part of a model its own colour, which bake_coloured keeps. Only for materials that are white themselves."""
+    colours = obj.data.color_attributes.new("Tint", "FLOAT_COLOR", "POINT")
+    for item in colours.data:
+        item.color = (*rgb, 1)
+    return obj
+
+
+def bake_coloured(objects, distance=0.6, floor=0.25):
+    bake_occlusion(objects, distance, floor)
+    for obj in objects:
+        tints = obj.data.color_attributes["Tint"]
+        colours = obj.data.color_attributes["Color"]
+        for light, tint in zip(colours.data, tints.data):
+            light.color = [a * b for a, b in zip(light.color, tint.color)]
+        obj.data.color_attributes.remove(obj.data.color_attributes["Tint"])
+        obj.data.color_attributes.active_color = obj.data.color_attributes["Color"]
+        # The one that is exported.
+        obj.data.color_attributes.render_color_index = obj.data.color_attributes.active_color_index
+
+
+CIRCUS = ((.72, .05, .05), (.95, .66, .12), (.06, .22, .55), (.90, .82, .66), (.05, .42, .36), (.52, .16, .50))
+FURS = ((.20, .10, .045), (.34, .17, .07), (.10, .065, .05), (.46, .24, .08), (.30, .25, .20))
+
+
+def grand_stand():
+    """Rows of benches with monkeys, 15 m wide and 6 m deep. They look towards +Z of the engine."""
+    rng = random.Random(5)
+    steps = [box((15, 1.25, .7 * (i + 1) + 1), "Wood", (0, .6 + 1.2 * i, .35 * (i + 1) - .5), round_edges=0) for i in range(5)]
+    front = [box((15.2, .16, 1.9), "PaintBlue", (0, -.35, .4), round_edges=.03), box((15.3, .24, .14), "Gold", (0, -.35, 1.38), round_edges=.03)]
+    front += [place(star(.58, .10, "Gold"), (x, -.45, .72), (90, 0, 0)) for x in range(-6, 7, 3)]
+    back = [box((15.2, .2, 5.6), "StripesRed", (0, 6.4, 2.6), round_edges=0)]
+    back += [tube([(x, 6.4, -1), (x, 6.4, 6.3)], .12, "Gold", 8) for x in (-7.5, 0, 7.5)]
+    bake_occlusion([join("Stand", steps + front + back)], 1.2, .35)
+    crowd = []
+    for row in range(5):
+        for seat in range(13):
+            if rng.random() < .13:
+                continue
+            x = -6.9 + 1.15 * seat + rng.uniform(-.14, .14)
+            y, z = .62 + 1.2 * row, .7 * (row + 1) + rng.uniform(-.04, .06)
+            size = rng.uniform(.85, 1.15)
+            fur, shirt = rng.choice(FURS), rng.choice(CIRCUS)
+            turn = rng.uniform(-28, 28)
+            whole = [coloured(ball(.34, "Crowd", (0, 0, .38), scale=(1, .8, 1.2), segments=6, rings=4), shirt),
+                     coloured(ball(.33, "Crowd", (0, -.03, 1.0), scale=(1, .95, .95), segments=8, rings=5), fur),
+                     coloured(ball(.23, "Crowd", (0, -.18, .93), scale=(1.05, .9, .85), segments=6, rings=4), (.74, .46, .27))]
+            whole += [coloured(ball(.13, "Crowd", (s * .34, .02, 1.03), scale=(.6, 1, 1), segments=5, rings=3), (.66, .38, .22)) for s in (-1, 1)]
+            whole += [coloured(ball(.045, "Crowd", (s * .10, -.365, 1.04), segments=4, rings=2), (.01, .01, .01)) for s in (-1, 1)]
+            if rng.random() < .45:
+                # Whoever cheers has both arms up.
+                whole += [coloured(tube([(s * .28, 0, .55), (s * .46, -.05, .95), (s * .40, -.08, 1.36)], [.09, .075, .09], "Crowd", 5), fur) for s in (-1, 1)]
+            if rng.random() < .3:
+                whole.append(coloured(turned([(.02, 1.72), (.2, 1.27), (.0, 1.25)], "Crowd", 8, 1), rng.choice(CIRCUS)))
+            crowd += [place(part, (x, y, z), (0, 0, turn), (size,) * 3) for part in whole]
+    bake_coloured([join("Crowd", crowd)], .5, .45)
+
+
+def tent_mast():
+    """A striped mast, 74 m high, with crowns of bulbs and a ring from which the ropes of the tent hang."""
+    parts = [turned([(.62, 74), (.72, 40), (.85, 6), (.9, 3)], "StripesRed", 24, 4),
+             turned([(.95, 3.2), (1.3, 3.0), (1.35, 2.6), (1.9, .9), (2.4, .7), (2.5, -.6)], "PaintBlue", 24, 4)]
+    for z, r in ((3.05, 1.42), (.85, 2.5), (13, .98), (25, .95), (50, .85)):
+        parts.append(turned([(r - .3, z + .2), (r, z + .12), (r + .06, z), (r, z - .12), (r - .3, z - .2)], "Gold", 24))
+    bake_occlusion([join("Mast", parts)], 1.5, .45)
+    bulbs = []
+    for z, r in ((3.35, 1.3), (13.3, 1.0), (25.3, 1.0)):
+        bulbs += ring_of(12, r, z, lambda at, turn: ball(.15, "Bulb", at, segments=8, rings=6))
+    join("Bulbs", bulbs)
+
+
+def fire_hoop():
+    """A hoop with a radius of 1. The game adds the flames."""
+    v, uv, f = [], [], []
+    for i in range(49):
+        a = 2 * math.pi * i / 48
+        for s in range(9):
+            b = 2 * math.pi * s / 8
+            r = 1.045 + .045 * math.cos(b)
+            v.append((r * math.sin(a), .06 * math.sin(b), r * math.cos(a)))
+            uv.append((i / 48 * 12, s / 8))
+        if i:
+            for s in range(8):
+                k = i * 9 + s
+                f.append((k - 9, k, k + 1, k - 8))
+    join("Hoop", [mesh_object("ring", v, f, "Gold", uv)])
+
+
+def trampoline():
+    """Two metres wide and long, so that the game can stretch it. The cloth is a part of its own."""
+    frame, pads = [], []
+    for s in (-1, 1):
+        frame += [tube([(s * .97, -.97, .10), (s * .97, .97, .10)], .05, "Gold", 8), tube([(-.97, s * .97, .10), (.97, s * .97, .10)], .05, "Gold", 8)]
+        pads += [box((.16, 2.0, .05), "PaintBlue", (s * .90, 0, .15), round_edges=.02), box((1.7, .16, .05), "PaintBlue", (0, s * .90, .15), round_edges=.02)]
+    bake_occlusion([join("Frame", frame + pads)], .3, .5)
+    v, uv, f = [], [], []
+    n = 12
+    for i in range(n + 1):
+        for k in range(n + 1):
+            x, y = -.84 + 1.68 * i / n, -.84 + 1.68 * k / n
+            deep = max(0, 1 - max(abs(x), abs(y)) / .84)
+            v.append((x, y, .13 - .10 * min(1, deep * 1.6)))
+            uv.append((i / n, k / n))
+            if i and k:
+                c = i * (n + 1) + k
+                f.append((c - n - 2, c - 1, c, c - n - 1))
+    join("Skin", [mesh_object("skin", v, f, "TrampolineCloth", uv)])
+
+
+def circus_ball():
+    """A ball of eight coloured pieces with a star at both ends. Its radius is 1."""
+    v, f, uv, tint = [], [], [], []
+    colours = (CIRCUS[0], CIRCUS[3], CIRCUS[2], CIRCUS[3], CIRCUS[1], CIRCUS[3], CIRCUS[4], CIRCUS[3])
+    across, rings = 5, 24
+    for piece in range(8):
+        for r in range(rings + 1):
+            a = math.pi * r / rings
+            for s in range(across + 1):
+                t = s / across
+                b = 2 * math.pi * (piece + t) / 8
+                # Seams lie a little deeper.
+                deep = 1 - .018 * math.exp(-min(t, 1 - t) * math.sin(a) * 26)
+                v.append((deep * math.sin(a) * math.cos(b), deep * math.sin(a) * math.sin(b), deep * math.cos(a)))
+                uv.append((t, r / rings))
+                tint.append(colours[piece] if .30 < a < math.pi - .30 else CIRCUS[1])
+        base = piece * (rings + 1) * (across + 1)
+        for r in range(rings):
+            for s in range(across):
+                k = base + r * (across + 1) + s
+                f.append((k, k + across + 1, k + across + 2, k + 1))
+    made = mesh_object("ball", v, f, "Varnish", uv)
+    colours = made.data.color_attributes.new("Tint", "FLOAT_COLOR", "POINT")
+    for item, colour in zip(colours.data, tint):
+        item.color = (*colour, 1)
+    bake_coloured([join("Ball", [made])], .3, .8)
+
+
+def podium():
+    """What animals stand on: a round pedestal, 2.4 m across and 1.1 m high."""
+    parts = [turned([(0, 1.1), (1.02, 1.1), (1.06, 1.06)], "PaintCream", 32, 1),
+             turned([(1.0, .94), (1.2, .12)], "StripesRed", 32, 8),
+             turned([(1.0, 1.12), (1.1, 1.08), (1.1, .96), (1.0, .92)], "Gold", 32), turned([(1.1, .2), (1.28, .14), (1.3, -.4)], "PaintBlue", 32)]
+    parts += [place(star(.24, .06, "Gold"), (1.13 * math.cos(a), 1.13 * math.sin(a), .52), (90, 0, math.degrees(a) + 90))
+              for a in (2 * math.pi * (i + .5) / 8 for i in range(8))]
+    bake_occlusion([join("Podium", parts)], .5, .4)
+
+
+def balloons():
+    """A bunch of balloons, 6 m high, tied to a small weight."""
+    rng = random.Random(3)
+    parts = [coloured(ball(.22, "Varnish", (0, 0, .1), segments=10, rings=6), CIRCUS[2])]
+    for i in range(13):
+        a = i * 2.4
+        r = .24 * i ** .62
+        x, y, z = r * math.cos(a), r * math.sin(a), 5.7 - .16 * r * r - .55 * r + rng.uniform(-.1, .1)
+        parts.append(coloured(ball(.44, "Varnish", (x, y, z), scale=(1, 1, 1.18), segments=14, rings=9), CIRCUS[i % 6]))
+        parts.append(coloured(tube([(x, y, z - .5), (x * .4, y * .4, 2.6), (0, 0, .25)], .012, "Varnish", 4, caps=False), (.8, .75, .65)))
+    bake_coloured([join("Balloons", parts)], .6, .55)
+
+
+def circus_wagon():
+    """A wagon with bars, 5.4 m long. Its side is towards +Z of the engine."""
+    parts = [box((5.4, 2.4, .35), "PaintTrim", (0, 0, 1.15), round_edges=.05), box((5.2, 2.3, .25), "Lacquer", (0, 0, 1.42), round_edges=.04),
+             box((5.4, 2.4, .3), "Lacquer", (0, 0, 3.75), round_edges=.06), box((4.9, .1, 2.1), "PaintBlue", (0, 1.0, 2.6), round_edges=0)]
+    for x in (-2.5, 2.5):
+        parts.append(box((.28, 2.3, 2.3), "PaintTrim", (x, 0, 2.6), round_edges=.05))
+    parts += [tube([(-2.2 + .44 * i, -1.1, 1.5), (-2.2 + .44 * i, -1.1, 3.65)], .035, "Gold", 6, caps=False) for i in range(11)]
+    # A carved crest on the roof.
+    crest = [(-2.7, 3.9), (-2.7, 4.1), (-1.9, 4.2), (-1.3, 4.75), (-.6, 4.6), (0, 5.2), (.6, 4.6), (1.3, 4.75), (1.9, 4.2), (2.7, 4.1), (2.7, 3.9)]
+    for y, flip in ((-1.22, False), (-1.10, True)):
+        face = mesh_object("crest", [(x, y, z) for x, z in crest], [tuple(range(len(crest)))], "Gold", [(x * .3, z * .3) for x, z in crest], False)
+        if (face.data.polygons[0].normal.y > 0) != flip:
+            face.data.flip_normals()
+        parts.append(face)
+    parts += [ball(.2, "PaintTrim", (x, -1.25, 4.25), scale=(1, .5, 1), segments=10, rings=7) for x in (-1.3, 0, 1.3)]
+    for x in (-1.8, 1.8):
+        for y in (-1.3, 1.3):
+            rim = turned([(.62, .08), (.74, .08), (.74, -.08), (.62, -.08), (.62, .08)], "PaintTrim", 24)
+            spokes = [box((1.3, .08, .07), "PaintCream", (0, 0, 0), (0, 0, 30 * k), round_edges=0) for k in range(6)]
+            hub = turned([(0, .14), (.15, .12), (.17, 0), (.15, -.12), (0, -.14)], "Gold", 12)
+            parts += [place(p, (x, y, .72), (90, 0, 0)) for p in [rim, hub] + spokes]
+    parts.append(tube([(2.7, 0, 1.1), (4.4, 0, .5)], .07, "DarkMetal", 8))
+    bake_occlusion([join("Wagon", parts)], 1.0, .35)
+
+
+def star_cannon():
+    """The cannon of the human cannonball, 6 m long, on two wheels. It points to +Z of the engine and up."""
+    barrel = turned([(0, -1.45), (.45, -1.4), (.62, -1.15), (.72, -.6), (.80, .2), (.74, 1.4), (.72, 3.6), (.90, 3.8), (.92, 4.05), (.80, 4.15), (.62, 4.1), (.60, 1.6)], "PaintBlue", 28, 3)
+    bands = [turned([(r - .1, z + .16), (r + .05, z + .1), (r + .05, z - .1), (r - .1, z - .16)], "Gold", 28) for z, r in ((-1.1, .66), (.3, .81), (2.0, .74), (3.7, .86))]
+    stars = [place(star(.34, .07, "PaintTrim"), (.76 * math.cos(a), .76 * math.sin(a), z), (90, 0, math.degrees(a) + 90))
+             for z in (1.1, 2.85) for a in (2 * math.pi * (i + z) / 5 for i in range(5))]
+    parts = [place(p, (0, .2, 1.75), (52, 0, 0)) for p in [barrel] + bands + stars]
+    for s in (-1, 1):
+        parts.append(box((.18, 3.4, .5), "Lacquer", (s * .95, .5, 1.0), (-14, 0, 0), round_edges=.05))
+        rim = turned([(1.05, .1), (1.25, .1), (1.25, -.1), (1.05, -.1), (1.05, .1)], "Lacquer", 28)
+        spokes = [box((2.2, .11, .09), "PaintTrim", (0, 0, 0), (0, 0, 30 * k), round_edges=0) for k in range(6)]
+        hub = turned([(0, .2), (.2, .16), (.24, 0), (.2, -.16), (0, -.2)], "Gold", 14)
+        parts += [place(p, (s * 1.22, 0, 1.25), (0, 90, 0)) for p in [rim, hub] + spokes]
+    bake_occlusion([join("Cannon", parts)], .8, .4)
+
+
 MODELS = {
+    "Scenery/GrandStand": grand_stand,
+    "Scenery/TentMast": tent_mast,
+    "Scenery/FireHoop": fire_hoop,
+    "Scenery/Trampoline": trampoline,
+    "Scenery/CircusBall": circus_ball,
+    "Scenery/Podium": podium,
+    "Scenery/Balloons": balloons,
+    "Scenery/CircusWagon": circus_wagon,
+    "Scenery/StarCannon": star_cannon,
     "Scenery/Pagoda": pagoda,
     "Scenery/MonasteryHall": monastery_hall,
     "Scenery/PaintedGate": painted_gate,

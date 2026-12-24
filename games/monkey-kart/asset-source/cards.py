@@ -1,6 +1,6 @@
-"""Draws the cards of Meddler, without their names, which the game writes itself.
+"""Draws the cards of Meddler and of the Big Top, without their names, which the game writes itself.
 
-Usage: python cards.py <resources directory>
+Usage: python cards.py <resources directory> [card name ...]
 Needs: pip install pillow
 """
 import math
@@ -158,13 +158,62 @@ def topsy(resources):
     return card((40, 170, 170), (15, 80, 100)), art
 
 
+def no_brakes(resources):
+    art, draw = layer()
+    # A pedal on its arm.
+    draw.line(at((196, 60), (170, 118), (146, 132)), fill=(200, 202, 212, 255), width=16 * S, joint="curve")
+    draw.polygon(at((92, 88), (166, 116), (138, 206), (64, 178)), fill=(120, 122, 132, 255))
+    for i in range(4):
+        x, y = 94 - 6.6 * i, 106 + 21 * i
+        draw.line(at((x + 6, y), (x + 58, y + 20)), fill=(66, 68, 78, 255), width=9 * S)
+    draw.ellipse([28 * S, 38 * S, 236 * S, 246 * S], outline=(236, 60, 40, 255), width=22 * S)
+    draw.line(at((66, 72), (198, 212)), fill=(236, 60, 40, 255), width=22 * S)
+    return card((250, 180, 60), (200, 70, 30)), art
+
+
+def mirror(resources):
+    art, draw = layer()
+    for side, colour in ((-1, (255, 205, 60, 255)), (1, (120, 215, 255, 255))):
+        def x(v):
+            return 132 + side * v
+        draw.polygon(at((x(16), 118), (x(62), 118), (x(62), 82), (x(116), 142), (x(62), 202), (x(62), 166), (x(16), 166)), fill=colour)
+    for y in range(44, 250, 26):
+        draw.rounded_rectangle([127 * S, y * S, 137 * S, (y + 15) * S], 5 * S, fill=CREAM)
+    return card((150, 80, 190), (60, 30, 110)), art
+
+
+def feather(resources):
+    art, draw = layer()
+    def spine(t):
+        return 74 + 118 * t + 16 * math.sin(math.pi * t), 236 - 186 * t
+    edges = {}
+    for side in (-1, 1):
+        points = []
+        for i in range(41):
+            t = .16 + .84 * i / 40
+            x, y = spine(t)
+            wide = 42 * math.sin(math.pi * min(1, (t - .16) / .84) ** .8) ** .7
+            if i % 9 == 8:
+                wide *= .62
+            points.append((x + side * wide * .86, y + side * wide * .5 + .25 * wide))
+        edges[side] = points
+    draw.polygon(at(*(edges[-1] + edges[1][::-1])), fill=(250, 246, 236, 255))
+    draw.polygon(at(*([spine(.16 + .84 * i / 40) for i in range(41)] + edges[1][::-1])), fill=(190, 214, 240, 255))
+    draw.line(at(*[spine(i / 40) for i in range(39)]), fill=(214, 160, 60, 255), width=5 * S)
+    for x, y in ((52, 92), (212, 190), (196, 232), (44, 140)):
+        draw.ellipse([(x - 6) * S, (y - 6) * S, (x + 6) * S, (y + 6) * S], fill=(255, 225, 120, 255))
+    return card((70, 170, 230), (30, 80, 170)), art
+
+
 CARDS = {"RAIN": rain, "MOON": moon, "PEELS": peels, "BUMPERS": bumpers, "HOT_ROAD": hot_road, "LANTERNS": lanterns,
-         "TOPSY": topsy}
+         "TOPSY": topsy, "NO_BRAKES": no_brakes, "MIRROR": mirror, "FEATHER": feather}
 
 if __name__ == "__main__":
     folder = f"{sys.argv[1]}/Interface/Cards"
     os.makedirs(folder, exist_ok=True)
     for name, make in CARDS.items():
+        if sys.argv[2:] and name not in sys.argv[2:]:
+            continue
         base, art = make(sys.argv[1])
         base.alpha_composite(art if name == "LANTERNS" else outlined(art))
         base.resize((W, H), Image.LANCZOS).save(f"{folder}/{name}.png", optimize=True)

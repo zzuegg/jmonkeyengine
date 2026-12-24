@@ -48,8 +48,9 @@ final class NameTags {
     /**
      * @param positions where each kart is drawn
      * @param scale the size of a unit of the display in pixels
+     * @param turn negative when the picture is mirrored
      */
-    void update(Camera camera, Function<Kart, Vector3f> positions, float scale, float textScale) {
+    void update(Camera camera, Function<Kart, Vector3f> positions, float scale, float textScale, float turn) {
         for (Map.Entry<Kart, BitmapText> entry : names.entrySet()) {
             BitmapText text = entry.getValue();
             point.set(positions.apply(entry.getKey())).addLocal(0f, HEIGHT, 0f);
@@ -58,6 +59,9 @@ final class NameTags {
             text.setCullHint(seen ? CullHint.Never : CullHint.Always);
             if (seen) {
                 camera.getScreenCoordinates(point, point);
+                if (turn < 0f) {
+                    point.x = camera.getWidth() - point.x;
+                }
                 float size = textScale * FastMath.clamp(18f / ahead, 0.7f, 1.2f);
                 text.setLocalScale(size);
                 text.setLocalTranslation(point.x / scale - text.getLineWidth() * size / 2f, point.y / scale, 0f);

@@ -20,6 +20,7 @@ import monkeykart.race.Kart;
 import monkeykart.race.Parcel;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
+import monkeykart.race.Trick;
 import monkeykart.track.Surface;
 
 /** Plays the sounds of a race: engines, tyres, items and music. */
@@ -32,6 +33,8 @@ final class RaceSounds {
     /** Where the only pair of ears is. */
     private final Listener listener;
     private final Node node = new Node("Sounds");
+    /** The rule each player had last, on tracks where it changes. */
+    private final Trick[] tricks;
     private final Map<String, AudioNode> effects = new HashMap<>();
     private final List<AudioNode> engines = new ArrayList<>();
     private final AudioNode drift;
@@ -52,6 +55,7 @@ final class RaceSounds {
         this.assets = assets;
         this.race = race;
         this.players = players;
+        tricks = new Trick[players.size()];
         this.listener = listener;
         if (players.size() > 1) {
             // Stays here, because no camera is more important than the others.
@@ -262,6 +266,15 @@ final class RaceSounds {
             case GEYSER:
                 play("Geyser", own ? 0.95f : 0.5f, event);
                 break;
+            case TRAMPOLINE:
+                play("Trampoline", own ? 0.9f : 0.45f, event);
+                break;
+            case HOOP:
+                play("FireHoop", own ? 0.9f : 0.4f, event);
+                if (own) {
+                    play("Applause", 0.4f, 1f, null);
+                }
+                break;
             case BELLS:
                 play("WindBells", 0.55f, 1f, null);
                 break;
@@ -360,7 +373,22 @@ final class RaceSounds {
         }
     }
 
+    /** A drum roll says that a new rule is on. */
+    private void announceTrick() {
+        for (int i = 0; i < players.size(); i++) {
+            Kart kart = players.get(i);
+            Trick now = race.trick(kart);
+            if (tricks[i] != null && tricks[i] != now && race.isRunning() && !kart.finished) {
+                play("TrickRoll", 0.7f, 1f, null);
+            }
+            tricks[i] = now;
+        }
+    }
+
     void update(float tpf) {
+        if (!race.tricks().isEmpty()) {
+            announceTrick();
+        }
         for (Kart kart : race.karts()) {
             AudioNode engine = engines.get(kart.index);
             float pace = Math.abs(kart.speed()) / Kart.TOP_SPEED;

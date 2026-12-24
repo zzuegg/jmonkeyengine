@@ -67,6 +67,7 @@ public final class TrackView {
     private Geometry water;
     /** How far the water has fallen. */
     private final List<Lamp> lamps = new ArrayList<>();
+    private boolean areLampsLit = true;
     /** Null if nothing burns. */
     private Material fire;
     private float tide;
@@ -935,7 +936,7 @@ public final class TrackView {
     }
 
     /** The shader turns the four corners to the camera. */
-    private static void addFlame(MeshData flames, TrackDefinition.Lamp lamp, Vector3f foot) {
+    static void addFlame(MeshData flames, TrackDefinition.Lamp lamp, Vector3f foot) {
         Vector3f low = foot.add(0f, lamp.flameFoot, 0f);
         Vector3f high = low.add(0f, lamp.flame, 0f);
         Vector3f shape = new Vector3f(lamp.flame * FLAME_WIDTH, Math.floorMod(Math.round(foot.x * 37f + foot.z * 73f), 100) / 100f, 0f);
@@ -943,8 +944,17 @@ public final class TrackView {
                 flames.vertex(high, shape, 1f, 1f), flames.vertex(high, shape, -1f, 1f));
     }
 
+    /** Lights what is around a point, unless the low picture quality leaves that out. */
+    void addLamp(TrackDefinition.Lamp definition, Vector3f foot) {
+        Lamp lamp = new Lamp(definition, foot);
+        lamp.light.setEnabled(areLampsLit);
+        lamps.add(lamp);
+        node.addLight(lamp.light);
+    }
+
     /** Switches the light of everything but the sun and the sky. */
     public void setLampsLit(boolean isLit) {
+        areLampsLit = isLit;
         for (Lamp lamp : lamps) {
             lamp.light.setEnabled(isLit);
         }

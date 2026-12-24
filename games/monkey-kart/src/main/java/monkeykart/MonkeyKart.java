@@ -234,6 +234,6 @@ public class MonkeyKart extends SimpleApplication implements ActionListener {
     /** @return the tracks, in the order of the cup */
     public static List<String> tracks() {
         return List.of("LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera",
-                "CloudMonastery");
+                "CloudMonastery", "BigTop");
     }
 }

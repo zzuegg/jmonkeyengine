@@ -1,0 +1,10 @@
+Material TrampolineCloth : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.62 0.04 0.035 1.0
+        Metallic : 0
+        Roughness : 0.55
+        Emissive : 1.0 0.30 0.10 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.22
+    }
+}

@@ -64,6 +64,8 @@ public final class RaceView {
     private EmberView embers;
     /** Null on tracks without wind. */
     private WindView wind;
+    /** Null outside of the circus. */
+    private CircusView circus;
     private final List<GumView> gums = new ArrayList<>();
     /** One kart of the pair that each strand is between, or null. */
     private final List<Kart> gumOwners = new ArrayList<>();
@@ -169,6 +171,9 @@ public final class RaceView {
         if (event.kart != null) {
             karts.get(event.kart.index).handle(event);
         }
+        if (circus != null) {
+            circus.handle(event);
+        }
         switch (event.type) {
             case BOX_TAKEN:
                 burst(event.position, 0.9f, new ColorRGBA(0.2f, 0.9f, 1f, 1f));
@@ -225,6 +230,14 @@ public final class RaceView {
                 break;
             case GEYSER:
                 burst(event.position, 0.3f, new ColorRGBA(1f, 0.75f, 0.45f, 1f));
+                break;
+            case TRAMPOLINE:
+                burst(event.position, 0.3f, new ColorRGBA(1f, 0.85f, 0.4f, 1f));
+                tiles.forEach(tile -> tile.push(event.position));
+                break;
+            case HOOP:
+                burst(event.position, 0.6f, new ColorRGBA(1f, 0.55f, 0.1f, 1f));
+                burst(event.position, 1.2f, new ColorRGBA(1f, 0.8f, 0.3f, 1f));
                 break;
             case BOMB_LANDED:
                 burst(event.position, 0.2f, new ColorRGBA(1f, 0.30f, 0.03f, 1f));
@@ -318,6 +331,9 @@ public final class RaceView {
         for (TileView tile : tiles) {
             tile.update(race.beat() + timeAhead * race.beatRate());
         }
+        if (circus != null) {
+            circus.update(tpf);
+        }
         for (TurntableView turntable : turntables) {
             turntable.update(timeAhead);
         }
@@ -366,6 +382,9 @@ public final class RaceView {
         }
         if (race.wind() != null) {
             wind = new WindView(assets, models, node, race, track);
+        }
+        if (!race.tricks().isEmpty()) {
+            circus = new CircusView(assets, models, node, race, track);
         }
     }
 

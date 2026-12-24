@@ -1,0 +1,4 @@
+Material TentSky : MatDefs/TentSky.j3md {
+    MaterialParameters {
+    }
+}

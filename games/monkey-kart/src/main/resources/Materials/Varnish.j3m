@@ -1,0 +1,8 @@
+Material Varnish : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 1.0 1.0 1.0 1.0
+        Metallic : 0
+        Roughness : 0.22
+        UseVertexColor : true
+    }
+}
