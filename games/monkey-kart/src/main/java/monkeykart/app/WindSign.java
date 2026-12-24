@@ -126,13 +126,18 @@ final class WindSign {
         for (int i = 0; i < beats.size(); i++) {
             beats.get(i).setCullHint(isRinging && i < left ? Node.CullHint.Never : Node.CullHint.Always);
         }
-        say(source, ahead);
+        say(source, ahead, isRinging ? "SOON: " : "");
         label.setSize(28f * textScale);
         label.setLocalTranslation(-label.getLineWidth() / 2f, isRinging ? -54f : -38f, 1f);
     }
 
-    /** Tells whether the wind helps on this road, or on the one that begins at the next fork. */
-    private void say(Wind source, float ahead) {
+    /**
+     * Tells whether the wind helps on this road, or on the one that begins at the next fork.
+     *
+     * @param ahead how much of the wind goes along with the kart, from -1 to 1
+     * @param when what comes before the words about this road
+     */
+    private void say(Wind source, float ahead, String when) {
         Track track = race.track();
         float distance = player.place.distance;
         ColorRGBA color = CREAM;
@@ -140,7 +145,7 @@ final class WindSign {
         if (source.openness(distance) > 0.2f) {
             boolean isWith = ahead > STRAIGHT;
             boolean isAgainst = ahead < -STRAIGHT;
-            words = isWith ? "TAILWIND" : isAgainst ? "HEADWIND" : "SIDE WIND";
+            words = when + (isWith ? "TAILWIND" : isAgainst ? "HEADWIND" : "SIDE WIND");
             color = isWith ? FAST : isAgainst ? SLOW : CREAM;
         } else if (track.roadAt(distance) == 0) {
             float speed = Math.max(18f, player.speed());
