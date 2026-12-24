@@ -40,7 +40,9 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.post.technique.Bloom;
 import com.jme3.post.technique.FftBloom;
 import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.ThresholdBloom;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.shape.Quad;
@@ -126,7 +128,7 @@ class TestBloomTechniques {
     void glowOfASmallMovingLightIsSteady() throws Exception {
         int count = 32;
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
-        List<Supplier<Bloom>> blooms = List.of(MipBloom::new, FftBloom::new);
+        List<Supplier<Bloom>> blooms = List.of(MipBloom::new, FftBloom::new, ThresholdBloom::new);
         for (Supplier<Bloom> bloom : blooms) {
             for (int i = 0; i < count; i++) {
                 int step = i;
@@ -190,8 +192,36 @@ class TestBloomTechniques {
     }
 
     @Test
+    void neonGlowNeedsBrightThings() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        steps.add(app -> {
+            light(320f, 180f, 40f, 0.45f);
+            use(new ThresholdBloom(), true);
+        });
+        for (Quality quality : Quality.values()) {
+            steps.add(app -> {
+                light(320f, 180f, 40f, 5f);
+                graph.setQuality(quality);
+            });
+        }
+        List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
+        assertEquals(0f, frames.get(0).get(350, 180, 1), 0f);
+        double usual = frames.get(2).measure(1)[0];
+        for (Quality quality : Quality.values()) {
+            Frame frame = frames.get(1 + quality.ordinal());
+            frame.save("neon-" + quality, 1f);
+            double[] m = frame.measure(1);
+            System.out.printf("neon %s: light %.0f, 10 pixels away %.4f%n", quality, m[0], frame.get(350, 180, 1));
+            assertTrue(frame.get(350, 180, 1) > 0.1f, quality + " does not glow");
+            assertEquals(usual, m[0], usual * 0.05, quality + " glows differently");
+            assertEquals(320, m[1], 1, quality + " glows to one side");
+            assertEquals(180, m[2], 1, quality + " glows to one side");
+        }
+    }
+
+    @Test
     void brokenPixelsDoNotSpread() throws Exception {
-        List<Supplier<Bloom>> blooms = List.of(MipBloom::new, FftBloom::new);
+        List<Supplier<Bloom>> blooms = List.of(MipBloom::new, FftBloom::new, ThresholdBloom::new);
         // The first one becomes infinite in a 16 bit texture.
         float[] broken = {1e30f, -1f};
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
@@ -218,8 +248,9 @@ class TestBloomTechniques {
                         light(320f, 180f, 1000f, 2f);
                         use(new MipBloom(), true);
                     },
-                    app -> use(new FftBloom(), true)));
-            assertEquals(2, frames.size());
+                    app -> use(new FftBloom(), true),
+                    app -> use(new ThresholdBloom(), true)));
+            assertEquals(3, frames.size());
         }
     }
 }

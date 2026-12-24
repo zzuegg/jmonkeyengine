@@ -8,8 +8,8 @@ MaterialDef Metering {
     }
 
     Technique {
-        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
-        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/Metering.frag
+        VertexShader   GLSL330 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/Metering.frag
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer

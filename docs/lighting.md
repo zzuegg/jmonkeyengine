@@ -95,10 +95,10 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves |
-| `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
-| `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
+| `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do. `AverageExposure`: simpler, for older hardware. `CameraExposure`: fixed, with f-stop, exposure time and ISO |
+| `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens), `ThresholdBloom` (a strong glow only around bright things, like neon) |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
-| `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
+| `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
@@ -126,6 +126,8 @@ for (TechniqueCatalog.Choice choice : new TechniqueCatalog().getChoices(RenderSl
     }
 }
 ```
+
+`jme3test.post.TestTechniqueCatalog` has such a menu, to compare everything in one scene.
 
 ### Many lights
 
