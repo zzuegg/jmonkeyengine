@@ -24,6 +24,6 @@ void main(){
     shade = inColor;
     #if defined(TEXTURED) && !defined(TRIPLANAR)
         uv = inTexCoord;
-        wTan = vec4(TransformWorldNormal(inTangent.xyz), inTangent.w);
+        wTan = vec4(TransformWorld(vec4(inTangent.xyz, 0.0)).xyz, inTangent.w);
     #endif
 }

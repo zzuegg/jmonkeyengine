@@ -84,7 +84,11 @@ void main(){
     wPosition = TransformWorld(modelSpacePos).xyz;
     wNormal  = TransformWorldNormal(modelSpaceNorm);
     
-    wTangent = vec4(TransformWorldNormal(modelSpaceTan),inTangent.w);
+    // Tangents lie in the surface, so they stretch with it, unlike normals.
+    vec3 worldTangent = TransformWorld(vec4(modelSpaceTan, 0.0)).xyz;
+    float tangentLength = length(worldTangent);
+    // Meshes without tangents have vectors of length 0.
+    wTangent = vec4(tangentLength > 0.0 ? worldTangent / tangentLength : worldTangent, inTangent.w);
 
     #ifdef TWO_SIDED
         vec3 worldAxisX = TransformWorld(vec4(1.0, 0.0, 0.0, 0.0)).xyz;

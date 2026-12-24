@@ -80,7 +80,7 @@ void main(){
     //--------------------------
     #if defined(NORMALMAP) || defined(NORMALMAP_1) || defined(NORMALMAP_2) || defined(NORMALMAP_3) || defined(NORMALMAP_4) || defined(NORMALMAP_5) || defined(NORMALMAP_6) || defined(NORMALMAP_7) || defined(NORMALMAP_8) || defined(NORMALMAP_9) || defined(NORMALMAP_10) || defined(NORMALMAP_11)
         vec3 tbnNormal = normalize(wvNormal);
-        vec3 wvTangent = normalize(g_NormalMatrix * tangent.xyz);
+        vec3 wvTangent = normalize((g_WorldViewMatrix * vec4(tangent.xyz, 0.0)).xyz);
         wvTangent = normalize(wvTangent - tbnNormal * dot(wvTangent, tbnNormal));
         vec3 wvBinormal = normalize(cross(tbnNormal, wvTangent)) * tangent.w;
 

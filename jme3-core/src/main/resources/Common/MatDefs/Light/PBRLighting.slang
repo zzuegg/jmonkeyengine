@@ -72,7 +72,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
     output.position = transform.toClip(position);
     output.varyings.position = transform.toWorld(position);
     output.varyings.normal = transform.normalToWorld(normal);
-    output.varyings.tangent = float4(transform.normalToWorld(tangent), input.inTangent.w);
+    output.varyings.tangent = float4(transform.tangentToWorld(tangent), input.inTangent.w);
     output.varyings.texCoord = input.inTexCoord;
 #if defined(SEPARATE_TEXCOORD) || defined(TEXTURE_TRANSFORMS)
     output.varyings.texCoord2 = input.inTexCoord2;

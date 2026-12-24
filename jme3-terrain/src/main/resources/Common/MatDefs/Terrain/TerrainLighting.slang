@@ -57,7 +57,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #else
     float bitangentSide = input.inTangent.w;
 #endif
-    output.varyings.tangent = float4(transform.normalToView(tangent), bitangentSide);
+    output.varyings.tangent = float4(transform.tangentToView(tangent), bitangentSide);
 #else
     transform.deform(position, normal);
 #endif
