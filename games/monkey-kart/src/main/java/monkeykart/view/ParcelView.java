@@ -41,6 +41,8 @@ final class ParcelView {
         node.setCullHint(CullHint.Always);
         wave = models.load("Models/Items/Ring.glb");
         waveMaterial = Models.own(wave, "Wave");
+        // It runs over cameras close to the burst.
+        waveMaterial.setFloat("Near", 11f);
         wave.setQueueBucket(Bucket.Transparent);
         wave.setShadowMode(ShadowMode.Off);
         wave.setCullHint(CullHint.Always);

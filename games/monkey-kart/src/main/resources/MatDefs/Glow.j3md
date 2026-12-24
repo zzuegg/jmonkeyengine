@@ -9,6 +9,8 @@ MaterialDef Glow {
         Float Stripes : 0.0
         // Fades everything out, from 1 to 0.
         Float Strength : 1.0
+        // Metres before the camera at which it begins to fade, so that it does not cover the picture. Not at all if 0.
+        Float Near : 0.0
     }
 
     Technique {

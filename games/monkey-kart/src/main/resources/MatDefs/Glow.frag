@@ -4,6 +4,7 @@ uniform vec4 m_Color;
 uniform vec4 m_SecondColor;
 uniform float m_Stripes;
 uniform float m_Strength;
+uniform float m_Near;
 
 varying vec2 texCoord;
 
@@ -17,5 +18,8 @@ void main() {
     }
     float across = 1.0 - abs(texCoord.y * 2.0 - 1.0);
     color.a *= smoothstep(0.0, 0.45, across) * m_Strength;
+    if (m_Near > 0.0) {
+        color.a *= smoothstep(0.35 * m_Near, m_Near, 1.0 / gl_FragCoord.w);
+    }
     gl_FragColor = color;
 }

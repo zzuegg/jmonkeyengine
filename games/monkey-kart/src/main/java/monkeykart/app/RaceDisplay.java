@@ -530,8 +530,10 @@ final class RaceDisplay {
         count.setCullHint(countAge < 0.95f ? CullHint.Never : CullHint.Always);
         center(count, height - 250f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
         if (heist != null && height < 600f) {
-            // Beside the rules, which take the middle of a low part of the screen.
-            count.move(-0.27f * width, 0f, 0f);
+            // Above the rules, which take the middle of a low part of the screen.
+            count.setLocalScale(0.55f * count.getLocalScale().x);
+            count.setLocalTranslation((width - count.getLineWidth() * count.getLocalScale().x) / 2f,
+                    0.36f * height + 0.55f * count.getLineHeight(), 2f);
         }
         count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
 
