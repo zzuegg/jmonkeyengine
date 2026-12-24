@@ -32,29 +32,46 @@
 package com.jme3.editor;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.asset.plugins.FileLocator;
+import com.jme3.atmosphere.Atmosphere;
+import com.jme3.atmosphere.CloudsTechnique;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightProbe;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.FlatMirror;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
+import com.jme3.post.technique.HeightFog;
 import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.PlanarReflections;
 import com.jme3.post.technique.RayTracedAmbientOcclusion;
+import com.jme3.post.technique.ScreenSpaceReflections;
+import com.jme3.post.technique.TechniqueCatalog;
+import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
+import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.framegraph.RenderSlots;
+import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.shape.Quad;
 import com.jme3.system.JmeSystem;
 import com.jme3.system.NullRenderer;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -66,6 +83,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Checks that the lighting settings of a scene only change when the user changes them. */
 public class SceneLightingTest {
 
+    @TempDir
+    static Path folder;
     private static AssetManager assetManager;
 
     private SceneDocument document;
@@ -75,6 +94,7 @@ public class SceneLightingTest {
     @BeforeAll
     static void createAssetManager() {
         assetManager = JmeSystem.newAssetManager(JmeSystem.getPlatformAssetConfigURL());
+        assetManager.registerLocator(folder.toString(), FileLocator.class);
     }
 
     @BeforeEach
@@ -126,6 +146,111 @@ public class SceneLightingTest {
         assertNotNull(graph.getTechnique(RayTracedAmbientOcclusion.class));
         assertFalse(bloom.isEnabled());
         assertEquals(0.3f, bloom.getIntensity());
+    }
+
+    @Test
+    void everyChoiceIsFoundSavedAndUndone() throws Exception {
+        TechniqueStages stages = new TechniqueStages();
+        FrameGraph graph = look.create();
+        document.setLighting(graph);
+        Quality[] qualities = Quality.values();
+        int count = 0;
+        for (RenderSlot slot : stages.getCatalog().getSlots()) {
+            for (TechniqueCatalog.Choice choice : stages.getCatalog().getChoices(slot)) {
+                TechniqueChoices before = new TechniqueChoices(graph);
+                stages.use(graph, slot, choice);
+                RenderTechnique now = TechniqueStages.getMain(new TechniqueChoices(graph), slot);
+                assertSame(choice, stages.find(slot, now), choice.toString());
+                now.setQuality(qualities[count++ % qualities.length]);
+                graph.setQuality(qualities[count % qualities.length]);
+                for (TechniqueStages.Value value : TechniqueStages.getValues(now)) {
+                    float old = value.get();
+                    value.set(Double.MAX_VALUE);
+                    value.set(-Double.MAX_VALUE);
+                    value.set(old);
+                    assertEquals(old, value.get(), 1e-6f, choice + " " + value.getName());
+                }
+                // Undo and redo
+                TechniqueChoices after = new TechniqueChoices(graph);
+                before.restore();
+                assertTrue(before.isSame(new TechniqueChoices(graph)), choice.toString());
+                after.restore();
+                look.release();
+                SceneFiles files = new SceneFiles(assetManager);
+                files.save(root, folder.resolve("Stage.j3o"), List.of());
+                FrameGraph read = SceneDocument.lightingOf(files.open("Stage.j3o").scene);
+                RenderTechnique same = TechniqueStages.getMain(new TechniqueChoices(read), slot);
+                assertSame(choice, stages.find(slot, same), choice.toString());
+                assertEquals(now.getQuality(), same.getQuality());
+                assertTrue(same.hasOwnQuality());
+                assertEquals(graph.getQuality(), read.getQuality());
+                assetManager.clearCache();
+            }
+        }
+        assertTrue(count > 35);
+    }
+
+    @Test
+    void theNextTechniqueKeepsTheValues() {
+        TechniqueStages stages = new TechniqueStages();
+        FrameGraph graph = look.create();
+        TechniqueCatalog catalog = stages.getCatalog();
+        CloudsTechnique clouds = new CloudsTechnique(new Atmosphere(assetManager));
+        graph.addTechnique(RenderSlots.VOLUMETRICS, clouds);
+        stages.use(graph, RenderSlots.VOLUMETRICS, catalog.find(RenderSlots.VOLUMETRICS, "Volumetric light"));
+        VolumetricLight light = graph.getTechnique(VolumetricLight.class);
+        light.setColor(ColorRGBA.Red);
+        light.setDensity(0.2f);
+        light.setHeightFog(0.3f, 4, 6);
+        light.setQuality(Quality.ULTRA);
+        stages.use(graph, RenderSlots.VOLUMETRICS, catalog.find(RenderSlots.VOLUMETRICS, "Height fog"));
+        assertNull(graph.getTechnique(VolumetricLight.class));
+        HeightFog fog = graph.getTechnique(HeightFog.class);
+        assertEquals(ColorRGBA.Red, fog.getColor());
+        assertEquals(0.2f, fog.getDensity());
+        assertEquals(0.3f, fog.getHeightFogDensity());
+        assertEquals(4, fog.getHeightFogGround());
+        assertEquals(6, fog.getHeightFogFalloff());
+        assertEquals(Quality.ULTRA, fog.getQuality());
+        stages.use(graph, RenderSlots.VOLUMETRICS, null);
+        // They belong to the sky.
+        assertEquals(List.of(clouds), new TechniqueChoices(graph).getAllWanted(RenderSlots.VOLUMETRICS));
+    }
+
+    @Test
+    void rayTracingHasAReplacement() {
+        TechniqueStages stages = new TechniqueStages();
+        FrameGraph graph = look.create();
+        graph.getTechnique(GroundTruthAmbientOcclusion.class).setRadius(3);
+        stages.use(graph, RenderSlots.AMBIENT_OCCLUSION,
+                stages.getCatalog().find(RenderSlots.AMBIENT_OCCLUSION, "Ray traced"));
+        assertEquals(3, graph.getTechnique(RayTracedAmbientOcclusion.class).getRadius());
+        assertEquals(3, graph.getTechnique(GroundTruthAmbientOcclusion.class).getRadius());
+    }
+
+    @Test
+    void whatFillsTheGapsIsNotTheMainTechnique() {
+        TechniqueStages stages = new TechniqueStages();
+        FrameGraph graph = look.create();
+        graph.addTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections());
+        PlanarReflections mirrors = new PlanarReflections();
+        graph.addTechnique(RenderSlots.REFLECTIONS, mirrors);
+        assertSame(mirrors, TechniqueStages.getMain(new TechniqueChoices(graph), RenderSlots.REFLECTIONS));
+        stages.use(graph, RenderSlots.REFLECTIONS, null);
+        assertNull(graph.getTechnique(RenderSlots.REFLECTIONS));
+    }
+
+    @Test
+    void aMirrorKeepsItsSettings() {
+        Geometry floor = new Geometry("Floor", new Quad(1, 1));
+        FlatMirror mirror = new FlatMirror();
+        mirror.setTolerance(0.2f);
+        floor.addControl(mirror);
+        Mirrors mirrors = new Mirrors();
+        mirrors.set(floor, false);
+        assertFalse(Mirrors.isMirror(floor));
+        mirrors.set(floor, true);
+        assertSame(mirror, floor.getControl(FlatMirror.class));
     }
 
     @Test

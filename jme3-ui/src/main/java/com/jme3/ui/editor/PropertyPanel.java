@@ -67,11 +67,13 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -263,6 +265,8 @@ public class PropertyPanel extends UiElement {
     private Map<String, Shared<?>> shared;
     private List<Shared<?>> pending = new ArrayList<>();
     private String sectionTitle = "";
+    /** The titles of the groups that the user has closed. */
+    private final Set<String> folded = new HashSet<>();
     /** How often each name was used for the current object, because two lights can have the same one. */
     private final Map<String, Integer> used = new HashMap<>();
     private int pass;
@@ -318,7 +322,8 @@ public class PropertyPanel extends UiElement {
     }
 
     /**
-     * Takes all properties out.
+     * Takes all properties out. Groups that the user has folded are folded again as soon as
+     * the panel gets groups with the same titles.
      */
     public void clear() {
         detachAllChildren();
@@ -341,13 +346,22 @@ public class PropertyPanel extends UiElement {
         UiElement head = new UiElement("section-title").add(arrow, new Label(title));
         UiElement group = new UiElement("property-section").add(head, body);
         head.getInteraction().setFocusable(true);
-        head.setState("expanded", true);
+        String key = sectionTitle;
+        Consumer<Boolean> open = shown -> {
+            body.setShown(shown);
+            head.setState("expanded", shown);
+            head.setState("collapsed", !shown);
+            arrow.setSymbol(shown ? "chevron-down" : "chevron-right");
+        };
+        open.accept(!folded.contains(key));
         head.onClick(e -> {
             e.consume();
-            body.setShown(!body.isShown());
-            head.setState("expanded", body.isShown());
-            head.setState("collapsed", !body.isShown());
-            arrow.setSymbol(body.isShown() ? "chevron-down" : "chevron-right");
+            open.accept(!body.isShown());
+            if (body.isShown()) {
+                folded.remove(key);
+            } else {
+                folded.add(key);
+            }
         });
         add(group);
         section = body;

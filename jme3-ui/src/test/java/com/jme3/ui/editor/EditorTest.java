@@ -148,6 +148,24 @@ public class EditorTest {
     }
 
     @Test
+    public void testPropertyPanelKeepsGroupsFolded() {
+        PropertyPanel properties = new PropertyPanel();
+        properties.css("width: 400px");
+        panel.getRoot().add(properties);
+        for (int i = 0; i < 2; i++) {
+            properties.clear();
+            properties.section("First").flag("On", () -> true, v -> { });
+            properties.section("Second").flag("On", () -> true, v -> { });
+            assertTrue(properties.getElements().get(0).getElements().get(1).isShown());
+            assertEquals(i == 0, properties.getElements().get(1).getElements().get(1).isShown());
+            panel.update();
+            if (i == 0) {
+                panel.click(properties.getElements().get(1).getElements().get(0));
+            }
+        }
+    }
+
+    @Test
     public void testPropertyPanelFollowsAndUndoes() {
         Lamp lamp = new Lamp();
         History history = new History();

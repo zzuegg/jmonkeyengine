@@ -38,6 +38,8 @@ import com.jme3.math.FastMath;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
+import com.jme3.renderer.framegraph.FramePass;
+import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.scene.Geometry;
@@ -76,10 +78,15 @@ final class GridTechnique extends RenderTechnique {
     @Override
     protected void build(FrameGraphBuilder builder) {
         if (shown) {
-            builder.addPass("Grid")
-                    .modify(builder.get(FrameKeys.SCENE_COLOR))
-                    .modify(builder.get(FrameKeys.SCENE_DEPTH))
-                    .execute(this::draw);
+            FrameTexture color = builder.get(FrameKeys.SCENE_COLOR);
+            FrameTexture depth = builder.get(FrameKeys.SCENE_DEPTH);
+            FramePass pass = builder.addPass("Grid").modify(color).execute(this::draw);
+            if (color.getWidth() == depth.getWidth() && color.getHeight() == depth.getHeight()) {
+                pass.modify(depth);
+            } else {
+                // The picture has been enlarged, and both can't be used together. The shader compares the depth.
+                pass.sceneTexture("SceneDepth", depth);
+            }
         }
     }
 

@@ -269,6 +269,9 @@ final class SceneLook {
             playing = false;
         }
         FrameGraph own = document.getShownLighting();
+        if (modern && Mirrors.isShown(own)) {
+            Mirrors.update(document.getRoot());
+        }
         FrameGraph next = !modern ? plain : own != null ? own : usual;
         if (next != graph || graph.getTechnique(GridTechnique.class) == null) {
             show(next);

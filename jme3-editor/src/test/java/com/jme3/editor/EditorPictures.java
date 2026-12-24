@@ -41,12 +41,20 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.ColorGrading;
+import com.jme3.post.technique.LensEffects;
+import com.jme3.post.technique.MipBloom;
+import com.jme3.post.technique.PlanarReflections;
 import com.jme3.post.technique.ScreenSpaceReflections;
+import com.jme3.post.technique.TechniqueCatalog;
+import com.jme3.post.technique.ThresholdBloom;
 import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
+import com.jme3.renderer.framegraph.RenderSlot;
+import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.scene.AssetLinkNode;
@@ -55,16 +63,17 @@ import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.control.AbstractControl;
-import com.jme3.terrain.geomipmap.TerrainQuad;
-import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
+import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.terrain.vegetation.Vegetation;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.ui.UiElement;
 import com.jme3.ui.UiInput;
 import com.jme3.ui.editor.SceneView;
 import com.jme3.ui.event.KeyEvent;
 import com.jme3.ui.event.PointerEvent;
+import com.jme3.ui.widget.Icon;
 import com.jme3.ui.widget.Label;
 import com.jme3.util.BufferUtils;
 import java.awt.Color;
@@ -110,6 +119,7 @@ public final class EditorPictures {
 
     private final Path pictures;
     private List<Path> assets;
+    private final TechniqueStages stages = new TechniqueStages();
     private final Deque<Runnable> steps = new ArrayDeque<>();
     private final CountDownLatch closed = new CountDownLatch(1);
     private SceneEditor editor;
@@ -130,7 +140,7 @@ public final class EditorPictures {
      * Runs all steps.
      *
      * @param args the folder for the pictures, the width, the height, and what to do:
-     *     screens, saves, first, work, play, light, material, decal, terrain, plants, sky or motion. Or tour, a folder with assets and a scene, for a look at your own
+     *     screens, saves, first, work, play, light, stages, material, decal, terrain, plants, sky or motion. Or tour, a folder with assets and a scene, for a look at your own
      */
     public static void main(String[] args) throws IOException, InterruptedException {
         Path pictures = Path.of(args[0]);
@@ -179,6 +189,9 @@ public final class EditorPictures {
                 break;
             case "light":
                 planLight();
+                break;
+            case "stages":
+                planStages();
                 break;
             case "decal":
                 planDecal();
@@ -494,9 +507,13 @@ public final class EditorPictures {
         // Closed, so that all of the others can be seen without scrolling.
         step(() -> clickText("Sky", 0));
         step(() -> clickText("Shadows", 0));
-        for (String effect : new String[]{"Color grading", "Automatic exposure", "Fog and beams", "Reflections"}) {
-            step(() -> clickSwitch(effect));
-        }
+        choose("Fog and beams", "Volumetric light");
+        choose("Reflections", "Screen space");
+        step(() -> clickSection("Air"));
+        step(() -> clickSection("Lighting"));
+        choose("Exposure", "Automatic");
+        step(() -> clickSwitch("Color grading"));
+        step(() -> clickSection("Lighting"));
         picture("l5-more-effects");
         step(() -> {
             FrameGraph graph = SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot());
@@ -504,7 +521,7 @@ public final class EditorPictures {
             graph.getTechnique(VolumetricLight.class).setDensity(0.03f);
         });
         picture("l6-foggy");
-        step(() -> clickSwitch("Reflections"));
+        choose("Reflections", "None");
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
         // A technique is chosen with the keys, and comes back with its fallback.
         step(() -> clickSwitch("Technique"));
@@ -533,6 +550,113 @@ public final class EditorPictures {
         step(() -> key(KeyInput.KEY_F5, 0));
         step(() -> clickText("Remove these settings", 0));
         picture("l10-removed");
+    }
+
+    /** Tries every technique for every stage of the picture. */
+    private void planStages() {
+        menu("Add", "Shape", "Floor");
+        step(() -> {
+            Material smooth = new Material(editor.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
+            smooth.setColor("BaseColor", new ColorRGBA(0.3f, 0.3f, 0.32f, 1));
+            smooth.setFloat("Metallic", 1);
+            smooth.setFloat("Roughness", 0.08f);
+            ((Geometry) part("Floor")).setMaterial(smooth);
+        });
+        picture("t0-floor");
+        step(() -> clickSwitch("Flat mirror"));
+        picture("t1-mirror-hint");
+        menu("Add", "Light", "Sun");
+        step(() -> editor.getWindow().insert("Models/Ferrari/Car.j3o", new Vector3f(0, 0, 0)));
+        menu("Add", "Light", "Light probe");
+        step(() -> editor.getWindow().getDocument().getSelection().clear());
+        step(() -> clickText("Lighting", 0));
+        step(() -> clickText("Save settings with the scene", 0));
+        step(() -> clickText("Sky", 0));
+        picture("t2-stages");
+        step(() -> clickText("Shadows", 0));
+        step(() -> clickText("Air", 0));
+        choose("Reflections", "Flat mirrors");
+        step(() -> clickSwitch("Other surfaces too"));
+        picture("t4-mirror");
+        choose("Reflections", "Ray traced");
+        choose("Picture quality", "High");
+        picture("t5-ray-traced");
+        // Closes the first section, so that the last ones can be reached.
+        step(() -> clickSection("Lighting"));
+        choose("Glow", "Neon");
+        picture("t5b-camera");
+        step(() -> {
+            FrameGraph graph = lighting();
+            expect(graph.getQuality() == Quality.HIGH, "The quality has not changed");
+            expect(graph.getTechnique(ThresholdBloom.class) != null, "There is no neon glow");
+            expect(new TechniqueChoices(graph).getAllWanted(RenderSlots.REFLECTIONS).size() == 1,
+                    "Another technique for reflections is left");
+        });
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> {
+            FrameGraph graph = lighting();
+            expect(graph.getQuality() == Quality.MEDIUM && graph.getTechnique(MipBloom.class) != null
+                    && graph.getTechnique(PlanarReflections.class) != null
+                    && graph.getTechnique(ScreenSpaceReflections.class) != null, "Undo did not bring all back");
+        });
+        // The grid must also stay behind the car if the picture is made larger.
+        for (String edges : new String[]{"Temporal", "SMAA", "Upscaling only"}) {
+            step(() -> {
+                lighting().setRenderScale(0.5f);
+                stages.use(lighting(), RenderSlots.ANTI_ALIASING,
+                        stages.getCatalog().find(RenderSlots.ANTI_ALIASING, edges));
+            });
+            picture("t6-half-" + edges.replace(" ", "-"));
+        }
+        for (String light : new String[]{"Forward", "Deferred"}) {
+            step(() -> stages.use(lighting(), RenderSlots.LIGHTING,
+                    stages.getCatalog().find(RenderSlots.LIGHTING, light)));
+            for (RenderSlot slot : stages.getCatalog().getSlots()) {
+                if (slot == RenderSlots.LIGHTING) {
+                    continue;
+                }
+                for (TechniqueCatalog.Choice choice : stages.getCatalog().getChoices(slot)) {
+                    step(() -> {
+                        System.out.println(light + ", " + choice);
+                        lighting().setRenderScale(1);
+                        lighting().setQuality(Quality.LOW);
+                        stages.use(lighting(), slot, choice);
+                        wait = 2;
+                    });
+                }
+            }
+        }
+        picture("t7-last-of-all");
+        step(() -> write("Scenes/Stages.j3o"));
+        step(() -> editor.getWindow().newScene());
+        step(() -> editor.getWindow().open("Scenes/Stages.j3o"));
+        picture("t8-opened");
+        step(() -> expect(lighting().getTechnique(LensEffects.class) != null
+                && lighting().getQuality() == Quality.LOW && Mirrors.isMirror(part("Floor")), "Something is lost"));
+        step(() -> expectSavedUnchanged("Scenes/Stages.j3o"));
+    }
+
+    private FrameGraph lighting() {
+        return SceneDocument.lightingOf(editor.getWindow().getDocument().getRoot());
+    }
+
+    private void clickSection(String title) {
+        UiElement found = null;
+        for (int i = 0; find(title, i) != null; i++) {
+            if (((UiElement) find(title, i).getParent()).getElements().get(0) instanceof Icon) {
+                found = find(title, i);
+            }
+        }
+        expect(found != null, "There is no section " + title);
+        click(found);
+    }
+
+    /** Chooses from a list, like a person. */
+    private void choose(String row, String option) {
+        step(() -> clickSwitch(row));
+        step(() -> clickText(option, 0));
     }
 
     /** Makes a material file, and changes one that two objects use. */

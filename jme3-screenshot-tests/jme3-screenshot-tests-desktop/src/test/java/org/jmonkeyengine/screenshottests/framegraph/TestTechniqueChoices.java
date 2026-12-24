@@ -51,6 +51,7 @@ import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
+import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.shape.Box;
@@ -236,6 +237,49 @@ class TestTechniqueChoices {
                 problems.add(run.getName() + " flickers by " + run.jump);
             }
         }
+        assertTrue(problems.isEmpty(), String.join("\n", problems));
+    }
+
+    /** Techniques share results such as motion vectors, so they are also used next to each other. */
+    @Test
+    void allSlotsTogether() throws Exception {
+        TechniqueCatalog catalog = new TechniqueCatalog();
+        catalog.add(RenderSlots.LIGHTING, "Deferred", DeferredLighting::new);
+        catalog.add(RenderSlots.LIGHTING, "Forward", ForwardLighting::new);
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (TechniqueCatalog.Choice lighting : catalog.getChoices(RenderSlots.LIGHTING)) {
+            for (int i = 0; i < 7; i++) {
+                int number = i;
+                for (int frame = 0; frame < 3; frame++) {
+                    boolean first = frame == 0;
+                    names.add(lighting.getName() + " with all choices " + number);
+                    steps.add(app -> {
+                        if (first) {
+                            for (RenderSlot slot : catalog.getSlots()) {
+                                List<TechniqueCatalog.Choice> choices = catalog.getChoices(slot);
+                                choices.get(number % choices.size()).use(graph);
+                            }
+                            lighting.use(graph);
+                            graph.setQuality(Quality.LOW);
+                        }
+                    });
+                }
+            }
+        }
+        List<String> problems = new ArrayList<>();
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
+            String name = names.get(next[0]++);
+            double sum = 0;
+            for (float value : frame.rgba) {
+                sum += value;
+            }
+            // Alpha alone is a quarter.
+            if (!(sum / frame.rgba.length > 0.27)) {
+                problems.add(name + " is black or has broken pixels");
+            }
+        });
         assertTrue(problems.isEmpty(), String.join("\n", problems));
     }
 

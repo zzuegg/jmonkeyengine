@@ -31,6 +31,7 @@
  */
 package com.jme3.editor;
 
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -102,6 +103,48 @@ final class TechniqueChoices {
     RenderTechnique getWanted(RenderSlot slot) {
         List<RenderTechnique[]> choices = slots.get(slot);
         return choices == null || choices.isEmpty() ? null : choices.get(0)[0];
+    }
+
+    /** Returns the fallback that a computer uses for a technique that it can't show, or null if it has none. */
+    RenderTechnique getReplacement(RenderSlot slot, RenderTechnique technique, Renderer renderer) {
+        for (RenderTechnique[] choice : slots.getOrDefault(slot, List.of())) {
+            for (int i = 1; choice[0] == technique && i < choice.length; i++) {
+                if (choice[i].isSupported(renderer)) {
+                    return choice[i];
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Returns all techniques that are wanted in a slot. */
+    List<RenderTechnique> getAllWanted(RenderSlot slot) {
+        List<RenderTechnique> result = new ArrayList<>();
+        slots.getOrDefault(slot, List.of()).forEach(choice -> result.add(choice[0]));
+        return result;
+    }
+
+    /**
+     * Puts a technique where others have been. Only {@link #restore()} shows it.
+     *
+     * @param old those that go. What else is in the slot stays, in the same order
+     * @param next the technique and then its fallbacks, or empty for none
+     */
+    void replace(RenderSlot slot, List<RenderTechnique> old, List<RenderTechnique> next) {
+        List<RenderTechnique[]> choices = slots.computeIfAbsent(slot, key -> new ArrayList<>());
+        int place = choices.size();
+        for (int i = choices.size() - 1; i >= 0; i--) {
+            RenderTechnique[] choice = choices.get(i);
+            if (old.stream().anyMatch(technique -> technique == choice[0])) {
+                choices.remove(i);
+                Arrays.asList(choice).forEach(enabled::remove);
+                place = i;
+            }
+        }
+        if (!next.isEmpty()) {
+            choices.add(place, next.toArray(new RenderTechnique[0]));
+            next.forEach(technique -> enabled.put(technique, technique.isEnabled()));
+        }
     }
 
     /** Puts a technique in front of the others of a slot. Only {@link #restore()} shows it. */
