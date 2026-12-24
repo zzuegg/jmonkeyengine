@@ -80,6 +80,11 @@ import java.util.WeakHashMap;
  * </pre>
  * Techniques in later slots work with the full resolution. Values below 0.5 lose details.
  * <p>
+ * The {@linkplain #setQuality quality} LOW is faster. It combines fewer frames, so thin lines are
+ * less calm, but mistakes disappear sooner. HIGH keeps pictures sharper that move slowly. ULTRA remembers
+ * the picture with twice the width and height, which is the sharpest and calmest, but this
+ * technique then takes about four times as long and four times the memory.
+ * <p>
  * Movement that {@link MotionVectors} does not cover, such as that of transparent objects, can
  * leave short trails. Objects in the translucent bucket are drawn after this technique if
  * the view port has scene processors. Their edges at solid objects can then tremble a
@@ -88,7 +93,6 @@ import java.util.WeakHashMap;
  */
 public class TemporalAntiAliasing extends RenderTechnique {
 
-    private static final int JITTER_COUNT = 16;
     /** For how many frames transparent objects are still watched after the last one was visible. */
     private static final int KEEP_FRAMES = 60;
     private static final FrameKey<FrameTexture> BRIGHTNESS = FrameKey.texture("BrightnessWithoutTransparentObjects");
@@ -106,11 +110,13 @@ public class TemporalAntiAliasing extends RenderTechnique {
         final Vector3f location = new Vector3f();
     }
 
-    private int frames = 16;
+    /** 0 to choose it by the quality. */
+    private int frames;
     private MotionVectors motionVectors;
     private Material material;
     private Material brightness;
     private Material changes;
+    private Material reduce;
     private Format brightnessFormat;
     private final Map<ViewPort, View> views = new WeakHashMap<>();
     /** More than 1 if the result is larger than the scene. */
@@ -125,14 +131,14 @@ public class TemporalAntiAliasing extends RenderTechnique {
      * @return the number of frames
      */
     public int getFrames() {
-        return frames;
+        return frames > 0 ? frames : byQuality(8, 16, 16, 16);
     }
 
     /**
      * Sets how many frames are combined when nothing changes. More make a smoother and
      * calmer picture, fewer react faster to changes that motion vectors do not cover.
      *
-     * @param frames the number of frames, 2 to 64 (default 16)
+     * @param frames the number of frames, 2 to 64 (default 16, or by the quality)
      */
     public void setFrames(int frames) {
         if (frames < 2 || frames > 64) {
@@ -154,6 +160,7 @@ public class TemporalAntiAliasing extends RenderTechnique {
         material = new Material(assetManager, "Common/MatDefs/FrameGraph/TemporalAntiAliasing.j3md");
         brightness = new Material(assetManager, "Common/MatDefs/FrameGraph/Brightness.j3md");
         changes = new Material(assetManager, "Common/MatDefs/FrameGraph/TransparentChanges.j3md");
+        reduce = new Material(assetManager, "Common/MatDefs/FrameGraph/TemporalReduce.j3md");
         brightnessFormat = renderManager.getRenderer().getCaps().contains(Caps.HalfFloatColorBufferR)
                 ? Format.R16F : Format.RGBA16F;
     }
@@ -268,6 +275,12 @@ public class TemporalAntiAliasing extends RenderTechnique {
                     FastMath.log((float) width / Math.max(width, builder.getOutputWidth()), 2f)));
             builder.setResolution(Math.max(width, builder.getOutputWidth()), Math.max(height, builder.getOutputHeight()));
         }
+        int resultWidth = builder.getWidth();
+        int resultHeight = builder.getHeight();
+        float detail = getHistoryScale(width, resultWidth);
+        if (detail > 1f) {
+            builder.setResolution(Math.round(resultWidth * detail), Math.round(resultHeight * detail));
+        }
         Vector2f sceneSize = new Vector2f(width, height);
         Vector2f size = new Vector2f(builder.getWidth(), builder.getHeight());
         pixelsPerSample = size.x * size.y / (sceneSize.x * sceneSize.y);
@@ -287,11 +300,29 @@ public class TemporalAntiAliasing extends RenderTechnique {
         if (transparentChanges != null) {
             pass.texture("Changes", transparentChanges);
         }
+        if (detail > 1f) {
+            builder.setResolution(resultWidth, resultHeight);
+            FrameTexture smaller = builder.createTexture("Reduced color", TextureDesc.screen(Format.RGBA16F));
+            builder.addPass("Reduce details").write(smaller).fullscreen(reduce)
+                    .texture("Texture", color.current())
+                    .texture("Lengths", length.current())
+                    .param("Resolution", new Vector2f(resultWidth, resultHeight));
+            result = smaller;
+        }
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
+    /**
+     * Returns how many times larger than the result the picture is that is kept for the next
+     * frame. Each movement by a part of a pixel blurs it a little, and with smaller pixels less.
+     */
+    private float getHistoryScale(int sceneWidth, int resultWidth) {
+        float scale = Math.min(byQuality(1f, 1f, 1f, 2f), 2f * sceneWidth / resultWidth);
+        return scale < 1.2f ? 1f : scale;
+    }
+
     private int getJitterCount() {
-        return JITTER_COUNT * Math.max(1, Math.round(pixelsPerSample));
+        return byQuality(8, 16, 16, 16) * Math.max(1, Math.round(pixelsPerSample));
     }
 
     private void prepare(PassContext context, FrameHistory history, Vector2f sceneSize, Vector2f size) {
@@ -305,7 +336,8 @@ public class TemporalAntiAliasing extends RenderTechnique {
             material.setFloat("LineFade", 2f / getJitterCount());
         }
         // With fewer samples in each frame, it takes more frames for the same quality.
-        material.setFloat("MaxLength", (frames - 1f) * Math.min(1f, 1.6f / pixelsPerSample));
+        material.setFloat("MaxLength", (getFrames() - 1f) * Math.min(1f, 1.6f / pixelsPerSample));
+        material.setInt("Quality", getQuality().ordinal());
         material.setBoolean("HistoryValid", context.isHistoryValid(history));
         prepareCamera(context);
     }
@@ -344,6 +376,7 @@ public class TemporalAntiAliasing extends RenderTechnique {
         material = null;
         brightness = null;
         changes = null;
+        reduce = null;
         views.clear();
     }
 
@@ -351,13 +384,13 @@ public class TemporalAntiAliasing extends RenderTechnique {
     public void write(JmeExporter ex) throws IOException {
         super.write(ex);
         OutputCapsule oc = ex.getCapsule(this);
-        oc.write(frames, "frames", 16);
+        oc.write(frames, "frames", 0);
     }
 
     @Override
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
-        frames = ic.readInt("frames", 16);
+        frames = ic.readInt("frames", 0);
     }
 }
