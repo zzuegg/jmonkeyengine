@@ -87,7 +87,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point, spot and area lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
-| `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
+| `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |

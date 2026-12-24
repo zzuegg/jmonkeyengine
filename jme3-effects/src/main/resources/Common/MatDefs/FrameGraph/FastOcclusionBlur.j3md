@@ -1,0 +1,32 @@
+MaterialDef Fast Occlusion Blur {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Distance
+        Boolean Vertical
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/FastOcclusionBlur.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

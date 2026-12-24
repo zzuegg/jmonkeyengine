@@ -91,7 +91,7 @@ class TestAmbientOcclusion {
     private Geometry mover;
 
     /** Saves the occlusion in gray. The other channels hold other values. */
-    private static void save(Frame frame, String name) {
+    static void save(Frame frame, String name) {
         Frame gray = new Frame(WIDTH, HEIGHT);
         for (int i = 0; i < gray.rgba.length; i++) {
             gray.rgba[i] = frame.rgba[i & ~3];
@@ -100,7 +100,7 @@ class TestAmbientOcclusion {
     }
 
     /** Shows a texture instead of the scene. */
-    private static class Show extends RenderTechnique {
+    static class Show extends RenderTechnique {
         private final FrameKey<FrameTexture> key;
         private Material material;
 
@@ -136,7 +136,7 @@ class TestAmbientOcclusion {
                 : new ForwardLighting());
     }
 
-    private static Geometry add(SimpleApplication app, String name, Mesh mesh, float x, float y, float z) {
+    static Geometry add(SimpleApplication app, String name, Mesh mesh, float x, float y, float z) {
         Geometry geometry = new Geometry(name, mesh);
         Material material = new Material(app.getAssetManager(), "Common/MatDefs/Light/PBRLighting.j3md");
         material.setColor("BaseColor", ColorRGBA.Gray);
@@ -148,32 +148,32 @@ class TestAmbientOcclusion {
         return geometry;
     }
 
-    private static void perspective(Camera camera) {
+    static void perspective(Camera camera) {
         camera.setParallelProjection(false);
         camera.setFrustumPerspective(50f, (float) WIDTH / HEIGHT, 0.1f, 500f);
     }
 
-    private static void orthographic(Camera camera, float halfHeight) {
+    static void orthographic(Camera camera, float halfHeight) {
         orthographic(camera, halfHeight, 0.1f, 100f);
     }
 
-    private static void orthographic(Camera camera, float halfHeight, float near, float far) {
+    static void orthographic(Camera camera, float halfHeight, float near, float far) {
         camera.setParallelProjection(true);
         float halfWidth = halfHeight * WIDTH / HEIGHT;
         camera.setFrustum(near, far, -halfWidth, halfWidth, halfHeight, -halfHeight);
     }
 
-    private static void look(Camera camera, float x, float y, float z, float tx, float ty, float tz) {
+    static void look(Camera camera, float x, float y, float z, float tx, float ty, float tz) {
         camera.setLocation(new Vector3f(x, y, z));
         camera.lookAt(new Vector3f(tx, ty, tz), Vector3f.UNIT_Y);
     }
 
     /** Moves the camera away from what it looks at, which does not change a parallel projection. */
-    private static void moveBack(Camera camera, float distance) {
+    static void moveBack(Camera camera, float distance) {
         camera.setLocation(camera.getLocation().subtract(camera.getDirection().mult(distance)));
     }
 
-    private static void repeat(List<Consumer<SimpleApplication>> steps, int count) {
+    static void repeat(List<Consumer<SimpleApplication>> steps, int count) {
         for (int i = 0; i < count; i++) {
             steps.add(app -> { });
         }
@@ -362,7 +362,8 @@ class TestAmbientOcclusion {
 
     // ---------------------------------------------------------------- sequences
 
-    private void createObjects(SimpleApplication app) {
+    /** Returns an object that can be moved. */
+    static Geometry createObjects(SimpleApplication app) {
         add(app, "Floor", new Box(30f, 0.1f, 30f), 0f, -0.1f, 0f);
         add(app, "Wall", new Box(30f, 2f, 0.5f), 0f, 2f, -4f);
         for (int i = 0; i < 7; i++) {
@@ -372,11 +373,11 @@ class TestAmbientOcclusion {
             Geometry pole = add(app, "Pole", new Cylinder(2, 12, 0.03f, 2f), i * 0.5f - 1.5f, 1f, -1.4f);
             pole.rotate(FastMath.HALF_PI, 0f, 0f);
         }
-        mover = add(app, "Mover", new Box(0.4f, 0.6f, 0.4f), -2f, 0.6f, 1.2f);
+        return add(app, "Mover", new Box(0.4f, 0.6f, 0.4f), -2f, 0.6f, 1.2f);
     }
 
     /** Root mean square, 99.9th percentile and mean of the differences. */
-    private static double[] difference(Frame a, Frame b, int shift, int border) {
+    static double[] difference(Frame a, Frame b, int shift, int border) {
         List<Float> values = new ArrayList<>();
         double squares = 0;
         double sum = 0;
@@ -393,7 +394,7 @@ class TestAmbientOcclusion {
             sum / values.size()};
     }
 
-    private static void check(StringBuilder problems, String name, double[] difference, double rms, double worst) {
+    static void check(StringBuilder problems, String name, double[] difference, double rms, double worst) {
         String result = String.format("%s: %.4f, 99.9%% below %.3f, mean %.4f%n", name, difference[0],
                 difference[1], difference[2]);
         System.out.print(result);
@@ -421,7 +422,7 @@ class TestAmbientOcclusion {
         int[] next = new int[1];
         HdrRenderer.render(WIDTH, HEIGHT, app -> {
             start(app, shown);
-            createObjects(app);
+            mover = createObjects(app);
             perspective(app.getCamera());
             look(app.getCamera(), 0f, 3f, 6f, 0f, 0.5f, -1f);
             setup.accept(app);
