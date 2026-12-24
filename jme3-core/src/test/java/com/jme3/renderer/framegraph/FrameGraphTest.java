@@ -64,6 +64,8 @@ import com.jme3.renderer.framegraph.technique.BucketSky;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
 import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.framegraph.technique.ForwardTransparency;
+import com.jme3.renderer.framegraph.technique.LampShadows;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.renderer.framegraph.technique.ProcessorTechnique;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
@@ -764,6 +766,77 @@ class FrameGraphTest {
         graph.setTechnique(RenderSlots.EFFECTS, technique);
         render();
         assertEquals(0, technique.cleaned);
+    }
+
+    @Test
+    void techniquesUseTheQualityOfTheGraph() {
+        List<Quality> changes = new ArrayList<>();
+        class Listening extends TestTechnique {
+            Listening() {
+                super(builder -> { });
+            }
+
+            @Override
+            protected void qualityChanged() {
+                changes.add(getQuality());
+            }
+
+            int choose() {
+                return byQuality(1, 2, 3, 4);
+            }
+        }
+        FrameGraph graph = new FrameGraph(new DesktopAssetManager());
+        graph.setQuality(Quality.HIGH);
+        Listening used = new Listening();
+        Listening fallback = new Listening();
+        assertEquals(2, used.choose());
+        graph.setTechnique(RenderSlots.BLOOM, used, fallback);
+        assertEquals(Arrays.asList(Quality.HIGH, Quality.HIGH), changes);
+        assertEquals(3, fallback.choose());
+
+        changes.clear();
+        used.setQuality(Quality.HIGH);
+        assertTrue(used.hasOwnQuality());
+        graph.setQuality(Quality.ULTRA);
+        assertEquals(Arrays.asList(Quality.ULTRA), changes);
+        assertEquals(3, used.choose());
+        assertEquals(4, fallback.choose());
+        used.setQuality(null);
+        assertEquals(4, used.choose());
+        used.setQuality(Quality.LOW);
+        assertEquals(1, used.choose());
+
+        changes.clear();
+        graph.setTechnique(RenderSlots.BLOOM, null);
+        // Its resources are released later, so it hears nothing yet.
+        assertTrue(changes.isEmpty());
+        assertEquals(Quality.LOW, used.getQuality());
+        assertEquals(Quality.MEDIUM, fallback.getQuality());
+        new FrameGraph(new DesktopAssetManager()).setTechnique(RenderSlots.BLOOM, fallback);
+        assertEquals(Arrays.asList(Quality.MEDIUM), changes);
+    }
+
+    @Test
+    void savedQualityIsKept() {
+        AssetManager assetManager = new DesktopAssetManager();
+        FrameGraph graph = new FrameGraph(assetManager);
+        graph.setQuality(Quality.HIGH);
+        LampShadows own = new LampShadows();
+        own.setQuality(Quality.MEDIUM);
+        own.setFacesPerFrame(7);
+        graph.setTechnique(RenderSlots.SHADOWS, own);
+        graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+
+        FrameGraph loaded = BinaryExporter.saveAndLoad(assetManager, graph);
+        assertEquals(Quality.HIGH, loaded.getQuality());
+        LampShadows shadows = loaded.getTechnique(LampShadows.class);
+        assertEquals(Quality.MEDIUM, shadows.getQuality());
+        assertTrue(shadows.hasOwnQuality());
+        assertEquals(7, shadows.getFacesPerFrame());
+        assertEquals(1024, shadows.getMaxFaceSize());
+        ProbeGlobalIllumination illumination = loaded.getTechnique(ProbeGlobalIllumination.class);
+        assertFalse(illumination.hasOwnQuality());
+        assertEquals(48, illumination.getProbesPerFrame());
     }
 
     @Test

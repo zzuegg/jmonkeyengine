@@ -54,6 +54,7 @@ import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
 import com.jme3.renderer.framegraph.technique.LampShadows;
@@ -963,11 +964,11 @@ class TestVolumetricLight {
     /** All settings have to give the same picture. */
     @Test
     void qualitiesMatchExactIntegration() throws Exception {
-        for (VolumetricLight.Quality quality : VolumetricLight.Quality.values()) {
+        for (Quality quality : Quality.values()) {
             List<Consumer<SimpleApplication>> steps = new ArrayList<>();
             steps.add(app -> fog.setQuality(quality));
             repeat(steps, 30);
-            if (quality != VolumetricLight.Quality.MEDIUM) {
+            if (quality != Quality.MEDIUM) {
                 run("quality-" + quality, steps, app -> {
                     createHall(app);
                     useSun(app, sun());

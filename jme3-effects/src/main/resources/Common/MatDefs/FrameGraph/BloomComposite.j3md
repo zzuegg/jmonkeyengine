@@ -6,6 +6,7 @@ MaterialDef BloomComposite {
         Texture2D Bloom
         Vector2 Area
         Float Intensity
+        Boolean Added
     }
 
     Technique {
@@ -17,6 +18,7 @@ MaterialDef BloomComposite {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ADDED : Added
         }
     }
 }

@@ -45,6 +45,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
@@ -109,7 +110,7 @@ class TechniqueSerializationTest {
         GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
         occlusion.setRadius(2.5f);
         occlusion.setIntensity(1.5f);
-        occlusion.setQuality(GroundTruthAmbientOcclusion.Quality.HIGH);
+        occlusion.setQuality(Quality.HIGH);
         occlusion.setBentNormals(true);
         occlusion.setTemporal(false);
 
@@ -120,7 +121,7 @@ class TechniqueSerializationTest {
         fog.setAnisotropy(-0.5f);
         fog.setDistance(60f);
         fog.setSeaLevel(-2f);
-        fog.setQuality(VolumetricLight.Quality.HIGH);
+        fog.setQuality(Quality.HIGH);
 
         SubsurfaceScattering scattering = new SubsurfaceScattering();
         scattering.setProfile(5, new SubsurfaceProfile(1f, 2f, 3f, 4f));
@@ -141,12 +142,12 @@ class TechniqueSerializationTest {
         depthOfField.setUnitsPerMeter(10f);
         depthOfField.setMaxRadius(0.05f);
         depthOfField.setBlades(6, 0.3f);
-        depthOfField.setQuality(DepthOfField.Quality.HIGH);
+        depthOfField.setQuality(Quality.HIGH);
 
         MotionBlur motionBlur = new MotionBlur();
         motionBlur.setExposureTime(0.02f);
         motionBlur.setMaxLength(0.1f);
-        motionBlur.setQuality(MotionBlur.Quality.HIGH);
+        motionBlur.setQuality(Quality.HIGH);
 
         ColorGrading grading = new ColorGrading();
         grading.setTemperature(4000f);
@@ -222,7 +223,7 @@ class TechniqueSerializationTest {
         GroundTruthAmbientOcclusion loadedOcclusion = loaded.getTechnique(GroundTruthAmbientOcclusion.class);
         assertEquals(2.5f, loadedOcclusion.getRadius());
         assertEquals(1.5f, loadedOcclusion.getIntensity());
-        assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
+        assertEquals(Quality.HIGH, loadedOcclusion.getQuality());
         assertTrue(loadedOcclusion.isBentNormals());
         assertFalse(loadedOcclusion.isTemporal());
         LocalReflections rooms = loaded.getTechnique(LocalReflections.class);
@@ -246,12 +247,12 @@ class TechniqueSerializationTest {
         assertEquals(-0.5f, loadedFog.getAnisotropy());
         assertEquals(60f, loadedFog.getDistance());
         assertEquals(-2f, loadedFog.getSeaLevel());
-        assertEquals(VolumetricLight.Quality.HIGH, loadedFog.getQuality());
+        assertEquals(Quality.HIGH, loadedFog.getQuality());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
         MotionBlur loadedMotionBlur = loaded.getTechnique(MotionBlur.class);
         assertEquals(0.02f, loadedMotionBlur.getExposureTime());
         assertEquals(0.1f, loadedMotionBlur.getMaxLength());
-        assertEquals(MotionBlur.Quality.HIGH, loadedMotionBlur.getQuality());
+        assertEquals(Quality.HIGH, loadedMotionBlur.getQuality());
         ColorGrading loadedGrading = loaded.getTechnique(ColorGrading.class);
         assertEquals(4000f, loadedGrading.getTemperature());
         assertEquals(0.2f, loadedGrading.getTint());
@@ -274,7 +275,7 @@ class TechniqueSerializationTest {
         assertEquals(0.05f, loadedDepthOfField.getMaxRadius());
         assertEquals(6, loadedDepthOfField.getBladeCount());
         assertEquals(0.3f, loadedDepthOfField.getBladeRotation());
-        assertEquals(DepthOfField.Quality.HIGH, loadedDepthOfField.getQuality());
+        assertEquals(Quality.HIGH, loadedDepthOfField.getQuality());
     }
 
     @Test
@@ -299,5 +300,50 @@ class TechniqueSerializationTest {
             assertEquals(new Vector3f(4f, 5f, 6f), bound.getCenter());
             assertEquals(new Vector3f(1f, 2f, 3f), bound.getExtent(null));
         }
+    }
+
+    @Test
+    void choicesForExposureToneMappingAndBloomKeepTheirSettings() {
+        AverageExposure average = new AverageExposure();
+        average.setLimits(-1f, 2f);
+        average.setStrength(0.7f);
+        CameraExposure camera = new CameraExposure();
+        camera.setFStop(8f);
+        camera.setExposureTime(0.5f);
+        camera.setSensitivity(800f);
+        camera.setNeutralValue(12f);
+        ThresholdBloom bloom = new ThresholdBloom();
+        bloom.setThreshold(2f);
+        bloom.setSoftness(0.1f);
+        bloom.setLimit(5f);
+        bloom.setRadius(0.1f);
+        LocalToneMapping toneMapping = new LocalToneMapping(ToneMapping.Curve.FILMIC);
+        toneMapping.setShadows(1f);
+        toneMapping.setHighlights(3f);
+        FrameGraph graph = new FrameGraph(new DesktopAssetManager());
+        graph.setTechnique(RenderSlots.EXPOSURE, average, camera);
+        graph.setTechnique(RenderSlots.BLOOM, bloom);
+        graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
+
+        FrameGraph loaded = BinaryExporter.saveAndLoad(new DesktopAssetManager(), graph);
+        AverageExposure loadedAverage = loaded.getTechnique(AverageExposure.class);
+        assertEquals(-1f, loadedAverage.getMinExposure());
+        assertEquals(2f, loadedAverage.getMaxExposure());
+        assertEquals(0.7f, loadedAverage.getStrength());
+        CameraExposure loadedCamera = loaded.getTechnique(CameraExposure.class);
+        assertEquals(8f, loadedCamera.getFStop());
+        assertEquals(0.5f, loadedCamera.getExposureTime());
+        assertEquals(800f, loadedCamera.getSensitivity());
+        assertEquals(12f, loadedCamera.getNeutralValue());
+        ThresholdBloom loadedBloom = loaded.getTechnique(ThresholdBloom.class);
+        assertEquals(0.5f, loadedBloom.getIntensity());
+        assertEquals(2f, loadedBloom.getThreshold());
+        assertEquals(0.1f, loadedBloom.getSoftness());
+        assertEquals(5f, loadedBloom.getLimit());
+        assertEquals(0.1f, loadedBloom.getRadius());
+        LocalToneMapping loadedToneMapping = loaded.getTechnique(LocalToneMapping.class);
+        assertEquals(ToneMapping.Curve.FILMIC, loadedToneMapping.getCurve());
+        assertEquals(1f, loadedToneMapping.getShadows());
+        assertEquals(3f, loadedToneMapping.getHighlights());
     }
 }

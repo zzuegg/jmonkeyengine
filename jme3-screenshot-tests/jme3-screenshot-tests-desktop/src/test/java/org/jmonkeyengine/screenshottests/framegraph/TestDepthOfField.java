@@ -47,6 +47,7 @@ import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.scene.Geometry;
@@ -202,7 +203,7 @@ class TestDepthOfField {
             });
         }
         steps.add(app -> graph.setTechnique(RenderSlots.EFFECTS, null));
-        for (DepthOfField.Quality quality : DepthOfField.Quality.values()) {
+        for (Quality quality : Quality.values()) {
             steps.add(app -> {
                 DepthOfField technique = createTechnique(fStop);
                 technique.setQuality(quality);
@@ -224,7 +225,7 @@ class TestDepthOfField {
         reference.save("dof-" + name + "-lens", 0.7f);
         double off = difference(reference, kept.get(0));
         kept.get(0).save("dof-" + name + "-off", 0.7f);
-        for (DepthOfField.Quality quality : DepthOfField.Quality.values()) {
+        for (Quality quality : Quality.values()) {
             HdrRenderer.Frame frame = kept.get(quality.ordinal() + 1);
             frame.save("dof-" + name + "-" + quality, 0.7f);
             double on = difference(reference, frame);

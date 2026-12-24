@@ -36,5 +36,9 @@ void main() {
     // keeps the borders from getting darker.
     vec4 bloom = sampleSmooth(texCoord * m_Area);
     vec3 color = max(bloom.rgb, 0.0) / max(bloom.a, 0.01);
-    gl_FragColor = vec4(mix(cleanColor(scene.rgb), color, m_Intensity), scene.a);
+    #ifdef ADDED
+        gl_FragColor = vec4(cleanColor(scene.rgb) + color * m_Intensity, scene.a);
+    #else
+        gl_FragColor = vec4(mix(cleanColor(scene.rgb), color, m_Intensity), scene.a);
+    #endif
 }

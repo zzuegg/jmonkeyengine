@@ -59,7 +59,6 @@ import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
 import java.util.Map;
-import java.util.Objects;
 import java.util.WeakHashMap;
 
 /**
@@ -74,22 +73,6 @@ import java.util.WeakHashMap;
  * sharp.
  */
 public class DepthOfField extends RenderTechnique {
-
-    /** How many samples are used at most for the largest disks. */
-    public enum Quality {
-        /** For slow or mobile hardware. */
-        LOW(3),
-        /** The default. */
-        MEDIUM(4),
-        /** For fast hardware, high resolutions or very large disks. */
-        HIGH(6);
-
-        private final int rings;
-
-        Quality(int rings) {
-            this.rings = rings;
-        }
-    }
 
     private static final String MATERIALS = "Common/MatDefs/DepthOfField/";
     /** Of full frame cameras, in meters. */
@@ -106,7 +89,6 @@ public class DepthOfField extends RenderTechnique {
     private float maxRadius = 0.025f;
     private int bladeCount = 0;
     private float bladeRotation = 0f;
-    private Quality quality = Quality.MEDIUM;
 
     private Material focus;
     private Material circles;
@@ -267,17 +249,8 @@ public class DepthOfField extends RenderTechnique {
         updateKernel();
     }
 
-    public Quality getQuality() {
-        return quality;
-    }
-
-    /**
-     * Sets how smooth large disks are.
-     *
-     * @param quality the quality (not null, default MEDIUM)
-     */
-    public void setQuality(Quality quality) {
-        this.quality = Objects.requireNonNull(quality, "quality");
+    @Override
+    protected void qualityChanged() {
         updateKernel();
     }
 
@@ -292,9 +265,10 @@ public class DepthOfField extends RenderTechnique {
         if (gather == null) {
             return;
         }
-        Vector4f[] kernel = new Vector4f[2 * quality.rings * (quality.rings + 1)];
+        int rings = byQuality(3, 4, 6, 8);
+        Vector4f[] kernel = new Vector4f[2 * rings * (rings + 1)];
         int index = 0;
-        for (int ring = 1; ring <= quality.rings; ring++) {
+        for (int ring = 1; ring <= rings; ring++) {
             for (int i = 0; i < ring * 8; i++) {
                 float angle = FastMath.TWO_PI * i / (ring * 8);
                 // A pixel sees a disk from the other side.
@@ -310,9 +284,9 @@ public class DepthOfField extends RenderTechnique {
                 index++;
             }
         }
-        gather.setInt("Rings", quality.rings);
+        gather.setInt("Rings", rings);
         gather.setParam("Kernel", VarType.Vector4Array, kernel);
-        fill.setInt("Rings", quality.rings);
+        fill.setInt("Rings", rings);
     }
 
     /** Returns the distance of the edge from the center. The area is always that of a disk. */
@@ -510,7 +484,6 @@ public class DepthOfField extends RenderTechnique {
         oc.write(maxRadius, "maxRadius", 0.025f);
         oc.write(bladeCount, "bladeCount", 0);
         oc.write(bladeRotation, "bladeRotation", 0f);
-        oc.write(quality, "quality", Quality.MEDIUM);
     }
 
     @Override
@@ -526,6 +499,5 @@ public class DepthOfField extends RenderTechnique {
         maxRadius = ic.readFloat("maxRadius", 0.025f);
         bladeCount = ic.readInt("bladeCount", 0);
         bladeRotation = ic.readFloat("bladeRotation", 0f);
-        quality = ic.readEnum("quality", Quality.class, Quality.MEDIUM);
     }
 }

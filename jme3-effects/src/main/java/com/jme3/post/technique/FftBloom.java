@@ -68,7 +68,8 @@ public class FftBloom extends Bloom {
 
     private static final int MAX_SIZE = 4096;
 
-    private int resolution = 256;
+    /** 0 to choose it by the quality. */
+    private int resolution;
     private float radius = 0.5f;
     private float coreSize = 0.01f;
     private int streaks = 3;
@@ -86,7 +87,7 @@ public class FftBloom extends Bloom {
      * streaks sharper, and need much more video memory: about 60 MB for 512, and four
      * times as much for each doubling.
      *
-     * @param resolution a power of two between 64 and 2048 (default 256)
+     * @param resolution a power of two between 64 and 2048 (default 256, or by the quality)
      */
     public void setResolution(int resolution) {
         if (resolution < 64 || resolution > 2048 || !FastMath.isPowerOfTwo(resolution)) {
@@ -100,7 +101,7 @@ public class FftBloom extends Bloom {
     }
 
     public int getResolution() {
-        return resolution;
+        return resolution > 0 ? resolution : byQuality(128, 256, 512, 1024);
     }
 
     /**
@@ -220,7 +221,7 @@ public class FftBloom extends Bloom {
         // The transform treats the image as endlessly repeating. An empty border of the
         // size of the glow keeps light from appearing on the opposite side.
         float aspect = scene.getWidth() / (float) scene.getHeight();
-        int rows = Math.min(resolution, maxSize);
+        int rows = Math.min(getResolution(), maxSize);
         // Very wide view ports get wider pixels instead of more of them.
         int columns = Math.min(maxSize, nearestPowerOfTwo(rows * (aspect + radius) / (1f + radius)));
         int areaWidth = Math.max(1, (int) (columns * aspect / (aspect + radius)));
@@ -316,7 +317,7 @@ public class FftBloom extends Bloom {
     public void write(JmeExporter ex) throws IOException {
         super.write(ex);
         OutputCapsule oc = ex.getCapsule(this);
-        oc.write(resolution, "resolution", 256);
+        oc.write(resolution, "resolution", 0);
         oc.write(radius, "radius", 0.5f);
         oc.write(coreSize, "coreSize", 0.01f);
         oc.write(streaks, "streaks", 3);
@@ -328,7 +329,7 @@ public class FftBloom extends Bloom {
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
-        resolution = ic.readInt("resolution", 256);
+        resolution = ic.readInt("resolution", 0);
         radius = ic.readFloat("radius", 0.5f);
         coreSize = ic.readFloat("coreSize", 0.01f);
         streaks = ic.readInt("streaks", 3);

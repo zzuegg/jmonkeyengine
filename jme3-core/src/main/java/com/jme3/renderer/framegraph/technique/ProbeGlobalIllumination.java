@@ -171,9 +171,12 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     private float intensity = 1f;
     private Vector3f center;
     private float reactionTime = 0.1f;
-    private int probesPerFrame = 32;
-    private int drawCallsPerFrame = 400;
-    private int litProbesPerFrame = 2048;
+    /** 0 to choose it by the quality. */
+    private int probesPerFrame;
+    /** 0 to choose it by the quality. */
+    private int drawCallsPerFrame;
+    /** 0 to choose it by the quality. */
+    private int litProbesPerFrame;
     private float smallestObject;
     private Predicate<Geometry> filter;
 
@@ -319,15 +322,23 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         this.reactionTime = seconds;
     }
 
+    @Override
+    protected void qualityChanged() {
+        if (probesPerFrame == 0) {
+            restart();
+        }
+    }
+
     public int getProbesPerFrame() {
-        return probesPerFrame;
+        return probesPerFrame > 0 ? probesPerFrame : byQuality(16, 32, 48, 64);
     }
 
     /**
      * Limits around how many probes the scene is drawn in a frame. More react faster to
-     * moving objects and a fast camera, for more work.
+     * moving objects and a fast camera, for more work. A change starts the bounced light from
+     * nothing, also one of the quality if this was not set.
      *
-     * @param probes 1 to 320 (default=32)
+     * @param probes 1 to 320 (default=32, or by the quality)
      * @see #setDrawCallsPerFrame(int)
      */
     public void setProbesPerFrame(int probes) {
@@ -339,7 +350,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     }
 
     public int getDrawCallsPerFrame() {
-        return drawCallsPerFrame;
+        return drawCallsPerFrame > 0 ? drawCallsPerFrame : byQuality(200, 400, 600, 1000);
     }
 
     /**
@@ -347,7 +358,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
      * objects, fewer probes than {@link #setProbesPerFrame(int)} are drawn, but at
      * least one.
      *
-     * @param drawCalls the number of objects (at least 1, default=400)
+     * @param drawCalls the number of objects (at least 1, default=400, or by the quality)
      */
     public void setDrawCallsPerFrame(int drawCalls) {
         if (drawCalls < 1) {
@@ -396,14 +407,14 @@ public class ProbeGlobalIllumination extends RenderTechnique {
     }
 
     public int getLitProbesPerFrame() {
-        return litProbesPerFrame;
+        return litProbesPerFrame > 0 ? litProbesPerFrame : byQuality(1024, 2048, 4096, 8192);
     }
 
     /**
      * Limits for how many probes the light is computed in a frame, with 256 pixels for each
      * probe. Fewer react slower to changing lights, for less work on the graphics card.
      *
-     * @param probes the number of probes (at least 1, default=2048)
+     * @param probes the number of probes (at least 1, default=2048, or by the quality)
      */
     public void setLitProbesPerFrame(int probes) {
         if (probes < 1) {
@@ -500,8 +511,8 @@ public class ProbeGlobalIllumination extends RenderTechnique {
 
     private View getView(ViewPort viewPort) {
         return views.computeIfAbsent(viewPort, key -> {
-            ProbeLevels levels = new ProbeLevels(countX, countY, countZ, levelCount, spacing, probesPerFrame);
-            return new View(levels, new ProbeBatch(probesPerFrame, levels.getColumns()));
+            ProbeLevels levels = new ProbeLevels(countX, countY, countZ, levelCount, spacing, getProbesPerFrame());
+            return new View(levels, new ProbeBatch(getProbesPerFrame(), levels.getColumns()));
         });
     }
 
@@ -542,11 +553,11 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         view.lamps.update(foundLamps, view.scene.changes);
         if (view.frame % 2 == 0) {
             // Not always first, because the draw calls may end after a single one.
-            view.lamps.select(view.batch, Math.max(1, probesPerFrame / LAMP_SHARE));
+            view.lamps.select(view.batch, Math.max(1, getProbesPerFrame() / LAMP_SHARE));
         }
         view.levels.select(view.batch, 1);
         rasterSource.setScene(view.scene);
-        rasterSource.setMaxDrawCalls(drawCallsPerFrame);
+        rasterSource.setMaxDrawCalls(getDrawCallsPerFrame());
     }
 
     @Override
@@ -890,7 +901,7 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         }
         int fresh = litCount;
         int visited = 0;
-        while (visited < view.lightTime.length && litCount - fresh < litProbesPerFrame) {
+        while (visited < view.lightTime.length && litCount - fresh < getLitProbesPerFrame()) {
             int level = Math.min(Integer.numberOfTrailingZeros(view.step + 1), levels.levels - 1);
             int tile = level * levels.tilesPerLevel + view.cursor;
             visited++;
@@ -955,9 +966,9 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         oc.write(intensity, "intensity", 1f);
         oc.write(center, "center", null);
         oc.write(reactionTime, "reactionTime", 0.1f);
-        oc.write(probesPerFrame, "probesPerFrame", 32);
-        oc.write(drawCallsPerFrame, "drawCallsPerFrame", 400);
-        oc.write(litProbesPerFrame, "litProbesPerFrame", 2048);
+        oc.write(probesPerFrame, "probesPerFrame", 0);
+        oc.write(drawCallsPerFrame, "drawCallsPerFrame", 0);
+        oc.write(litProbesPerFrame, "litProbesPerFrame", 0);
         oc.write(smallestObject, "smallestObject", 0f);
     }
 
@@ -973,9 +984,9 @@ public class ProbeGlobalIllumination extends RenderTechnique {
         intensity = ic.readFloat("intensity", 1f);
         center = (Vector3f) ic.readSavable("center", null);
         reactionTime = ic.readFloat("reactionTime", 0.1f);
-        probesPerFrame = ic.readInt("probesPerFrame", 32);
-        drawCallsPerFrame = ic.readInt("drawCallsPerFrame", 400);
-        litProbesPerFrame = ic.readInt("litProbesPerFrame", 2048);
+        probesPerFrame = ic.readInt("probesPerFrame", 0);
+        drawCallsPerFrame = ic.readInt("drawCallsPerFrame", 0);
+        litProbesPerFrame = ic.readInt("litProbesPerFrame", 0);
         smallestObject = ic.readFloat("smallestObject", 0f);
     }
 }

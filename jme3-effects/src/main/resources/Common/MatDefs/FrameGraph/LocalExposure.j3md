@@ -1,0 +1,29 @@
+MaterialDef LocalExposure {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D SceneExposure
+        Texture2D Weights
+        Texture2D Smaller
+        Texture2D SmallerResult
+        Texture2D Source
+        Int Curve
+        Int Step
+        Float Exposure
+        Vector2 Stops
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/LocalExposure.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            CURVE : Curve
+            STEP : Step
+            SCENE_EXPOSURE : SceneExposure
+            SMALLER : Smaller
+        }
+    }
+}

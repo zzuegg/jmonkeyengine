@@ -1,0 +1,23 @@
+MaterialDef AverageExposure {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Metering
+        Texture2D Previous
+        Boolean PreviousValid
+        // The smallest and the largest exposure, in stops
+        Vector2 Limits
+        // How far to go towards darker and brighter pictures in this frame, 0 to 1
+        Vector2 Adaptation
+        Float Strength
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/AverageExposure.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

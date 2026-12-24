@@ -44,6 +44,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.ForwardLighting;
@@ -166,7 +167,7 @@ public class TestGroundTruthAmbientOcclusion extends SimpleApplication implement
                 occlusion.setBentNormals(!occlusion.isBentNormals());
                 break;
             case "quality":
-                GroundTruthAmbientOcclusion.Quality[] values = GroundTruthAmbientOcclusion.Quality.values();
+                Quality[] values = Quality.values();
                 occlusion.setQuality(values[(occlusion.getQuality().ordinal() + 1) % values.length]);
                 break;
             case "radius":

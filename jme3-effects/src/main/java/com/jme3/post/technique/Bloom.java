@@ -51,13 +51,14 @@ import com.jme3.renderer.framegraph.TextureDesc;
 import java.io.IOException;
 
 /**
- * Base class of the glow effects for {@link RenderSlots#BLOOM}. They imitate how a
+ * Base class of the glow effects for {@link RenderSlots#BLOOM}. Most of them imitate how a
  * lens spreads a small part of all light, so there is no brightness threshold: only
  * areas much brighter than the rest visibly glow. This needs HDR colors, so use it
  * together with a {@link ToneMapping}.
  *
  * @see MipBloom
  * @see FftBloom
+ * @see ThresholdBloom
  */
 public abstract class Bloom extends RenderTechnique {
 
@@ -69,7 +70,7 @@ public abstract class Bloom extends RenderTechnique {
     /**
      * Returns the part of the light that is spread.
      *
-     * @return the intensity, between 0 and 1
+     * @return the intensity
      */
     public float getIntensity() {
         return intensity;
@@ -85,6 +86,10 @@ public abstract class Bloom extends RenderTechnique {
         if (!(intensity >= 0f && intensity <= 1f)) {
             throw new IllegalArgumentException("intensity must be between 0 and 1: " + intensity);
         }
+        applyIntensity(intensity);
+    }
+
+    void applyIntensity(float intensity) {
         this.intensity = intensity;
         if (composite != null) {
             composite.setFloat("Intensity", intensity);
@@ -149,12 +154,17 @@ public abstract class Bloom extends RenderTechnique {
      * @param area the part of the texture that covers the screen, or null for all of it
      */
     protected void composite(FrameGraphBuilder builder, FrameTexture bloom, Vector2f area) {
+        composite(builder, bloom, area, false);
+    }
+
+    /** Adds the light instead of spreading it if added is true. */
+    void composite(FrameGraphBuilder builder, FrameTexture bloom, Vector2f area, boolean added) {
         FrameTexture result = builder.createTexture("SceneColor with bloom",
                 TextureDesc.screen(builder.getColorFormat()));
         FramePass pass = builder.addPass("Bloom composite").write(result).fullscreen(composite)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
                 .texture("Bloom", bloom);
-        pass.param("Area", area == null ? new Vector2f(1f, 1f) : area);
+        pass.param("Area", area == null ? new Vector2f(1f, 1f) : area).param("Added", added);
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 

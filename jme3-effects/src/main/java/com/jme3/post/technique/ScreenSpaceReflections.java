@@ -78,7 +78,8 @@ public class ScreenSpaceReflections extends RenderTechnique {
     private float maxRoughness = 0.6f;
     private float maxDistance = 1000f;
     private float thickness = 0.5f;
-    private int maxSteps = 64;
+    /** 0 to choose it by the quality. */
+    private int maxSteps;
 
     private final ReflectionResolver resolver = new ReflectionResolver();
     private Material firstRange;
@@ -159,13 +160,13 @@ public class ScreenSpaceReflections extends RenderTechnique {
     }
 
     public int getMaxSteps() {
-        return maxSteps;
+        return maxSteps > 0 ? maxSteps : byQuality(32, 64, 96, 160);
     }
 
     /**
      * Sets after how many steps the search for a reflected object ends. Most need far fewer.
      *
-     * @param maxSteps at least 1 (default 64)
+     * @param maxSteps at least 1 (default 64, or by the quality)
      */
     public void setMaxSteps(int maxSteps) {
         if (maxSteps < 1) {
@@ -254,7 +255,7 @@ public class ScreenSpaceReflections extends RenderTechnique {
         trace.setVector3("CameraForward", camera.getDirection());
         trace.setFloat("DistanceShift", PreviousCamera.getDistanceShift(camera));
         trace.setInt("Frame", (int) (context.getFrame() & 1023));
-        trace.setInt("MaxSteps", maxSteps);
+        trace.setInt("MaxSteps", getMaxSteps());
         trace.setFloat("MaxRoughness", maxRoughness);
         trace.setFloat("MaxDistance", maxDistance);
         trace.setFloat("Thickness", thickness);
@@ -275,7 +276,7 @@ public class ScreenSpaceReflections extends RenderTechnique {
         oc.write(maxRoughness, "maxRoughness", 0.6f);
         oc.write(maxDistance, "maxDistance", 1000f);
         oc.write(thickness, "thickness", 0.5f);
-        oc.write(maxSteps, "maxSteps", 64);
+        oc.write(maxSteps, "maxSteps", 0);
     }
 
     @Override
@@ -286,6 +287,6 @@ public class ScreenSpaceReflections extends RenderTechnique {
         maxRoughness = ic.readFloat("maxRoughness", 0.6f);
         maxDistance = ic.readFloat("maxDistance", 1000f);
         thickness = ic.readFloat("thickness", 0.5f);
-        maxSteps = ic.readInt("maxSteps", 64);
+        maxSteps = ic.readInt("maxSteps", 0);
     }
 }

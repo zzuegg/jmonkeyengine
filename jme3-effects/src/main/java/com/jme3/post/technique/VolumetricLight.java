@@ -83,7 +83,6 @@ import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.stream.Stream;
 
@@ -113,30 +112,6 @@ import java.util.stream.Stream;
  * ES 3.0 with floating point render targets.
  */
 public class VolumetricLight extends RenderTechnique {
-
-    /**
-     * How fine the grid is that the fog is computed in.
-     */
-    public enum Quality {
-        /** For slow or mobile hardware. */
-        LOW(54, 32, 8, 2),
-        /** The default. */
-        MEDIUM(90, 64, 8, 4),
-        /** For fast hardware. */
-        HIGH(135, 128, 16, 4);
-
-        private final int rows;
-        private final int slices;
-        private final int slicesPerRow;
-        private final int shadowSamples;
-
-        Quality(int rows, int slices, int slicesPerRow, int shadowSamples) {
-            this.rows = rows;
-            this.slices = slices;
-            this.slicesPerRow = slicesPerRow;
-            this.shadowSamples = shadowSamples;
-        }
-    }
 
     /** How a lamp was in the last frame. */
     private static final class LampState {
@@ -234,7 +209,6 @@ public class VolumetricLight extends RenderTechnique {
     private float anisotropy = 0.5f;
     private float distance = 100f;
     private float seaLevel = Float.NEGATIVE_INFINITY;
-    private Quality quality = Quality.MEDIUM;
 
     private Material lightMaterial;
     private Material blendMaterial;
@@ -372,20 +346,8 @@ public class VolumetricLight extends RenderTechnique {
         this.seaLevel = height;
     }
 
-    public Quality getQuality() {
-        return quality;
-    }
-
-    /**
-     * Sets how fine the grid is.
-     *
-     * @param quality the quality (not null, default MEDIUM)
-     */
-    public void setQuality(Quality quality) {
-        if (this.quality != Objects.requireNonNull(quality, "quality")) {
-            this.quality = quality;
-            invalidate();
-        }
+    private int getSlices() {
+        return byQuality(32, 64, 128, 128);
     }
 
     private static float requireNotNegative(float value, String name) {
@@ -465,22 +427,23 @@ public class VolumetricLight extends RenderTechnique {
     private void addPasses(FrameGraphBuilder builder) {
         View view = views.computeIfAbsent(builder.getViewPort(), key -> new View());
         // Square cells, and about as many as in a view of 16:9.
-        float size = FastMath.sqrt((float) builder.getWidth() * builder.getHeight() / (quality.rows * quality.rows * 16f / 9f));
+        int targetRows = byQuality(54, 90, 135, 180);
+        float size = FastMath.sqrt((float) builder.getWidth() * builder.getHeight() / (targetRows * targetRows * 16f / 9f));
         int columns = Math.max(2, (int) Math.ceil(builder.getWidth() / size));
         int rows = Math.max(2, (int) Math.ceil(builder.getHeight() / size));
         // Very wide or high views need another arrangement of the slices to fit into a texture.
-        int slicesPerRow = quality.slicesPerRow;
+        int slicesPerRow = byQuality(8, 8, 16, 16);
         while (slicesPerRow > 1 && columns * slicesPerRow > maxTextureSize) {
             slicesPerRow /= 2;
         }
-        while (slicesPerRow < quality.slices && rows * (quality.slices / slicesPerRow) > maxTextureSize) {
+        while (slicesPerRow < getSlices() && rows * (getSlices() / slicesPerRow) > maxTextureSize) {
             slicesPerRow *= 2;
         }
         columns = Math.min(columns, maxTextureSize / slicesPerRow);
-        rows = Math.min(rows, maxTextureSize / (quality.slices / slicesPerRow));
-        view.data[0].set(columns, rows, quality.slices, slicesPerRow);
+        rows = Math.min(rows, maxTextureSize / (getSlices() / slicesPerRow));
+        view.data[0].set(columns, rows, getSlices(), slicesPerRow);
         TextureDesc desc = TextureDesc.fixed(Format.RGBA16F, columns * slicesPerRow,
-                rows * (quality.slices / slicesPerRow));
+                rows * (getSlices() / slicesPerRow));
 
         FrameHistory history = builder.createHistory("Fog cells", desc);
         FrameTexture light = builder.createTexture("Fog light", desc);
@@ -501,7 +464,7 @@ public class VolumetricLight extends RenderTechnique {
                 .prepare(context -> updateGrid(blendMaterial, context, view, history));
 
         FrameTexture sum = history.current();
-        for (int stride = 1; stride < quality.slices; stride *= 4) {
+        for (int stride = 1; stride < getSlices(); stride *= 4) {
             FrameTexture next = builder.createTexture("Fog sum " + stride, desc);
             builder.addPass("Fog sum " + stride).write(next).fullscreen(sumMaterial)
                     .texture("Texture", sum)
@@ -636,7 +599,7 @@ public class VolumetricLight extends RenderTechnique {
         lightMaterial.setVector3("HeightFog",
                 heightFog.set(underWater ? 0f : heightDensity, groundHeight, 1f / falloff));
         lightMaterial.setFloat("Anisotropy", anisotropy);
-        lightMaterial.setInt("ShadowSamples", quality.shadowSamples);
+        lightMaterial.setInt("ShadowSamples", byQuality(2, 4, 4, 8));
         updateAmbient(view);
         lightMaterial.setParam("Ambient", VarType.Vector3Array, ambient);
         lightMaterial.setBoolean("AreaLights", view.lights.stream().anyMatch(AreaLight.class::isInstance));
@@ -723,7 +686,7 @@ public class VolumetricLight extends RenderTechnique {
         int width = image.getWidth();
         image.getData(0).clear();
         FloatBuffer data = image.getData(0).asFloatBuffer();
-        int[] counts = new int[quality.slices];
+        int[] counts = new int[getSlices()];
         Vector4f mapping = view.data[1];
         Matrix4f toLocal = new Matrix4f();
         for (int i = 0; i < view.volumes.size(); i++) {
@@ -754,7 +717,7 @@ public class VolumetricLight extends RenderTechnique {
                     1f / Math.max(volume.getSoftness(), 1e-3f), 0f, 0f);
             int first = getSlice(center - reach, mapping);
             int last = getSlice(center + reach, mapping);
-            for (int slice = Math.max(0, first); slice <= Math.min(quality.slices - 1, last); slice++) {
+            for (int slice = Math.max(0, first); slice <= Math.min(getSlices() - 1, last); slice++) {
                 counts[slice]++;
                 put(data, width, counts[slice], VOLUME_ROWS + slice, i, 0f, 0f, 0f);
             }
@@ -774,7 +737,7 @@ public class VolumetricLight extends RenderTechnique {
     private int getSlice(float distance, Vector4f mapping) {
         double slice = mapping.w != 0f ? (distance - mapping.y) * mapping.x
                 : Math.log1p(Math.max(distance, 0f) * mapping.x) * mapping.y;
-        return (int) Math.floor(slice * quality.slices);
+        return (int) Math.floor(slice * getSlices());
     }
 
     @Override
@@ -802,7 +765,6 @@ public class VolumetricLight extends RenderTechnique {
         oc.write(anisotropy, "anisotropy", 0.5f);
         oc.write(distance, "distance", 100f);
         oc.write(seaLevel, "seaLevel", Float.NEGATIVE_INFINITY);
-        oc.write(quality, "quality", Quality.MEDIUM);
     }
 
     @Override
@@ -817,6 +779,5 @@ public class VolumetricLight extends RenderTechnique {
         anisotropy = ic.readFloat("anisotropy", 0.5f);
         distance = ic.readFloat("distance", 100f);
         seaLevel = ic.readFloat("seaLevel", Float.NEGATIVE_INFINITY);
-        quality = ic.readEnum("quality", Quality.class, Quality.MEDIUM);
     }
 }

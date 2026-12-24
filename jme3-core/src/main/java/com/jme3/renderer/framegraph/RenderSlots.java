@@ -134,6 +134,10 @@ public final class RenderSlots {
      */
     public static final RenderSlot BLOOM = new RenderSlot("Bloom");
     /**
+     * Reflections of bright lights inside the lens. Adds to the HDR image.
+     */
+    public static final RenderSlot LENS_FLARES = new RenderSlot("LensFlares");
+    /**
      * Changes the colors of the HDR image. {@link FrameKeys#EXPOSURE} is not applied yet.
      */
     public static final RenderSlot COLOR_GRADING = new RenderSlot("ColorGrading");
@@ -142,16 +146,25 @@ public final class RenderSlots {
      */
     public static final RenderSlot TONE_MAPPING = new RenderSlot("ToneMapping");
     /**
-     * Effects on the display-ready image, such as color lookup tables and film grain.
+     * Makes details of the display-ready image clearer, for example after upscaling.
+     */
+    public static final RenderSlot SHARPENING = new RenderSlot("Sharpening");
+    /**
+     * Effects on the display-ready image, such as color lookup tables.
      */
     public static final RenderSlot FINISHING = new RenderSlot("Finishing");
+    /**
+     * What lens and film do to the display-ready image, such as dark corners, color fringes
+     * and grain. Comes last, so that nothing smooths or sharpens the grain.
+     */
+    public static final RenderSlot LENS_EFFECTS = new RenderSlot("LensEffects");
 
     static final List<RenderSlot> STANDARD = Collections.unmodifiableList(Arrays.asList(
             GEOMETRY, DECALS, SHADOWS, AMBIENT_OCCLUSION, GLOBAL_ILLUMINATION, LOCAL_REFLECTIONS, LIGHTING,
             SUBSURFACE_SCATTERING, SKY, REFLECTIONS, ATMOSPHERE, CLOUDS, WATER, TRANSPARENCY,
             PARTICLES, VOLUMETRICS, EFFECTS, ANTI_ALIASING, DEPTH_OF_FIELD, MOTION_BLUR,
-            EXPOSURE, BLOOM, COLOR_GRADING,
-            TONE_MAPPING, FINISHING));
+            EXPOSURE, BLOOM, LENS_FLARES, COLOR_GRADING,
+            TONE_MAPPING, SHARPENING, FINISHING, LENS_EFFECTS));
 
     private RenderSlots() {
     }

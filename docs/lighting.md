@@ -95,13 +95,40 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves |
-| `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do |
-| `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens) |
+| `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do. `AverageExposure`: simpler, for older hardware. `CameraExposure`: fixed, with f-stop, exposure time and ISO |
+| `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens), `ThresholdBloom` (a strong glow only around bright things, like neon) |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
-| `TONE_MAPPING` | `ToneMapping`, with the curves AGX, ACES, NEUTRAL and CLAMP |
+| `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
+| `SHARPENING` | Empty so far. Works on the picture after tone mapping |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
+
+### Quality
+
+One line sets how much time all techniques may take, for example from the settings menu of your game. A technique can
+have its own quality, and values that you set one by one stay as they are:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setQuality(Quality.HIGH);                                     // LOW, MEDIUM (the default), HIGH, ULTRA
+graph.getTechnique(LampShadows.class).setQuality(Quality.LOW);      // only this one
+graph.getTechnique(CascadedSunShadows.class).setMapSize(4096);      // stays, whatever the quality is
+```
+
+`TechniqueCatalog` lists the choices for each slot, so a menu can offer them without knowing the classes. You can add
+your own:
+
+<!-- given: FrameGraph graph, Renderer renderer -->
+```java
+for (TechniqueCatalog.Choice choice : new TechniqueCatalog().getChoices(RenderSlots.BLOOM)) {
+    if (choice.isSupported(renderer)) {
+        System.out.println(choice.getName()); // choice.use(graph) puts it into the slot
+    }
+}
+```
+
+`jme3test.post.TestTechniqueCatalog` has such a menu, to compare everything in one scene.
 
 ### Many lights
 
@@ -431,7 +458,7 @@ void main() {
 }
 ```
 
-Use it like the others, with `graph.setTechnique(RenderSlots.FINISHING, new Vignette())`.
+Use it like the others, with `graph.setTechnique(RenderSlots.LENS_EFFECTS, new Vignette())`.
 
 What to know:
 
