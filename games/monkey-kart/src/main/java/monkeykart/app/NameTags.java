@@ -55,7 +55,8 @@ final class NameTags {
             BitmapText text = entry.getValue();
             point.set(positions.apply(entry.getKey())).addLocal(0f, HEIGHT, 0f);
             float ahead = point.subtract(camera.getLocation()).dot(camera.getDirection());
-            boolean seen = ahead > 1f && ahead < 2f * FAR && entry.getKey().rescueTime <= 0f;
+            // While the picture turns over, nothing stays above its kart.
+            boolean seen = Math.abs(turn) == 1f && ahead > 1f && ahead < 2f * FAR && entry.getKey().rescueTime <= 0f;
             text.setCullHint(seen ? CullHint.Never : CullHint.Always);
             if (seen) {
                 camera.getScreenCoordinates(point, point);

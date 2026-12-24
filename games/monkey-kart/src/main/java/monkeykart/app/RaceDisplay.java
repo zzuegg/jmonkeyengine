@@ -642,7 +642,7 @@ final class RaceDisplay {
             fuse.setLocalTranslation(108f, 82f, 1f);
             float grow = ticking.fuse < 6f ? 1.05f + 0.07f * FastMath.sin(clock * 14f) : 1f;
             parcel.setLocalScale(grow);
-            boolean isBesideCards = meddler != null || windSign != null;
+            boolean isBesideCards = meddler != null || windSign != null || trickSign != null;
             // In a heist the middle belongs to the news and the pointer.
             parcel.setLocalTranslation(heist == null && !isBesideCards ? width / 2f - 80f * grow : MARGIN,
                     height - (heist == null ? isBesideCards ? 290f : 116f : 390f), 0f);

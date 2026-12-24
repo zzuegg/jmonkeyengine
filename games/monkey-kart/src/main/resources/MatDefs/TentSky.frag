@@ -102,8 +102,8 @@ void main() {
     vec3 color = cloth * light * 1.15 * mix(vec3(1.0), m_SunColor.rgb, 0.4);
 
     // Bulbs along the edge.
-    float step = TURN * radius / (STRIPES * 4.0);
-    vec2 bulb = vec2((fract(around * 4.0) - 0.5) * step, height - wall - 0.4);
+    float gap = TURN * radius / (STRIPES * 4.0);
+    vec2 bulb = vec2((fract(around * 4.0) - 0.5) * gap, height - wall - 0.4);
     float lit = 0.75 + 0.25 * sin(g_Time * 5.0 + floor(around * 4.0) * 2.1);
     float far = length(bulb);
     color += vec3(1.0, 0.62, 0.25) * lit * (1.6 * edge(0.75 - far, pixel) * min(1.0, 0.8 / pixel) + 0.10 * exp(-far * 0.55));

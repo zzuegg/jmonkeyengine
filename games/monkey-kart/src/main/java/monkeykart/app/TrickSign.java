@@ -139,7 +139,8 @@ final class TrickSign {
 
     /** @return the rule of the next lap, or null if there is none or nobody counts laps */
     private Trick coming() {
-        int lap = Math.max(1, player.lap);
+        // As for the rule itself, which comes back for a kart that rolls back over the line.
+        int lap = Math.max(1, (int) FastMath.floor(player.progress / race.track().length()) + 1);
         return race.heist() != null || lap >= race.tricks().size() ? null : race.tricks().get(lap);
     }
 

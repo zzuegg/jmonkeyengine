@@ -6,6 +6,7 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
@@ -61,6 +62,8 @@ public final class RaceState extends BaseAppState {
 
     /** How fast the picture turns over, where 2 is all of the way, each second. */
     private static final float TURNING = 4.5f;
+    /** For ears that shall hear left what comes from the right. */
+    private static final Quaternion UPSIDE_DOWN = new Quaternion().fromAngles(0f, 0f, FastMath.PI);
 
     /** A player, with a kart and a part of the screen. */
     private static final class Seat {
@@ -296,7 +299,9 @@ public final class RaceState extends BaseAppState {
             if (seats.size() == 1) {
                 Camera camera = getApplication().getCamera();
                 getApplication().getListener().setLocation(camera.getLocation());
-                getApplication().getListener().setRotation(camera.getRotation());
+                // On the mirror road what is seen on the left is heard there too.
+                getApplication().getListener().setRotation(seats.get(0).turn < 0f
+                        ? camera.getRotation().mult(UPSIDE_DOWN) : camera.getRotation());
             }
         }
     }
