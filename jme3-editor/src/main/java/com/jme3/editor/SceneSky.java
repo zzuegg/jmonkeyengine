@@ -37,6 +37,7 @@ import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.AtmosphereParameters;
 import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsTechnique;
+import com.jme3.atmosphere.NightSky;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.math.ColorRGBA;
@@ -67,7 +68,12 @@ final class SceneSky {
     private static final String NOON = "SkyNoon";
     /** How far sunrise is turned away from the X axis, in degrees. Only the editor uses it. */
     private static final String TURN = "SkyTurn";
+    /** Days since the moon stood in front of the sun. Only the editor uses it. */
+    private static final String MOON_AGE = "SkyMoonAge";
     private static final float USUAL_NOON = 60;
+    /** From one new moon to the next, in days. */
+    static final float MONTH = 29.53f;
+    private static final float FULL_MOON = MONTH / 2;
     /** Sunlight that suits the brightness of other lights. */
     private static final float USUAL_BRIGHTNESS = 4;
     private static final float DEGREES_PER_HOUR = 15;
@@ -179,7 +185,7 @@ final class SceneSky {
     static void remove(SceneDocument document) {
         Spatial root = document.getRoot();
         List<Object> data = Arrays.asList(of(document), root.getUserData(SUN), root.getUserData(NOON),
-                root.getUserData(TURN));
+                root.getUserData(TURN), root.getUserData(MOON_AGE));
         FrameGraph graph = SceneDocument.lightingOf(root);
         TechniqueChoices before = graph == null ? null : new TechniqueChoices(graph);
         if (graph != null) {
@@ -187,7 +193,7 @@ final class SceneSky {
         }
         TechniqueChoices after = graph == null ? null : new TechniqueChoices(graph);
         document.getHistory().run("remove sky", () -> {
-            setData(root, Arrays.asList(null, null, null, null));
+            setData(root, Arrays.asList(null, null, null, null, null));
             if (after != null) {
                 after.restore();
             }
@@ -204,6 +210,7 @@ final class SceneSky {
         root.setUserData(SUN, data.get(1));
         root.setUserData(NOON, data.get(2));
         root.setUserData(TURN, data.get(3));
+        root.setUserData(MOON_AGE, data.get(4));
     }
 
     /** Tells whether a technique draws a part of the sky. */
@@ -247,12 +254,73 @@ final class SceneSky {
             return;
         }
         Vector3f direction = sun.getDirection().negate();
-        if (direction.distanceSquared(atmosphere.getSunDirection(null)) > 1e-12f) {
+        boolean moon = isMoon(atmosphere, sun);
+        if (!moon && direction.distanceSquared(atmosphere.getSunDirection(null)) > 1e-12f) {
             atmosphere.setSunDirection(direction);
         }
-        ColorRGBA color = atmosphere.getSunLightColor(atmosphere.getGroundHeight(), null);
+        LightHandle handle = document.getHandle(sun);
+        if (handle != null) {
+            handle.setTurnedElsewhere(moon);
+        }
+        if (atmosphere.getNightSky() != null) {
+            turnStars(document, atmosphere.getNightSky());
+        }
+        float ground = atmosphere.getGroundHeight();
+        ColorRGBA color = moon ? atmosphere.getLightColor(ground, null) : atmosphere.getSunLightColor(ground, null);
         if (!color.equals(sun.getColor())) {
             sun.setColor(color);
+        }
+    }
+
+    /** Tells whether the light of the sky shines from the moon now, and not from the sun. */
+    private static boolean isMoon(Atmosphere atmosphere, DirectionalLight light) {
+        return atmosphere.isMoonlit()
+                && light.getDirection().negate().distance(atmosphere.getLightDirection(null)) < 1e-4f;
+    }
+
+    // ------------------------------------------------------- moon and stars
+
+    /** Adds or removes the moon and the stars, in one step that can be undone. */
+    static void setNight(SceneDocument document, boolean wanted) {
+        Atmosphere atmosphere = of(document);
+        NightSky before = atmosphere.getNightSky();
+        NightSky after = wanted ? new NightSky() : null;
+        List<Object> place = getPlace(document);
+        float hours = getTime(document);
+        float noon = getNoon(document);
+        document.getHistory().run(wanted ? "add moon and stars" : "remove moon and stars", () -> {
+            atmosphere.setNightSky(after);
+            // At night, the light goes from the sun to the moon or back.
+            place(document, hours, noon, getTurn(document));
+        }, () -> {
+            atmosphere.setNightSky(before);
+            setPlace(document, place);
+        });
+    }
+
+    /** Returns the days since the last new moon. */
+    static float getMoonAge(SceneDocument document) {
+        Object saved = document.getRoot().getUserData(MOON_AGE);
+        return saved instanceof Float ? (Float) saved : FULL_MOON;
+    }
+
+    static void setMoonAge(SceneDocument document, float days) {
+        float hours = getTime(document);
+        float noon = getNoon(document);
+        document.getRoot().setUserData(MOON_AGE, days);
+        place(document, hours, noon, getTurn(document));
+    }
+
+    /** The stars turn with the sun around the pole of the sky. */
+    private static void turnStars(SceneDocument document, NightSky night) {
+        float angle = (getTime(document) - SUNRISE) * DEGREES_PER_HOUR * FastMath.DEG_TO_RAD;
+        Quaternion pole = new Quaternion().fromAngleAxis(-getNoon(document) * FastMath.DEG_TO_RAD, Vector3f.UNIT_X);
+        Quaternion turn = new Quaternion().fromAngleAxis(getTurn(document) * FastMath.DEG_TO_RAD, Vector3f.UNIT_Y);
+        Quaternion day = new Quaternion().fromAngleAxis(-angle, Vector3f.UNIT_Y);
+        Quaternion next = turn.mult(pole).mult(day);
+        // Small errors in the clock must not change the scene.
+        if (Math.abs(next.dot(night.getStarRotation(null))) < 1 - 1e-6f) {
+            night.setStarRotation(next);
         }
     }
 
@@ -309,22 +377,36 @@ final class SceneSky {
 
     private static Vector3f turnedBack(SceneDocument document) {
         DirectionalLight light = sunOf(document.getRoot());
-        Vector3f sun = light == null ? of(document).getSunDirection(null) : light.getDirection().negate();
+        Atmosphere atmosphere = of(document);
+        Vector3f sun = light == null || isMoon(atmosphere, light) ? atmosphere.getSunDirection(null)
+                : light.getDirection().negate();
         return new Quaternion().fromAngleAxis(-getTurn(document) * FastMath.DEG_TO_RAD, Vector3f.UNIT_Y).mult(sun);
     }
 
     private static void place(SceneDocument document, float hours, float noon, float turn) {
         Vector3f direction = direction(hours, noon, turn);
         DirectionalLight sun = sunOf(document.getRoot());
-        setPlace(document, Arrays.asList(direction, sun, sun == null ? null : direction.negate(), noon, turn));
+        Atmosphere atmosphere = of(document);
+        atmosphere.setSunDirection(direction);
+        Vector3f moon = null;
+        if (atmosphere.getNightSky() != null) {
+            // It rises later every day.
+            moon = direction(hours - getMoonAge(document) * 24 / MONTH, noon, turn);
+            atmosphere.getNightSky().setMoonDirection(moon);
+        }
+        Vector3f light = atmosphere.getLightDirection(null).negateLocal();
+        setPlace(document, Arrays.asList(direction, sun, sun == null ? null : light, noon, turn, moon,
+                document.getRoot().getUserData(MOON_AGE)));
     }
 
-    /** Returns everything that decides where the sun is. */
+    /** Returns everything that decides where the sun and the moon are. */
     static List<Object> getPlace(SceneDocument document) {
         Spatial root = document.getRoot();
         DirectionalLight sun = sunOf(root);
+        NightSky night = of(document).getNightSky();
         return Arrays.asList(of(document).getSunDirection(null), sun, sun == null ? null : sun.getDirection().clone(),
-                root.getUserData(NOON), root.getUserData(TURN));
+                root.getUserData(NOON), root.getUserData(TURN), night == null ? null : night.getMoonDirection(null),
+                root.getUserData(MOON_AGE));
     }
 
     static void setPlace(SceneDocument document, List<Object> place) {
@@ -336,6 +418,11 @@ final class SceneSky {
         }
         root.setUserData(NOON, place.get(3));
         root.setUserData(TURN, place.get(4));
+        NightSky night = of(document).getNightSky();
+        if (night != null && place.get(5) != null) {
+            night.setMoonDirection((Vector3f) place.get(5));
+        }
+        root.setUserData(MOON_AGE, place.get(6));
     }
 
     // ----------------------------------------------------------------- haze

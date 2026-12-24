@@ -134,7 +134,10 @@ Games need the module jme3-effects for the effects. Copies of a scene from the a
   again when the time has changed. Old materials (`Lighting.j3md`) only get light from the sky with an ambient light.
 - "Clouds", "Their shadows" and "Haze far away" are techniques of the lighting settings, so the scene gets some if it has
   none. In a small scene, choose fewer "Units in 1 km" to see haze.
-- At night it is dark: there is no moon and there are no stars.
+- "Moon and stars" lights the night. The moon follows the sun by "Age of the moon", the days since new moon, and is full
+  after 14.8 days.
+  After sunset, the light of the sun becomes the light of the moon, together with its shadows. Without this switch,
+  nights are black.
 
 The sky is an `Atmosphere` in the user data of the scene, which clouds and haze share. A game shows it like this:
 
@@ -144,7 +147,7 @@ if (atmosphere != null) {
     DirectionalLight sun = null;
     for (Light light : scene.getLocalLightList()) {
         if (light instanceof DirectionalLight && ((DirectionalLight) light).getDirection().negate()
-                .distance(atmosphere.getSunDirection(null)) < 0.001f) {
+                .distance(atmosphere.getLightDirection(null)) < 0.001f) {
             sun = (DirectionalLight) light;
         }
     }

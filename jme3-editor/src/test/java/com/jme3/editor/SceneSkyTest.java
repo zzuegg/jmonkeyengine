@@ -40,6 +40,7 @@ import com.jme3.atmosphere.CloudsTechnique;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightProbe;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
@@ -60,6 +61,7 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -141,7 +143,9 @@ class SceneSkyTest {
         Atmosphere sky = SceneSky.of(document);
         FrameGraph graph = SceneDocument.lightingOf(root);
         return (sun == null ? "" : sun.getDirection() + " " + sun.getColor()) + (sky == null ? ""
-                : " " + SceneSky.getPlace(document) + sky.getSunIlluminance(null) + SceneSky.getDust(sky.getParameters()))
+                : " " + SceneSky.getPlace(document) + sky.getSunIlluminance(null) + SceneSky.getDust(sky.getParameters())
+                + (sky.getNightSky() == null ? "" : sky.getNightSky().getMoonBrightness() + " "
+                + sky.getNightSky().getMoonAngularRadius()))
                 + (graph == null ? "" : new TechniqueChoices(graph).getWanted());
     }
 
@@ -211,6 +215,123 @@ class SceneSkyTest {
             frame();
             assertEquals(states.get(i), state(), "Step " + i);
         }
+    }
+
+    /** Directions are normalized again when they come back, which can change the last digit. */
+    private String rounded() {
+        return Pattern.compile("-?\\d+\\.\\d+(E-?\\d+)?").matcher(state())
+                .replaceAll(number -> String.format("%.4f", Double.parseDouble(number.group()) + 0.0));
+    }
+
+    private void setNight(boolean wanted) {
+        SceneSky.setNight(document, wanted);
+        frame();
+    }
+
+    @Test
+    void moonIsTheLightAtNight() throws Exception {
+        panel.add();
+        setNight(true);
+        Atmosphere sky = SceneSky.of(document);
+        for (float turn : new float[] {0, 70}) {
+            SceneSky.setTurn(document, turn);
+            for (float hours = 0; hours < 24; hours += 0.25f) {
+                SceneSky.setTime(document, hours);
+                frame();
+                frame();
+                assertEquals(hours, SceneSky.getTime(document), 0.01f);
+                assertEquals(60, SceneSky.getNoon(document), 0.01f);
+                Vector3f light = document.getSun().getDirection().negate();
+                assertTrue(light.distance(sky.getLightDirection(null)) < 1e-5f, "at " + hours);
+                if (hours < 4 || hours > 20) {
+                    assertTrue(sky.isMoonlit() && light.y > 0 && document.getSun().getColor().g > 0, "at " + hours);
+                }
+            }
+        }
+        // The full moon stands where the sun was half a day before.
+        SceneSky.setTime(document, 23);
+        Vector3f moon = sky.getLightDirection(null);
+        SceneSky.setTime(document, 11);
+        assertTrue(moon.distance(sky.getSunDirection(null)) < 1e-4f);
+        // Seven days after the new moon it follows the sun by six hours.
+        SceneSky.setMoonAge(document, SceneSky.MONTH / 4);
+        SceneSky.setTime(document, 18);
+        assertTrue(sky.getNightSky().getMoonDirection(null).distance(sky.getSunDirection(null).negate()) > 1);
+        assertEquals(Math.sin(Math.toRadians(60)), sky.getNightSky().getMoonDirection(null).y, 1e-3f);
+    }
+
+    @Test
+    void nightCanBeUndone() throws Exception {
+        List<String> states = new ArrayList<>();
+        panel.add();
+        frame();
+        states.add(rounded());
+        set("Time of day", 22f);
+        states.add(rounded());
+        set("Moon and stars", true);
+        states.add(rounded());
+        Object[][] changes = {{"Age of the moon", 12.0}, {"Moonlight", 0.05}, {"Time of day", 12f},
+            {"Time of day", 1f}, {"Size of the moon", 3.0}, {"Turned by", 50.0}, {"Moon and stars", false}};
+        for (Object[] change : changes) {
+            set((String) change[0], change[1]);
+            states.add(rounded());
+        }
+        assertEquals(1, SceneSky.getTime(document), 0.01f);
+        for (int i = states.size() - 2; i >= 0; i--) {
+            undo();
+            assertEquals(states.get(i), rounded(), "Step " + i);
+        }
+        for (int i = 1; i < states.size(); i++) {
+            document.getHistory().redo();
+            frame();
+            assertEquals(states.get(i), rounded(), "Step " + i);
+        }
+    }
+
+    @Test
+    void turningTheLightAtNightDoesNotMakeItDay() throws Exception {
+        panel.add();
+        setNight(true);
+        SceneSky.setTime(document, 23);
+        frame();
+        LightHandle handle = document.getHandle(document.getSun());
+        Vector3f direction = document.getSun().getDirection().clone();
+        handle.setLocalRotation(new Quaternion().fromAngles(1, 1, 0));
+        frame();
+        frame();
+        assertEquals(23, SceneSky.getTime(document), 0.01f);
+        assertTrue(direction.distance(document.getSun().getDirection()) < 1e-5f);
+        // By day it moves the sun, also below the horizon, and undo brings it back.
+        SceneSky.setTime(document, 12);
+        frame();
+        Vector3f noon = document.getSun().getDirection().clone();
+        handle.setLocalRotation(new Quaternion().lookAt(new Vector3f(0.1f, 1, 0), Vector3f.UNIT_Z));
+        frame();
+        frame();
+        assertTrue(SceneSky.of(document).getSunDirection(null).y < -0.9f);
+        document.getSun().setDirection(noon);
+        frame();
+        assertEquals(12, SceneSky.getTime(document), 0.01f);
+    }
+
+    @Test
+    void nightIsSaved() throws Exception {
+        panel.add();
+        setNight(true);
+        SceneSky.setTime(document, 2);
+        SceneSky.setMoonAge(document, 10);
+        frame();
+        look.release();
+        SceneFiles files = new SceneFiles(assetManager);
+        files.save(root, folder.resolve("Night.j3o"), List.of());
+        Spatial read = files.open("Night.j3o").scene;
+        assertNull(SceneComparison.compare(root, read));
+        document.open(read, "Night.j3o", List.of(), null);
+        frame();
+        assertNull(SceneComparison.compare(root, read));
+        assertEquals(2, SceneSky.getTime(document), 0.01f);
+        assertEquals(10, SceneSky.getMoonAge(document));
+        assertTrue(SceneSky.of(document).isMoonlit());
     }
 
     @Test

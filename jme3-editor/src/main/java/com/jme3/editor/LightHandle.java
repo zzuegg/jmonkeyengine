@@ -60,6 +60,8 @@ final class LightHandle extends Node {
     private final ColorRGBA mixed = new ColorRGBA(Float.NaN, 0, 0, 0);
     /** The transform that the light has already got. */
     private final Transform applied = new Transform();
+    /** Whether something else decides where the light shines. */
+    private boolean turnedElsewhere;
 
     /**
      * Creates a handle.
@@ -175,6 +177,11 @@ final class LightHandle extends Node {
         }
     }
 
+    /** Decides whether turning this handle turns the light. */
+    void setTurnedElsewhere(boolean turnedElsewhere) {
+        this.turnedElsewhere = turnedElsewhere;
+    }
+
     /** Tells whether the light is somewhere, and does not only have a direction. */
     boolean hasPlace() {
         return getPlace() != null;
@@ -194,7 +201,7 @@ final class LightHandle extends Node {
         if (!now.getTranslation().equals(applied.getTranslation())) {
             setPlace(now.getTranslation().clone());
         }
-        if (!now.getRotation().equals(applied.getRotation())) {
+        if (!now.getRotation().equals(applied.getRotation()) && !turnedElsewhere) {
             setDirection(now.getRotation());
         }
         pull();
