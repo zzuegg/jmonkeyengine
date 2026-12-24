@@ -80,7 +80,8 @@ public class DesktopRunner implements AppRunner {
             applicationFinishedLatch.countDown();
         };
 
-        int maxWaitTimeMilliseconds = 45000;
+        // Large worlds take 45 seconds with a software renderer when the computer is busy.
+        int maxWaitTimeMilliseconds = 120000;
 
         try {
             boolean exitedProperly = applicationFinishedLatch.await(maxWaitTimeMilliseconds, TimeUnit.MILLISECONDS);
