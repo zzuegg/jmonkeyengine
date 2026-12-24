@@ -1,5 +1,6 @@
 // The shape of the sea of clouds, read by its vertices and its pixels.
-uniform sampler2D m_CloudNoise;
+// OpenGL ES has another default for samplers in vertex shaders than in fragment shaders, and both have to agree
+uniform highp sampler2D m_CloudNoise;
 uniform float m_Height;
 uniform float m_Speed;
 uniform float g_Time;
