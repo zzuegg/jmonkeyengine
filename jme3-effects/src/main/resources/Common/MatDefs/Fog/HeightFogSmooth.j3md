@@ -1,0 +1,16 @@
+MaterialDef Height Fog Smooth {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture -LINEAR
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Fog/HeightFogSmooth.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

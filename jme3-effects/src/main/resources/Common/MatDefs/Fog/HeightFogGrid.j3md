@@ -1,0 +1,35 @@
+MaterialDef Height Fog Grid {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Vector4Array FogGridData
+        Vector4 ViewScaleOffset
+        Vector2 Range
+        Boolean Orthographic
+        Vector4 Fog
+        Vector3 HeightFog
+        Float Anisotropy
+        Vector3Array Ambient
+        Vector3Array SunDirections
+        Vector3Array SunColors
+        Int SunCount
+        // Optional
+        Texture2D Shafts -LINEAR
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Fog/HeightFogGrid.frag
+
+        WorldParameters {
+            ViewMatrix
+            CameraPosition
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+            SHAFTS : Shafts
+        }
+    }
+}
