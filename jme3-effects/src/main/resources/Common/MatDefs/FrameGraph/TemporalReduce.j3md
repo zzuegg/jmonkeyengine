@@ -1,0 +1,23 @@
+MaterialDef Temporal Reduce {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        // Compressed colors of TemporalAntiAliasing.frag
+        Texture2D Texture
+        Texture2D Lengths
+        // of the result
+        Vector2 Resolution
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/TemporalReduce.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

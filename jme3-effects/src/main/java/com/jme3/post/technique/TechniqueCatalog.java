@@ -135,10 +135,14 @@ public class TechniqueCatalog {
         add(RenderSlots.GLOBAL_ILLUMINATION, "Screen space", ScreenSpaceGlobalIllumination::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);
+        add(RenderSlots.REFLECTIONS, "Flat mirrors", PlanarReflections::new);
         add(RenderSlots.REFLECTIONS, "Ray traced", RayTracedReflections::new);
         add(RenderSlots.VOLUMETRICS, "Volumetric light", VolumetricLight::new);
         add(RenderSlots.VOLUMETRICS, "Height fog", HeightFog::new);
         add(RenderSlots.ANTI_ALIASING, "Temporal", TemporalAntiAliasing::new);
+        add(RenderSlots.ANTI_ALIASING, "SMAA", Smaa::new);
+        add(RenderSlots.ANTI_ALIASING, "FXAA", Fxaa::new);
+        add(RenderSlots.ANTI_ALIASING, "Upscaling only", SpatialUpscaling::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Lens", DepthOfField::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Fast", FastDepthOfField::new);
         add(RenderSlots.MOTION_BLUR, "Shutter", MotionBlur::new);
@@ -157,6 +161,7 @@ public class TechniqueCatalog {
         add(RenderSlots.TONE_MAPPING, "Filmic", () -> new ToneMapping(ToneMapping.Curve.FILMIC));
         add(RenderSlots.TONE_MAPPING, "Reinhard", () -> new ToneMapping(ToneMapping.Curve.REINHARD));
         add(RenderSlots.TONE_MAPPING, "AgX, local", LocalToneMapping::new);
+        add(RenderSlots.SHARPENING, "Crisp", Sharpening::new);
         add(RenderSlots.LENS_EFFECTS, "Film", LensEffects::new);
     }
 

@@ -39,9 +39,11 @@ import com.jme3.renderer.framegraph.FrameHistory;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.framegraph.technique.MotionVectors;
 import com.jme3.texture.Image.Format;
+import java.util.Objects;
 
 /**
  * Turns one reflected color per pixel into smooth reflections, and replaces those of
@@ -72,6 +74,7 @@ public final class ReflectionResolver {
     private Material filter;
     private Material mix;
     private Material earlier;
+    private Quality quality = Quality.MEDIUM;
     /** Of the view port that is being built. */
     private FrameHistory surface;
     private FrameHistory change;
@@ -113,6 +116,17 @@ public final class ReflectionResolver {
      */
     public void setMaxRoughness(float maxRoughness) {
         mix.setFloat("MaxRoughness", maxRoughness);
+    }
+
+    /**
+     * Sets how much work goes into smoothing. {@link Quality#LOW} looks at fewer pixels around each
+     * one, which leaves a bit more noise on rough surfaces. The others are the same.
+     *
+     * @param quality the quality, for the next {@link #build(FrameGraphBuilder, FrameTexture)}
+     *     (not null, default MEDIUM)
+     */
+    public void setQuality(Quality quality) {
+        this.quality = Objects.requireNonNull(quality, "quality");
     }
 
     /**
@@ -174,7 +188,8 @@ public final class ReflectionResolver {
                 .texture("PreviousSignal", average.previous())
                 .texture("PreviousLength", length.previous())
                 .texture("Velocity", velocity)
-                .texture("Depth", depth);
+                .texture("Depth", depth)
+                .param("Radius", quality == Quality.LOW ? 1 : 3);
 
         FrameTexture smooth = average.current();
         for (int i = 0; i < FILTER_PASSES; i++) {

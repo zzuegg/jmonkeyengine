@@ -1,0 +1,24 @@
+MaterialDef SMAA Weights {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Edges
+        // The lookup tables of SMAA
+        Texture2D Area -LINEAR
+        Texture2D Search -LINEAR
+        Int Quality : 1
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/AntiAliasing/SmaaWeights.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            QUALITY : Quality
+        }
+    }
+}

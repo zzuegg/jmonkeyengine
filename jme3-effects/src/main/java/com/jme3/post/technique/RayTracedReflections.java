@@ -215,6 +215,7 @@ public class RayTracedReflections extends RayTracedTechnique {
         if (localProbes != null) {
             localProbes.bind(rays);
         }
+        resolver.setQuality(getQuality());
         resolver.build(builder, noisy);
     }
 

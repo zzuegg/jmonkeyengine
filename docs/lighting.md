@@ -90,9 +90,9 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
-| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
+| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections`, and `PlanarReflections` for [mirrors and polished floors](#mirrors-and-polished-floors) |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
-| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`: the calmest picture, from several frames. `Smaa`, `Fxaa`: [only smooth edges](#smooth-edges-without-blur). `SpatialUpscaling`: only [upscales](#more-frames-per-second-with-upscaling), which the others do too |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus. `FastDepthOfField` takes less time and has softer highlights |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves. `FastMotionBlur` takes less time, but moving objects keep a sharp outline |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do. `AverageExposure`: simpler, for older hardware. `CameraExposure`: fixed, with f-stop, exposure time and ISO |
@@ -100,7 +100,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LENS_FLARES` | `LensFlares`: reflections of bright lights inside the lens |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
-| `SHARPENING` | Empty so far. Works on the picture after tone mapping |
+| `SHARPENING` | `Sharpening`: takes back the small blur of anti-aliasing, upscaling and movement |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 | `LENS_EFFECTS` | `LensEffects`: vignette, color fringes and film grain |
 
@@ -209,6 +209,29 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
 what is in the picture. Light probes fill in the rest, so they should look like the surroundings. In buildings, add
 [`LocalReflections`](#rooms-that-reflect-themselves), and both kinds use the light probe of the right room.
+
+### Mirrors and polished floors
+
+Flat surfaces can reflect everything exactly, also what is outside of the picture or hidden in it:
+
+<!-- given: FrameGraph graph, Spatial floor -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.REFLECTIONS, new PlanarReflections());
+graph.addTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections()); // for everything else
+
+floor.addControl(new FlatMirror());
+```
+
+The material decides how the mirror looks. Give it a low `Roughness`, and a `Metallic` of 1 for a mirror made of glass or
+metal. Rougher ones are blurry, more so for things that are farther away from them. Above a roughness of 0.6 the light
+probes are used instead (`setMaxRoughness`).
+
+The scene is drawn once more for each plane with a mirror in view, so use few of them. Objects in the same plane count
+once, such as the tiles of a floor. By default the two closest planes reflect (`setMaxMirrors`, or by the quality). To
+save more time, give the mirrors a simpler frame graph with `setFrameGraph`. That is also the place to add an
+[atmosphere, clouds or water](worlds.md) to them. A mirror that is seen in a mirror shows its light probes, and there is
+no fog on the way from a mirror to what it shows. `jme3test.light.TestPlanarReflections` shows a floor and a mirror.
 
 ### Rooms that reflect themselves
 
@@ -417,6 +440,16 @@ graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
 Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
 thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
 
+`Smaa` and `Fxaa` also fill the full resolution. They use only one frame, so nothing can leave a trail, but the picture has
+fewer details and flickers more. With [multisampling](#smooth-edges-without-blur), use `SpatialUpscaling` instead, because
+the edges are smooth already. `Sharpening` makes all of these crisper:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.SHARPENING, new Sharpening());
+graph.getTechnique(Sharpening.class).setStrength(0.7f); // 0 to 1
+```
+
 ### Smooth edges without blur
 
 Multisampling (MSAA) smooths the edges of objects, and leaves everything else as sharp as it is. In the graph it also works
@@ -431,6 +464,15 @@ It is for `ForwardLighting` and `ForwardPlusLighting`. `DeferredLighting` ignore
 and holes in textures, such as those of leaves, still flicker. `TemporalAntiAliasing` smooths these too, and both work
 together. The edges of transparent objects are only smooth if nothing before them changes or reads the picture, such as fog
 or water.
+
+`Smaa` and `Fxaa` find the edges in the finished picture instead. They work with every way of lighting, on phones, and with
+transparent objects and leaves. `Fxaa` is the fastest and makes textures a little softer. `Smaa` keeps them sharper. In
+movement, thin lines and small highlights still flicker with both:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.ANTI_ALIASING, new Smaa());
+```
 
 ## Filters and shadow renderers that you already use
 

@@ -168,6 +168,12 @@ public class ToneMapping extends RenderTechnique {
     }
 
     @Override
+    protected void declare(Requirements requirements) {
+        // Techniques that search for edges need to know how bright the picture is going to be.
+        requirements.before(RenderSlots.ANTI_ALIASING, builder -> builder.publish(DisplayColors.TONE_MAPPING, this));
+    }
+
+    @Override
     protected void build(FrameGraphBuilder builder) {
         FrameTexture localExposure = buildLocalExposure(builder);
         FrameTexture result = builder.createTexture("Tone mapped", TextureDesc.screen(builder.getColorFormat()));

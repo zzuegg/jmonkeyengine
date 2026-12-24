@@ -1,0 +1,22 @@
+MaterialDef Sharpen {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Int Quality : 1
+        Float Strength : 0.5
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/AntiAliasing/Sharpen.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            QUALITY : Quality
+        }
+    }
+}

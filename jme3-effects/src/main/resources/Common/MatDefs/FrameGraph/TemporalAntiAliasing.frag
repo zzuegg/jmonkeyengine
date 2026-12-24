@@ -54,18 +54,37 @@ vec3 fromYCoCg(vec3 c) {
     return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
 }
 
-// 0.5 makes a Catmull-Rom filter. More keeps moving pictures sharper, but too much makes halos.
-const float SHARPNESS = 0.65;
+// What is added to a Catmull-Rom filter. It keeps moving pictures sharper, but too much makes halos.
+// It must not move the picture, because that would add up over all frames.
+const float SHARPNESS = 0.075;
+
+// The length of the history while the picture moves by a part of a pixel: the more it blurs in
+// each frame, the fewer frames, but never less than the shortest. Short is sharp, long is calm.
+// With the larger history of quality 3, a short one is calm too.
+#if QUALITY >= 3
+    const float SHORTEST_HISTORY = 2.5;
+    const float SHORTEST_WHEN_FAST = 2.5;
+    const float BLUR_LIMIT = 0.3;
+#elif QUALITY == 2 && defined(UPSCALING)
+    const float SHORTEST_HISTORY = 3.5;
+    const float SHORTEST_WHEN_FAST = 3.5;
+    const float BLUR_LIMIT = 0.45;
+#elif QUALITY == 2
+    const float SHORTEST_HISTORY = 6.0;
+    const float SHORTEST_WHEN_FAST = 3.5;
+    const float BLUR_LIMIT = 0.6;
+#endif
 
 /** A cubic filter with 5 instead of 16 samples. Keeps the history sharp when it moves. */
 vec4 sampleHistory(vec2 uv) {
     vec2 position = uv * m_Resolution;
     vec2 center = floor(position - 0.5) + 0.5;
     vec2 f = position - center;
-    vec2 w0 = SHARPNESS * f * (-1.0 + f * (2.0 - f));
-    vec2 w1 = 1.0 + f * f * (SHARPNESS - 3.0 + (2.0 - SHARPNESS) * f);
-    vec2 w2 = f * (SHARPNESS + f * (3.0 - 2.0 * SHARPNESS + (SHARPNESS - 2.0) * f));
-    vec2 w3 = SHARPNESS * f * f * (f - 1.0);
+    vec2 sharper = SHARPNESS * f * (1.0 - f);
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)) - sharper;
+    vec2 w1 = 1.0 + f * f * (1.5 * f - 2.5) + sharper;
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)) + sharper;
+    vec2 w3 = f * f * (0.5 * f - 0.5) - sharper;
     vec2 w12 = w1 + w2;
     vec2 t0 = (center - 1.0) / m_Resolution;
     vec2 t3 = (center + 2.0) / m_Resolution;
@@ -119,7 +138,14 @@ bool isNewHere(vec2 uv, float ownSpeed) {
 #else
     const float BEYOND = 0.3;
 #endif
-const int PLACES = 8;
+#if QUALITY == 0 && !defined(UPSCALING)
+    const int PLACES = 4;
+    // Without the corners
+    const float NEIGHBORS = 5.0;
+#else
+    const int PLACES = 8;
+    const float NEIGHBORS = 9.0;
+#endif
 
 /**
  * Returns 1 if the light has changed since the last frame, and 0 if not. Then most places around
@@ -199,6 +225,11 @@ void main() {
     ivec2 closestPixel = clamp(pixel - 1, ivec2(0), last);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
+            #if QUALITY == 0 && !defined(UPSCALING)
+                if (x != 0 && y != 0) {
+                    continue;
+                }
+            #endif
             ivec2 p = clamp(pixel + ivec2(x, y), ivec2(0), last);
             vec4 texel = texelFetch(m_Texture, p, 0);
             if (any(isnan(texel))) {
@@ -253,7 +284,7 @@ void main() {
     vec2 velocity = texelFetch(m_Velocity, pixel, 0).rg;
     vec2 closestVelocity = texelFetch(m_Velocity, closestPixel, 0).rg;
     ivec2 moving = pixel;
-    if (length((closestVelocity - velocity) * SCENE_RESOLUTION) > 0.25) {
+    if (length((closestVelocity - velocity) * SCENE_RESOLUTION) > 0.04) {
         velocity = closestVelocity;
         moving = closestPixel;
     }
@@ -271,8 +302,15 @@ void main() {
             // a pixel must not add up over many frames.
             vec2 between = fract(velocity * m_Resolution);
             between *= 4.0 * (1.0 - between);
-            historyLength = min(lengthAndAlpha.r,
-                    mix(m_MaxLength, min(m_MaxLength, 5.0), max(between.x, between.y)));
+            float blur = max(between.x, between.y);
+            #if QUALITY >= 2
+                float shortest = mix(SHORTEST_HISTORY, SHORTEST_WHEN_FAST,
+                        clamp(speed - 0.5, 0.0, 1.0));
+                historyLength = min(m_MaxLength, max(shortest, BLUR_LIMIT / max(blur, 1e-4)));
+            #else
+                historyLength = mix(m_MaxLength, min(m_MaxLength, 5.0), blur);
+            #endif
+            historyLength = min(historyLength, lengthAndAlpha.r);
 
             #ifdef CHANGES
                 float kept = 1.0 - texelFetch(m_Changes, pixel, 0).a;
@@ -283,8 +321,8 @@ void main() {
             // Colors that the neighborhood does not have come from something that is no
             // longer here. Thin lines are missing in some frames because of the jitter,
             // so a picture that stands still is allowed to differ more.
-            mean /= 9.0;
-            vec3 deviation = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
+            mean /= NEIGHBORS;
+            vec3 deviation = sqrt(max(squares / NEIGHBORS - mean * mean, vec3(0.0)));
             bool isNew = isNewHere(uv, ownSpeed);
             float tolerance = mix(3.0, 1.25, clamp(speed * 4.0, 0.0, 1.0));
             vec3 extent = deviation * tolerance + 1e-4;
