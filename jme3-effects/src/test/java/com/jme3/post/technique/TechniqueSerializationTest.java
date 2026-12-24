@@ -155,6 +155,9 @@ class TechniqueSerializationTest {
         scattering.setScale(10f);
         scattering.setSamples(20);
 
+        DiscSubsurfaceScattering disc = new DiscSubsurfaceScattering();
+        disc.setScale(5f);
+        disc.setSamples(30);
         PlanarReflections mirrors = new PlanarReflections();
         mirrors.setIntensity(0.6f);
         mirrors.setMaxRoughness(0.5f);
@@ -212,7 +215,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
         graph.setTechnique(RenderSlots.FINISHING, lookup);
         graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField, fastDepthOfField);
-        graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
+        graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering, disc);
         graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, localReflections);
         graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur, fastMotionBlur);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog, heightFog);
@@ -306,6 +309,9 @@ class TechniqueSerializationTest {
         assertEquals(60f, loadedFog.getDistance());
         assertEquals(-2f, loadedFog.getSeaLevel());
         assertEquals(Quality.HIGH, loadedFog.getQuality());
+        DiscSubsurfaceScattering loadedDisc = loaded.getTechnique(DiscSubsurfaceScattering.class);
+        assertEquals(5f, loadedDisc.getScale());
+        assertEquals(30, loadedDisc.getSamples());
         PlanarReflections loadedMirrors = loaded.getTechnique(PlanarReflections.class);
         assertEquals(0.6f, loadedMirrors.getIntensity());
         assertEquals(0.5f, loadedMirrors.getMaxRoughness());

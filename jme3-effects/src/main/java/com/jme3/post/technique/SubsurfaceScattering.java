@@ -32,31 +32,19 @@
 package com.jme3.post.technique;
 
 import com.jme3.asset.AssetManager;
-import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
-import com.jme3.export.OutputCapsule;
-import com.jme3.export.Savable;
 import com.jme3.material.Material;
-import com.jme3.math.Matrix4f;
-import com.jme3.math.Vector4f;
-import com.jme3.renderer.Camera;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
-import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.GBufferObjects;
-import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
-import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
-import com.jme3.renderer.framegraph.SubsurfaceProfiles;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
-import java.util.EnumSet;
 
 /**
  * Lets light enter skin, wax, leaves or marble and leave it nearby. This makes them look soft,
@@ -96,20 +84,8 @@ import java.util.EnumSet;
  * <li>Where objects with different profiles touch, light gets from one to the other.</li>
  * </ul>
  */
-public class SubsurfaceScattering extends RenderTechnique {
+public class SubsurfaceScattering extends SubsurfaceTechnique {
 
-    /** The number of the default profile for skin. */
-    public static final int SKIN = 0;
-    /** The number of the default profile for wax. */
-    public static final int WAX = 1;
-    /** The number of the default profile for leaves. */
-    public static final int LEAF = 2;
-    /** The number of the default profile for marble. */
-    public static final int MARBLE = 3;
-
-    private final SubsurfaceProfile[] profiles = new SubsurfaceProfile[SubsurfaceProfiles.COUNT];
-    private final SubsurfaceProfiles scaledProfiles = new SubsurfaceProfiles();
-    private float scale = 1f;
     /** 0 to choose it by the quality. */
     private int samples;
 
@@ -122,58 +98,6 @@ public class SubsurfaceScattering extends RenderTechnique {
      * {@link #MARBLE}. The numbers from 4 to 7 are free for your own ones, and are skin until then.
      */
     public SubsurfaceScattering() {
-        for (int i = 0; i < profiles.length; i++) {
-            profiles[i] = SubsurfaceProfile.skin();
-        }
-        profiles[WAX] = SubsurfaceProfile.wax();
-        profiles[LEAF] = SubsurfaceProfile.leaf();
-        profiles[MARBLE] = SubsurfaceProfile.marble();
-        updateProfiles();
-    }
-
-    private void updateProfiles() {
-        for (int i = 0; i < profiles.length; i++) {
-            scaledProfiles.set(i, profiles[i].scale(scale));
-        }
-    }
-
-    /**
-     * Returns a profile, without {@link #getScale()}.
-     *
-     * @param index 0 to 7
-     * @return the profile (not null)
-     */
-    public SubsurfaceProfile getProfile(int index) {
-        return profiles[index];
-    }
-
-    /**
-     * Changes how far light gets in materials with a certain profile.
-     *
-     * @param index the value of the material parameter SubsurfaceProfile, 0 to 7
-     * @param profile the profile (not null)
-     */
-    public void setProfile(int index, SubsurfaceProfile profile) {
-        scaledProfiles.set(index, profile.scale(scale));
-        profiles[index] = profile;
-    }
-
-    public float getScale() {
-        return scale;
-    }
-
-    /**
-     * Sets the size of all profiles. Choose the number of world units in a meter for a natural look,
-     * and more to exaggerate.
-     *
-     * @param scale greater than 0 (default=1)
-     */
-    public void setScale(float scale) {
-        if (!(scale > 0f && scale < Float.POSITIVE_INFINITY)) {
-            throw new IllegalArgumentException("scale must be greater than 0: " + scale);
-        }
-        this.scale = scale;
-        updateProfiles();
     }
 
     public int getSamples() {
@@ -195,23 +119,10 @@ public class SubsurfaceScattering extends RenderTechnique {
     }
 
     @Override
-    public boolean isSupported(Renderer renderer) {
-        EnumSet<Caps> caps = renderer.getCaps();
-        return (caps.contains(Caps.GLSL330) || caps.contains(Caps.OpenGLES30))
-                && caps.contains(Caps.HalfFloatColorBufferRGBA);
-    }
-
-    @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         collect = new Material(assetManager, "Common/MatDefs/Subsurface/Collect.j3md");
         spreadX = new Material(assetManager, "Common/MatDefs/Subsurface/Spread.j3md");
         spreadY = new Material(assetManager, "Common/MatDefs/Subsurface/Spread.j3md");
-    }
-
-    @Override
-    protected void declare(Requirements requirements) {
-        requirements.before(RenderSlots.SHADOWS,
-                builder -> builder.publish(FrameKeys.SUBSURFACE_PROFILES, scaledProfiles));
     }
 
     @Override
@@ -244,7 +155,10 @@ public class SubsurfaceScattering extends RenderTechnique {
                 .texture("Light", visible)
                 .texture("Depth", depth)
                 .texture("GBufferMaterial", material)
-                .prepare(context -> updateSpread(spreadX, getSamples(), context));
+                .prepare(context -> {
+                    spreadX.setInt("Samples", getSamples());
+                    updatePixelSize(spreadX, context);
+                });
 
         FrameTexture result = builder.createTexture("SceneColor", TextureDesc.screen(builder.getColorFormat()));
         scaledProfiles.bind(builder.addPass("Spread light along y").write(result).fullscreen(spreadY))
@@ -255,19 +169,11 @@ public class SubsurfaceScattering extends RenderTechnique {
                 .texture("GBufferColor", builder.get(FrameKeys.GBUFFER_COLOR))
                 .texture("Depth", depth)
                 .texture("GBufferMaterial", material)
-                .prepare(context -> updateSpread(spreadY,
-                        objects.isScatteringLight() ? getSamples() : 0, context));
+                .prepare(context -> {
+                    spreadY.setInt("Samples", objects.isScatteringLight() ? getSamples() : 0);
+                    updatePixelSize(spreadY, context);
+                });
         builder.publish(FrameKeys.SCENE_COLOR, result);
-    }
-
-    private void updateSpread(Material material, int samples, PassContext context) {
-        Camera camera = context.getCamera();
-        Matrix4f projection = camera.getProjectionMatrix();
-        float x = 2f / (Math.abs(projection.m00) * context.getWidth());
-        float y = 2f / (Math.abs(projection.m11) * context.getHeight());
-        material.setVector4("PixelSize", camera.isParallelProjection()
-                ? new Vector4f(0f, 0f, x, y) : new Vector4f(x, y, 0f, 0f));
-        material.setInt("Samples", samples);
     }
 
     @Override
@@ -280,22 +186,12 @@ public class SubsurfaceScattering extends RenderTechnique {
     @Override
     public void write(JmeExporter ex) throws IOException {
         super.write(ex);
-        OutputCapsule oc = ex.getCapsule(this);
-        oc.write(profiles, "profiles", null);
-        oc.write(scale, "scale", 1f);
-        oc.write(samples, "samples", 0);
+        ex.getCapsule(this).write(samples, "samples", 0);
     }
 
     @Override
     public void read(JmeImporter im) throws IOException {
         super.read(im);
-        InputCapsule ic = im.getCapsule(this);
-        Savable[] saved = ic.readSavableArray("profiles", new Savable[0]);
-        for (int i = 0; i < Math.min(saved.length, profiles.length); i++) {
-            profiles[i] = (SubsurfaceProfile) saved[i];
-        }
-        scale = ic.readFloat("scale", 1f);
-        samples = ic.readInt("samples", 0);
-        updateProfiles();
+        samples = im.getCapsule(this).readInt("samples", 0);
     }
 }

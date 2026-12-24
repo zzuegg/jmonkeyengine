@@ -131,6 +131,7 @@ public class TechniqueCatalog {
         add(RenderSlots.AMBIENT_OCCLUSION, "Ground truth", GroundTruthAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ray traced", RayTracedAmbientOcclusion::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
+        add(RenderSlots.SUBSURFACE_SCATTERING, "Disc", DiscSubsurfaceScattering::new);
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);
         add(RenderSlots.REFLECTIONS, "Flat mirrors", PlanarReflections::new);
         add(RenderSlots.REFLECTIONS, "Ray traced", RayTracedReflections::new);

@@ -45,7 +45,9 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.DiscSubsurfaceScattering;
 import com.jme3.post.technique.SubsurfaceScattering;
+import com.jme3.post.technique.SubsurfaceTechnique;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -70,7 +72,8 @@ import com.jme3.scene.shape.Torus;
 public class TestSubsurfaceScattering extends SimpleApplication implements ActionListener {
 
     private final DirectionalLight sun = new DirectionalLight();
-    private final SubsurfaceScattering scattering = new SubsurfaceScattering();
+    private SubsurfaceTechnique scattering = new SubsurfaceScattering();
+    private FrameGraph graph;
     private BitmapText text;
     private boolean sunMoves = true;
     private float time;
@@ -81,7 +84,7 @@ public class TestSubsurfaceScattering extends SimpleApplication implements Actio
 
     @Override
     public void simpleInitApp() {
-        FrameGraph graph = new FrameGraph(assetManager);
+        graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
         graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
@@ -150,7 +153,8 @@ public class TestSubsurfaceScattering extends SimpleApplication implements Actio
         inputManager.addMapping("scattering", new KeyTrigger(KeyInput.KEY_SPACE));
         inputManager.addMapping("scale", new KeyTrigger(KeyInput.KEY_1));
         inputManager.addMapping("sun", new KeyTrigger(KeyInput.KEY_2));
-        inputManager.addListener(this, "scattering", "scale", "sun");
+        inputManager.addMapping("technique", new KeyTrigger(KeyInput.KEY_3));
+        inputManager.addListener(this, "scattering", "scale", "sun", "technique");
         updateText();
     }
 
@@ -195,6 +199,15 @@ public class TestSubsurfaceScattering extends SimpleApplication implements Actio
             case "scale":
                 scattering.setScale(scattering.getScale() > 12f ? 12f : 40f);
                 break;
+            case "technique":
+                SubsurfaceTechnique other = scattering instanceof SubsurfaceScattering
+                        ? new DiscSubsurfaceScattering() : new SubsurfaceScattering();
+                other.setScale(scattering.getScale());
+                other.setProfile(4, scattering.getProfile(4));
+                other.setEnabled(scattering.isEnabled());
+                scattering = other;
+                graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
+                break;
             default:
                 sunMoves = !sunMoves;
         }
@@ -204,6 +217,7 @@ public class TestSubsurfaceScattering extends SimpleApplication implements Actio
     private void updateText() {
         text.setText("space: subsurface scattering " + (scattering.isEnabled() ? "on" : "off")
                 + "\n1: scale " + scattering.getScale()
-                + "\n2: sun " + (sunMoves ? "moves" : "stands still"));
+                + "\n2: sun " + (sunMoves ? "moves" : "stands still")
+                + "\n3: " + scattering.getClass().getSimpleName());
     }
 }

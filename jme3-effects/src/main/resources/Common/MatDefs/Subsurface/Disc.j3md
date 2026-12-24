@@ -1,0 +1,27 @@
+MaterialDef Subsurface Disc {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Light
+        Texture2D Depth -LINEAR
+        Texture2D GBufferMaterial -LINEAR
+        Vector4Array SubsurfaceData
+        // The size of a pixel: xy * distance + zw
+        Vector4 PixelSize
+        // How many places are read
+        Int Samples
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Subsurface/Disc.frag
+
+        WorldParameters {
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}
