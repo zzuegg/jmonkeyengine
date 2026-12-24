@@ -38,6 +38,8 @@ final class RaceSounds {
     private final AudioNode gravel;
     /** The clockwork below turning ground, or null. */
     private final AudioNode gears;
+    /** Null on tracks without wind. */
+    private final AudioNode gusts;
     private final AudioNode music;
     private float effectVolume;
     private float rollTick;
@@ -64,6 +66,7 @@ final class RaceSounds {
         drift = loop("Drift", false);
         gravel = loop(race.snow() == null ? "Gravel" : "Snow", false);
         gears = race.turntables().isEmpty() ? null : loop("Gears", false);
+        gusts = race.wind() == null ? null : loop("WindLoop", false);
         String song = race.track().definition().theme.music;
         music = song == null ? null : new AudioNode(assets, song, DataType.Buffer);
         if (music != null) {
@@ -259,6 +262,12 @@ final class RaceSounds {
             case GEYSER:
                 play("Geyser", own ? 0.95f : 0.5f, event);
                 break;
+            case BELLS:
+                play("WindBells", 0.55f, 1f, null);
+                break;
+            case LANTERN_TAKEN:
+                play("LanternTaken", own ? 0.8f : 0.3f, event);
+                break;
             case BOMB_LANDED:
                 play("BombLands", 0.8f, event);
                 break;
@@ -379,6 +388,13 @@ final class RaceSounds {
             }
         }
         fadeTo(gravel, 0.5f * loose, tpf);
+        if (gusts != null) {
+            float open = 0f;
+            for (Kart kart : players) {
+                open = Math.max(open, race.wind().openness(kart.place.distance));
+            }
+            fadeTo(gusts, (0.12f + 0.5f * open) * race.wind().strength(), tpf * 0.3f);
+        }
         if (gears != null) {
             fadeTo(gears, anyone(kart -> kart.turnRate != 0f) ? 0.7f : 0f, tpf);
         }
@@ -452,6 +468,9 @@ final class RaceSounds {
         if (gears != null) {
             gears.pause();
         }
+        if (gusts != null) {
+            gusts.pause();
+        }
         if (music != null) {
             music.pause();
         }
@@ -471,6 +490,9 @@ final class RaceSounds {
         gravel.stop();
         if (gears != null) {
             gears.stop();
+        }
+        if (gusts != null) {
+            gusts.stop();
         }
         if (music != null) {
             music.stop();

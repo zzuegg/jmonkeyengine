@@ -1,0 +1,30 @@
+MaterialDef WindStreak {
+
+    // Thin lines of wind that fly along a road. The texture coordinates are metres along it, and 0 to 1 across the line;
+    // the normal holds a number of the line's own, and how open the road is there.
+    MaterialParameters {
+        Color Color : 1.0 0.97 0.92 1.0
+        // How far the wind has blown along the road, in metres
+        Float Travel : 0.0
+        // From -1 against the way of the road to 1 with it
+        Float Way : 1.0
+        Float Strength : 1.0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/WindStreak.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/WindStreak.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

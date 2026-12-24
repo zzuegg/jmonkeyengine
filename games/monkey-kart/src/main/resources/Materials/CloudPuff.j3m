@@ -1,0 +1,14 @@
+Material CloudPuff : Common/MatDefs/Light/PBRLighting.j3md {
+    MaterialParameters {
+        BaseColor : 0.80 0.78 0.82 1.0
+        BaseColorMap : Repeat Textures/Props/CloudTop.jpg
+        NormalMap : Repeat Textures/Props/CloudTopNormal.jpg
+        NormalType : 1.0
+        Metallic : 0
+        Roughness : 1.0
+        UseVertexColor : true
+        Emissive : 1.0 0.92 0.80 1.0
+        EmissivePower : 1.0
+        EmissiveIntensity : 0.06
+    }
+}

@@ -148,7 +148,7 @@ class OnlineRaceTest {
     /** Takes about a minute for each track, so it only runs when asked for. */
     @ParameterizedTest
     @EnabledIfSystemProperty(named = "online.tracks", matches = "all")
-    @ValueSource(strings = {"DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera"})
+    @ValueSource(strings = {"DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
     void everybodySeesTheSameRaceOnOtherTracks(String track) throws Exception {
         race(track);
     }

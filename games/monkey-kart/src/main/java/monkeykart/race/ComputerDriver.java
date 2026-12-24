@@ -198,7 +198,7 @@ public final class ComputerDriver {
         }
     }
 
-    /** Decides at each fork which way to go. @return the place as a distance on the chosen road */
+    /** @param ahead metres to the fork @return whether to leave the main road there */
     private boolean wantsRoad(Track track, int road, float ahead) {
         float luck = random.nextFloat();
         TrackDefinition.SideRoad definition = track.definition().sideRoads.get(road - 1);
@@ -230,6 +230,7 @@ public final class ComputerDriver {
         return true;
     }
 
+    /** Decides at each fork which way to go. @return the place as a distance on the chosen road */
     private float chooseRoad(Track track, float distance) {
         if (track.roadAt(distance) > 0) {
             return distance;

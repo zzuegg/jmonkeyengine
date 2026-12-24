@@ -132,7 +132,7 @@ public final class Wind {
      * @param speed how fast they drive
      * @return how much faster they are there because of the wind, on average, or negative
      */
-    float gain(int road, float seconds, float speed) {
+    public float gain(int road, float seconds, float speed) {
         Track track = race.track();
         float length = track.sideRoadLength(road - 1);
         Vector3f wind = new Vector3f();

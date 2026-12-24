@@ -24,6 +24,9 @@ final class TileView {
     private static final ColorRGBA SAFE = new ColorRGBA(0.08f, 0.85f, 0.75f, 1f);
     private static final ColorRGBA WARNING = new ColorRGBA(1f, 0.30f, 0.03f, 1f);
 
+    private static final ColorRGBA MILKY = new ColorRGBA(1f, 0.93f, 0.86f, 1f);
+    private static final ColorRGBA EVENING = new ColorRGBA(1f, 0.33f, 0.12f, 1f);
+
     /** How many beats before it sinks a floor changes its color. */
     private static final float WARNING_BEATS = 2.5f;
 
@@ -33,12 +36,17 @@ final class TileView {
     private final Material material;
     /** The part of a drum that moves, or null. */
     private final Spatial skin;
+    /** Whether it is a floor that wind brings and takes away. */
+    private final boolean isCloud;
+    /** Where such a floor lies. */
+    private Vector3f foot;
     /** What a geyser throws up, or null. */
     private SteamColumn steam;
 
     TileView(AssetManager assets, Models models, Track track, Tile tile) {
         this.tile = tile;
         Spatial moving = null;
+        isCloud = track.definition().wind != null && tile.kind == Tile.Kind.FLOOR;
         switch (tile.kind) {
             case BOOST:
                 material = Blending.load(assets, "Materials/BoostPad.j3m");
@@ -71,6 +79,15 @@ final class TileView {
                 model = both;
                 break;
             default:
+                if (isCloud) {
+                    model = models.load("Models/Scenery/CloudFloor.glb");
+                    material = Models.own(model, "CloudPuff");
+                    TrackView.fogAll(model, track.definition().theme);
+                    model.setShadowMode(ShadowMode.CastAndReceive);
+                    lay(model, track, tile);
+                    foot = model.getLocalTranslation().clone();
+                    break;
+                }
                 material = assets.loadMaterial("Materials/FloorStone.j3m");
                 TrackView.fog(material, track.definition().theme);
                 Geometry floor = new Geometry("Floor", slab(track, tile).build(true));
@@ -181,7 +198,11 @@ final class TileView {
     void update(float beat) {
         switch (tile.kind) {
             case FLOOR:
-                updateFloor(beat);
+                if (isCloud) {
+                    updateCloud(beat);
+                } else {
+                    updateFloor(beat);
+                }
                 break;
             case BOOST:
                 float glow = tile.isOn(beat) ? 2.6f : 0.12f;
@@ -217,6 +238,30 @@ final class TileView {
         float near = FastMath.clamp(1f - until / WARNING_BEATS, 0f, 1f);
         steam.set(0.05f + 0.12f * near, 0.25f + 0.6f * near);
         material.setFloat("EmissiveIntensity", 0.2f + 1.1f * near * near);
+    }
+
+    /** It grows out of the haze, glows red like clouds in the evening before it goes, and thins out. */
+    private void updateCloud(float beat) {
+        float until = tile.untilChange(beat);
+        float size = 1f;
+        float glow = 0.12f;
+        ColorRGBA light = MILKY;
+        if (tile.isOn(beat)) {
+            if (until < 2f * WARNING_BEATS) {
+                light = EVENING;
+                glow = 0.24f + 0.20f * FastMath.abs(FastMath.cos(until * FastMath.PI));
+            }
+        } else {
+            float gone = FastMath.clamp(tile.sinceBeat(beat) / 0.8f, 0f, 1f);
+            float back = FastMath.clamp(1f - until / 1.5f, 0f, 1f);
+            size = Math.max(1f - gone, back * back * (3f - 2f * back));
+        }
+        material.setColor("Emissive", light);
+        material.setFloat("EmissiveIntensity", glow);
+        float wide = 0.35f + 0.65f * size;
+        model.setLocalScale(tile.width * wide, 9f * Math.max(0.02f, size), tile.length * wide);
+        model.setLocalTranslation(foot.x, foot.y - 1.6f * (1f - size), foot.z);
+        model.setCullHint(size <= 0.02f ? CullHint.Always : CullHint.Inherit);
     }
 
     private void updateFloor(float beat) {

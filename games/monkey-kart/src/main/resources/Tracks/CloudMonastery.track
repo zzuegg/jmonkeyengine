@@ -18,10 +18,10 @@
     "sunDirection": [0.55, -0.46, 0.60],
     "sunColor": [1.0, 0.86, 0.68],
     "sunBrightness": 3.7,
-    "fogColor": [0.78, 0.74, 0.82],
+    "fogColor": [0.86, 0.75, 0.80],
     "fogDensity": 0.0019,
     "waterHeight": 5,
-    "lakes": [{"x": 150, "z": 20, "radius": 96}, {"x": 218, "z": -10, "radius": 62}, {"x": 120, "z": -70, "radius": 44}],
+    "landReach": 24,
     "hillHeight": 22,
     "rimHeight": 0,
     "terrainSeed": 53
@@ -104,6 +104,36 @@
     {"kind": "skylantern", "at": 0.470, "count": 4, "spacing": 14, "range": 0.8},
     {"kind": "skylantern", "at": 0.955, "count": 2, "spacing": 11, "range": 0.8}
   ],
-  "scenery": [],
-  "landmarks": []
+  "scenery": [
+    {"model": "Models/Scenery/BlossomTree.glb", "count": 95, "minDistance": 5, "maxDistance": 26, "minScale": 0.8, "maxScale": 1.35, "seed": 5},
+    {"model": "Models/Scenery/Bush.glb", "count": 120, "minDistance": 2.5, "maxDistance": 26, "minScale": 0.6, "maxScale": 1.2, "seed": 8},
+    {"model": "Models/Scenery/MossRock.glb", "visibleDistance": 260, "count": 80, "minDistance": 2.5, "maxDistance": 40, "minScale": 0.5, "maxScale": 2.2, "seed": 4}
+  ],
+  "rows": [
+    {"model": "Models/Scenery/StoneLantern.glb", "from": 0.012, "to": 0.20, "spacing": 24, "beside": 1.2, "lamp": {"height": 1.8, "color": [1.0, 0.6, 0.3], "brightness": 26, "radius": 11}},
+    {"model": "Models/Scenery/MonasteryWall.glb", "from": 0.242, "to": 0.405, "spacing": 8, "beside": 1.4},
+    {"model": "Models/Scenery/StoneLantern.glb", "from": 0.60, "to": 0.70, "spacing": 24, "beside": 1.2, "lamp": {"height": 1.8, "color": [1.0, 0.6, 0.3], "brightness": 26, "radius": 11}},
+    {"model": "Models/Scenery/MonasteryWall.glb", "from": 0.735, "to": 0.885, "spacing": 8, "beside": 1.4},
+    {"model": "Models/Scenery/StoneLantern.glb", "from": 0.925, "to": 0.99, "spacing": 24, "beside": 1.2, "lamp": {"height": 1.8, "color": [1.0, 0.6, 0.3], "brightness": 26, "radius": 11}}
+  ],
+  "landmarks": [
+    {"model": "Models/Scenery/MonasteryHall.glb", "x": 47, "y": 21.5, "z": -18, "angle": -90},
+    {"model": "Models/Scenery/Pagoda.glb", "x": -3, "y": 21.5, "z": 34, "angle": 90},
+    {"model": "Models/Scenery/PaintedGate.glb", "x": 22, "y": 22, "z": 74, "angle": 0},
+    {"model": "Models/Scenery/BellTower.glb", "x": 104, "y": 23, "z": 128, "angle": 20},
+    {"model": "Models/Scenery/MonasteryHall.glb", "x": 214, "y": 25.5, "z": 120, "angle": 0, "scale": 0.9},
+    {"model": "Models/Scenery/BellTower.glb", "x": 232, "y": 18.0, "z": -110, "angle": 10},
+    {"model": "Models/Scenery/Pagoda.glb", "x": 122, "y": 20, "z": -94, "angle": 180, "scale": 0.9},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 128, "y": -30, "z": 36, "angle": 0},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 214, "y": -22, "z": 22, "angle": 140, "scale": 0.9},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 168, "y": -22, "z": -28, "angle": 250, "scale": 0.75},
+    {"model": "Models/Scenery/KarstTower.glb", "x": -86, "y": -28, "z": 66, "angle": 40, "scale": 1.3},
+    {"model": "Models/Scenery/KarstTower.glb", "x": -70, "y": -28, "z": -96, "angle": 200, "scale": 1.1},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 96, "y": -24, "z": 285, "angle": 90, "scale": 1.2},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 268, "y": -34, "z": 290, "angle": 300, "scale": 1.6},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 428, "y": -30, "z": 104, "angle": 20, "scale": 1.5},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 432, "y": -26, "z": -70, "angle": 170, "scale": 1.15},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 212, "y": -30, "z": -268, "angle": 75, "scale": 1.4},
+    {"model": "Models/Scenery/KarstTower.glb", "x": 48, "y": -24, "z": -250, "angle": 330, "scale": 1.0}
+  ]
 }

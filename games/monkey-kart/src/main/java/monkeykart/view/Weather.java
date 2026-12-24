@@ -35,6 +35,9 @@ final class Weather {
     /** Where a block is already, in whole blocks. */
     private final Set<Vector3f> filled = new HashSet<>();
     private float fallen;
+    /** How far wind has carried them, along x and z. */
+    private float movedX;
+    private float movedZ;
 
     /**
      * @param drops one block of them, from 0 to {@link #BLOCK} on all axes
@@ -95,16 +98,22 @@ final class Weather {
         for (int x = -AROUND; x <= AROUND; x++) {
             for (int z = -AROUND; z <= AROUND; z++) {
                 for (int y = 0; y < 2; y++) {
-                    Vector3f place = new Vector3f(FastMath.floor(camera.x / BLOCK) + x,
-                            FastMath.floor((camera.y + fallen) / BLOCK - 0.5f) + y, FastMath.floor(camera.z / BLOCK) + z);
+                    Vector3f place = new Vector3f(FastMath.floor((camera.x - movedX) / BLOCK) + x,
+                            FastMath.floor((camera.y + fallen) / BLOCK - 0.5f) + y, FastMath.floor((camera.z - movedZ) / BLOCK) + z);
                     if (filled.add(place)) {
                         Geometry block = filled.size() > blocks.size() ? addBlock() : blocks.get(filled.size() - 1);
                         block.setCullHint(CullHint.Inherit);
-                        block.setLocalTranslation(place.x * BLOCK, place.y * BLOCK - fallen, place.z * BLOCK);
+                        block.setLocalTranslation(place.x * BLOCK + movedX, place.y * BLOCK - fallen, place.z * BLOCK + movedZ);
                     }
                 }
             }
         }
+    }
+
+    /** Lets the wind carry them on, by some metres. */
+    void blow(float x, float z) {
+        movedX = (movedX + x) % BLOCK;
+        movedZ = (movedZ + z) % BLOCK;
     }
 
     /** @param cameras where the pictures are taken from */

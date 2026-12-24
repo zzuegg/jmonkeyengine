@@ -33,12 +33,18 @@ final class Blending {
 
     /** Loads a material of the game. */
     static Material load(AssetManager assets, String name) {
-        Material material = assets.loadMaterial(name);
+        return own(assets.loadMaterial(name));
+    }
+
+    /** Lets a material of this game blend the way that suits it. @return the same material */
+    static Material own(Material material) {
         switch (material.getMaterialDef().getAssetName()) {
             case "MatDefs/Glow.j3md":
+            case "MatDefs/WindStreak.j3md":
                 glow(material);
                 break;
             case "MatDefs/Lagoon.j3md":
+            case "MatDefs/CloudSea.j3md":
             case "MatDefs/BoostPad.j3md":
             case "MatDefs/Steam.j3md":
                 cover(material);

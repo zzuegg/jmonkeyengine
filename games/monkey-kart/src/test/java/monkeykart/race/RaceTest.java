@@ -45,7 +45,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
         for (long seed = 1; seed <= 6; seed++) {
@@ -80,7 +80,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
     void sameSeedGivesTheSameRace(String name) {
         String[] ends = new String[2];
         for (int run = 0; run < 2; run++) {

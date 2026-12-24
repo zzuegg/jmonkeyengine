@@ -4,6 +4,8 @@ MaterialDef Snowfall {
     MaterialParameters {
         Color Color : 1.0 1.0 1.0 0.9
         Float Size : 0.03
+        // Whether they are petals, which tumble
+        Boolean Petal
     }
 
     Technique {
@@ -16,6 +18,10 @@ MaterialDef Snowfall {
             ProjectionMatrix
             CameraPosition
             Time
+        }
+
+        Defines {
+            PETAL : Petal
         }
 
         RenderState {

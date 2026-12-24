@@ -312,6 +312,8 @@ public final class TrackDefinition {
         public float hillHeight = 26f;
         /** The height of the mountains around the land, or 0 for an island in the sea. */
         public float rimHeight;
+        /** Metres from the road at which the land begins to fall into the water. */
+        public float landReach = 80f;
         /** Whether the roads are bridges high above the land instead of lying on it. */
         public boolean raised;
         /** How many layers of mist hide the land, the highest one at mistHeight. */

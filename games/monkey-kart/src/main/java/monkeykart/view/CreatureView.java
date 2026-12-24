@@ -19,6 +19,7 @@ import monkeykart.race.Crab;
 import monkeykart.race.Creature;
 import monkeykart.race.Pendulum;
 import monkeykart.race.Race;
+import monkeykart.race.SkyLantern;
 import monkeykart.race.Snapvine;
 import monkeykart.race.Snowball;
 import monkeykart.race.Totem;
@@ -62,6 +63,9 @@ abstract class CreatureView {
         }
         if (creature instanceof Bomb) {
             return new BombView(assets, (Bomb) creature, track);
+        }
+        if (creature instanceof SkyLantern) {
+            return new SkyLanternView(assets, (SkyLantern) creature, track);
         }
         if (creature instanceof Totem) {
             return new TotemView(assets, (Totem) creature);
@@ -377,6 +381,33 @@ abstract class CreatureView {
                 ring.setLocalScale(size, size, size);
                 lay(ring, totem.mark, totem.markNormal);
             }
+        }
+    }
+
+    private static final class SkyLanternView extends CreatureView {
+        private static final float SIZE = 1.45f;
+
+        private final SkyLantern lantern;
+        private final Material paper;
+
+        SkyLanternView(AssetManager assets, SkyLantern lantern, Track track) {
+            super(new Models(assets).load("Models/Scenery/SkyLantern.glb"));
+            this.lantern = lantern;
+            paper = Models.own(model, "LanternPaper");
+            TrackView.fogAll(model, track.definition().theme);
+        }
+
+        @Override
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
+            float shown = lantern.shown();
+            node.setCullHint(lantern.isOut(race) && shown > 0.01f ? CullHint.Inherit : CullHint.Always);
+            node.setLocalTranslation(lantern.position);
+            node.setLocalScale(SIZE * Math.max(0.05f, shown));
+            // It leans to where it is carried, and its flame flickers.
+            Vector3f wind = race.wind().at(race.beat(), new Vector3f());
+            node.setLocalRotation(turn.fromAngles(0.16f * wind.z + 0.05f * FastMath.sin(time * 1.7f + lantern.yaw), lantern.yaw,
+                    -0.16f * wind.x + 0.05f * FastMath.cos(time * 1.3f + lantern.yaw)));
+            paper.setFloat("EmissiveIntensity", 0.85f + 0.12f * FastMath.sin(time * 9f + lantern.yaw * 5f));
         }
     }
 

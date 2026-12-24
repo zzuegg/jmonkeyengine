@@ -1,0 +1,12 @@
+// The shape of the sea of clouds, read by its vertices and its pixels.
+uniform sampler2D m_Noise;
+uniform vec2 m_Moved;
+uniform float g_Time;
+
+// From 0 to 1. A higher level of detail gives a softer answer.
+float CloudSea_height(vec2 p, float lod) {
+    vec2 q = p - m_Moved;
+    float wide = textureLod(m_Noise, q / 210.0 + g_Time * 0.0006, lod).b;
+    float billow = textureLod(m_Noise, q / 104.0 - g_Time * vec2(0.0011, -0.0008), lod).r;
+    return wide * 0.4 + billow * 0.6;
+}
