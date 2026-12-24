@@ -1,0 +1,19 @@
+MaterialDef Lens Flare Disks {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Float Radius
+        Int Samples
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Lens/FlareDisks.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SAMPLES : Samples
+        }
+    }
+}

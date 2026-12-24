@@ -1,0 +1,37 @@
+MaterialDef Height Fog Apply {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Depth -LINEAR
+        Vector2 Range
+        Boolean Orthographic
+        Vector4 Fog
+        Vector3 HeightFog
+        Float Anisotropy
+        Vector3Array Ambient
+        Vector3Array SunDirections
+        Vector3Array SunColors
+        Int SunCount
+        // Optional
+        Texture2D Shafts -LINEAR
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Fog/HeightFogApply.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            CameraPosition
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+            SHAFTS : Shafts
+        }
+    }
+}
