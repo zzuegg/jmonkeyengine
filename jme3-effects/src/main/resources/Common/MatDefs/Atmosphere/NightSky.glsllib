@@ -1,0 +1,118 @@
+// The moon and the stars, relative to the light of the sun. See NightSky.java.
+#ifndef __NIGHT_SKY_GLSLLIB__
+#define __NIGHT_SKY_GLSLLIB__
+
+uniform float m_StarBrightness;
+uniform mat3 m_StarRotation;
+uniform vec3 m_MoonDirection;
+uniform float m_MoonAngularRadius;
+uniform vec3 m_MoonIlluminance;
+uniform sampler2D m_MoonViewLut;
+
+// Cells along half an edge of a cube around the camera. Each has one star at most.
+const float NIGHT_CELLS = 48.0;
+// The size for which the brightness of a star is given
+const float NIGHT_STAR_SIZE = 0.001;
+
+// PCG hash of three numbers (Jarzynski and Olano 2020)
+vec3 NightSky_random(ivec3 cell) {
+    uvec3 v = uvec3(cell) * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return vec3(v >> 8u) / 16777216.0;
+}
+
+float NightSky_noise(vec3 p) {
+    vec3 corner = floor(p);
+    vec3 f = p - corner;
+    f = f * f * (3.0 - 2.0 * f);
+    ivec3 c = ivec3(corner);
+    vec4 near = vec4(NightSky_random(c).x, NightSky_random(c + ivec3(1, 0, 0)).x,
+            NightSky_random(c + ivec3(0, 1, 0)).x, NightSky_random(c + ivec3(1, 1, 0)).x);
+    vec4 far = vec4(NightSky_random(c + ivec3(0, 0, 1)).x, NightSky_random(c + ivec3(1, 0, 1)).x,
+            NightSky_random(c + ivec3(0, 1, 1)).x, NightSky_random(c + ivec3(1, 1, 1)).x);
+    vec4 x = mix(near, far, f.z);
+    vec2 y = mix(x.xy, x.zw, f.y);
+    return mix(y.x, y.y, f.x);
+}
+
+float NightSky_clouds(vec3 p) {
+    return 0.55 * NightSky_noise(p) + 0.3 * NightSky_noise(p * 2.3 + 7.0) + 0.15 * NightSky_noise(p * 5.1 + 3.0);
+}
+
+// The faint light of the air and of all the stars that are too small to see
+vec3 NightSky_glow() {
+    return vec3(0.00012, 0.00017, 0.00028);
+}
+
+// pixel: the angle that a pixel covers. Stars are never smaller, or they would flicker when the camera moves.
+vec3 NightSky_stars(vec3 direction, float pixel) {
+    vec3 d = direction * m_StarRotation;
+    vec3 size = abs(d);
+    int axis = size.x > size.y && size.x > size.z ? 0 : size.y > size.z ? 1 : 2;
+    vec3 turned = axis == 0 ? d.yzx : axis == 1 ? d.zxy : d;
+    float side = turned.z < 0.0 ? -1.0 : 1.0;
+    vec2 place = turned.xy / abs(turned.z) * NIGHT_CELLS;
+    vec2 cell = floor(place);
+    ivec3 key = ivec3(ivec2(cell) + 512, axis * 2 + (side < 0.0 ? 1 : 0));
+    vec3 random = NightSky_random(key);
+
+    // The Milky Way
+    float height = dot(d, vec3(0.48, 0.6, 0.64)) / 0.22;
+    float band = exp(-height * height);
+    float dust = band > 0.02 ? NightSky_clouds(d * 5.0 + 20.0) : 0.0;
+    vec3 color = band * dust * dust * vec3(0.0016, 0.0017, 0.0021);
+
+    // There are more stars in it.
+    float chance = 0.10 + 0.25 * band * dust;
+    if (random.z < chance) {
+        // Away from the edge of the cell, so that no star is cut off
+        vec2 inside = (cell + 0.25 + 0.5 * random.xy) / NIGHT_CELLS;
+        vec3 star = normalize(vec3(inside, side));
+        vec3 kind = NightSky_random(key + ivec3(0, 0, 16));
+        float radius = clamp(0.7 * pixel, 0.7 * NIGHT_STAR_SIZE, 0.0022);
+        vec3 offset = normalize(turned) - star;
+        float shape = exp(-dot(offset, offset) / (radius * radius));
+        // Few stars are bright and many are faint.
+        float light = min(0.0035 * pow(max(kind.x, 1.0e-3), -0.75), 0.25);
+        light *= NIGHT_STAR_SIZE * NIGHT_STAR_SIZE / (radius * radius);
+        vec3 tint = mix(vec3(1.0, 0.75, 0.5), vec3(0.65, 0.8, 1.0), smoothstep(0.1, 0.7, kind.y));
+        color += shape * light * tint;
+    }
+    return color;
+}
+
+float NightSky_moonCoverage(vec3 direction, float pixel) {
+    if (m_MoonAngularRadius <= 0.0) {
+        return 0.0;
+    }
+    float offset = length(direction - m_MoonDirection) / m_MoonAngularRadius;
+    float edge = max(pixel / m_MoonAngularRadius, 1.0e-4);
+    return clamp((1.0 - offset) / edge + 0.5, 0.0, 1.0);
+}
+
+vec3 NightSky_moon(vec3 direction, vec3 sun) {
+    vec3 pole = m_StarRotation * vec3(0.0, 1.0, 0.0);
+    vec3 right = cross(m_MoonDirection, pole);
+    // If it stands at the pole itself
+    right = dot(right, right) > 1.0e-6 ? normalize(right) : vec3(1.0, 0.0, 0.0);
+    vec3 up = cross(right, m_MoonDirection);
+    vec2 p = vec2(dot(direction, right), dot(direction, up)) / m_MoonAngularRadius;
+    float depth = sqrt(max(1.0 - dot(p, p), 0.0));
+    vec3 normal = p.x * right + p.y * up - depth * m_MoonDirection;
+    // The dust of the moon throws much light back, so its disk is almost evenly bright.
+    float lit = smoothstep(-0.02, 0.35, dot(normal, sun));
+    vec3 surface = vec3(p, depth);
+    float seas = smoothstep(0.42, 0.62, NightSky_clouds(surface * 1.7 + 11.0));
+    float craters = NightSky_noise(surface * 9.0 + 5.0);
+    float albedo = mix(1.0, 0.55, seas) * (0.88 + 0.24 * craters);
+    // With a little light from the Earth on its dark side
+    return (0.4 * lit + 0.0008) * albedo * vec3(1.0, 0.97, 0.9);
+}
+
+#endif

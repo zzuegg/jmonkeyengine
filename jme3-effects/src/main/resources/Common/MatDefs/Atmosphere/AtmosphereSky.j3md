@@ -19,6 +19,16 @@ MaterialDef Atmosphere Sky {
         Vector3 SunIlluminance
         // Brightest value of the sun's disk. 0 hides the disk.
         Float SunDiskLimit
+
+        // The moon and the stars. See NightSky.
+        Float StarBrightness
+        Matrix3 StarRotation
+        Vector3 MoonDirection
+        // 0 if there is no moon
+        Float MoonAngularRadius
+        // Light of the moon, 0 by day
+        Vector3 MoonIlluminance
+        Texture2D MoonViewLut -LINEAR
     }
 
     Technique {
@@ -32,6 +42,8 @@ MaterialDef Atmosphere Sky {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
+            NIGHT_SKY : StarBrightness
+            MOONLIT : MoonViewLut
         }
 
         RenderState {

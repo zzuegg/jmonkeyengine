@@ -79,7 +79,7 @@ final class AirShadow {
     void update(RenderManager renderManager, ViewPort viewPort, Clouds clouds, float distance,
             float seaLevel) {
         Camera camera = viewPort.getCamera();
-        occlusion.update(renderManager, viewPort, atmosphere.getSunDirection(null),
+        occlusion.update(renderManager, viewPort, atmosphere.getLightDirection(null),
                 distance * atmosphere.getUnitsPerKilometer());
         // Up to the corners of the map
         sunlight.setMaxDistance(1.5f * distance);

@@ -95,7 +95,7 @@ final class CloudShadow {
      * @param location the location of the camera (not null, unaffected)
      */
     void update(Atmosphere atmosphere, CloudParameters clouds, Vector3f location) {
-        atmosphere.getSunDirection(slope);
+        atmosphere.getLightDirection(slope);
         slope.divideLocal(Math.max(slope.y, MIN_SUN_HEIGHT));
         slope.y = 1f;
 
