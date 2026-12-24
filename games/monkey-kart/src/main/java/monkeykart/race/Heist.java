@@ -120,6 +120,48 @@ public final class Heist {
         return 1f + CATCH_UP * FastMath.clamp((gapFrom(kart) - LEFT_BEHIND) / 100f, 0f, 1f);
     }
 
+    /** Writes down what others have to know. */
+    public void save(HeistState state) {
+        state.position.set(position);
+        state.place.distance = place.distance;
+        state.place.side = place.side;
+        state.carrier = indexOf(carrier);
+        state.thrower = indexOf(thrower);
+        state.catcher = indexOf(catcher);
+        state.winner = winner;
+        state.flying = isFlying();
+        state.way = way;
+        System.arraycopy(points, 0, state.points, 0, points.length);
+        System.arraycopy(deliveries, 0, state.deliveries, 0, deliveries.length);
+    }
+
+    /** Takes over what was saved, in a race that runs on another computer. The karts must be where they are shown. */
+    public void load(HeistState state) {
+        carrier = kartAt(state.carrier);
+        thrower = kartAt(state.thrower);
+        catcher = kartAt(state.catcher);
+        winner = state.winner;
+        flight = state.flying ? 0f : -1f;
+        way = state.way;
+        System.arraycopy(state.points, 0, points, 0, points.length);
+        System.arraycopy(state.deliveries, 0, deliveries, 0, deliveries.length);
+        if (carrier != null) {
+            follow(carrier);
+        } else {
+            position.set(state.position);
+            place.distance = state.place.distance;
+            place.side = state.place.side;
+        }
+    }
+
+    private static int indexOf(Kart kart) {
+        return kart == null ? -1 : kart.index;
+    }
+
+    private Kart kartAt(int index) {
+        return index < 0 ? null : race.karts().get(index);
+    }
+
     /** @return metres from a kart to the mango along the road, negative if the mango is behind it */
     public float gapFrom(Kart kart) {
         return race.track().ahead(kart.place.distance, place.distance);
@@ -235,9 +277,15 @@ public final class Heist {
     }
 
     void step(float dt) {
-        if (winner >= 0) {
-            return;
+        if (winner < 0) {
+            play(dt);
         }
+        for (Kart kart : race.karts()) {
+            kart.pace = winner < 0 ? paceOf(kart) : 1f;
+        }
+    }
+
+    private void play(float dt) {
         Track track = race.track();
         pause = Math.max(0f, pause - dt);
         float before = track.mainDistance(place.distance);
@@ -285,15 +333,19 @@ public final class Heist {
             race.emit(RaceEvent.Type.HEIST_DROPPED, loser, null, position, 1f);
             return;
         }
-        position.set(carrier.position).addLocal(0f, CARRIED_HEIGHT, 0f);
-        place.distance = carrier.place.distance;
-        place.side = carrier.place.side;
+        follow(carrier);
         // Karts that hop on lava are never on the ground, but a mango can lie there as well.
         boolean landed = carrier.grounded || race.isBelowLava(race.track().roadHeight(place.distance, place.side));
         if (landed && isSolid(place.distance, place.side)) {
             safe.distance = place.distance;
             safe.side = place.side;
         }
+    }
+
+    private void follow(Kart kart) {
+        position.set(kart.position).addLocal(0f, CARRIED_HEIGHT, 0f);
+        place.distance = kart.place.distance;
+        place.side = kart.place.side;
     }
 
     private void fly(float dt) {

@@ -1,7 +1,9 @@
 package monkeykart.online;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import monkeykart.app.RaceSetup;
 
 /**
  * Runs the lobby of a quick match, in which nobody has to decide anything: it waits a while for others, starts, and
@@ -31,6 +33,8 @@ public final class QuickRace {
     private final RaceHost host;
     private final List<String> tracks;
     private final Random random;
+    /** Whose wish comes next, one after the other. */
+    private final List<OnlineGame.Player> turns = new ArrayList<>();
     private int players = 1;
     private float alone;
     private float together;
@@ -47,6 +51,7 @@ public final class QuickRace {
         this.random = new Random(seed);
         alone = Math.min(waited, PATIENCE);
         host.setUntilStart(PATIENCE - alone);
+        chooseMode();
         chooseTrack();
     }
 
@@ -58,6 +63,21 @@ public final class QuickRace {
             next = (next + 1) % tracks.size();
         }
         host.choose(tracks.get(next), host.difficulty());
+    }
+
+    /** Everybody's wish has its turn, so nobody has to look for others who want the same. */
+    private void chooseMode() {
+        List<? extends OnlineGame.Player> all = host.players();
+        turns.removeIf(player -> !all.contains(player));
+        for (OnlineGame.Player player : all) {
+            if (!turns.contains(player)) {
+                turns.add(player);
+            }
+        }
+        RaceSetup.Mode next = turns.get(0).wish();
+        if (next != host.mode()) {
+            host.chooseMode(next, false);
+        }
     }
 
     /** @return for how many seconds the player has been waiting for somebody else */
@@ -75,6 +95,7 @@ public final class QuickRace {
             updateRace(seconds);
             return;
         }
+        chooseMode();
         int now = host.players().size();
         if (now == 1) {
             if (players > 1) {
@@ -109,6 +130,13 @@ public final class QuickRace {
         sinceLast = host.isEverybodyHome() ? sinceLast + seconds : 0f;
         if (sinceLast > RESULTS || sinceFirst > STRAGGLERS || host.race().clock() > LONGEST_RACE) {
             host.endRace();
+            OnlineGame.Player served = turns.get(0);
+            chooseMode();
+            if (turns.remove(served)) {
+                // Behind those who came during the race.
+                turns.add(served);
+            }
+            chooseMode();
             chooseTrack();
             alone = 0f;
             players = host.players().size();

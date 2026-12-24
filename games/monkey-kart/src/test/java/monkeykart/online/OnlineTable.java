@@ -34,6 +34,8 @@ final class OnlineTable implements AutoCloseable {
         DoubleSupplier frames = () -> 1.0 / 60;
         /** What to look at after each picture. */
         Runnable afterFrame = () -> { };
+        /** Whether the player only looks on, and the kart stays where it is. */
+        boolean isIdle;
         double nextFrame;
         private double lastFrame;
         private final Vector3f point = new Vector3f();
@@ -47,7 +49,9 @@ final class OnlineTable implements AutoCloseable {
         private void frame(double now) {
             if (game.race() != null) {
                 game.ready();
-                drive(game.race(), game.kart(), game.controls());
+                if (!isIdle) {
+                    drive(game.race(), game.kart(), game.controls());
+                }
             }
             game.update((float) (now - lastFrame));
             lastFrame = now;

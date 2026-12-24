@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import monkeykart.MonkeyKart;
 import monkeykart.race.Ability;
@@ -67,6 +68,8 @@ public final class Menus extends BaseAppState {
     private int workDelay;
 
     private RaceSetup.Mode mode = RaceSetup.Mode.RACE;
+    /** Whether the driver is for races online, which have a mode of their own. */
+    private boolean goesOnline;
     private Driver driver;
     private String track;
     private int level;
@@ -827,11 +830,21 @@ public final class Menus extends BaseAppState {
     /** @param friends whether the player wants to choose with whom */
     private void playOnline(boolean friends) {
         withFriends = friends;
-        chooseDriver(RaceSetup.Mode.ONLINE);
+        chooseOnlineDriver();
     }
 
-    void chooseDriver(RaceSetup.Mode wanted) {
+    void chooseOnlineDriver() {
+        goesOnline = true;
+        chooseDriver();
+    }
+
+    private void chooseDriver(RaceSetup.Mode wanted) {
         mode = wanted;
+        goesOnline = false;
+        chooseDriver();
+    }
+
+    private void chooseDriver() {
         UiElement grid = new UiElement().addClass("drivers").css("display: grid");
         Label name = label("", "heading");
         Label ability = label("", "ability");
@@ -859,14 +872,12 @@ public final class Menus extends BaseAppState {
         };
         Runnable next = () -> {
             records.setDriver(driver);
-            if (mode == RaceSetup.Mode.CUP) {
+            if (goesOnline && withFriends) {
+                online.showEntrance();
+            } else if (goesOnline) {
+                online.startQuick();
+            } else if (mode == RaceSetup.Mode.CUP) {
                 chooseLevel();
-            } else if (mode == RaceSetup.Mode.ONLINE) {
-                if (withFriends) {
-                    online.showEntrance();
-                } else {
-                    online.startQuick();
-                }
             } else {
                 chooseTrack();
             }
@@ -891,12 +902,13 @@ public final class Menus extends BaseAppState {
         }
         UiElement facts = panel().add(name, stat("Speed", speed), stat("Acceleration", acceleration),
                 stat("Handling", handling), stat("Weight", weight), ability, words);
-        boolean isQuick = mode == RaceSetup.Mode.ONLINE && !withFriends;
+        boolean isQuick = goesOnline && !withFriends;
         if (isQuick) {
             facts.add(label("Players you meet online, and the public servers that find them, see your internet address.",
                     "small", "wrap").css("width: 340sp"));
         }
-        Runnable back = mode == RaceSetup.Mode.HEIST || mode == RaceSetup.Mode.MEDDLER ? this::showSpecial : this::showTitle;
+        boolean isSpecial = mode == RaceSetup.Mode.HEIST || mode == RaceSetup.Mode.MEDDLER;
+        Runnable back = isSpecial && !goesOnline ? this::showSpecial : this::showTitle;
         facts.add(row(button("Back", back),
                 button(isQuick ? "Find a race" : "Next", next).addClass("primary")));
         UiElement content = page("choice").add(label("Choose your driver", "heading"), row(grid, facts).css(
@@ -937,23 +949,30 @@ public final class Menus extends BaseAppState {
 
     /** @return the buttons for how good the rivals are */
     UiElement levels(Runnable changed) {
-        UiElement levels = new UiElement().addClass("segments");
+        return segments(List.of(LEVELS), level, number -> {
+            level = number;
+            records.setNumber("level", level);
+            changed.run();
+        });
+    }
+
+    /** @return buttons in a row, one of which is chosen */
+    UiElement segments(List<String> names, int chosen, IntConsumer choose) {
+        UiElement segments = new UiElement().addClass("segments");
         List<Button> buttons = new ArrayList<>();
-        for (int i = 0; i < LEVELS.length; i++) {
+        for (int i = 0; i < names.size(); i++) {
             int number = i;
-            Button button = button(LEVELS[i], () -> {
-                level = number;
-                records.setNumber("level", level);
-                for (int k = 0; k < LEVELS.length; k++) {
-                    buttons.get(k).setState("checked", k == level);
+            Button button = button(names.get(i), () -> {
+                for (int k = 0; k < buttons.size(); k++) {
+                    buttons.get(k).setState("checked", k == number);
                 }
-                changed.run();
+                choose.accept(number);
             });
-            button.setState("checked", i == level);
+            button.setState("checked", i == chosen);
             buttons.add(button);
-            levels.add(button);
+            segments.add(button);
         }
-        return levels;
+        return segments;
     }
 
     /** Lets several players choose whether they play a heist with or against each other. */
@@ -1179,9 +1198,9 @@ public final class Menus extends BaseAppState {
     }
 
     /** A race for somebody who has found nobody online. */
-    void raceComputer() {
+    void raceComputer(RaceSetup.Mode wanted) {
         String any = tracks.get((int) (Math.random() * tracks.size()));
-        start(RaceSetup.forPlayer(any, driver, SKILLS[level], System.nanoTime()));
+        start(RaceSetup.forPlayer(wanted, any, driver, SKILLS[level], System.nanoTime()));
         instead = true;
     }
 
@@ -1229,7 +1248,7 @@ public final class Menus extends BaseAppState {
         resultLines = new UiElement().css("gap: 3px");
         Button again = cup == null ? button("Once more", this::again) : button("Next", this::finishCupRace);
         again.addClass("primary");
-        boolean isOnline = race.setup().mode == RaceSetup.Mode.ONLINE;
+        boolean isOnline = race.setup().online;
         List<UiElement> after = isOnline ? online.afterRace() : List.of(again);
         String title = "Results";
         if (race.setup().mode == RaceSetup.Mode.TIME_TRIAL) {

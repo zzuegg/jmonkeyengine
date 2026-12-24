@@ -753,7 +753,7 @@ public final class Race {
 
     /** Computer drivers get a little faster when behind the best human and slower when ahead. */
     float speedFactor(Kart kart) {
-        return heist != null ? heist.paceOf(kart) * paceOf(kart) : paceOf(kart);
+        return kart.pace * paceOf(kart);
     }
 
     private float paceOf(Kart kart) {
@@ -982,7 +982,7 @@ public final class Race {
             a.hit(this);
         }
         // A small extra push makes light touches readable.
-        boolean isBumper = meddler != null && meddler.active() == Meddler.Card.BUMPERS;
+        boolean isBumper = meddler != null && meddler.rule() == Meddler.Card.BUMPERS;
         boolean bouncy = isBumper || a.uses(Ability.NOSE_BALLOON) || b.uses(Ability.NOSE_BALLOON);
         float impulse = bouncy ? closing * 2f + 7f : closing * 1.4f + 1.2f;
         a.velocity.x -= nx * impulse * shareA;
@@ -1277,7 +1277,7 @@ public final class Race {
             return 0.5f + 0.2f * (heist.points(1 - team) - heist.points(team));
         }
         float standing = karts.size() < 2 ? 0f : (kart.rank - 1f) / (karts.size() - 1f);
-        return meddler != null && meddler.active() == Meddler.Card.TOPSY ? 1f - standing : standing;
+        return meddler != null && meddler.rule() == Meddler.Card.TOPSY ? 1f - standing : standing;
     }
 
     private static boolean touchesBox(Kart kart, ItemBox box) {

@@ -1,6 +1,7 @@
 package monkeykart.online;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,10 +12,17 @@ import com.jme3.network.transport.NetworkConditions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.function.DoubleSupplier;
+import java.util.function.Predicate;
+import monkeykart.app.RaceSetup;
+import monkeykart.race.Heist;
 import monkeykart.race.Kart;
+import monkeykart.race.Meddler;
 import monkeykart.race.Race;
+import monkeykart.race.RaceEvent;
 import monkeykart.track.Track;
 import monkeykart.view.Driver;
 import org.junit.jupiter.api.Test;
@@ -180,6 +188,164 @@ class OnlineRaceTest {
                 // Guests see others late, so on snow they do not know yet how much those have just pressed down.
                 assertTrue(Watcher.share(watchers.get(i).own, 0.95) < (race.snow() == null ? 0.6f : 1f));
                 assertTrue(Watcher.share(watchers.get(i).others, 0.95) < 1f);
+            }
+        }
+    }
+
+    /** @return how often something happened to whom, without what each computer tells by itself */
+    private static Map<String, Integer> count(Race race, Predicate<RaceEvent.Type> wanted) {
+        Map<String, Integer> counts = new TreeMap<>();
+        for (RaceEvent event : race.events()) {
+            if (wanted.test(event.type)) {
+                counts.merge(event.type + " " + (event.kart == null ? "" : event.kart.index) + " " + event.value, 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    /** What the host knows about the golden mango in a step. */
+    private static final class Mango {
+        final Vector3f position;
+        final int carrier;
+
+        Mango(Heist heist) {
+            position = heist.position.clone();
+            carrier = heist.carrier() == null ? -1 : heist.carrier().index;
+        }
+    }
+
+    /** Looks at the golden mango on the screen of a guest, whenever it has nothing to do with the own kart. */
+    private static final class MangoWatcher {
+        final List<Float> distances = new ArrayList<>();
+        int looks;
+        int wrong;
+
+        void look(RaceGuest guest, List<Mango> truth) {
+            Race race = guest.race();
+            if (race == null || guest.isWaiting() || race.heist().winner() >= 0) {
+                return;
+            }
+            int step = (int) guest.viewStep();
+            Heist heist = race.heist();
+            if (step < 600 || step >= truth.size() || truth.get(step).carrier == guest.kart().index
+                    || heist.carrier() == guest.kart()) {
+                return;
+            }
+            looks++;
+            Mango real = truth.get(step);
+            int shown = heist.carrier() == null ? -1 : heist.carrier().index;
+            wrong += shown == real.carrier ? 0 : 1;
+            distances.add(heist.position.distance(real.position));
+        }
+    }
+
+    /** Guests with all kinds of networks fight for the mango, and see who has it. */
+    @Test
+    void everybodySeesTheSameHeist() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            table.host.chooseMode(RaceSetup.Mode.HEIST, false);
+            List<Vector3f[]> truth = record(table);
+            Runnable recorder = table.host.afterStep;
+            List<Mango> mangoes = new ArrayList<>();
+            table.host.afterStep = () -> {
+                recorder.run();
+                while (mangoes.size() <= table.host.race().tick()) {
+                    mangoes.add(new Mango(table.host.race().heist()));
+                }
+            };
+            begin(table, 5);
+            List<Watcher> watchers = new ArrayList<>();
+            List<MangoWatcher> looks = new ArrayList<>();
+            for (OnlineTable.Seat seat : table.seats) {
+                seat.frames = stutter(table.seats.indexOf(seat), seat.game == table.host ? 0.15 : 0.3);
+                if (seat.game != table.host) {
+                    MangoWatcher look = new MangoWatcher();
+                    watchers.add(new Watcher(seat, truth));
+                    looks.add(look);
+                    Runnable first = seat.afterFrame;
+                    seat.afterFrame = () -> {
+                        first.run();
+                        look.look((RaceGuest) seat.game, mangoes);
+                    };
+                }
+            }
+            Race race = table.host.race();
+            assertTrue(table.play(Heist.LAST_LIMIT + 10f, () -> race.heist().winner() >= 0));
+            table.play(2);
+            Map<String, Integer> events = count(race, type -> type.name().startsWith("HEIST") || type == RaceEvent.Type.FINISH);
+            System.out.println("Heist of " + race.clock() + " s: " + events);
+            for (int i = 0; i < looks.size(); i++) {
+                OnlineGame guest = table.seats.get(i + 1).game;
+                assertNull(guest.failure());
+                Race shown = guest.race();
+                MangoWatcher look = looks.get(i);
+                System.out.println(watchers.get(i).report("Heist " + NAMES[i]) + String.format(
+                        "; mango off by %.2f m (95%%), %.2f m (99%%), wrong carrier %d of %d", Watcher.share(look.distances, 0.95),
+                        Watcher.share(look.distances, 0.99), look.wrong, look.looks));
+                assertEquals(race.heist().winner(), shown.heist().winner());
+                for (Kart kart : race.karts()) {
+                    assertEquals(race.heist().deliveries(kart), shown.heist().deliveries(shown.karts().get(kart.index)));
+                    assertEquals(Heist.teamOf(kart), Heist.teamOf(shown.karts().get(kart.index)));
+                    assertEquals(kart.finishPlace, shown.karts().get(kart.index).finishPlace);
+                }
+                assertEquals(race.heist().points(0), shown.heist().points(0));
+                assertEquals(race.heist().points(1), shown.heist().points(1));
+                assertEquals(events, count(shown, type -> type.name().startsWith("HEIST") || type == RaceEvent.Type.FINISH));
+                RaceEvent last = shown.events().stream().filter(e -> e.type.name().startsWith("HEIST") || e.type == RaceEvent.Type.FINISH)
+                        .reduce((a, b) -> b).orElseThrow();
+                assertEquals(RaceEvent.Type.FINISH, last.type, "The end hides the point before it");
+                assertTrue(Watcher.share(watchers.get(i).own, 0.95) < 0.6f);
+                assertTrue(look.looks > 500 && look.wrong < 0.03f * look.looks, look.wrong + " of " + look.looks);
+                assertTrue(Watcher.share(look.distances, 0.95) < 1.5f);
+            }
+        }
+    }
+
+    /** Whoever is last plays the card that is lit on the own screen, however long the way to the host is. */
+    @Test
+    void aGuestPlaysTheCardThatIsLit() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            table.host.chooseMode(RaceSetup.Mode.MEDDLER, false);
+            List<Vector3f[]> truth = record(table);
+            begin(table, 5);
+            OnlineTable.Seat last = table.seats.get(4);
+            last.isIdle = true;
+            List<Meddler.Card> wanted = new ArrayList<>();
+            last.afterFrame = () -> {
+                Meddler meddler = last.game.race().meddler();
+                // The light has just moved on to this one.
+                if (meddler.chooser() == last.game.kart() && meddler.pointer() == 2 - wanted.size()) {
+                    wanted.add(meddler.hand().get(meddler.pointer()));
+                    last.game.controls().useItem = true;
+                }
+            };
+            List<Watcher> watchers = new ArrayList<>();
+            for (OnlineTable.Seat seat : table.seats.subList(1, 4)) {
+                seat.frames = stutter(table.seats.indexOf(seat), 0.3);
+                watchers.add(new Watcher(seat, truth));
+            }
+            table.seats.get(0).frames = stutter(0L, 0.15);
+            Race race = table.host.race();
+            assertTrue(table.play(120, () -> table.host.kart().finished));
+            table.play(1);
+            List<Meddler.Card> played = new ArrayList<>();
+            race.events().stream().filter(event -> event.type == RaceEvent.Type.CARD_PLAYED)
+                    .filter(event -> event.kart.index == last.game.kart().index)
+                    .forEach(event -> played.add(Meddler.Card.values()[(int) event.value]));
+            System.out.println("Cards " + count(race, type -> type == RaceEvent.Type.CARD_PLAYED) + ", wanted " + wanted);
+            // Halfway around it is the turn of the last player, and at the beginning of whoever starts badly.
+            assertFalse(wanted.isEmpty());
+            assertEquals(wanted, played);
+            Map<String, Integer> events = count(race, type -> type.name().startsWith("CARD"));
+            for (OnlineTable.Seat seat : table.seats) {
+                assertNull(seat.game.failure());
+                assertEquals(race.meddler().active(), seat.game.race().meddler().active());
+                assertNull(seat.game.race().meddler().chooser());
+                assertEquals(events, count(seat.game.race(), type -> type.name().startsWith("CARD")));
+            }
+            for (int i = 0; i < watchers.size(); i++) {
+                System.out.println(watchers.get(i).report("Meddler " + NAMES[i]));
+                assertTrue(Watcher.share(watchers.get(i).own, 0.95) < 0.6f);
             }
         }
     }

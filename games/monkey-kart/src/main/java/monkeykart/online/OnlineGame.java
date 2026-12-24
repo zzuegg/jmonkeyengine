@@ -1,6 +1,9 @@
 package monkeykart.online;
 
 import com.jme3.asset.AssetManager;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -20,7 +23,7 @@ import monkeykart.view.Driver;
 public abstract class OnlineGame {
 
     /** Both sides need the same. Must grow whenever the messages, the {@link Fields} or the rules change. */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
     public static final String GAME = "Canopy Kart";
     public static final int MOST_PLAYERS = RaceSetup.FIELD;
     private static final int LONGEST_NAME = 16;
@@ -29,10 +32,13 @@ public abstract class OnlineGame {
     public static class Player {
         String name;
         Driver driver;
+        /** What this player would like to race. */
+        RaceSetup.Mode wish;
 
-        Player(String name, Driver driver) {
+        Player(String name, Driver driver, RaceSetup.Mode wish) {
             this.name = name;
             this.driver = driver;
+            this.wish = wish;
         }
 
         public String name() {
@@ -42,12 +48,19 @@ public abstract class OnlineGame {
         public Driver driver() {
             return driver;
         }
+
+        public RaceSetup.Mode wish() {
+            return wish;
+        }
     }
 
     final AssetManager assets;
     /** What the threads of the network leave for the thread of the game. */
     final Queue<Runnable> arrived = new ConcurrentLinkedQueue<>();
     String track;
+    RaceSetup.Mode mode = RaceSetup.Mode.RACE;
+    /** Whether all players are in one team of a heist, if they fit. */
+    boolean together;
     float difficulty = 0.5f;
     boolean racing;
     /** Seconds, or -1 if somebody has to start the race. */
@@ -71,9 +84,22 @@ public abstract class OnlineGame {
     /** Changes the name and the driver of the player on this computer. Works in the lobby only. */
     public abstract void setPlayer(String name, Driver driver);
 
+    /** Tells the others what the player on this computer would like to race. */
+    public abstract void setWish(RaceSetup.Mode wish);
+
     /** @return the name of the track to race next */
     public String track() {
         return track;
+    }
+
+    /** @return what the next race is about */
+    public RaceSetup.Mode mode() {
+        return mode;
+    }
+
+    /** @return whether all players are in one team of the next heist, against the computer */
+    public boolean isTogether() {
+        return mode == RaceSetup.Mode.HEIST && together && RaceSetup.canBeTogether(players().size());
     }
 
     public float difficulty() {
@@ -170,6 +196,35 @@ public abstract class OnlineGame {
         String clean = text.replaceAll("[\\p{Cntrl}\\p{Cf}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}]", "").strip();
         return clean.codePointCount(0, clean.length()) > longest
                 ? clean.substring(0, clean.offsetByCodePoints(0, longest)).strip() : clean;
+    }
+
+    static void writePlayers(DataOutputStream out, List<? extends Player> players) throws IOException {
+        out.writeByte(players.size());
+        for (Player player : players) {
+            out.writeUTF(player.name);
+            out.writeUTF(player.driver.name());
+            out.writeUTF(player.wish.name());
+        }
+    }
+
+    static List<Player> readPlayers(DataInputStream in) throws IOException {
+        int count = in.readByte();
+        if (count < 1 || count > MOST_PLAYERS) {
+            throw new IOException(count + " players");
+        }
+        List<Player> players = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            players.add(new Player(cleanName(in.readUTF()), Driver.valueOf(in.readUTF()), readMode(in)));
+        }
+        return players;
+    }
+
+    static RaceSetup.Mode readMode(DataInputStream in) throws IOException {
+        RaceSetup.Mode mode = RaceSetup.Mode.valueOf(in.readUTF());
+        if (!RaceSetup.ONLINE_MODES.contains(mode)) {
+            throw new IOException("Not online: " + mode);
+        }
+        return mode;
     }
 
     static List<Driver> drivers(List<? extends Player> players) {

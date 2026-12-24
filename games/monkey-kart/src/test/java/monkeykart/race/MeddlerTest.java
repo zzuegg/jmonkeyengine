@@ -112,9 +112,13 @@ class MeddlerTest {
         Kart kart = race.karts().get(0);
         runTo(race, 0.1f);
         race.meddler().play(Meddler.Card.LANTERNS);
+        // Cards count from the next step on, for everybody.
+        race.step();
+        float lantern = kart.lantern;
         kart.light(race, 0.1f);
-        assertEquals(0.3f, kart.lantern, 1e-4f);
+        assertEquals(0.3f, kart.lantern - lantern, 1e-4f);
         race.meddler().play(Meddler.Card.HOT_ROAD);
+        race.step();
         kart.boost(race, 1f);
         assertEquals(2f, kart.boostTime, 0.02f);
         int before = race.projectiles().size();
