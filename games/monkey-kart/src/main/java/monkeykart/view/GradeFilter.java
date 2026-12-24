@@ -11,6 +11,7 @@ public final class GradeFilter extends Filter {
 
     private final float contrast;
     private final float saturation;
+    private float turn = 1f;
 
     /**
      * @param contrast 1 changes nothing, more makes dark parts darker
@@ -27,6 +28,17 @@ public final class GradeFilter extends Filter {
         material = new Material(assets, "MatDefs/Grade.j3md");
         material.setFloat("Contrast", contrast);
         material.setFloat("Saturation", saturation);
+        material.setFloat("Turn", turn);
+    }
+
+    /** Turns the picture around its upright middle. @param turn from 1 as usual to -1 mirrored */
+    public void setTurn(float turn) {
+        if (turn != this.turn) {
+            this.turn = turn;
+            if (material != null) {
+                material.setFloat("Turn", turn);
+            }
+        }
     }
 
     @Override

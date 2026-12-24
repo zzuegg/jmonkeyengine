@@ -42,6 +42,9 @@ final class TileView {
     private Vector3f foot;
     /** What a geyser throws up, or null. */
     private SteamColumn steam;
+    /** Seconds since a trampoline threw somebody. */
+    private float pushed = 10f;
+    private float lastBeat;
 
     TileView(AssetManager assets, Models models, Track track, Tile tile) {
         this.tile = tile;
@@ -60,6 +63,15 @@ final class TileView {
                 moving = ((Node) model).getChild("Skin");
                 lay(model, track, tile);
                 model.setLocalScale(tile.width / 9f, 1f, tile.length / 8f);
+                break;
+            case TRAMPOLINE:
+                model = models.load("Models/Scenery/Trampoline.glb");
+                model.setShadowMode(ShadowMode.CastAndReceive);
+                material = null;
+                TrackView.fogAll(model, track.definition().theme);
+                moving = ((Node) model).getChild("Skin");
+                lay(model, track, tile);
+                model.setLocalScale(tile.width / 2f, 1.6f, tile.length / 2f);
                 break;
             case GEYSER:
                 Node vent = (Node) models.load("Models/Scenery/Vent.glb");
@@ -195,6 +207,13 @@ final class TileView {
         return data;
     }
 
+    /** Lets a trampoline swing if somebody was thrown from it. */
+    void push(Vector3f place) {
+        if (tile.kind == Tile.Kind.TRAMPOLINE && model.getLocalTranslation().distanceSquared(place) < tile.length * tile.length) {
+            pushed = 0f;
+        }
+    }
+
     void update(float beat) {
         switch (tile.kind) {
             case FLOOR:
@@ -215,6 +234,14 @@ final class TileView {
                 float light = tile.isOn(beat) ? 1f : tile.isOn(next) ? 0.2f * (1f - next + beat) : 0f;
                 material.setFloat("EmissiveIntensity", 2f * light);
                 skin.setLocalScale(1f, 1f + 1.6f * FastMath.exp(-3.5f * since) * FastMath.cos(since * 22f), 1f);
+                break;
+            case TRAMPOLINE:
+                // It swings with the music, and much more after it has thrown somebody.
+                pushed += (beat - lastBeat) * 0.4f;
+                lastBeat = beat;
+                float swing = FastMath.exp(-3f * (beat - FastMath.floor(beat))) * 0.5f;
+                float thrown = 7f * FastMath.exp(-4f * pushed) * FastMath.cos(pushed * 24f);
+                skin.setLocalScale(1f, 1f + swing + thrown, 1f);
                 break;
             case GEYSER:
                 updateGeyser(beat);

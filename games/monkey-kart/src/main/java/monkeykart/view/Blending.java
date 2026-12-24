@@ -41,6 +41,7 @@ final class Blending {
         switch (material.getMaterialDef().getAssetName()) {
             case "MatDefs/Glow.j3md":
             case "MatDefs/WindStreak.j3md":
+            case "MatDefs/Beam.j3md":
                 glow(material);
                 break;
             case "MatDefs/Lagoon.j3md":

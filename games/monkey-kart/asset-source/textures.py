@@ -563,6 +563,73 @@ def carnival(out):
     write_hdr(f"{out}/Textures/Sky/Carnival.hdr", pixels)
 
 
+def bigtop(out):
+    """Blue boards with stars, sawdust, trodden straw and cloth for the crowd's side of the circus."""
+    rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
+    columns = rows.T
+    count = 8
+    board = np.floor(columns * count).astype(int)
+    within = columns * count - board
+    # Each board is made of pieces that end at another place.
+    shift = np.random.default_rng(61).uniform(0, 1, count)[board]
+    piece = np.floor(rows * 2 + shift).astype(int) % 2
+    along = (rows * 2 + shift) % 1
+    gap = smooth(0, .04, within) * smooth(1, .96, within) * smooth(0, .008, along) * smooth(1, .992, along)
+    tone = np.random.default_rng(62).uniform(.80, 1.14, (count, 2))[board, piece]
+    grain = spectrum(3, 260, .85, stretch=(9, 1), seed=63)
+    blot = spectrum(3, 40, 1.1, seed=64)
+    paint = np.ones((SIZE, SIZE, 1)) * (.12, .23, .50)
+    # Two rows of cream stars, with a thin ring around every second one.
+    for cx, cy, size in ((.25, .25, .105), (.75, .75, .105), (.75, .25, .045), (.25, .75, .045)):
+        dx = (columns - cx + .5) % 1 - .5
+        dy = (rows - cy + .5) % 1 - .5
+        r = np.hypot(dx, dy)
+        # From 0 at each point to 36 degrees between two of them, where the star is 0.42 as far from its middle.
+        turn = (np.arctan2(dy, dx) + math.pi / 2) / (2 * math.pi) * 5
+        a = np.abs(turn - np.round(turn)) * 2 * math.pi / 5
+        fifth = math.pi / 5
+        star = smooth(.004, -.004, r - size * .42 * math.sin(fifth) / (np.sin(a) + .42 * np.sin(fifth - a)))
+        paint = mix(paint, (.88, .70, .40), star)
+        if size > .1:
+            paint = mix(paint, (.66, .12, .10), smooth(.012, .008, np.abs(r - .165)))
+    worn = smooth(.50, .72, .6 * blot + .4 * grain)
+    wood = mix((.34, .22, .14), (.64, .46, .30), grain)
+    colour = mix(paint * (.80 + .4 * grain)[..., None], wood, worn * .75) * tone[..., None]
+    height = np.clip(.62 * gap + .2 * grain + .1 * (1 - worn), 0, 1)
+    ground(out, "StarBoards", colour * (.35 + .65 * gap)[..., None], height, .50 + .32 * worn, 2.2)
+
+    # Sawdust: small chips on soft heaps.
+    near, second, which = cells(5200, 65)
+    chip = np.random.default_rng(66).uniform(0, 1, 5200)[which]
+    edge = smooth(.0, .012, second - near)
+    soft = spectrum(2, 18, 1.4, seed=67)
+    fine = spectrum(60, 500, .4, seed=68)
+    colour = mix((.58, .40, .24), (.92, .74, .52), np.clip(.55 * chip + .45 * fine, 0, 1))
+    colour = mix(colour, (.50, .33, .20), smooth(.52, .75, soft) * .45)
+    ground(out, "Sawdust", colour * (.72 + .28 * edge)[..., None],
+           np.clip(.35 * soft + .4 * chip * edge + .2 * fine, 0, 1), .88 + .06 * fine, 3)
+
+    # Straw: thin blades in all directions over the same dust.
+    size = SIZE
+    image = Image.new("RGB", (size, size), (134, 84, 42))
+    high = Image.new("L", (size, size), 40)
+    draw, bump = ImageDraw.Draw(image), ImageDraw.Draw(high)
+    source = np.random.default_rng(69)
+    for i in range(5200):
+        x, y, a, long = source.uniform(0, size), source.uniform(0, size), source.uniform(0, math.pi), source.uniform(25, 95)
+        t = i / 5200
+        shade = source.uniform(.55, 1.05) * (.55 + .45 * t)
+        fill = tuple(int(c * shade) for c in (238, 188, 92))
+        for ox in (-size, 0, size):
+            for oy in (-size, 0, size):
+                if -100 < x + ox < size + 100 and -100 < y + oy < size + 100:
+                    line = (x + ox, y + oy, x + ox + long * math.cos(a), y + oy + long * math.sin(a))
+                    draw.line(line, fill=fill, width=4)
+                    bump.line(line, fill=int(70 + 180 * t), width=4)
+    height = ndimage.gaussian_filter(np.asarray(high) / 255, 1, mode="wrap")
+    ground(out, "Straw", np.asarray(image) / 255, height, .8 - .1 * height, 3)
+
+
 def props(out):
     rows = np.arange(SIZE)[:, None] / SIZE * np.ones((1, SIZE))
     columns = rows.T
@@ -810,6 +877,8 @@ if __name__ == "__main__":
         treetops(out)
     if not only or "carnival" in only:
         carnival(out)
+    if not only or "bigtop" in only:
+        bigtop(out)
     if not only or "props" in only:
         props(out)
     if not only or "particles" in only:

@@ -43,8 +43,8 @@ public final class Menus extends BaseAppState {
     /** A button that was held to drive must not press one in the results. */
     private static final float SAFE_TIME = 0.6f;
     static final float LARGE_TEXT = 1.25f;
-    private static final String CUP = "Mango Cup";
-    /** The first tracks belong to it. */
+    /** The names of the cups. Each has as many tracks, one cup after the other. */
+    private static final List<String> CUPS = List.of("Mango Cup", "Mandrill Cup");
     private static final int CUP_TRACKS = 4;
     private static final String[] LEVELS = {"Easy", "Medium", "Hard"};
     private static final float[] SKILLS = {0.25f, 0.6f, 0.95f};
@@ -77,6 +77,8 @@ public final class Menus extends BaseAppState {
     /** The cup that is being driven, or null. */
     private Cup cup;
     private int cupLevel;
+    /** The cup that was chosen last, by its number. */
+    private int chosenCup;
     /** What the results show, which is only rebuilt when this changes. */
     private String shownResults;
     private UiElement resultLines;
@@ -508,7 +510,7 @@ public final class Menus extends BaseAppState {
     void showTitle() {
         endParty();
         backdrop.showRace();
-        Button go = button(CUP, () -> chooseDriver(RaceSetup.Mode.CUP));
+        Button go = button("Cups", () -> chooseDriver(RaceSetup.Mode.CUP));
         go.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(go,
                 button("Single race", () -> chooseDriver(RaceSetup.Mode.RACE)),
@@ -690,7 +692,7 @@ public final class Menus extends BaseAppState {
     /** What several players want to race for. */
     private void showKinds() {
         backdrop.showRace();
-        Button cupButton = kind(CUP, RaceSetup.Mode.CUP);
+        Button cupButton = kind("Cups", RaceSetup.Mode.CUP);
         cupButton.addClass("primary");
         UiElement choices = new UiElement().addClass("choices").add(cupButton, kind("Single race", RaceSetup.Mode.RACE),
                 kind("Mango Heist", RaceSetup.Mode.HEIST), kind("Meddler", RaceSetup.Mode.MEDDLER),
@@ -992,14 +994,18 @@ public final class Menus extends BaseAppState {
     private void chooseLevel() {
         backdrop.showDriver(driver);
         UiElement list = new UiElement().css("gap: 4px");
+        List<Label> names = new ArrayList<>();
         for (int i = 0; i < CUP_TRACKS; i++) {
-            list.add(new UiElement().addClass("line").add(label(i + 1 + ".", "rank"),
-                    label(load(tracks.get(i)).definition().name, "name")));
+            names.add(label("", "name"));
+            list.add(new UiElement().addClass("line").add(label(i + 1 + ".", "rank"), names.get(i)));
         }
         Label best = new Label("");
         Runnable look = () -> {
-            int place = records.cupPlace(CUP, level);
+            int place = records.cupPlace(CUPS.get(chosenCup), level);
             best.setText(place == 0 ? "not driven yet" : placeText(place));
+            for (int i = 0; i < CUP_TRACKS; i++) {
+                names.get(i).setText(load(cupTracks().get(i)).definition().name);
+            }
         };
         look.run();
         Runnable back = beforeTrack();
@@ -1010,15 +1016,35 @@ public final class Menus extends BaseAppState {
         go.addClass("primary");
         Label words = label("Four races against the same " + (party == null ? "seven " : "") + "rivals. The winner of a race gets 10 points, the last one 1.",
                 "wrap");
-        UiElement facts = panel().addClass("narrow").add(words, list,
+        UiElement cups = new UiElement().addClass("segments");
+        List<Button> cupButtons = new ArrayList<>();
+        for (int i = 0; i < CUPS.size(); i++) {
+            int number = i;
+            Button button = button(CUPS.get(i), () -> {
+                chosenCup = number;
+                for (int k = 0; k < cupButtons.size(); k++) {
+                    cupButtons.get(k).setState("checked", k == number);
+                }
+                look.run();
+            });
+            button.setState("checked", i == chosenCup);
+            cupButtons.add(button);
+            cups.add(button);
+        }
+        UiElement facts = panel().addClass("narrow").add(cups, words, list,
                 new UiElement().addClass("record").add(label("Best result", "small"), best), levels(look),
                 row(button("Back", back), go));
-        open(page("choice").add(label(CUP, "heading"), facts.css("margin: 14px 0 0 0; align-self: start")), back, go);
+        open(page("choice").add(label("Choose a cup", "heading"), facts.css("margin: 14px 0 0 0; align-self: start")), back, go);
+    }
+
+    /** @return the tracks of the chosen cup */
+    private List<String> cupTracks() {
+        return tracks.subList(chosenCup * CUP_TRACKS, (chosenCup + 1) * CUP_TRACKS);
     }
 
     private void startCup() {
         cupLevel = level;
-        cup = new Cup(CUP, tracks.subList(0, CUP_TRACKS), drivers(), SKILLS[level], System.nanoTime());
+        cup = new Cup(CUPS.get(chosenCup), cupTracks(), drivers(), SKILLS[level], System.nanoTime());
         start(cup.nextRace(System.nanoTime()));
     }
 
@@ -1410,6 +1436,8 @@ public final class Menus extends BaseAppState {
                 chooseTrack();
                 break;
             case "cup":
+            case "mandrill":
+                chosenCup = name.equals("cup") ? 0 : 1;
                 mode = RaceSetup.Mode.CUP;
                 chooseLevel();
                 break;
@@ -1461,7 +1489,7 @@ public final class Menus extends BaseAppState {
 
     /** @return a cup after four races, for pictures */
     private Cup captureCup() {
-        Cup made = new Cup(CUP, tracks.subList(0, CUP_TRACKS), List.of(driver), 0.6f, 5L);
+        Cup made = new Cup(CUPS.get(chosenCup), cupTracks(), List.of(driver), 0.6f, 5L);
         for (int i = 0; i < CUP_TRACKS; i++) {
             List<Driver> order = made.standings();
             Collections.rotate(order.subList(0, 4), i);

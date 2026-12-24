@@ -266,7 +266,7 @@ abstract class CreatureView {
         private float before;
 
         SnowballView(AssetManager assets, Snowball ball, Track track) {
-            super(new Models(assets).load("Models/Scenery/Snowball.glb"));
+            super(new Models(assets).load(track.definition().snow ? "Models/Scenery/Snowball.glb" : "Models/Scenery/CircusBall.glb"));
             this.ball = ball;
             before = ball.rolled;
             TrackView.fogAll(node, track.definition().theme);

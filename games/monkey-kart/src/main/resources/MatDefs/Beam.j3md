@@ -1,0 +1,25 @@
+MaterialDef Beam {
+
+    // A cone of light in dusty air. The second texture coordinate is 0 at the lamp and 1 at its end.
+    MaterialParameters {
+        Color Color : 1.0 0.9 0.7 1.0
+        Float Strength : 0.2
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150:   MatDefs/Beam.vert
+        FragmentShader GLSL300 GLSL150: MatDefs/Beam.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+        }
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

@@ -65,7 +65,7 @@ Each track has one idea that no other track uses, and it changes the race from l
 | 5 | Frostcap Run | **Tracks in snow.** Karts press ruts that are fast to follow, until too many turn them into ice. Snowballs grow until they block the road, unless somebody pushes them on. From lap 2 a way leads over the frozen lake  *Done* |
 | 6 | Ember Caldera | **Rising lava.** With each lap it floods another low stretch of road. Karts hop through it slowly, climb a ledge around it, or hit one of three geysers that take turns with the beat. On the last lap a great geyser throws karts across the lake. The volcano drops rocks into rings on the road  *Done* |
 | 7 | Cloud Monastery | **Wind.** It turns every 16 beats, and bells ring four beats before. Karts are fast with it and slow against it on two open ridge roads beside the sheltered courtyards. The east wind brings a short cut of clouds into the pass, the west wind takes it away. It carries sky lanterns across the road, whose light fills a kart's own lantern. On the last lap it is a storm  *Done* |
-| 8 | Baron's Big Top | **Cheating.** Before each lap the Baron changes one rule, shown by a card: mirrored road, low gravity, no brakes |
+| 8 | Baron's Big Top | **Cheating.** The Baron changes one rule with every lap of a kart, shown by a card that also comes before the line: no brakes, then the whole picture mirrored with map and steering, then low gravity. Trampolines throw karts through burning hoops, which give a boost, and the high ones are only reached in the light lap. A ring road leads around the giant Baron, and on the last lap a road over trampolines opens. In a heist every point changes the rule for all  *Done* |
 
 Tracks 1 to 4 are the Mango Cup, 5 to 8 the Mandrill Cup.
 
@@ -83,7 +83,7 @@ Shockwaves, coconuts, charging and ballooning karts knock them away.
 ## Modes
 
 - **Cup:** four races with points against seven rivals, on three levels of difficulty. The rivals stay the same. Places give 10, 8, 6, 5, 4, 3, 2 and 1
-  points, the last race decides between equal points, and the rival with the fewest points starts in front. *Done for the Mango Cup.*
+  points, the last race decides between equal points, and the rival with the fewest points starts in front. *Done for both cups.*
 - **Time trial:** against the clock and the ghost of the best run.
 - **Mango Heist:** one golden mango, two teams of four. It appears 110 m in front of most karts, and whoever is left behind drives faster. The carrier is slower and cannot use items or the ability, but can throw
   the mango to a partner. Rivals steal it by touching the carrier, and a hit makes the carrier drop it. Bringing it over the

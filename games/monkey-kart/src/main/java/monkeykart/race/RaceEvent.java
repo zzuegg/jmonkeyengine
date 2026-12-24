@@ -55,7 +55,11 @@ public final class RaceEvent {
         /** A kart caught a paper lantern that the wind carries. */
         LANTERN_TAKEN,
         /** Bells ring, because the wind is about to turn. */
-        BELLS
+        BELLS,
+        /** A trampoline threw a kart up. */
+        TRAMPOLINE,
+        /** A kart jumped through a burning hoop. */
+        HOOP
     }
 
     public final Type type;

@@ -88,6 +88,9 @@ public final class Race {
     private Meddler meddler;
     private final List<Gong> gongs = new ArrayList<>();
     private final List<Turntable> turntables = new ArrayList<>();
+    private final List<Hoop> hoops = new ArrayList<>();
+    /** What Baron Mandrill changes, for each lap, or nothing. */
+    private final List<Trick> tricks = new ArrayList<>();
     private boolean easy;
 
     public Race(Track track, long seed) {
@@ -110,6 +113,12 @@ public final class Race {
         }
         for (TrackDefinition.Turntable turntable : track.definition().turntables) {
             turntables.add(new Turntable(turntable, track));
+        }
+        for (TrackDefinition.Hoop hoop : track.definition().hoops) {
+            hoops.add(new Hoop(hoop, track));
+        }
+        for (String trick : track.definition().tricks) {
+            tricks.add(Trick.valueOf(trick));
         }
         openRoads = roadsOpenAt(clock());
         for (TrackDefinition.BoxRow row : withItems ? track.definition().itemBoxes
@@ -397,6 +406,25 @@ public final class Race {
             }
         }
         return null;
+    }
+
+    public List<Hoop> hoops() {
+        return Collections.unmodifiableList(hoops);
+    }
+
+    /** @return the rules of the laps, one after the other, or none on an ordinary track */
+    public List<Trick> tricks() {
+        return Collections.unmodifiableList(tricks);
+    }
+
+    /** @return the rule that counts for a kart now, or null */
+    public Trick trick(Kart kart) {
+        if (tricks.isEmpty()) {
+            return null;
+        }
+        // In a heist nobody counts laps, and every point changes the rule for all.
+        int lap = heist != null ? lapNow() : (int) FastMath.floor(kart.progress / track.length()) + 1;
+        return tricks.get(Math.max(1, Math.min(lap, tricks.size())) - 1);
     }
 
     public List<Turntable> turntables() {

@@ -48,16 +48,21 @@ final class NameTags {
     /**
      * @param positions where each kart is drawn
      * @param scale the size of a unit of the display in pixels
+     * @param turn negative when the picture is mirrored
      */
-    void update(Camera camera, Function<Kart, Vector3f> positions, float scale, float textScale) {
+    void update(Camera camera, Function<Kart, Vector3f> positions, float scale, float textScale, float turn) {
         for (Map.Entry<Kart, BitmapText> entry : names.entrySet()) {
             BitmapText text = entry.getValue();
             point.set(positions.apply(entry.getKey())).addLocal(0f, HEIGHT, 0f);
             float ahead = point.subtract(camera.getLocation()).dot(camera.getDirection());
-            boolean seen = ahead > 1f && ahead < 2f * FAR && entry.getKey().rescueTime <= 0f;
+            // While the picture turns over, nothing stays above its kart.
+            boolean seen = Math.abs(turn) == 1f && ahead > 1f && ahead < 2f * FAR && entry.getKey().rescueTime <= 0f;
             text.setCullHint(seen ? CullHint.Never : CullHint.Always);
             if (seen) {
                 camera.getScreenCoordinates(point, point);
+                if (turn < 0f) {
+                    point.x = camera.getWidth() - point.x;
+                }
                 float size = textScale * FastMath.clamp(18f / ahead, 0.7f, 1.2f);
                 text.setLocalScale(size);
                 text.setLocalTranslation(point.x / scale - text.getLineWidth() * size / 2f, point.y / scale, 0f);

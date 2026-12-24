@@ -720,6 +720,17 @@ public final class Track {
                 hash = 31 * hash + Objects.hash(group.lift, group.pace);
             }
         }
+        for (String trick : definition.tricks) {
+            hash = 31 * hash + trick.hashCode();
+        }
+        if (!definition.tricks.isEmpty()) {
+            for (TrackDefinition.Tiles group : definition.tiles) {
+                hash = 31 * hash + Objects.hash(group.lift, group.pace);
+            }
+        }
+        for (TrackDefinition.Hoop hoop : definition.hoops) {
+            hash = 31 * hash + Objects.hash(hoop.sideRoad, hoop.at, hoop.side, hoop.height, hoop.radius);
+        }
         if (definition.wind != null) {
             hash = 31 * hash + Objects.hash(definition.wind.beats, Arrays.hashCode(definition.wind.turns));
             for (TrackDefinition.Range range : definition.wind.open) {

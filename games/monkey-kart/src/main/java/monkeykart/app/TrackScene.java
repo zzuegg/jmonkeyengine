@@ -62,6 +62,7 @@ final class TrackScene {
         FrameGraph graph;
         /** Null with a graph. */
         FilterPostProcessor filters;
+        final GradeFilter grade = new GradeFilter(CONTRAST, SATURATION);
 
         Screen(Camera camera) {
             this.camera = camera;
@@ -103,12 +104,12 @@ final class TrackScene {
             disconnect();
         }
         for (Screen screen : screens) {
-            screen.graph = createGraph(SplitScreen.affordable(quality, screens.size()));
+            screen.graph = createGraph(SplitScreen.affordable(quality, screens.size()), screen.grade);
             if (screen.graph != null && screens.size() > 1) {
                 // Small pictures need all of their pixels.
                 screen.graph.setRenderScale(quality == Quality.MEDIUM ? 0.8f : 1f);
             }
-            screen.filters = screen.graph == null ? createFilters() : null;
+            screen.filters = screen.graph == null ? createFilters(screen.grade) : null;
         }
         // Without a graph every lamp makes everything slower that it reaches.
         view.setLampsLit(screens.get(0).graph != null);
@@ -118,7 +119,7 @@ final class TrackScene {
     }
 
     /** @return null with low quality, or if the hardware can't use one */
-    private FrameGraph createGraph(Quality quality) {
+    private FrameGraph createGraph(Quality quality, GradeFilter grade) {
         FrameGraph graph = quality == Quality.LOW ? null
                 : WorldGraph.create(app.getAssetManager(), app.getRenderer(), view.sun(), quality);
         if (graph != null) {
@@ -126,12 +127,12 @@ final class TrackScene {
             shadows.setDistance(SHADOW_DISTANCE);
             shadows.setSplitLambda(SHADOW_LAMBDA);
             graph.getTechnique(MipBloom.class).setIntensity(GLOW);
-            graph.setTechnique(RenderSlots.FINISHING, new FilterTechnique(new GradeFilter(CONTRAST, SATURATION)));
+            graph.setTechnique(RenderSlots.FINISHING, new FilterTechnique(grade));
         }
         return graph;
     }
 
-    private FilterPostProcessor createFilters() {
+    private FilterPostProcessor createFilters(GradeFilter grade) {
         FilterPostProcessor filters = new FilterPostProcessor(app.getAssetManager());
         filters.setFrameBufferFormat(Image.Format.RGBA16F);
         // Leaves are thinner than a pixel in the distance and flicker without several samples.
@@ -148,7 +149,7 @@ final class TrackScene {
         bloom.setGlowFactor(GLOW);
         filters.addFilter(bloom);
         filters.addFilter(new KHRToneMapFilter());
-        filters.addFilter(new GradeFilter(CONTRAST, SATURATION));
+        filters.addFilter(grade);
         filters.addFilter(new FXAAFilter());
         return filters;
     }
@@ -168,6 +169,11 @@ final class TrackScene {
     /** @return the camera of a player, from 0 */
     Camera camera(int player) {
         return screens.get(player).camera;
+    }
+
+    /** Turns the picture of a player around its upright middle. @param turn from 1 as usual to -1 mirrored */
+    void setTurn(int player, float turn) {
+        screens.get(player).grade.setTurn(turn);
     }
 
     /** Starts drawing it. */

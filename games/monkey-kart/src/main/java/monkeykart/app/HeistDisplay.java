@@ -68,6 +68,7 @@ final class HeistDisplay {
     private final Mark[] marks;
     private final String rules;
     private final Vector3f point = new Vector3f();
+    private boolean isMirrored;
     private float textScale = 1f;
     /** The size of the page. */
     private float width = 1280f;
@@ -282,6 +283,7 @@ final class HeistDisplay {
             boolean seen = ahead > 1f && ahead < 2f * FAR && kart.rescueTime <= 0f && !race.isOver();
             if (seen) {
                 camera.getScreenCoordinates(point, point);
+                point.x = mirrored(point.x, page);
                 // The page of another player may be beside this one.
                 seen = point.x > page.x && point.x < page.x + width * page.z && point.y > page.y
                         && point.y < page.y + height * page.z;
@@ -298,6 +300,16 @@ final class HeistDisplay {
         if (isNeeded) {
             pointAt(camera, mango, page);
         }
+    }
+
+    /** Tells whether the picture of the race is mirrored, which the display is not. */
+    void setMirrored(boolean isMirrored) {
+        this.isMirrored = isMirrored;
+    }
+
+    /** @return where something is seen that the camera has at x, in pixels */
+    private float mirrored(float x, Vector3f page) {
+        return isMirrored ? 2f * page.x + width * page.z - x : x;
     }
 
     private static float ahead(Camera camera, Vector3f place) {
@@ -326,7 +338,7 @@ final class HeistDisplay {
         race.track().point(race.track().wrap(player.place.distance + LOOK_AHEAD), player.place.side, point);
         point.subtractLocal(player.position);
         float forward = point.x * camera.getDirection().x + point.z * camera.getDirection().z;
-        float left = point.x * camera.getLeft().x + point.z * camera.getLeft().z;
+        float left = (isMirrored ? -1f : 1f) * (point.x * camera.getLeft().x + point.z * camera.getLeft().z);
         place(width / 2f, height - TOP, FastMath.PI + FastMath.atan2(left, forward));
     }
 
@@ -337,12 +349,12 @@ final class HeistDisplay {
         float y;
         if (ahead > 0.5f) {
             camera.getScreenCoordinates(point, point);
-            x = (point.x - page.x) / page.z;
+            x = (mirrored(point.x, page) - page.x) / page.z;
             y = (point.y - page.y) / page.z + 44f;
         } else {
             // Behind the camera, so it is shown at the bottom, on the side where it is.
             point.subtractLocal(camera.getLocation());
-            float right = -point.dot(camera.getLeft());
+            float right = (isMirrored ? 1f : -1f) * point.dot(camera.getLeft());
             x = width / 2f + width / 2f * FastMath.clamp(right / Math.max(1f, -ahead), -1f, 1f);
             y = -EDGE;
         }

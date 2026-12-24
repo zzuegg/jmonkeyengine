@@ -5,6 +5,8 @@ MaterialDef Grade {
         Texture2D Texture
         Float Contrast
         Float Saturation
+        // Turns the picture around its upright middle: 1 is as usual, -1 mirrored, and less than that in between narrower
+        Float Turn : 1.0
     }
     Technique {
         VertexShader GLSL300 GLSL150 : Common/MatDefs/Post/Post.vert

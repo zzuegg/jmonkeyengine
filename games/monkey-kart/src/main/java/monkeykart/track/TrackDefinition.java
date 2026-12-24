@@ -43,9 +43,14 @@ public final class TrackDefinition {
     /** Round pieces of road that turn. The road has to be straight and level there. */
     public List<Turntable> turntables = new ArrayList<>();
     public List<Creatures> creatures = new ArrayList<>();
+    /** The rule that counts in each lap, by the names of {@code monkeykart.race.Trick}, or nothing. */
+    public List<String> tricks = new ArrayList<>();
+    public List<Hoop> hoops = new ArrayList<>();
     public List<Scenery> scenery = new ArrayList<>();
     public List<Row> rows = new ArrayList<>();
     public List<Landmark> landmarks = new ArrayList<>();
+    /** Where the giant Baron Mandrill stands in the ring of his circus, or null. He needs no model. */
+    public Landmark ringMaster;
 
     /** See {@code monkeykart.race.Wind}. */
     public static final class Wind {
@@ -158,7 +163,7 @@ public final class TrackDefinition {
 
     /** A row of equal tiles one after the other, see {@link Tile}. Floors and ledges have a pit below them. */
     public static final class Tiles {
-        /** floor, ledge, boost, drum or geyser. */
+        /** floor, ledge, boost, drum, geyser or trampoline. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -167,6 +172,7 @@ public final class TrackDefinition {
         public float spacing;
         /** Moves the first tile, in metres. */
         public float offset;
+        /** From the middle of the road at 0 to its edges at -1 and 1. */
         public float side;
         public float width = 5f;
         public float length = 8f;
@@ -174,7 +180,7 @@ public final class TrackDefinition {
         public String pattern = "x";
         /** How many beats later than the tile before it each tile follows the pattern. */
         public int shift;
-        /** How fast a geyser throws karts up, and the least speed along the road, in metres a second. */
+        /** How fast a geyser or trampoline throws karts up, and the least speed along the road, in metres a second. */
         public float lift = 17f;
         public float pace = 32f;
     }
@@ -211,6 +217,17 @@ public final class TrackDefinition {
         public float range = 0.9f;
         /** The lap of the leader from which on they are there. */
         public int fromLap = 1;
+    }
+
+    /** A burning hoop to jump through. */
+    public static final class Hoop {
+        public int sideRoad;
+        public float at;
+        /** From -1 at the left edge to 1 at the right edge. */
+        public float side;
+        /** Metres from the road to its middle. */
+        public float height = 3f;
+        public float radius = 2.2f;
     }
 
     public static final class Range {

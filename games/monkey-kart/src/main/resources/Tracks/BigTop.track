@@ -1,0 +1,129 @@
+{
+  "name": "Baron's Big Top",
+  "idea": "The Baron cheats! Every lap has another rule: first no brakes, then a mirrored road, then hardly any weight.",
+  "laps": 3,
+  "tempo": 152,
+  "rescueHeight": -14,
+  "tricks": ["NO_BRAKES", "MIRROR", "FEATHER"],
+  "theme": {
+    "music": "Sounds/Music/BigTop.ogg",
+    "groundMaterial": "Materials/SawdustGround.j3m",
+    "skyMaterial": "Materials/TentSky.j3m",
+    "waterMaterial": null,
+    "sunDirection": [0.45, -0.70, 0.40],
+    "sunColor": [1.0, 0.89, 0.74],
+    "sunBrightness": 5.4,
+    "fogColor": [0.42, 0.19, 0.13],
+    "fogDensity": 0.0014,
+    "waterHeight": -16,
+    "hillHeight": 2,
+    "rimHeight": 2,
+    "terrainSeed": 53
+  },
+  "road": [
+    {"x": 0,    "y": 3, "z": -70,  "width": 17, "shoulder": 4},
+    {"x": 0,    "y": 3, "z": 10,   "width": 17, "shoulder": 4},
+    {"x": 0,    "y": 3, "z": 80,   "width": 16, "shoulder": 4, "bank": -2},
+    {"x": -26,  "y": 6, "z": 138,  "width": 16, "shoulder": 4, "bank": -8},
+    {"x": -80,  "y": 8, "z": 164,  "width": 16, "shoulder": 4, "bank": -9},
+    {"x": -134, "y": 6, "z": 138,  "width": 16, "shoulder": 4, "bank": -8},
+    {"x": -160, "y": 3.4, "z": 84,   "width": 16, "shoulder": 4, "bank": -4},
+    {"x": -156, "y": 3, "z": 30,   "width": 17, "shoulder": 4, "bank": -4},
+    {"x": -126, "y": 3, "z": -6,   "width": 17, "shoulder": 5, "bank": -4},
+    {"x": -84,  "y": 3.4, "z": -14,  "width": 18, "shoulder": 5, "bank": 2},
+    {"x": -52,  "y": 4, "z": -34,  "width": 19, "shoulder": 6, "bank": 8},
+    {"x": -52,  "y": 5, "z": -74,  "width": 19, "shoulder": 6, "bank": 9},
+    {"x": -88,  "y": 6, "z": -94,  "width": 18, "shoulder": 5, "bank": 4},
+    {"x": -130, "y": 5, "z": -98,  "width": 17, "shoulder": 4, "bank": -3},
+    {"x": -163, "y": 3.4, "z": -122, "width": 17, "shoulder": 4, "bank": -7},
+    {"x": -158, "y": 3, "z": -162, "width": 17, "shoulder": 4, "bank": -7},
+    {"x": -118, "y": 3, "z": -182, "width": 17, "shoulder": 4, "bank": -2},
+    {"x": -60,  "y": 3, "z": -180, "width": 17, "shoulder": 4, "bank": -2},
+    {"x": -14,  "y": 3, "z": -144, "width": 17, "shoulder": 4, "bank": -5}
+  ],
+  "sideRoads": [
+    {"from": 0.135, "to": 0.430, "fromSide": 0.9, "toSide": 0.9, "width": 10, "shoulder": 2.5, "message": "", "ground": "sand",
+      "road": [
+        {"x": -10, "y": 3, "z": 100, "width": 10, "shoulder": 2.5},
+        {"x": -38, "y": 3, "z": 126, "width": 10, "shoulder": 2.5},
+        {"x": -72, "y": 3, "z": 124, "width": 10, "shoulder": 2.5},
+        {"x": -102, "y": 3, "z": 130, "width": 10, "shoulder": 2.5},
+        {"x": -126, "y": 3, "z": 110, "width": 10, "shoulder": 2.5},
+        {"x": -134, "y": 3, "z": 80, "width": 10, "shoulder": 2.5},
+        {"x": -147, "y": 3, "z": 58, "width": 10, "shoulder": 2.5}
+      ]},
+    {"from": 0.440, "to": 0.752, "fromSide": -0.9, "toSide": -0.9, "width": 11, "shoulder": 2.5, "fromLap": 3, "draw": 0.3, "message": "THE TRAMPOLINES ARE OPEN!", "ground": "sand",
+      "road": [
+        {"x": -174, "y": 3, "z": 8,   "width": 11, "shoulder": 2.5},
+        {"x": -198, "y": 3, "z": -14,  "width": 11, "shoulder": 2.5},
+        {"x": -210, "y": 3, "z": -48,  "width": 11, "shoulder": 2.5},
+        {"x": -209, "y": 3, "z": -86, "width": 11, "shoulder": 2.5},
+        {"x": -192, "y": 3, "z": -122, "width": 11, "shoulder": 2.5}
+      ]}
+  ],
+  "tiles": [
+    {"kind": "trampoline", "at": 0.03, "side": -0.55, "width": 5, "length": 5, "lift": 15, "pace": 30},
+    {"kind": "trampoline", "at": 0.772, "side": 0.53, "width": 5, "length": 5, "lift": 15, "pace": 30},
+    {"kind": "trampoline", "sideRoad": 2, "at": 0.42, "side": 0, "width": 7, "length": 6, "lift": 15, "pace": 30}
+  ],
+  "hoops": [
+    {"at": 0.052, "side": -0.55, "height": 4.7, "radius": 2.1},
+    {"at": 0.069, "side": -0.55, "height": 8.6, "radius": 2.5},
+    {"at": 0.792, "side": 0.53, "height": 4.7, "radius": 2.1},
+    {"at": 0.809, "side": 0.53, "height": 8.6, "radius": 2.5},
+    {"sideRoad": 2, "at": 0.545, "side": 0, "height": 4.9, "radius": 2.2},
+    {"sideRoad": 2, "at": 0.64, "side": 0, "height": 8.6, "radius": 2.6}
+  ],
+  "boostPads": [
+    {"at": 0.29, "side": 0.3, "width": 4.5, "length": 7},
+    {"at": 0.60, "side": 0.0, "width": 4.5, "length": 7}
+  ],
+  "itemBoxes": [
+    {"at": 0.115, "count": 5},
+    {"at": 0.47, "count": 5},
+    {"at": 0.875, "count": 5}
+  ],
+  "mangoes": [
+    {"at": 0.020, "count": 6, "spacing": 5, "from": 0.6, "to": 0.6},
+    {"at": 0.0385, "count": 7, "spacing": 5, "from": -0.6, "to": -0.6, "arc": 4},
+    {"at": 0.160, "count": 7, "from": 0.2, "to": -0.6},
+    {"at": 0.240, "count": 7, "from": -0.6, "to": 0.3},
+    {"at": 0.375, "count": 7, "from": 0.6, "to": 0.6},
+    {"at": 0.520, "count": 6, "from": 0.4, "to": -0.6},
+    {"at": 0.650, "count": 6, "from": -0.5, "to": 0.5},
+    {"at": 0.780, "count": 7, "spacing": 5, "from": 0.53, "to": 0.53, "arc": 4},
+    {"at": 0.930, "count": 7, "from": 0.6, "to": 0.2},
+    {"sideRoad": 2, "at": 0.12, "count": 6, "from": 0.4, "to": -0.4},
+    {"sideRoad": 2, "at": 0.46, "count": 7, "spacing": 5, "from": 0, "to": 0, "arc": 4}
+  ],
+  "creatures": [
+    {"kind": "snowball", "sideRoad": 1, "at": 0.16, "count": 5, "spacing": 36, "range": 0.8},
+    {"kind": "snowball", "at": 0.80, "count": 3, "spacing": 20, "range": 0.9, "fromLap": 2}
+  ],
+  "ringMaster": {"x": -82, "y": 11.45, "z": 86, "scale": 11},
+  "rows": [
+    {"model": "Models/Scenery/GrandStand.glb", "from": 0.0, "to": 0.075, "spacing": 17, "beside": 2.6, "side": -1},
+    {"model": "Models/Scenery/GrandStand.glb", "from": 0.955, "to": 0.990, "spacing": 17, "beside": 2.6, "side": 0},
+    {"model": "Models/Scenery/GrandStand.glb", "from": 0.170, "to": 0.300, "spacing": 21, "beside": 5, "side": -1},
+    {"model": "Models/Scenery/GrandStand.glb", "from": 0.545, "to": 0.590, "spacing": 21, "beside": 4, "side": -1},
+    {"model": "Models/Scenery/GrandStand.glb", "from": 0.780, "to": 0.875, "spacing": 19, "beside": 3, "side": -1},
+    {"model": "Models/Scenery/LightPole.glb", "from": 0.0, "to": 0.995, "spacing": 26, "beside": 1.4, "side": 0, "lights": 6.3}
+  ],
+  "scenery": [
+    {"model": "Models/Scenery/Podium.glb", "count": 46, "minDistance": 4, "maxDistance": 34, "minScale": 0.9, "maxScale": 2.2, "seed": 4},
+    {"model": "Models/Scenery/Balloons.glb", "count": 40, "minDistance": 3, "maxDistance": 40, "minScale": 0.9, "maxScale": 1.5, "seed": 12},
+    {"model": "Models/Scenery/CircusWagon.glb", "count": 26, "minDistance": 6, "maxDistance": 50, "minScale": 1.0, "maxScale": 1.25, "seed": 21},
+    {"model": "Models/Scenery/CircusBall.glb", "count": 34, "minDistance": 3, "maxDistance": 32, "minScale": 0.7, "maxScale": 1.8, "seed": 8}
+  ],
+  "landmarks": [
+    {"model": "Models/Scenery/Podium.glb", "x": -82, "y": 2.7, "z": 86, "scale": 8.0},
+    {"model": "Models/Scenery/TentMast.glb", "x": -82, "y": 2.8, "z": 34, "scale": 1.0},
+    {"model": "Models/Scenery/TentMast.glb", "x": -108, "y": 2.8, "z": -52, "scale": 1.0},
+    {"model": "Models/Scenery/TentMast.glb", "x": -26, "y": 2.8, "z": -50, "scale": 1.0},
+    {"model": "Models/Scenery/TentMast.glb", "x": -100, "y": 2.8, "z": -142, "scale": 1.0},
+    {"model": "Models/Scenery/StarCannon.glb", "x": -22, "y": 2.9, "z": 40, "angle": -60, "scale": 1.7},
+    {"model": "Models/Scenery/StarCannon.glb", "x": -178, "y": 2.9, "z": -44, "angle": 40, "scale": 1.7},
+    {"model": "Models/Scenery/TentRed.glb", "x": -28, "y": 3, "z": 4, "angle": -90, "scale": 1.0},
+    {"model": "Models/Scenery/TentBlue.glb", "x": -92, "y": 4, "z": -50, "angle": 180, "scale": 0.9}
+  ]
+}

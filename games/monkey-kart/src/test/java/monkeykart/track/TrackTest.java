@@ -26,7 +26,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
     void placesSurviveTheRoundTripThroughTheWorld(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -43,7 +43,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
     void bendsAreWiderThanTheRoad(String name) {
         Track track = load(name);
         for (float d = 0f; d < track.length(); d += 1f) {
@@ -53,7 +53,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
     void sideRoadsLeaveAndJoinTheMainRoad(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -83,7 +83,7 @@ class TrackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
     void placesChangeRoadsOnlyWhereTheyAreOpen(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();
@@ -106,7 +106,7 @@ class TrackTest {
 
     /** Drives straight across a fork and a join in every direction. */
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
     void noInvisibleWallsBetweenRoads(String name) {
         Track track = load(name);
         Vector3f point = new Vector3f();

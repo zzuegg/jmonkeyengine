@@ -1089,6 +1089,113 @@ def cards(out):
     save(out, "CardPlayed", fade(soft(x, 1.2)), .75)
 
 
+def bigtop(out):
+    """The music of Baron's Big Top: a galop in G for a brass band and a steam organ, 152 beats a minute."""
+    song = Song(128, 152)
+    chords = {"G": ("G2", "D3", ["G4", "B4", "D5"]), "D7": ("D2", "A2", ["F#4", "A4", "C5"]), "C": ("C3", "G2", ["G4", "C5", "E5"]),
+              "Em": ("E2", "B2", ["G4", "B4", "E5"]), "A7": ("A2", "E2", ["G4", "A4", "C#5"]), "Cm": ("C3", "G2", ["G4", "C5", "Eb5"]),
+              "B7": ("B2", "F#2", ["F#4", "A4", "B4"]), "Eb": ("Eb2", "Bb2", ["G4", "Bb4", "Eb5"])}
+    first = ["G", "G", "D7", "D7", "G", "Em", "A7", "D7", "G", "G", "C", "Cm", "G", "D7", "G", "G"]
+    second = ["Em", "Em", "B7", "B7", "Em", "C", "B7", "B7", "G", "G", "Eb", "Eb", "G", "A7", "D7", "D7"]
+    for bar, chord in enumerate(first + second + first + second):
+        root, fifth, notes = chords[chord]
+        at = bar * 2
+        for beat, low in ((0, root), (1, fifth)):
+            song.add(bass(hz(low), .7 * song.beat), at + beat, .50)
+            song.add(brass(hz(low), .45 * song.beat), at + beat, .16, -.3)
+            song.add(big_drum(66, .32), at + beat, .24)
+            for i, note in enumerate(notes):
+                song.add(accordion(hz(note), .36 * song.beat), at + beat + .5, .13, -.4 + .15 * i)
+            song.add(shaker(.06, 1.0), at + beat + .5, .18, .35)
+        # A snare that rolls into every fourth bar.
+        for i in range(8 if bar % 4 == 3 else 2):
+            step = i / 4 if bar % 4 == 3 else i + .75
+            song.add(noise(.07, 900, 9000, 300 + i) * np.exp(-34 * times(.07)), at + step, .13 if bar % 4 == 3 else .08, .15)
+        if bar % 8 == 0:
+            song.add(noise(1.1, 3000, 15000, 320) * np.exp(-3.6 * times(1.1)), at, .16, -.2)
+
+    tune = []
+    def run(at, *notes, step=.5, last=None):
+        for i, note in enumerate(notes):
+            tune.append((at + i * step, note, last if last and i == len(notes) - 1 else step))
+    # First part: leaps up, and slides down by half steps.
+    run(0, "D5", "G5", "B5", "G5", "D6", last=1.0)
+    run(3, "C#6", "C6")
+    run(4, "A5", "D5", "F#5", "A5", "C6", last=1.0)
+    run(7, "B5", "Bb5")
+    run(8, "B5", "G5", "D5", "G5", "E5", "G5", "B5", "E6")
+    run(12, "C#6", "A5", "G5", "E5", "F#5", "G5", "A5", "C6")
+    run(16, "B5", "D6", "G6", "D6", "B5", last=1.0)
+    run(19, "D6", "F6")
+    run(20, "E6", "C6", "G5", "C6", "Eb6", "D6", "C6", "G5")
+    run(24, "B5", "C6", "C#6", "D6", "F#5", "A5", "C6", "A5")
+    run(28, "G5", "D5", "B4", "D5", "G5", last=1.5)
+    # Second part: sneaking on tiptoe, then a fanfare from another key.
+    run(32, "E5", "B4", "E5", "F#5", "G5", last=1.0)
+    run(35, "F#5", "E5")
+    run(36, "D#5", "B4", "D#5", "F#5", "A5", last=1.0)
+    run(39, "G5", "F#5")
+    run(40, "E5", "G5", "B5", "E6", "C6", "B5", "A5", "G5")
+    run(44, "F#5", "A5", "D#6", "C6", "B5", last=1.5)
+    run(48, "D6", "D6", "B5", "G5", "B5", "D6", step=.5)
+    run(51, "G6", last=1.0)
+    run(52, "Eb6", "Eb6", "Bb5", "G5", "Bb5", "Eb6")
+    run(55, "G6", last=1.0)
+    run(56, "F#6", "F6", "E6", "Eb6", "D6", "C#6", "C6", "B5", step=.25)
+    run(58, "C#6", "E6", "G5", "A5")
+    run(60, "D6", "C6", "A5", "F#5", "D5", "E5", "F#5", "A5")
+    for start, doubled in ((0, 0), (64, 1)):
+        for at, note, length in tune:
+            seconds = length * song.beat * .80
+            song.add(calliope(hz(note), seconds), start + at, .24, .10)
+            if at >= 32:
+                song.add(brass(hz(note) / 2, max(.16, seconds)), start + at, .15, -.2)
+            elif doubled:
+                song.add(brass(hz(note), max(.16, seconds)), start + at, .13, -.25)
+            if doubled:
+                song.add(bell(hz(note) * 2, max(.4, seconds)), start + at, .07, .4)
+    song.room(.24, 1.5)
+    save(out, "Music/BigTop", soft(song.sides / np.abs(song.sides).max() * 1.5, 1.15), .8, 5)
+
+
+def circus(out):
+    """A trampoline, a burning hoop, a crowd that claps, and a drum roll with a cymbal for a new rule."""
+    t = times(.75)
+    wobble = np.sin(2 * np.pi * np.cumsum(150 + 210 * np.exp(-5 * t) + 60 * np.sin(2 * np.pi * 11 * t) * np.exp(-4 * t)) / RATE)
+    thud = np.sin(2 * np.pi * sweep(130, 60, .75)) * np.exp(-12 * t)
+    save(out, "Trampoline", fade(soft(wobble * np.exp(-4.5 * t) + thud, 1.4), .002, .1), .8)
+    t = times(.9)
+    whoosh = noise(.9, 120, 1600, 331) * np.sin(np.pi * np.minimum(1, t / .9) ** .6) ** 1.5
+    crackle = noise(.9, 1500, 9000, 332) * (noise(.9, 2, 40, 333) > .35) * np.exp(-3 * t) * .5
+    save(out, "FireHoop", fade(soft(whoosh * 1.4 + crackle, 1.3), .02, .2), .8)
+    seconds = 2.6
+    x = np.zeros((int(seconds * RATE), 2))
+    source = np.random.default_rng(334)
+    for i in range(420):
+        at = source.beta(1.3, 2.4) * (seconds - .1)
+        clap = noise(.03, source.uniform(700, 1300), source.uniform(2600, 6000), 1000 + i) * np.exp(-130 * times(.03))
+        pan, start = source.uniform(.15, .85), int(at * RATE)
+        loud = source.uniform(.25, 1)
+        x[start:start + len(clap), 0] += clap * loud * (1 - pan)
+        x[start:start + len(clap), 1] += clap * loud * pan
+    t = times(seconds)[:len(x)]
+    voices = noise(seconds, 350, 1500, 335)[:len(x)] * np.minimum(1, t * 6) * np.exp(-1.9 * t) * .35
+    x += voices[:, None]
+    save(out, "Applause", x.T * np.minimum(1, (seconds - t) * 2), .7)
+    seconds = 1.9
+    x = np.zeros(int(seconds * RATE))
+    for i in range(26):
+        hit = noise(.06, 500, 8000, 340 + i) * np.exp(-40 * times(.06)) * (.25 + .75 * i / 26)
+        start = int(i * .031 * RATE)
+        x[start:start + len(hit)] += hit
+    start = int(.82 * RATE)
+    crash = noise(1.05, 2500, 15000, 380) * np.exp(-4 * times(1.05)) * .9
+    boom = big_drum(60, 1.0) * .9
+    x[start:start + len(crash)] += crash[:len(x) - start]
+    x[start:start + len(boom)] += boom[:len(x) - start]
+    save(out, "TrickRoll", fade(soft(x, 1.3), .004, .2), .8)
+
+
 if __name__ == "__main__":
     only = sys.argv[2:]
     if not only or "effects" in only:
@@ -1113,6 +1220,10 @@ if __name__ == "__main__":
         caldera(sys.argv[1])
     if "monastery" in only or not only or "music" in only:
         monastery(sys.argv[1])
+    if "bigtop" in only or not only or "music" in only:
+        bigtop(sys.argv[1])
+    if "circus" in only:
+        circus(sys.argv[1])
     if "wind" in only:
         wind(sys.argv[1])
     if "lava" in only:

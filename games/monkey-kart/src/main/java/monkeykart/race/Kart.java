@@ -403,7 +403,7 @@ public final class Kart {
             }
             boostTime = seconds;
         }
-        if (grounded && onTheMoon(race) && !isNearGap(race.track())) {
+        if (grounded && isLight(race) && !isNearGap(race.track())) {
             // So light that every push lifts it off the road.
             velocity.y += MOON_LEAP;
             grounded = false;
@@ -427,8 +427,9 @@ public final class Kart {
         return false;
     }
 
-    private static boolean onTheMoon(Race race) {
-        return race.meddler() != null && race.meddler().active() == Meddler.Card.MOON;
+    /** @return whether every push lifts it off the road */
+    private boolean isLight(Race race) {
+        return race.meddler() != null && race.meddler().active() == Meddler.Card.MOON || race.trick(this) == Trick.FEATHER;
     }
 
     /** @return whether the hit had an effect */
@@ -510,6 +511,11 @@ public final class Kart {
         float throttle = active ? input.throttle : 0f;
         float brake = active ? input.brake : 0f;
         float steer = active ? FastMath.clamp(input.steer, -1f, 1f) : 0f;
+        Trick trick = race.trick(this);
+        if (trick == Trick.NO_BRAKES && active && (brake <= 0f || speed() > Trick.CRAWL)) {
+            throttle = 1f;
+            brake = 0f;
+        }
         steering += (steer - steering) * Math.min(1f, dt * 10f);
         boolean canDrift = !uses(Ability.LANTERN_WINGS) && !uses(Ability.ACORN_COPTER);
         boolean driftPressed = active && input.drift && canDrift;
@@ -522,7 +528,7 @@ public final class Kart {
         float slip = velocity.x * right.x + velocity.z * right.z;
 
         if (driftPressed && !driftHeld && grounded) {
-            velocity.y += onTheMoon(race) && !isNearGap(race.track()) ? 6.2f : 3.6f;
+            velocity.y += isLight(race) && !isNearGap(race.track()) ? 6.2f : 3.6f;
             grounded = false;
             airTime = 0f;
             race.emit(RaceEvent.Type.HOP, this, null, position, 1f);
@@ -580,6 +586,9 @@ public final class Kart {
                 if (slowTime > 0f) {
                     top *= 0.6f;
                 }
+            }
+            if (trick == Trick.NO_BRAKES) {
+                top *= Trick.RUSH;
             }
             if (race.wind() != null) {
                 top *= race.wind().pace(this, forward);
@@ -723,6 +732,13 @@ public final class Kart {
 
         progress += track.ahead(before, place.distance);
         surface = race.surface(place.distance, place.side, position.y);
+        for (Hoop hoop : race.hoops()) {
+            if (hoop.isEntered(this, before)) {
+                boost(race, Hoop.BOOST);
+                light(race, Hoop.LIGHT);
+                race.emit(RaceEvent.Type.HOOP, this, null, position, 1f);
+            }
+        }
         if (isHovering()) {
             hover(race, dt);
             return;
@@ -750,7 +766,7 @@ public final class Kart {
         float ground = track.height(place.distance, place.side);
         // Before the lava, which may lie over the mouth of a geyser.
         Tile tile = track.tileAt(place.distance, place.side);
-        if (tile != null && tile.kind == Tile.Kind.GEYSER && tile.isOn(race.beat()) && drumPause <= 0f
+        if (tile != null && tile.throwsFar() && tile.isOn(race.beat()) && drumPause <= 0f
                 && position.y - Math.max(ground, race.lavaHeight()) < DRUM_REACH) {
             fly(race, track, tile);
             return;
@@ -779,8 +795,8 @@ public final class Kart {
                 if (impact > 4f) {
                     race.emit(RaceEvent.Type.LAND, this, null, position, impact);
                 }
-                // On the moon every hop is long, which is no jump yet.
-                float jump = race.meddler() == null ? 0.7f : 0.7f / race.meddler().weight();
+                // For a light kart every hop is long, which is no jump yet.
+                float jump = 0.7f * GRAVITY / weight(race);
                 if (airTime > jump && controllable()) {
                     boost(race, 0.6f);
                     light(race, 0.12f);
@@ -841,7 +857,7 @@ public final class Kart {
         race.emit(RaceEvent.Type.DRUM_HIT, this, null, position, onBeat ? 1f : 0f);
     }
 
-    /** A geyser throws the kart along the road, whichever way it came. */
+    /** A geyser or trampoline throws the kart along the road, whichever way it came. */
     private void fly(Race race, Track track, Tile geyser) {
         velocity.y = geyser.lift;
         drumPause = 0.6f;
@@ -852,7 +868,8 @@ public final class Kart {
         float pace = Math.max(geyser.pace, velocity.x * normal.x + velocity.z * normal.z);
         velocity.x = normal.x * pace;
         velocity.z = normal.z * pace;
-        race.emit(RaceEvent.Type.GEYSER, this, null, position, 1f);
+        race.emit(geyser.kind == Tile.Kind.GEYSER ? RaceEvent.Type.GEYSER : RaceEvent.Type.TRAMPOLINE, this, null,
+                position, 1f);
     }
 
     /** Lava throws the kart up again at once. Only somebody in a hurry keeps the speed. */
@@ -910,8 +927,12 @@ public final class Kart {
         up.interpolateLocal(Vector3f.UNIT_Y, Math.min(1f, dt * 5f)).normalizeLocal();
     }
 
-    private static float weight(Race race) {
-        return race.meddler() == null ? GRAVITY : GRAVITY * race.meddler().weight();
+    private float weight(Race race) {
+        float share = race.meddler() == null ? 1f : race.meddler().weight();
+        if (race.trick(this) == Trick.FEATHER) {
+            share = Math.min(share, Trick.WEIGHT);
+        }
+        return GRAVITY * share;
     }
 
     private void fall(Race race, float dt) {

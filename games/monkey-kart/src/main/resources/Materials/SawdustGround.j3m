@@ -1,0 +1,13 @@
+Material SawdustGround : MatDefs/Ground.j3md {
+    MaterialParameters {
+        Color0 : Repeat Textures/Ground/StarBoards.jpg
+        Detail0 : Repeat Textures/Ground/StarBoardsDetail.png
+        Color1 : Repeat Textures/Ground/Sawdust.jpg
+        Detail1 : Repeat Textures/Ground/SawdustDetail.png
+        Color2 : Repeat Textures/Ground/Straw.jpg
+        Detail2 : Repeat Textures/Ground/StrawDetail.png
+        Color3 : Repeat Textures/Ground/Rock.jpg
+        Detail3 : Repeat Textures/Ground/RockDetail.png
+        Repeat : 0.11 0.2 0.3 0.10
+    }
+}
