@@ -8,15 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.ClasspathLocator;
-import java.util.EnumMap;
-import java.util.Map;
 import monkeykart.track.Track;
 import monkeykart.track.TrackDefinition;
 import monkeykart.track.TrackLoader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 class RaceTest {
 
@@ -38,67 +35,10 @@ class RaceTest {
         return race;
     }
 
-    private static void run(Race race, float seconds) {
+    static void run(Race race, float seconds) {
         for (int i = 0; i < seconds / Race.STEP; i++) {
             race.step();
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
-    void computerDriversFinishTheRace(String name) {
-        Track track = load(name);
-        for (long seed = 1; seed <= 6; seed++) {
-            Race race = new Race(track, seed);
-            Ability[] abilities = Ability.values();
-            for (int i = 0; i < 8; i++) {
-                Ability ability = abilities[(int) (i + seed) % abilities.length];
-                race.addComputer(race.addKart(KartStats.BALANCED, ability), 0.3f + i * 0.1f);
-            }
-            Map<RaceEvent.Type, Integer> seen = new EnumMap<>(RaceEvent.Type.class);
-            float limit = track.definition().laps * track.length() / 13f;
-            int opened = 0;
-            while (!race.isOver() && race.clock() < limit) {
-                race.step();
-                opened |= race.openRoads();
-                for (RaceEvent event : race.events()) {
-                    seen.merge(event.type, 1, Integer::sum);
-                }
-                race.clearEvents();
-            }
-            for (int r = 1; r <= track.sideRoadCount(); r++) {
-                assertTrue((opened >> r - 1 & 1) == 1, "side road " + r + " never opened");
-            }
-            StringBuilder report = new StringBuilder(name + " " + track.length() + " m, seed " + seed + ": " + seen);
-            for (Kart kart : race.standings()) {
-                report.append(String.format("%n%d. kart %d %.1f s, best lap %.1f, progress %.0f",
-                        kart.rank, kart.index, kart.finishTime, kart.bestLap, kart.progress));
-            }
-            assertTrue(race.isOver(), report.toString());
-            assertTrue(seen.getOrDefault(RaceEvent.Type.FELL, 0) < 24, report.toString());
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"})
-    void sameSeedGivesTheSameRace(String name) {
-        String[] ends = new String[2];
-        for (int run = 0; run < 2; run++) {
-            Race race = new Race(load(name), 42);
-            Ability[] abilities = Ability.values();
-            for (int i = 0; i < 8; i++) {
-                race.addComputer(race.addKart(KartStats.BALANCED, abilities[i]), 0.3f + 0.08f * i);
-            }
-            // Into the third lap, when all side roads were open.
-            run(race, 110f);
-            assertEquals(3, race.stage());
-            StringBuilder end = new StringBuilder();
-            for (Kart kart : race.karts()) {
-                end.append(kart.progress).append(' ').append(kart.position).append(kart.lantern).append('\n');
-            }
-            ends[run] = end.toString();
-        }
-        assertEquals(ends[0], ends[1]);
     }
 
     @Test

@@ -58,6 +58,8 @@ application {
 test {
     testLogging.showStandardStreams = true
     useJUnitPlatform()
+    // Whole races take long, and only one processor each.
+    maxParallelForks = Math.max(1, Math.min(2, Runtime.runtime.availableProcessors().intdiv(2)))
     // Races online on all tracks, in real time: -Ponline=all
     systemProperty 'online.tracks', project.findProperty('online') ?: 'one'
     // Every card of Meddler on every track: -Pcards=all
