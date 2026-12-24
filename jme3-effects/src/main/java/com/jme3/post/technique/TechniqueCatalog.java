@@ -133,6 +133,7 @@ public class TechniqueCatalog {
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);
         add(RenderSlots.REFLECTIONS, "Ray traced", RayTracedReflections::new);
         add(RenderSlots.VOLUMETRICS, "Volumetric light", VolumetricLight::new);
+        add(RenderSlots.VOLUMETRICS, "Height fog", HeightFog::new);
         add(RenderSlots.ANTI_ALIASING, "Temporal", TemporalAntiAliasing::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Lens", DepthOfField::new);
         add(RenderSlots.MOTION_BLUR, "Shutter", MotionBlur::new);

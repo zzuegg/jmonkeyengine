@@ -123,6 +123,11 @@ class TechniqueSerializationTest {
         fog.setSeaLevel(-2f);
         fog.setQuality(Quality.HIGH);
 
+        HeightFog heightFog = new HeightFog();
+        heightFog.setDensity(0.4f);
+        heightFog.setShafts(HeightFog.Shafts.SCREEN_SPACE);
+        heightFog.setThickness(3f);
+
         SubsurfaceScattering scattering = new SubsurfaceScattering();
         scattering.setProfile(5, new SubsurfaceProfile(1f, 2f, 3f, 4f));
         scattering.setScale(10f);
@@ -169,7 +174,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
         graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, localReflections);
         graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
-        graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
+        graph.setTechnique(RenderSlots.VOLUMETRICS, fog, heightFog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
         graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections);
@@ -248,6 +253,10 @@ class TechniqueSerializationTest {
         assertEquals(60f, loadedFog.getDistance());
         assertEquals(-2f, loadedFog.getSeaLevel());
         assertEquals(Quality.HIGH, loadedFog.getQuality());
+        HeightFog loadedHeightFog = loaded.getTechnique(HeightFog.class);
+        assertEquals(0.4f, loadedHeightFog.getDensity());
+        assertEquals(HeightFog.Shafts.SCREEN_SPACE, loadedHeightFog.getShafts());
+        assertEquals(3f, loadedHeightFog.getThickness());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
         MotionBlur loadedMotionBlur = loaded.getTechnique(MotionBlur.class);
         assertEquals(0.02f, loadedMotionBlur.getExposureTime());

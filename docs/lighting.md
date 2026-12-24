@@ -91,7 +91,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
-| `VOLUMETRICS` | `VolumetricLight`: fog with beams of light |
+| `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves |
@@ -284,6 +284,20 @@ rootNode.attachChild(mist);
 With `CascadedSunShadows` in the graph, the sun throws beams through windows and trees. `LampShadows` do the same for
 lamps and area lights, and `CloudShadowTechnique` for gaps between clouds. The fog ends 100 units from the
 camera, which `setDistance` changes. If there is an [ocean](worlds.md#ocean), call `fog.setSeaLevel(0f)`.
+
+`HeightFog` is a cheaper choice with the same settings, for landscapes and slow computers:
+
+<!-- given: FrameGraph graph -->
+```java
+HeightFog haze = new HeightFog();
+haze.setDensity(0f);              // the same everywhere
+haze.setHeightFog(0.05f, 0f, 5f); // on the ground: density, height of the ground, how high it reaches
+graph.setTechnique(RenderSlots.VOLUMETRICS, haze);
+```
+
+Lamps don't light it, and it ignores `FogVolume` objects. Its shafts of sunlight come from `CascadedSunShadows`. Without
+them, they come from the picture, so an object outside of the picture casts none. `setShafts(HeightFog.Shafts.OFF)`
+leaves them out. `jme3test.light.TestVolumetricLight` switches between both kinds of fog.
 
 ### Depth of field and motion blur
 

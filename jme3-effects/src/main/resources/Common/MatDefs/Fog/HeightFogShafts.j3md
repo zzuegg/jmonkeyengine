@@ -1,0 +1,38 @@
+MaterialDef Height Fog Shafts {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth -LINEAR
+        Vector2 Range
+        Boolean Orthographic
+        Int Samples
+        Vector4 Fog
+        Vector3 HeightFog
+        Vector3 SunInView
+        Float Thickness
+        // Optional
+        Texture2D SunShadowMap -LINEAR
+        Vector4Array SunShadowData
+        Texture2D SunLightMap -LINEAR
+        Vector4Array SunLightMapData
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Fog/HeightFogShafts.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            CameraPosition
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            ORTHOGRAPHIC : Orthographic
+            SUN_SHADOWS : SunShadowMap
+            SUN_LIGHT_MAP : SunLightMap
+        }
+    }
+}
