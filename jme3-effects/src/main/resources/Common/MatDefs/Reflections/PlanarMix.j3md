@@ -1,0 +1,30 @@
+MaterialDef Planar Reflection Mix {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Color -LINEAR
+        Texture2D Reflection -LINEAR
+        Texture2D Depth -LINEAR
+        Texture2D Normals -LINEAR
+        Texture2D AmbientSpecular -LINEAR
+        Texture2D GBufferColor -LINEAR
+        Texture2D GBufferMaterial -LINEAR
+        Float MaxRoughness
+        Float Intensity
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/PlanarMix.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

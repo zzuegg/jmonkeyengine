@@ -41,6 +41,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.ScreenSpaceGlobalIllumination;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -55,13 +56,18 @@ import com.jme3.scene.shape.Sphere;
 
 /**
  * The sun moves over a gallery, whose colored walls light each other. Press space to turn
- * global illumination on and off.
+ * global illumination on and off, and T to switch between light probes, light from the picture,
+ * and both.
  */
 public class TestGlobalIllumination extends SimpleApplication implements ActionListener {
 
     private static final ColorRGBA PLASTER = new ColorRGBA(0.75f, 0.72f, 0.66f, 1f);
 
-    private final ProbeGlobalIllumination illumination = new ProbeGlobalIllumination();
+    private final ProbeGlobalIllumination probes = new ProbeGlobalIllumination();
+    private final ScreenSpaceGlobalIllumination screen = new ScreenSpaceGlobalIllumination();
+    private boolean isOn = true;
+    /** 0 for light probes, 1 for light from the picture, 2 for both. */
+    private int choice;
     private final DirectionalLight sun = new DirectionalLight();
     private Geometry ball;
     private BitmapText text;
@@ -82,7 +88,8 @@ public class TestGlobalIllumination extends SimpleApplication implements ActionL
         graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
         graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
-        graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, illumination);
+        graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, probes);
+        graph.addTechnique(RenderSlots.GLOBAL_ILLUMINATION, screen);
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
         viewPort.setPipeline(graph);
 
@@ -114,8 +121,9 @@ public class TestGlobalIllumination extends SimpleApplication implements ActionL
         text.setLocalTranslation(10f, cam.getHeight() - 10f, 0f);
         guiNode.attachChild(text);
         inputManager.addMapping("toggle", new KeyTrigger(KeyInput.KEY_SPACE));
-        inputManager.addListener(this, "toggle");
-        updateText();
+        inputManager.addMapping("switch", new KeyTrigger(KeyInput.KEY_T));
+        inputManager.addListener(this, "toggle", "switch");
+        updateIllumination();
         simpleUpdate(0f);
     }
 
@@ -145,12 +153,19 @@ public class TestGlobalIllumination extends SimpleApplication implements ActionL
     @Override
     public void onAction(String name, boolean isPressed, float tpf) {
         if (isPressed) {
-            illumination.setEnabled(!illumination.isEnabled());
-            updateText();
+            if (name.equals("toggle")) {
+                isOn = !isOn;
+            } else {
+                choice = (choice + 1) % 3;
+            }
+            updateIllumination();
         }
     }
 
-    private void updateText() {
-        text.setText("Space: global illumination " + (illumination.isEnabled() ? "on" : "off"));
+    private void updateIllumination() {
+        probes.setEnabled(isOn && choice != 1);
+        screen.setEnabled(isOn && choice != 0);
+        String[] names = {"light probes", "light from the picture", "both"};
+        text.setText("Space: global illumination " + (isOn ? "on" : "off") + "\nT: " + names[choice]);
     }
 }

@@ -1,0 +1,43 @@
+MaterialDef Screen Light Resolve {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Distance
+        Texture2D Depth
+        Texture2D Normals
+        Float Intensity
+        Texture2D History
+        Texture2D HistoryInfo
+        Float MaxFrames
+        // Earlier frames, optional
+        Texture2D Velocity
+        Boolean UseHistory
+        Matrix4 ViewToPreviousView
+        Vector4 PreviousViewScaleOffset
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ScreenLightResolve.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            HISTORY : UseHistory
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

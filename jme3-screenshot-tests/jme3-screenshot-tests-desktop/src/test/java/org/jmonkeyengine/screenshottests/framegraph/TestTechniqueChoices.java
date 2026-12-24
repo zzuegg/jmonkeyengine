@@ -41,6 +41,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.FlatMirror;
 import com.jme3.post.technique.LensEffects;
 import com.jme3.post.technique.SubsurfaceScattering;
 import com.jme3.post.technique.TechniqueCatalog;
@@ -53,6 +54,7 @@ import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import java.util.ArrayList;
 import java.util.List;
@@ -108,9 +110,12 @@ class TestTechniqueChoices {
         app.getViewPort().setBackgroundColor(new ColorRGBA(0.25f, 0.4f, 0.8f, 1f));
         app.getRootNode().addLight(new DirectionalLight(new Vector3f(-0.6f, -1f, -0.7f).normalizeLocal(),
                 new ColorRGBA(1.5f, 1.3f, 1.1f, 1f)));
-        app.getRootNode().addLight(new AmbientLight(new ColorRGBA(0.3f, 0.35f, 0.5f, 1f)));
+        app.getRootNode().addLight(new AmbientLight(new ColorRGBA(0.8f, 0.9f, 1.2f, 1f)));
         app.getRootNode().addLight(new PointLight(new Vector3f(1.5f, 1.5f, 1.5f), new ColorRGBA(4f, 2f, 1f, 1f), 8f));
         add(app, new Box(12f, 0.1f, 12f), new ColorRGBA(0.35f, 0.33f, 0.3f, 1f), 0.25f, 0f, -0.1f, -4f);
+        Geometry mirror = add(app, new Quad(2.4f, 2f), new ColorRGBA(0.6f, 0.6f, 0.6f, 1f), 0.1f, -1.2f, 0.01f, 2f);
+        mirror.rotate(-FastMath.HALF_PI, 0f, 0f);
+        mirror.addControl(new FlatMirror());
         for (int i = 0; i < 6; i++) {
             float x = (i - 2.5f) * 1.5f;
             add(app, new Box(0.4f, 0.5f + 0.2f * i, 0.4f), new ColorRGBA(0.3f + 0.1f * i, 0.5f, 0.9f - 0.12f * i, 1f),

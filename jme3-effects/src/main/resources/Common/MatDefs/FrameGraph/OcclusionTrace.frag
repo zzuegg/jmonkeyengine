@@ -1,6 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/MatDefs/FrameGraph/Occlusion.glsllib"
 #import "Common/MatDefs/FrameGraph/OcclusionNormal.glsllib"
+#import "Common/MatDefs/FrameGraph/OcclusionNoise.glsllib"
 
 // Measures how much of the sky each surface sees, see Jimenez et al., "Practical Realtime
 // Strategies for Accurate Indirect Occlusion". The noise, the falloff and the bent normals
@@ -56,27 +57,8 @@ vec2 noise(ivec2 pixel) {
     return (vec2(index, reversed) + 0.5) / 16.0;
 }
 #else
-/** Returns two well spread random numbers, different for each pixel and frame. */
 vec2 noise(ivec2 pixel) {
-    // Position on a Hilbert curve, so that neighbors get different values.
-    int x = pixel.x & 63;
-    int y = pixel.y & 63;
-    int index = 0;
-    for (int s = 32; s > 0; s /= 2) {
-        int rx = (x & s) > 0 ? 1 : 0;
-        int ry = (y & s) > 0 ? 1 : 0;
-        index += s * s * ((3 * rx) ^ ry);
-        if (ry == 0) {
-            if (rx == 1) {
-                x = 63 - x;
-                y = 63 - y;
-            }
-            int swap = x;
-            x = y;
-            y = swap;
-        }
-    }
-    return fract(0.5 + (float(index) + m_NoiseIndex) * vec2(0.754877666, 0.569840291));
+    return Occlusion_noise(pixel, m_NoiseIndex);
 }
 #endif
 

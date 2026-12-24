@@ -1,0 +1,49 @@
+MaterialDef Screen Light Trace {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Distance0
+        Texture2D Distance1
+        Texture2D Distance2
+        Texture2D Light0
+        Texture2D Light1
+        Texture2D Light2
+        Texture2D Depth
+        Texture2D Normals
+        Matrix3 WorldToView
+        Matrix3 ViewToWorld
+        Vector2 PixelsPerUnit
+        Float NoiseIndex
+        Float Thickness
+        // Leaves the light from unknown surfaces to a grid of light probes
+        Boolean KeepUnknown
+        Int Slices
+        Int Steps
+        // Only for a parallel projection
+        Float DepthRange
+        Float DepthError
+        Vector4 ViewScaleOffset
+        Vector2 TexelOffset
+        Float Radius
+        Float PixelSize
+        Boolean Orthographic
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/FrameGraph/ScreenLightTrace.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SLICES : Slices
+            STEPS : Steps
+            KEEP_UNKNOWN : KeepUnknown
+            ORTHOGRAPHIC : Orthographic
+        }
+    }
+}

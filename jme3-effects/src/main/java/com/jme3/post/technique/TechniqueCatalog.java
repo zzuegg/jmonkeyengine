@@ -36,6 +36,7 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -130,12 +131,19 @@ public class TechniqueCatalog {
         add(RenderSlots.AMBIENT_OCCLUSION, "Fast", FastAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ground truth", GroundTruthAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ray traced", RayTracedAmbientOcclusion::new);
+        add(RenderSlots.GLOBAL_ILLUMINATION, "Light probes", ProbeGlobalIllumination::new);
+        add(RenderSlots.GLOBAL_ILLUMINATION, "Screen space", ScreenSpaceGlobalIllumination::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
+        add(RenderSlots.SUBSURFACE_SCATTERING, "Disc", DiscSubsurfaceScattering::new);
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);
+        add(RenderSlots.REFLECTIONS, "Flat mirrors", PlanarReflections::new);
         add(RenderSlots.REFLECTIONS, "Ray traced", RayTracedReflections::new);
         add(RenderSlots.VOLUMETRICS, "Volumetric light", VolumetricLight::new);
         add(RenderSlots.VOLUMETRICS, "Height fog", HeightFog::new);
         add(RenderSlots.ANTI_ALIASING, "Temporal", TemporalAntiAliasing::new);
+        add(RenderSlots.ANTI_ALIASING, "SMAA", Smaa::new);
+        add(RenderSlots.ANTI_ALIASING, "FXAA", Fxaa::new);
+        add(RenderSlots.ANTI_ALIASING, "Upscaling only", SpatialUpscaling::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Lens", DepthOfField::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Fast", FastDepthOfField::new);
         add(RenderSlots.MOTION_BLUR, "Shutter", MotionBlur::new);
@@ -154,6 +162,7 @@ public class TechniqueCatalog {
         add(RenderSlots.TONE_MAPPING, "Filmic", () -> new ToneMapping(ToneMapping.Curve.FILMIC));
         add(RenderSlots.TONE_MAPPING, "Reinhard", () -> new ToneMapping(ToneMapping.Curve.REINHARD));
         add(RenderSlots.TONE_MAPPING, "AgX, local", LocalToneMapping::new);
+        add(RenderSlots.SHARPENING, "Crisp", Sharpening::new);
         add(RenderSlots.LENS_EFFECTS, "Film", LensEffects::new);
     }
 

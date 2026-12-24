@@ -85,14 +85,14 @@ System.out.println(graph.describe(viewPort));                         // after t
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
 | `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point, spot and area lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
-| `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
+| `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other. `ScreenSpaceGlobalIllumination`: the same for what is in the picture. [Both together](#bounced-light) look best |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
-| `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
-| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
+| `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves. `DiscSubsurfaceScattering`: the same with less memory |
+| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections`, and `PlanarReflections` for [mirrors and polished floors](#mirrors-and-polished-floors) |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
-| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`: the calmest picture, from several frames. `Smaa`, `Fxaa`: [only smooth edges](#smooth-edges-without-blur). `SpatialUpscaling`: only [upscales](#more-frames-per-second-with-upscaling), which the others do too |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus. `FastDepthOfField` takes less time and has softer highlights |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves. `FastMotionBlur` takes less time, but moving objects keep a sharp outline |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do. `AverageExposure`: simpler, for older hardware. `CameraExposure`: fixed, with f-stop, exposure time and ISO |
@@ -100,7 +100,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LENS_FLARES` | `LensFlares`: reflections of bright lights inside the lens |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
-| `SHARPENING` | Empty so far. Works on the picture after tone mapping |
+| `SHARPENING` | `Sharpening`: takes back the small blur of anti-aliasing, upscaling and movement |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 | `LENS_EFFECTS` | `LensEffects`: vignette, color fringes and film grain |
 
@@ -210,6 +210,29 @@ Only objects that `DeferredLighting` lights itself show these reflections. Scree
 what is in the picture. Light probes fill in the rest, so they should look like the surroundings. In buildings, add
 [`LocalReflections`](#rooms-that-reflect-themselves), and both kinds use the light probe of the right room.
 
+### Mirrors and polished floors
+
+Flat surfaces can reflect everything exactly, also what is outside of the picture or hidden in it:
+
+<!-- given: FrameGraph graph, Spatial floor -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.REFLECTIONS, new PlanarReflections());
+graph.addTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections()); // for everything else
+
+floor.addControl(new FlatMirror());
+```
+
+The material decides how the mirror looks. Give it a low `Roughness`, and a `Metallic` of 1 for a mirror made of glass or
+metal. Rougher ones are blurry, more so for things that are farther away from them. Above a roughness of 0.6 the light
+probes are used instead (`setMaxRoughness`).
+
+The scene is drawn once more for each plane with a mirror in view, so use few of them. Objects in the same plane count
+once, such as the tiles of a floor. By default the two closest planes reflect (`setMaxMirrors`, or by the quality). To
+save more time, give the mirrors a simpler frame graph with `setFrameGraph`. That is also the place to add an
+[atmosphere, clouds or water](worlds.md) to them. A mirror that is seen in a mirror shows its light probes, and there is
+no fog on the way from a mirror to what it shows. `jme3test.light.TestPlanarReflections` shows a floor and a mirror.
+
 ### Rooms that reflect themselves
 
 A light probe is a picture of the surroundings. Normally an object uses the closest probes for all of its surface, so a
@@ -254,6 +277,22 @@ Large scenes with many plants and props take long until their light is complete.
 out: they are lit, but reflect nothing. `setFilter` does the same for objects of your choice. Meshes with levels of detail
 are drawn with a coarse one, as long as its triangles are smaller than the distance between probes.
 
+`ScreenSpaceGlobalIllumination` takes the light from the picture instead. It draws nothing again, so the number of
+objects does not matter, and small objects count too. But light is missing if its source is outside of the picture or
+behind something. It can also add these small objects to the light probes:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+graph.addTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ScreenSpaceGlobalIllumination());
+```
+
+It darkens corners by itself. A technique in `AMBIENT_OCCLUSION` adds smaller details, and nothing gets dark twice.
+With `ForwardPlusLighting` or `ForwardLighting` it needs `GBufferGeometry` in the slot `GEOMETRY`, and does not darken
+corners. Without a G-buffer it does nothing, and the log says so.
+`jme3test.light.TestGlobalIllumination` switches between all three.
+
 ### Skin, wax and leaves
 
 Light enters these materials and leaves them nearby, which makes them look soft. Ears and leaves glow with the sun behind
@@ -272,6 +311,9 @@ material.setFloat("SubsurfaceTranslucency", 0.7f); // for thin parts
 A `SubsurfaceMap` makes parts of an object different: red is the strength, green lets light through. The sizes are real
 ones for a world in which a unit is a meter. For others, and for small characters, use `setScale`.
 `jme3test.light.TestSubsurfaceScattering` shows skin, wax, marble and leaves.
+
+`DiscSubsurfaceScattering` is another way to do the same, with the same settings. It needs less than half of the
+memory, and bright spots very close to the camera are smoother.
 
 ### Fog
 
@@ -401,6 +443,16 @@ graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
 Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
 thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
 
+`Smaa` and `Fxaa` also fill the full resolution. They use only one frame, so nothing can leave a trail, but the picture has
+fewer details and flickers more. With [multisampling](#smooth-edges-without-blur), use `SpatialUpscaling` instead, because
+the edges are smooth already. `Sharpening` makes all of these crisper:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.SHARPENING, new Sharpening());
+graph.getTechnique(Sharpening.class).setStrength(0.7f); // 0 to 1
+```
+
 ### Smooth edges without blur
 
 Multisampling (MSAA) smooths the edges of objects, and leaves everything else as sharp as it is. In the graph it also works
@@ -415,6 +467,15 @@ It is for `ForwardLighting` and `ForwardPlusLighting`. `DeferredLighting` ignore
 and holes in textures, such as those of leaves, still flicker. `TemporalAntiAliasing` smooths these too, and both work
 together. The edges of transparent objects are only smooth if nothing before them changes or reads the picture, such as fog
 or water.
+
+`Smaa` and `Fxaa` find the edges in the finished picture instead. They work with every way of lighting, on phones, and with
+transparent objects and leaves. `Fxaa` is the fastest and makes textures a little softer. `Smaa` keeps them sharper. In
+movement, thin lines and small highlights still flicker with both:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.ANTI_ALIASING, new Smaa());
+```
 
 ## Filters and shadow renderers that you already use
 

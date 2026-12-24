@@ -200,6 +200,10 @@ public class DeferredLighting extends RenderTechnique {
         if (illumination != null) {
             illumination.bind(pass);
         }
+        FrameTexture indirectLight = builder.find(FrameKeys.INDIRECT_LIGHT);
+        if (indirectLight != null) {
+            pass.texture("IndirectLight", indirectLight);
+        }
         FrameTexture bentNormals = builder.find(FrameKeys.BENT_NORMALS);
         if (bentNormals != null) {
             pass.texture("BentNormals", bentNormals);
@@ -270,6 +274,12 @@ public class DeferredLighting extends RenderTechnique {
                 && !TextureUnits.fit(material, indirectLights, context.getRenderManager())) {
             // Everything at once is too much for some hardware, and this is missed the least.
             material.clearParam("BentNormals");
+        }
+        if (material.getTextureParam("IndirectLight") != null
+                && material.getTextureParam("AmbientOcclusion") != null
+                && !TextureUnits.fit(material, indirectLights, context.getRenderManager())) {
+            // The other texture knows about the occlusion too, only with less detail.
+            material.clearParam("AmbientOcclusion");
         }
         return indirectLights;
     }

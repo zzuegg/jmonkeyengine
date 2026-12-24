@@ -221,6 +221,7 @@ public class ScreenSpaceReflections extends RenderTechnique {
                 .texture("AmbientSpecular", ambientSpecular)
                 .texture("SceneColor", picture)
                 .prepare(this::update);
+        resolver.setQuality(getQuality());
         resolver.build(builder, noisy);
     }
 

@@ -173,6 +173,16 @@ public final class FrameKeys {
             FrameKey.of("GlobalIllumination", IlluminationGrid.class);
 
     /**
+     * Light that surfaces in the image reflect onto the opaque scene, at the resolution of the
+     * scene. {@link Format#RGBA16F}. The colors are the light, which only has to be multiplied
+     * with the diffuse color. Alpha is the part of the surroundings that these surfaces leave
+     * visible. Lighting that reads this multiplies the light of its surroundings with alpha,
+     * whether that comes from light probes or from {@link #GLOBAL_ILLUMINATION}, and adds the
+     * colors.
+     */
+    public static final FrameKey<FrameTexture> INDIRECT_LIGHT = FrameKey.texture("IndirectLight");
+
+    /**
      * The shadow maps of the sun, for what {@link #SHADOW_MASK} does not cover.
      */
     public static final FrameKey<SunShadows> SUN_SHADOWS = FrameKey.of("SunShadows", SunShadows.class);

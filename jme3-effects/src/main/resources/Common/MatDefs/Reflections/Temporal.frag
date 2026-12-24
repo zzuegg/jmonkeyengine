@@ -34,7 +34,10 @@ uniform bool m_HistoryValid;
 /** Shift of the previous picture minus that of this one. */
 uniform vec2 m_JitterChange;
 
-const int RADIUS = 3;
+#ifndef RADIUS
+    #define RADIUS 3
+#endif
+const int WIDTH = 2 * RADIUS + 1;
 /** By how many standard deviations the surroundings may change before the history is dropped. */
 const float NOISE_LIMIT = 1.5;
 
@@ -170,7 +173,10 @@ void main() {
     vec3 squares = vec3(0.0);
     float inverseDistance = 0.0;
     float count = 0.0;
+    // One bit for each pixel that shows the same surface
+    uint same[WIDTH];
     for (int y = -RADIUS; y <= RADIUS; y++) {
+        uint row = 0u;
         for (int x = -RADIUS; x <= RADIUS; x++) {
             ivec2 q = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
             vec4 other = texelFetch(m_Surface, q, 0);
@@ -182,8 +188,10 @@ void main() {
                 squares += color * color;
                 inverseDistance += 1.0 / max(signal.a, 1e-3);
                 count += 1.0;
+                row |= 1u << uint(x + RADIUS);
             }
         }
+        same[y + RADIUS] = row;
     }
     mean /= count; // the pixel itself always counts
     vec3 variance = max(squares / count - mean * mean, 0.0);
@@ -208,11 +216,10 @@ void main() {
             && readHistory(place, size, position, surface, normal, history, frames)) {
         vec3 oldMean = vec3(0.0);
         for (int y = -RADIUS; y <= RADIUS; y++) {
+            uint row = same[y + RADIUS];
             for (int x = -RADIUS; x <= RADIUS; x++) {
-                ivec2 q = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
-                vec4 other = texelFetch(m_Surface, q, 0);
-                if (abs(other.x - surface.x) < 0.03 * surface.x
-                        && dot(GBuffer_unpackNormal(other.yz), normal) > 0.9 && abs(other.w - roughness) < 0.1) {
+                if ((row & (1u << uint(x + RADIUS))) != 0u) {
+                    ivec2 q = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
                     oldMean += textureLod(m_PreviousSignal, place + vec2(q - pixel) / vec2(size), 0.0).rgb;
                 }
             }

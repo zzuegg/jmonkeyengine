@@ -16,6 +16,8 @@ MaterialDef Reflection Temporal {
         Vector3 PreviousForward
         Boolean HistoryValid
         Vector2 JitterChange
+        // How many pixels around each one tell how much noise there is
+        Int Radius
     }
 
     Technique {
@@ -31,6 +33,7 @@ MaterialDef Reflection Temporal {
 
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RADIUS : Radius
         }
     }
 }
