@@ -134,6 +134,7 @@ public class TechniqueCatalog {
         add(RenderSlots.GLOBAL_ILLUMINATION, "Light probes", ProbeGlobalIllumination::new);
         add(RenderSlots.GLOBAL_ILLUMINATION, "Screen space", ScreenSpaceGlobalIllumination::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
+        add(RenderSlots.SUBSURFACE_SCATTERING, "Disc", DiscSubsurfaceScattering::new);
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);
         add(RenderSlots.REFLECTIONS, "Flat mirrors", PlanarReflections::new);
         add(RenderSlots.REFLECTIONS, "Ray traced", RayTracedReflections::new);

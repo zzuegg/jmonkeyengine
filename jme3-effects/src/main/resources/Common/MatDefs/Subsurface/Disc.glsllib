@@ -1,0 +1,44 @@
+#ifndef __SUBSURFACE_DISC__
+#define __SUBSURFACE_DISC__
+
+#import "Common/ShaderLib/Depth.glsllib"
+#import "Common/ShaderLib/GBuffer.glsllib"
+#import "Common/ShaderLib/Subsurface.glsllib"
+
+// What both passes of DiscSubsurfaceScattering need.
+
+uniform sampler2D m_Light;
+uniform sampler2D m_Depth;
+uniform sampler2D m_GBufferMaterial;
+// The size of a pixel: xy * distance + zw
+uniform vec4 m_PixelSize;
+
+const float PI = 3.14159265359;
+
+float getDistance(ivec2 pixel) {
+    return Depth_toDistance(texelFetch(m_Depth, pixel, 0).r);
+}
+
+vec2 getPixelSize(float distance) {
+    return m_PixelSize.xy * distance + m_PixelSize.zw;
+}
+
+/** Returns the radius of a disc with the size of a pixel. The profile is endless in its middle. */
+float getInnerRadius(vec2 pixelSize) {
+    return sqrt(pixelSize.x * pixelSize.y / PI);
+}
+
+/** Returns how far red, green and blue light get. */
+vec3 getRange(ivec2 pixel) {
+    vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);
+    int profile = int(GBuffer_getShadingModel(material) - GBUFFER_MODEL_SUBSURFACE + 0.5);
+    return m_SubsurfaceData[profile].rgb * material.z;
+}
+
+/** Returns the part of the light that leaves the material within a radius. */
+vec3 getInside(float radius, vec3 range) {
+    vec3 e = exp(-radius / (3.0 * range));
+    return 1.0 - 0.25 * e * e * e - 0.75 * e;
+}
+
+#endif

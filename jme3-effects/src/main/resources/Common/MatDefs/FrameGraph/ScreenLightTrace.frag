@@ -1,5 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 #import "Common/MatDefs/FrameGraph/Occlusion.glsllib"
+// It always needs them.
+#define NORMALS 1
 #import "Common/MatDefs/FrameGraph/OcclusionNormal.glsllib"
 #import "Common/MatDefs/FrameGraph/OcclusionNoise.glsllib"
 

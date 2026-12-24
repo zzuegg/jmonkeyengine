@@ -47,8 +47,10 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Ray;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.DiscSubsurfaceScattering;
 import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.post.technique.SubsurfaceScattering;
+import com.jme3.post.technique.SubsurfaceTechnique;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -83,6 +85,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Compares subsurface scattering with the exact profile, summed up over all pixels, and checks
@@ -111,7 +114,11 @@ class TestSubsurfaceScattering {
         return geometry;
     }
 
-    private static FrameGraph setPipeline(SimpleApplication app, SubsurfaceScattering scattering) {
+    private static SubsurfaceTechnique create(boolean disc) {
+        return disc ? new DiscSubsurfaceScattering() : new SubsurfaceScattering();
+    }
+
+    private static FrameGraph setPipeline(SimpleApplication app, SubsurfaceTechnique scattering) {
         FrameGraph graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
         graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
@@ -142,13 +149,18 @@ class TestSubsurfaceScattering {
      */
     @ParameterizedTest
     @CsvSource({
-        "2.0, 0, false",
-        "4.0, 0, false",
-        "1.2, 0, false",
-        "2.0, 1.0, false",
-        "2.0, 0, true",
+        "2.0, 0, false, false",
+        "4.0, 0, false, false",
+        "1.2, 0, false, false",
+        "2.0, 1.0, false, false",
+        "2.0, 0, true, false",
+        "2.0, 0, false, true",
+        "4.0, 0, false, true",
+        "1.2, 0, false, true",
+        "2.0, 1.0, false, true",
+        "2.0, 0, true, true",
     })
-    void matchesExactProfile(float distance, float tilt, boolean parallel) throws Exception {
+    void matchesExactProfile(float distance, float tilt, boolean parallel, boolean disc) throws Exception {
         int width = 200;
         int height = 120;
         Camera[] camera = new Camera[1];
@@ -156,14 +168,14 @@ class TestSubsurfaceScattering {
         Frame[] frames = new Frame[2];
         for (int variant = 0; variant < 2; variant++) {
             boolean scatters = variant == 1;
-            SubsurfaceScattering scattering = new SubsurfaceScattering();
+            SubsurfaceTechnique scattering = create(disc);
             frames[variant] = render(width, height, app -> {
                 camera[0] = app.getCamera();
                 setUpSpots(app, distance, rotation, parallel);
                 setPipeline(app, scatters ? scattering : null);
             });
         }
-        String name = "subsurface-profile-" + distance + "-" + tilt + "-" + parallel;
+        String name = "subsurface-profile-" + (disc ? "disc-" : "") + distance + "-" + tilt + "-" + parallel;
         Frame expected = spread(frames[0], camera[0], rotation.mult(Vector3f.UNIT_Z));
         frames[0].save(name + "-without", 1f);
         expected.save(name + "-expected", 1f);
@@ -226,21 +238,24 @@ class TestSubsurfaceScattering {
      * The light gets across the whole picture here, so the places that are read are far apart. That
      * must not show as stripes.
      */
-    @Test
-    void fewSamplesLeaveNoStripes() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fewSamplesLeaveNoStripes(boolean disc) throws Exception {
         Frame[] frames = new Frame[2];
         for (int variant = 0; variant < 2; variant++) {
-            SubsurfaceScattering scattering = new SubsurfaceScattering();
-            if (variant == 1) {
-                scattering.setSamples(64);
+            SubsurfaceTechnique scattering = create(disc);
+            if (variant == 1 && disc) {
+                ((DiscSubsurfaceScattering) scattering).setSamples(256);
+            } else if (variant == 1) {
+                ((SubsurfaceScattering) scattering).setSamples(64);
             }
             frames[variant] = render(200, 120, app -> {
                 setUpSpots(app, 0.7f, Quaternion.IDENTITY, false);
                 setPipeline(app, scattering);
             });
         }
-        frames[0].save("subsurface-few-samples", 1f);
-        frames[1].save("subsurface-many-samples", 1f);
+        frames[0].save("subsurface-few-samples" + (disc ? "-disc" : ""), 1f);
+        frames[1].save("subsurface-many-samples" + (disc ? "-disc" : ""), 1f);
         double[] stripes = new double[2];
         for (int variant = 0; variant < 2; variant++) {
             for (int y = 1; y < 119; y++) {
@@ -255,7 +270,7 @@ class TestSubsurfaceScattering {
         }
         double difference = getDifference(frames[0], frames[1]);
         String values = "difference " + difference + ", stripes " + stripes[0] + " instead of " + stripes[1];
-        System.out.println("measure subsurface samples " + values);
+        System.out.println("measure subsurface samples " + (disc ? "disc " : "") + values);
         assertTrue(difference < 0.01, values);
         assertTrue(stripes[0] < 2 * stripes[1] + 0.001, values);
     }
@@ -391,8 +406,9 @@ class TestSubsurfaceScattering {
      * A map makes the scattering weaker to the left. Two objects in front of the wall, one of them
      * drawn forward, must stay as they are.
      */
-    @Test
-    void mapAndOtherObjectsStopLight() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mapAndOtherObjectsStopLight(boolean disc) throws Exception {
         int width = 200;
         int height = 100;
         Frame[] frames = new Frame[3];
@@ -427,9 +443,9 @@ class TestSubsurfaceScattering {
                 spot.setSpotRange(100f);
                 spot.setColor(ColorRGBA.White.mult(60f));
                 app.getRootNode().addLight(spot);
-                setPipeline(app, scatters ? new SubsurfaceScattering() : null);
+                setPipeline(app, scatters ? create(disc) : null);
             });
-            frames[variant].save("subsurface-map-" + variant, 1f);
+            frames[variant].save("subsurface-map-" + (disc ? "disc-" : "") + variant, 1f);
         }
         double others = 0;
         double wall = 0;
@@ -553,8 +569,9 @@ class TestSubsurfaceScattering {
     }
 
     /** The passes are skipped as long as nothing scatters light, and then must start again. */
-    @Test
-    void startsWhenAnObjectNeedsIt() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startsWhenAnObjectNeedsIt(boolean disc) throws Exception {
         Spatial[] head = new Spatial[1];
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < 9; i++) {
@@ -570,7 +587,7 @@ class TestSubsurfaceScattering {
         }
         List<Frame> frames = HdrRenderer.render(160, 120, app -> {
             head[0] = setUpHead(app, false);
-            setPipeline(app, new SubsurfaceScattering());
+            setPipeline(app, create(disc));
         }, steps);
         Frame without = render(160, 120, app -> {
             setUpHead(app, false);
@@ -578,7 +595,7 @@ class TestSubsurfaceScattering {
         });
         Frame with = render(160, 120, app -> {
             setUpHead(app, true);
-            setPipeline(app, new SubsurfaceScattering());
+            setPipeline(app, create(disc));
         });
         assertTrue(getDifference(without, with) > 0.002, "Nothing to compare");
         assertTrue(getDifference(frames.get(2), without) < 1e-6, "Not the same without scattering");
@@ -633,8 +650,9 @@ class TestSubsurfaceScattering {
     }
 
     /** The light must not add noise or flicker, neither in still pictures nor while the camera moves. */
-    @Test
-    void calmInMotion() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void calmInMotion(boolean disc) throws Exception {
         double[] still = new double[2];
         double[] moving = new double[2];
         for (int variant = 0; variant < 2; variant++) {
@@ -649,10 +667,10 @@ class TestSubsurfaceScattering {
             }
             List<Frame> frames = HdrRenderer.render(480, 270, app -> {
                 setUpHead(app, scatters);
-                setPipeline(app, new SubsurfaceScattering());
+                setPipeline(app, create(disc));
             }, steps);
-            frames.get(0).save("subsurface-head-" + (scatters ? "on" : "off"), 1f);
-            frames.get(39).save("subsurface-head-moved-" + (scatters ? "on" : "off"), 1f);
+            frames.get(0).save("subsurface-head-" + (scatters ? disc ? "disc" : "on" : "off"), 1f);
+            frames.get(39).save("subsurface-head-moved-" + (scatters ? disc ? "disc" : "on" : "off"), 1f);
             still[variant] = getDifference(frames.get(4), frames.get(9));
             for (int i = 12; i < 39; i++) {
                 moving[variant] += getJump(frames.get(i - 1), frames.get(i), frames.get(i + 1)) / 27;
@@ -665,7 +683,7 @@ class TestSubsurfaceScattering {
             moving[variant] /= light;
         }
         String values = "still " + still[0] + " to " + still[1] + ", moving " + moving[0] + " to " + moving[1];
-        System.out.println("measure subsurface " + values);
+        System.out.println("measure subsurface " + (disc ? "disc " : "") + values);
         assertEquals(0, still[1], 1e-6, "Noise in a still picture: " + values);
         assertTrue(moving[1] < moving[0], "Flicker: " + values);
     }
