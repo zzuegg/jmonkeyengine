@@ -1,0 +1,22 @@
+MaterialDef Fast Depth Of Field Split {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Circles
+        // Relative to the height of the picture
+        Float MaxRadius
+        // How much smaller the target is
+        Int Divisor
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/DepthOfField/FastSplit.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            DIVISOR : Divisor
+        }
+    }
+}

@@ -1,0 +1,18 @@
+MaterialDef Lens Flare Composite {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D Flares
+        Float Intensity
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Lens/FlareComposite.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}

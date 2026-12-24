@@ -137,13 +137,16 @@ public class TechniqueCatalog {
         add(RenderSlots.VOLUMETRICS, "Height fog", HeightFog::new);
         add(RenderSlots.ANTI_ALIASING, "Temporal", TemporalAntiAliasing::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Lens", DepthOfField::new);
+        add(RenderSlots.DEPTH_OF_FIELD, "Fast", FastDepthOfField::new);
         add(RenderSlots.MOTION_BLUR, "Shutter", MotionBlur::new);
+        add(RenderSlots.MOTION_BLUR, "Fast", FastMotionBlur::new);
         add(RenderSlots.EXPOSURE, "Automatic", AutoExposure::new);
         add(RenderSlots.EXPOSURE, "Average", AverageExposure::new);
         add(RenderSlots.EXPOSURE, "Camera", CameraExposure::new);
         add(RenderSlots.BLOOM, "Soft", MipBloom::new);
         add(RenderSlots.BLOOM, "Lens with streaks", FftBloom::new);
         add(RenderSlots.BLOOM, "Neon", ThresholdBloom::new);
+        add(RenderSlots.LENS_FLARES, "Reflections", LensFlares::new);
         add(RenderSlots.TONE_MAPPING, "AgX", () -> new ToneMapping(ToneMapping.Curve.AGX));
         add(RenderSlots.TONE_MAPPING, "AgX punchy", () -> new ToneMapping(ToneMapping.Curve.AGX_PUNCHY));
         add(RenderSlots.TONE_MAPPING, "ACES", () -> new ToneMapping(ToneMapping.Curve.ACES));
@@ -151,6 +154,7 @@ public class TechniqueCatalog {
         add(RenderSlots.TONE_MAPPING, "Filmic", () -> new ToneMapping(ToneMapping.Curve.FILMIC));
         add(RenderSlots.TONE_MAPPING, "Reinhard", () -> new ToneMapping(ToneMapping.Curve.REINHARD));
         add(RenderSlots.TONE_MAPPING, "AgX, local", LocalToneMapping::new);
+        add(RenderSlots.LENS_EFFECTS, "Film", LensEffects::new);
     }
 
     /**

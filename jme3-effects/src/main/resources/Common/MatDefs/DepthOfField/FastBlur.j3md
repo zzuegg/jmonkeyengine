@@ -1,0 +1,26 @@
+MaterialDef Fast Depth Of Field Blur {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Back
+        Texture2D Near
+        Texture2D Tiles
+        Texture2D Sizes
+        Float TileSize
+        Float MaxRadius
+        // On each side of a pixel
+        Int Samples
+        Boolean Vertical
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/DepthOfField/FastBlur.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SAMPLES : Samples
+            VERTICAL : Vertical
+        }
+    }
+}

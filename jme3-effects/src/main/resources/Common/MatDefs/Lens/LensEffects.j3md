@@ -1,0 +1,28 @@
+MaterialDef Lens Effects {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Float Fringes
+        Int FringeSamples
+        Float Vignette
+        Float Grain
+        Float GrainSize
+        Boolean HasGrain
+        // Instead of squares
+        Boolean RoundGrains
+        Int Seed
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Lens/LensEffects.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            FRINGE_SAMPLES : FringeSamples
+            GRAIN : HasGrain
+            ROUND_GRAINS : RoundGrains
+        }
+    }
+}

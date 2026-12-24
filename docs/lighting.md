@@ -93,14 +93,16 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
-| `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
-| `MOTION_BLUR` | `MotionBlur`: blurs what moves |
+| `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus. `FastDepthOfField` takes less time and has softer highlights |
+| `MOTION_BLUR` | `MotionBlur`: blurs what moves. `FastMotionBlur` takes less time, but moving objects keep a sharp outline |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do. `AverageExposure`: simpler, for older hardware. `CameraExposure`: fixed, with f-stop, exposure time and ISO |
 | `BLOOM` | `MipBloom` (fast), `FftBloom` (with the streaks of a lens), `ThresholdBloom` (a strong glow only around bright things, like neon) |
+| `LENS_FLARES` | `LensFlares`: reflections of bright lights inside the lens |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
 | `SHARPENING` | Empty so far. Works on the picture after tone mapping |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
+| `LENS_EFFECTS` | `LensEffects`: vignette, color fringes and film grain |
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
 
@@ -319,6 +321,26 @@ smeared.
 
 Give players a switch for motion blur, because some feel sick from it: `motionBlur.setEnabled(false)`.
 `jme3test.post.TestCameraEffects` shows both.
+
+For slower computers there are `FastDepthOfField` and `FastMotionBlur`, with the same settings except the shape of the
+aperture. They fit into the same slots.
+
+### Lens flares, vignette, color fringes and film grain
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.LENS_FLARES, new LensFlares());
+
+LensEffects lens = new LensEffects();
+lens.setVignette(0.4f);   // 40 % less light at the corners
+lens.setFringes(0f);      // no color fringes
+lens.setGrain(0.02f);
+graph.setTechnique(RenderSlots.LENS_EFFECTS, lens);
+```
+
+Everything that is much brighter than the rest of the picture gets lens flares, so lights need no setup. Use them together
+with `ToneMapping`. `LensEffects` does its three effects in one pass, after anti-aliasing and sharpening. Grain
+practically never makes the picture brighter or darker, and changes 24 times a second at all frame rates.
 
 ### Color grading
 
