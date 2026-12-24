@@ -47,6 +47,8 @@ PICTURE
 
 The options have the picture settings Fast, Good, Best and Ultra. The game starts with Best. If it does not run
 smoothly, choose Good or Fast. Ultra adds bounced light and is the slowest.
+The page "Picture in detail" in the options sets each part of the picture, such as shadows or glow, on its own.
+Choosing another of the four settings resets these choices.
 
 SPEED REPORT
 
