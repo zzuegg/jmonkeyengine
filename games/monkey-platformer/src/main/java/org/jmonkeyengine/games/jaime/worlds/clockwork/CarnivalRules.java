@@ -102,6 +102,7 @@ public final class CarnivalRules extends WorldRules {
         d.setClouds(new ColorRGBA(.85f, .40f, .34f, 1), new ColorRGBA(.11f, .13f, .40f, 1), .38f);
         d.setSeaColors(new ColorRGBA(.02f, .10f, .18f, 1), new ColorRGBA(.004f, .018f, .075f, 1), new ColorRGBA(1, .55f, .35f, 1));
         d.setExposure(.65f);
+        d.setSimple(true);
     }
 
     @Override

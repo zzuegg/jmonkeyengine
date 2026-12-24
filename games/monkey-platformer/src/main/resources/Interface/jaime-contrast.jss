@@ -14,6 +14,10 @@ button {
     &:focus-visible, &.primary:focus-visible { background: var(--accent); color: var(--on-accent); border-color: #000000; box-shadow: var(--focus); }
     &:focus-visible:hover, &:focus-visible:pressed, &.primary:focus-visible:hover, &.primary:focus-visible:pressed { background: var(--accent); color: var(--on-accent); }
 }
+stepper { border: 2px var(--line); background: #000000;
+    &:hover { background: var(--pointed); }
+    &:focus-visible, &:focus-visible:hover { background: var(--accent); color: var(--on-accent); border-color: #000000; }
+}
 slider track { background: #6b6b6b; }
 slider range { background: var(--accent); }
 radio-group.segmented { border-color: var(--line); }

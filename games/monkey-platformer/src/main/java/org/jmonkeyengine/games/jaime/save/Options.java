@@ -3,6 +3,7 @@ package org.jmonkeyengine.games.jaime.save;
 import java.util.Map;
 import java.util.TreeMap;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
 
 /** What the player likes. Belongs to the computer and not to a saved game. */
 public final class Options {
@@ -16,6 +17,8 @@ public final class Options {
     public float soundVolume = .9f;
     public float musicVolume = .6f;
     public Quality quality = Quality.HIGH;
+    /** Own choices for single stages of the picture, see PictureSettings. */
+    public Map<String, String> picture = new TreeMap<>();
     public boolean fullscreen;
     public boolean verticalSync = true;
     /** How much larger all texts are. */
@@ -29,6 +32,16 @@ public final class Options {
     /** Keys and buttons that the player has changed. */
     public Map<String, String> controls = new TreeMap<>();
 
+    /** @return everything about the picture */
+    public PictureSettings getPicture() {
+        return PictureSettings.read(quality, picture);
+    }
+
+    public void setPicture(PictureSettings settings) {
+        quality = settings.level();
+        picture = settings.write();
+    }
+
     /** Repairs values that can't be right, for example after someone edited the file. */
     void check() {
         cameraSpeed = clamp(cameraSpeed, .25f, 3, 1);
@@ -40,6 +53,9 @@ public final class Options {
         }
         if (quality == null) {
             quality = Quality.HIGH;
+        }
+        if (picture == null) {
+            picture = new TreeMap<>();
         }
     }
 

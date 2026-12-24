@@ -10,13 +10,11 @@ import com.jme3.post.FilterTechnique;
 import com.jme3.post.filters.FXAAFilter;
 import com.jme3.post.filters.KHRToneMapFilter;
 import com.jme3.post.filters.SoftBloomFilter;
-import com.jme3.post.technique.MipBloom;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
-import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import com.jme3.scene.Node;
 import com.jme3.texture.Image;
 import java.util.ArrayList;
@@ -26,6 +24,8 @@ import monkeykart.view.GradeFilter;
 import monkeykart.view.TrackView;
 import org.jmonkeyengine.games.shared.world.CoarseShapes;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
+import org.jmonkeyengine.games.shared.world.PictureStage;
 import org.jmonkeyengine.games.shared.world.SunShadowFilter;
 import org.jmonkeyengine.games.shared.world.WorldGraph;
 
@@ -35,6 +35,9 @@ final class TrackScene {
     private static final float SHADOW_DISTANCE = 150f;
     private static final float SHADOW_LAMBDA = 0.75f;
     private static final float GLOW = 0.045f;
+    /** The camera looks over the kart, which has to stay sharp. */
+    private static final float FOCUS_HEIGHT = 0.33f;
+    private static final WorldGraph.Look LOOK = new WorldGraph.Look(GLOW, 0f, FOCUS_HEIGHT, true);
     private static final float CONTRAST = 1.4f;
     private static final float SATURATION = 1.15f;
 
@@ -49,7 +52,7 @@ final class TrackScene {
     };
     /** What each player sees. One for the menus and for a player alone. */
     private final List<Screen> screens = new ArrayList<>();
-    private Quality quality;
+    private PictureSettings picture;
     private boolean paused;
     private boolean lit;
 
@@ -69,12 +72,12 @@ final class TrackScene {
         }
     }
 
-    TrackScene(Application app, Track track, Quality quality) {
-        this(app, track, quality, 1);
+    TrackScene(Application app, Track track, PictureSettings picture) {
+        this(app, track, picture, 1);
     }
 
     /** @param players how many of them share the window */
-    TrackScene(Application app, Track track, Quality quality, int players) {
+    TrackScene(Application app, Track track, PictureSettings picture, int players) {
         this.app = app;
         view = new TrackView(app.getAssetManager(), track);
         CoarseShapes.add(view.node());
@@ -90,24 +93,32 @@ final class TrackScene {
             screens.add(new Screen(camera));
         }
         app.getRenderer().setDefaultAnisotropicFilter(8);
-        setQuality(quality);
+        setPicture(picture);
     }
 
     /** Sets how much work goes into the picture, also while it is drawn. */
-    void setQuality(Quality quality) {
-        if (this.quality == quality) {
+    void setPicture(PictureSettings picture) {
+        PictureSettings before = this.picture;
+        if (picture.equals(before)) {
             return;
         }
-        this.quality = quality;
+        this.picture = picture;
+        if (before != null && before.level() == picture.level() && screens.get(0).graph != null) {
+            PictureSettings now = affordable(picture);
+            for (Screen screen : screens) {
+                WorldGraph.change(screen.graph, affordable(before), now, LOOK);
+                screen.graph.setRenderScale(renderScale(picture));
+            }
+            return;
+        }
         boolean shown = node.getParent() != null;
         if (shown) {
             disconnect();
         }
         for (Screen screen : screens) {
-            screen.graph = createGraph(SplitScreen.affordable(quality, screens.size()), screen.grade);
-            if (screen.graph != null && screens.size() > 1) {
-                // Small pictures need all of their pixels.
-                screen.graph.setRenderScale(quality == Quality.MEDIUM ? 0.8f : 1f);
+            screen.graph = createGraph(affordable(picture), screen.grade);
+            if (screen.graph != null) {
+                screen.graph.setRenderScale(renderScale(picture));
             }
             screen.filters = screen.graph == null ? createFilters(screen.grade) : null;
         }
@@ -118,15 +129,26 @@ final class TrackScene {
         }
     }
 
-    /** @return null with low quality, or if the hardware can't use one */
-    private FrameGraph createGraph(Quality quality, GradeFilter grade) {
-        FrameGraph graph = quality == Quality.LOW ? null
-                : WorldGraph.create(app.getAssetManager(), app.getRenderer(), view.sun(), quality);
+    /** @return what each of the pictures gets, with everything that the player has chosen */
+    private PictureSettings affordable(PictureSettings wanted) {
+        return wanted.withLevel(SplitScreen.affordable(wanted.level(), screens.size()));
+    }
+
+    private float renderScale(PictureSettings wanted) {
+        if (screens.size() == 1 || wanted.isOwn(PictureStage.SIZE)) {
+            return WorldGraph.renderScale(wanted.get(PictureStage.SIZE).version());
+        }
+        // Small pictures need all of their pixels.
+        return wanted.level().compareTo(Quality.HIGH) < 0 ? 0.8f : 1f;
+    }
+
+    /** @return null if the hardware can't use one */
+    private FrameGraph createGraph(PictureSettings picture, GradeFilter grade) {
+        FrameGraph graph = WorldGraph.create(app.getAssetManager(), app.getRenderer(), view.sun(), picture, LOOK);
         if (graph != null) {
             CascadedSunShadows shadows = graph.getTechnique(CascadedSunShadows.class);
             shadows.setDistance(SHADOW_DISTANCE);
             shadows.setSplitLambda(SHADOW_LAMBDA);
-            graph.getTechnique(MipBloom.class).setIntensity(GLOW);
             graph.setTechnique(RenderSlots.FINISHING, new FilterTechnique(grade));
         }
         return graph;

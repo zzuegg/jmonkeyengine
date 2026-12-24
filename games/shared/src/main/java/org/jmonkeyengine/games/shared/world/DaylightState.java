@@ -20,9 +20,6 @@ import com.jme3.post.filters.KHRToneMapFilter;
 import com.jme3.post.filters.SoftBloomFilter;
 import com.jme3.post.filters.TranslucentBucketFilter;
 import com.jme3.post.ssao.SSAOFilter;
-import com.jme3.post.technique.GroundTruthAmbientOcclusion;
-import com.jme3.post.technique.MipBloom;
-import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
@@ -45,10 +42,11 @@ import java.util.function.BiFunction;
  * The light and air of a level: sun, sky, ambient light from the sky, shadows, sea and post effects. Without any changes
  * it looks like a warm late morning by the sea.
  *
- * <p>With medium and high quality a {@link FrameGraph} draws the picture: any number of lamps, soft shadows, ambient
- * occlusion that leaves sunlight alone, sea and air in the full range of brightness, and edges smoothed over time. Low
- * quality, and hardware that can't do this, uses the plain path of the engine with a {@link FilterPostProcessor}.
- * Materials need a few parameters for both, see ShaderLib/SceneLight.glsllib.
+ * <p>A {@link FrameGraph} draws the picture: any number of lamps, soft shadows, ambient occlusion that leaves sunlight
+ * alone, sea and air in the full range of brightness, and edges smoothed over time. Players can choose other versions of
+ * its parts, see {@link PictureSettings}. Hardware that can't do this uses the plain path of the engine with a
+ * {@link FilterPostProcessor}, and so does low quality in simple levels, see {@link #setSimple}. Materials need a few
+ * parameters for both, see ShaderLib/SceneLight.glsllib.
  *
  * <p>Attach it to any application and everything under the root node is lit. All parts can be adjusted or switched off
  * for slower machines through {@link Quality} and the getters.
@@ -57,9 +55,9 @@ public class DaylightState extends BaseAppState {
 
     /** How much work goes into the picture. */
     public enum Quality {
-        /** Two shadow maps of 1024, no ambient occlusion, light models and little grass. */
+        /** Like medium, with two shadow maps of 1024, the fastest effects, light models and little grass. */
         LOW(14f, 9f, 22f, 1),
-        /** The frame graph with two shadow maps of 2048 and two thirds of the pixels each way, scaled up over time. */
+        /** Two shadow maps of 2048, and two thirds of the pixels each way, scaled up over time. */
         MEDIUM(24f, 14f, 34f, 1),
         /** Four shadow maps of 2048, finer occlusion and sea reflections, grass far into the distance. */
         HIGH(38f, 20f, 46f, 4),
@@ -119,7 +117,11 @@ public class DaylightState extends BaseAppState {
     private static final float GLOW = 0.035f;
     private static final float PLAIN_OCCLUSION_RADIUS = 1.1f;
 
+    /** Players mostly look at the hero, who is a bit below the middle. */
+    private static final float FOCUS_HEIGHT = 0.45f;
+
     private final Quality quality;
+    private PictureSettings picture;
     private final Vector3f sunDirection = new Vector3f(-0.52f, -0.74f, -0.43f).normalizeLocal();
     private final ColorRGBA sunColor = new ColorRGBA(4.7f, 4.15f, 3.35f, 1f);
     private final Map<String, ColorRGBA> skyColors = new HashMap<>();
@@ -129,9 +131,13 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private float cloudCoverage = -1f;
     private float exposure;
+    private float viewScale = 1f;
+    /** False until the state is attached, and if the hardware can't do it. */
+    private boolean canUseGraph;
     private float shadowStrength = 1f;
     private float seaHeight;
     private boolean seaEnabled = true;
+    private boolean isSimple;
 
     private DirectionalLight sun;
     /** The part of the sun that shines through pale shadows in the frame graph. */
@@ -159,7 +165,43 @@ public class DaylightState extends BaseAppState {
      * @param quality how much work goes into the picture
      */
     public DaylightState(Quality quality) {
-        this.quality = quality;
+        this(new PictureSettings(quality));
+    }
+
+    /**
+     * Creates the state.
+     *
+     * @param picture what the player has chosen
+     */
+    public DaylightState(PictureSettings picture) {
+        this.quality = picture.level();
+        this.picture = picture;
+    }
+
+    /**
+     * Changes single stages of the picture while the state is attached.
+     *
+     * @param picture other choices for the same level
+     * @return false if this can't be done without a new state
+     */
+    public boolean setPicture(PictureSettings picture) {
+        if (picture.level() != quality || canUseGraph && isPlain(picture) != (graph == null)) {
+            return false;
+        }
+        if (graph != null) {
+            WorldGraph.change(graph, this.picture, picture, createLook());
+            WorldGraph.setViewScale(graph, viewScale);
+        }
+        this.picture = picture;
+        return true;
+    }
+
+    private boolean isPlain(PictureSettings settings) {
+        return quality == Quality.LOW && (isSimple || !seaEnabled) && !settings.hasOwn();
+    }
+
+    private WorldGraph.Look createLook() {
+        return new WorldGraph.Look(GLOW, exposure, FOCUS_HEIGHT, false);
     }
 
     /**
@@ -178,6 +220,16 @@ public class DaylightState extends BaseAppState {
      */
     public void setSeaEnabled(boolean enabled) {
         this.seaEnabled = enabled;
+    }
+
+    /**
+     * Tells that there is little to draw for each pixel, as in levels without a sea. Scaling the picture up takes longer
+     * than drawing all of it then, so low quality uses the plain path. Has to be called before the state is attached.
+     *
+     * @param simple true for a level where measurements show that this is faster
+     */
+    public void setSimple(boolean simple) {
+        isSimple = simple;
     }
 
     /**
@@ -330,9 +382,10 @@ public class DaylightState extends BaseAppState {
      * @param scale 1 for a person, less when everything is seen from nearer
      */
     public void setViewScale(float scale) {
+        viewScale = scale;
         if (graph != null) {
             graph.getTechnique(CascadedSunShadows.class).setDistance(SHADOW_DISTANCE * scale);
-            graph.getTechnique(GroundTruthAmbientOcclusion.class).setRadius(WorldGraph.OCCLUSION_RADIUS * scale);
+            WorldGraph.setViewScale(graph, scale);
         }
         if (shadows != null) {
             shadows.getRenderer().setShadowZExtend(SHADOW_DISTANCE * scale);
@@ -346,7 +399,7 @@ public class DaylightState extends BaseAppState {
     /**
      * Returns the frame graph, to change techniques.
      *
-     * @return the graph, or null before initialization, with low quality, or if the hardware can't use it
+     * @return the graph, or null before initialization, with low quality in a simple level, or if the hardware can't use it
      */
     public FrameGraph getFrameGraph() {
         return graph;
@@ -399,7 +452,8 @@ public class DaylightState extends BaseAppState {
         if (seaEnabled) {
             sea = createSea();
         }
-        graph = quality == Quality.LOW ? null : createGraph(assets, app.getRenderer());
+        canUseGraph = WorldGraph.isSupported(app.getRenderer());
+        graph = isPlain(picture) ? null : createGraph(assets, app.getRenderer());
         if (graph == null) {
             createPost(assets);
         }
@@ -408,7 +462,7 @@ public class DaylightState extends BaseAppState {
 
     /** Returns null if the hardware can't do it. */
     private FrameGraph createGraph(AssetManager assets, Renderer renderer) {
-        FrameGraph result = WorldGraph.create(assets, renderer, sun, quality);
+        FrameGraph result = WorldGraph.create(assets, renderer, sun, picture, createLook());
         if (result == null) {
             return null;
         }
@@ -421,8 +475,6 @@ public class DaylightState extends BaseAppState {
         if (air != null) {
             result.setTechnique(WorldGraph.AIR, new FilterTechnique(air));
         }
-        result.getTechnique(MipBloom.class).setIntensity(GLOW);
-        result.getTechnique(ToneMapping.class).setExposure(exposure);
         paleSun = new DirectionalLight();
         return result;
     }

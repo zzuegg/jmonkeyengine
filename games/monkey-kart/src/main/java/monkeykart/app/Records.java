@@ -19,11 +19,15 @@ import monkeykart.race.Ghost;
 import monkeykart.track.Track;
 import monkeykart.view.Driver;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
 
 /** Best times, ghosts and options, kept in a folder of the player's. */
 public final class Records {
 
     private static final Logger logger = Logger.getLogger(Records.class.getName());
+
+    /** What the names of own choices for the picture begin with. */
+    private static final String STAGE = "picture.";
 
     /** Null to keep everything only until the game ends. */
     private final Path folder;
@@ -100,8 +104,21 @@ public final class Records {
         }
     }
 
-    public void setQuality(Quality quality) {
-        values.setProperty("picture", quality.name());
+    /** @return what the player has chosen for the picture */
+    public PictureSettings picture() {
+        Map<String, String> own = new HashMap<>();
+        for (String name : values.stringPropertyNames()) {
+            if (name.startsWith(STAGE)) {
+                own.put(name.substring(STAGE.length()), values.getProperty(name));
+            }
+        }
+        return PictureSettings.read(quality(), own);
+    }
+
+    public void setPicture(PictureSettings picture) {
+        values.setProperty("picture", picture.level().name());
+        values.stringPropertyNames().stream().filter(name -> name.startsWith(STAGE)).forEach(values::remove);
+        picture.write().forEach((stage, choice) -> values.setProperty(STAGE + stage, choice));
     }
 
     public boolean isOn(String name) {

@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
+import org.jmonkeyengine.games.shared.world.PictureStage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -81,6 +83,19 @@ class StorageTest {
         assertTrue(storage.loadOptions().highContrast);
         assertEquals(1.12f, storage.loadOptions().textScale, 0, "the menu would not know it again");
         assertTrue(storage.loadOptions().gentle);
+    }
+
+    @Test
+    void ownChoicesForThePictureComeBack() throws IOException {
+        Storage storage = new Storage(folder);
+        Options options = new Options();
+        PictureSettings own = options.getPicture().with(PictureStage.EDGES, 
+                new PictureSettings.Choice("SMAA", com.jme3.renderer.framegraph.Quality.LOW));
+        options.setPicture(own);
+        storage.save(options);
+        assertEquals(own, storage.loadOptions().getPicture());
+        Files.writeString(folder.resolve("options.json"), "{\"picture\": null}");
+        assertFalse(storage.loadOptions().getPicture().hasOwn());
     }
 
     @Test

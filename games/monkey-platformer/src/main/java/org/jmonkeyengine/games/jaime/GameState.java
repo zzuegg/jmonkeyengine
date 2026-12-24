@@ -24,7 +24,7 @@ import org.jmonkeyengine.games.jaime.worlds.WorldRules;
 import org.jmonkeyengine.games.jaime.worlds.harbor.Story;
 import org.jmonkeyengine.games.jaime.worlds.harbor.HarborRules;
 import org.jmonkeyengine.games.shared.world.DaylightState;
-import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
 
 /** Plays one level, or shows it behind the title. Needs a {@link GameUi} that was attached before. */
 public final class GameState extends BaseAppState {
@@ -44,7 +44,7 @@ public final class GameState extends BaseAppState {
     private Sounds sounds;
     private DaylightState daylight;
     private Options options = new Options();
-    private Quality shownQuality;
+    private PictureSettings shownPicture;
     private SceneProcessor shadows;
     private boolean paused;
     private float portraitTime;
@@ -105,9 +105,13 @@ public final class GameState extends BaseAppState {
         sounds.setVolumes(options.soundVolume, options.musicVolume);
         session.getPlayer().setGentle(options.gentle);
         hud.setReducedMotion(options.reducedMotion);
-        if (daylight != null && options.quality != shownQuality) {
-            getStateManager().detach(daylight);
-            light();
+        if (daylight != null && !options.getPicture().equals(shownPicture)) {
+            if (daylight.setPicture(options.getPicture())) {
+                shownPicture = options.getPicture();
+            } else {
+                getStateManager().detach(daylight);
+                light();
+            }
         }
     }
 
@@ -140,8 +144,8 @@ public final class GameState extends BaseAppState {
 
     /** Lights the level. The quality of plants in the distance only changes with the next level. */
     private void light() {
-        shownQuality = options.quality;
-        daylight = IslandScenery.daylight(session.getLevel().getSeaLevel(), shownQuality);
+        shownPicture = options.getPicture();
+        daylight = IslandScenery.daylight(session.getLevel().getSeaLevel(), shownPicture);
         session.getRules().light(daylight);
         getStateManager().attach(daylight);
     }

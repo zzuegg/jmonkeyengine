@@ -117,7 +117,7 @@ public final class RaceState extends BaseAppState {
         }
         List<Driver> drivers = setup.grid();
 
-        scene = new TrackScene(app, track, records.quality(), setup.views);
+        scene = new TrackScene(app, track, records.picture(), setup.views);
         view = new RaceView(app.getAssetManager(), race, drivers);
         view.showGround(scene.view());
         scene.node().attachChild(view.node());
@@ -174,9 +174,9 @@ public final class RaceState extends BaseAppState {
         return records.quality();
     }
 
-    /** Draws the race with the quality from the options. */
-    void updateQuality() {
-        scene.setQuality(records.quality());
+    /** Draws the race with the picture from the options. */
+    void updatePicture() {
+        scene.setPicture(records.picture());
     }
 
     public Race race() {

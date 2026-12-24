@@ -11,6 +11,7 @@ import org.jmonkeyengine.games.shared.level.LevelLoader;
 import org.jmonkeyengine.games.shared.world.CoarseShapes;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
 import org.jmonkeyengine.games.shared.world.GrassField;
 
 /** Loads the levels that were made by the art scripts, and lights them. */
@@ -62,11 +63,11 @@ final class IslandScenery {
      * Makes sun, sky, sea, shadows and post effects for a level.
      *
      * @param seaLevel the height of the sea; negative infinity for a level without one
-     * @param quality how much work goes into the picture
+     * @param picture what the player has chosen
      * @return the state to attach
      */
-    static DaylightState daylight(float seaLevel, Quality quality) {
-        DaylightState daylight = new DaylightState(quality);
+    static DaylightState daylight(float seaLevel, PictureSettings picture) {
+        DaylightState daylight = new DaylightState(picture);
         if (Float.isInfinite(seaLevel)) {
             daylight.setSeaEnabled(false);
         } else {

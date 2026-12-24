@@ -133,6 +133,19 @@ slider { padding: 4px 10px; border-radius: 10px;
 .control .press:empty { opacity: 0.6; }
 .control .press:listening { background: var(--accent); color: var(--on-accent); }
 .controls .note { font-size: 20px; color: var(--accent); height: 28sp; margin: 6px 0 0 0; }
+.picture { gap: 2px; }
+.stage { flex-direction: row; gap: 8px; align-items: center; font-size: 20px; }
+.stage .what { width: 170sp; }
+.stage:own .what { color: var(--accent); }
+.stage .version { width: 250sp; }
+.stage .quality { width: 160sp; }
+.stage .quality:none { opacity: 0; }
+stepper { flex-direction: row; justify-content: space-between; align-items: center; padding: 1px 10px; border-radius: 10px;
+    background: var(--surface-sunken); font-size: 18px; cursor: pointer;
+    &:hover { background: var(--mine); }
+    &:focus-visible { background: var(--accent); color: var(--on-accent); } }
+stepper .arrow { padding: 0 6px; }
+.picture .note { width: 596sp; font-size: 18px; color: var(--accent); height: 50sp; margin: 4px 0 0 0; white-space: normal; }
 .loading { align-items: end; justify-content: end; background: #14241a; }
 
 /* ----------------------------------------------------------------- online */
