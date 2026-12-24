@@ -589,7 +589,9 @@ public class DefaultClient implements Client
         } else if( m instanceof DisconnectMessage ) {
             // Can't do too much else yet
             String reason = ((DisconnectMessage)m).getReason();
-            log.log( Level.SEVERE, "Connection terminated, reason:{0}.", reason );
+            // A server that closes says goodbye like this, too.
+            boolean failed = DisconnectMessage.ERROR.equals(((DisconnectMessage)m).getType());
+            log.log( failed ? Level.SEVERE : Level.INFO, "Connection terminated, reason:{0}.", reason );
             DisconnectInfo info = new DisconnectInfo();
             info.reason = reason;
             closeConnections(info);

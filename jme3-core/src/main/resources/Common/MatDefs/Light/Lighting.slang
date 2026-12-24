@@ -93,7 +93,7 @@ VertexOutput vertexMain(VertexInput input, VertexTransform transform) {
 #ifdef USE_TANGENTS
     float3 tangent = input.inTangent.xyz;
     transform.deform(position, modelNormal, tangent);
-    output.varyings.tangent = float4(transform.normalToView(tangent), input.inTangent.w);
+    output.varyings.tangent = float4(transform.tangentToView(tangent), input.inTangent.w);
 #else
     transform.deform(position, modelNormal);
 #endif

@@ -1,6 +1,7 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
 uniform mat4 g_WorldViewProjectionMatrix;
+uniform mat4 g_WorldViewMatrix;
 uniform mat3 g_NormalMatrix;
 uniform vec4 m_BaseColor;
 
@@ -20,7 +21,7 @@ varying vec4 color;
 void main() {
     gl_Position = g_WorldViewProjectionMatrix * vec4(inPosition, 1.0);
     normal = g_NormalMatrix * inNormal;
-    tangent = vec4(g_NormalMatrix * inTangent.xyz, inTangent.w);
+    tangent = vec4((g_WorldViewMatrix * vec4(inTangent.xyz, 0.0)).xyz, inTangent.w);
     texCoord = inTexCoord;
     color = m_BaseColor;
     #ifdef VERTEX_COLOR
