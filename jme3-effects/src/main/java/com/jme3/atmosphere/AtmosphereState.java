@@ -265,6 +265,9 @@ public class AtmosphereState extends BaseAppState {
      * thousands of times brighter than the sky, which makes bloom and
      * anti-aliasing unstable.
      *
+     * <p>With 0, the disk of the moon and the stars of a {@link NightSky} are
+     * hidden too, as in light probes.</p>
+     *
      * @param limit the desired limit, or 0 to hide the disk (default=1000)
      */
     public void setSunDiskLimit(float limit) {

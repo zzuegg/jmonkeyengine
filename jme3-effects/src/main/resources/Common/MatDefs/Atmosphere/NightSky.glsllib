@@ -47,7 +47,7 @@ float NightSky_clouds(vec3 p) {
 
 // The faint light of the air and of all the stars that are too small to see
 vec3 NightSky_glow() {
-    return vec3(0.00012, 0.00017, 0.00028);
+    return vec3(0.0006, 0.00085, 0.0014);
 }
 
 // pixel: the angle that a pixel covers. Stars are never smaller, or they would flicker when the camera moves.
@@ -66,7 +66,7 @@ vec3 NightSky_stars(vec3 direction, float pixel) {
     float height = dot(d, vec3(0.48, 0.6, 0.64)) / 0.22;
     float band = exp(-height * height);
     float dust = band > 0.02 ? NightSky_clouds(d * 5.0 + 20.0) : 0.0;
-    vec3 color = band * dust * dust * vec3(0.0016, 0.0017, 0.0021);
+    vec3 color = band * dust * dust * vec3(0.008, 0.0085, 0.0105);
 
     // There are more stars in it.
     float chance = 0.10 + 0.25 * band * dust;
@@ -79,7 +79,7 @@ vec3 NightSky_stars(vec3 direction, float pixel) {
         vec3 offset = normalize(turned) - star;
         float shape = exp(-dot(offset, offset) / (radius * radius));
         // Few stars are bright and many are faint.
-        float light = min(0.0035 * pow(max(kind.x, 1.0e-3), -0.75), 0.25);
+        float light = min(0.0175 * pow(max(kind.x, 1.0e-3), -0.75), 1.0);
         light *= NIGHT_STAR_SIZE * NIGHT_STAR_SIZE / (radius * radius);
         vec3 tint = mix(vec3(1.0, 0.75, 0.5), vec3(0.65, 0.8, 1.0), smoothstep(0.1, 0.7, kind.y));
         color += shape * light * tint;
@@ -112,7 +112,7 @@ vec3 NightSky_moon(vec3 direction, vec3 sun) {
     float craters = NightSky_noise(surface * 9.0 + 5.0);
     float albedo = mix(1.0, 0.55, seas) * (0.88 + 0.24 * craters);
     // With a little light from the Earth on its dark side
-    return (0.4 * lit + 0.0008) * albedo * vec3(1.0, 0.97, 0.9);
+    return (0.4 * lit + 0.004) * albedo * vec3(1.0, 0.97, 0.9);
 }
 
 #endif

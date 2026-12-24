@@ -78,7 +78,7 @@ class NightSkyTest {
             ColorRGBA color = atmosphere.getLightColor(0, null);
             if (last >= 0) {
                 assertTrue(Math.abs(color.g - last) < 0.5f, "from " + last + " to " + color.g + " at " + sine);
-                assertTrue(sine > -0.05f || Math.abs(color.g - last) < 0.01f, "a jump at " + sine);
+                assertTrue(sine > -0.05f || Math.abs(color.g - last) < 0.05f, "a jump at " + sine);
             }
             last = color.g;
         }
@@ -105,14 +105,14 @@ class NightSkyTest {
         night.setMoonDirection(new Vector3f(1, 2, 3));
         night.setStarRotation(new Quaternion().fromAngles(1, 2, 3));
         night.setMoonAngularRadius(0.02f);
-        night.setMoonBrightness(0.1f);
+        night.setMoonBrightness(0.3f);
         night.setStarBrightness(2);
         atmosphere.setNightSky(night);
         NightSky loaded = BinaryExporter.saveAndLoad(assetManager, atmosphere).getNightSky();
         assertEquals(night.getMoonDirection(null), loaded.getMoonDirection(null));
         assertEquals(night.getStarRotation(null), loaded.getStarRotation(null));
         assertEquals(0.02f, loaded.getMoonAngularRadius());
-        assertEquals(0.1f, loaded.getMoonBrightness());
+        assertEquals(0.3f, loaded.getMoonBrightness());
         assertEquals(2, loaded.getStarBrightness());
     }
 

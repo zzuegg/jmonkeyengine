@@ -62,7 +62,7 @@ public class NightSky implements Savable, Cloneable {
     private float starBrightness = 1f;
     private Quaternion starRotation = new Quaternion();
     private Vector3f moonDirection = new Vector3f(0.3f, 0.6f, -0.5f).normalizeLocal();
-    private float moonBrightness = 0.02f;
+    private float moonBrightness = 0.1f;
     private float moonAngularRadius = 0.0093f;
 
     /**
@@ -150,7 +150,7 @@ public class NightSky implements Savable, Cloneable {
      * Sets the strength of the light of the full moon.
      *
      * @param brightness the desired brightness, relative to the sun, or 0 for no
-     *     moon (&ge;0, default=0.02)
+     *     moon (&ge;0, default=0.1)
      */
     public void setMoonBrightness(float brightness) {
         if (!(brightness >= 0f) || Float.isInfinite(brightness)) {
@@ -199,7 +199,7 @@ public class NightSky implements Savable, Cloneable {
         oc.write(starBrightness, "starBrightness", 1f);
         oc.write(starRotation, "starRotation", null);
         oc.write(moonDirection, "moonDirection", null);
-        oc.write(moonBrightness, "moonBrightness", 0.02f);
+        oc.write(moonBrightness, "moonBrightness", 0.1f);
         oc.write(moonAngularRadius, "moonAngularRadius", 0.0093f);
     }
 
@@ -209,7 +209,7 @@ public class NightSky implements Savable, Cloneable {
         starBrightness = ic.readFloat("starBrightness", 1f);
         starRotation = (Quaternion) ic.readSavable("starRotation", starRotation);
         moonDirection = (Vector3f) ic.readSavable("moonDirection", moonDirection);
-        moonBrightness = ic.readFloat("moonBrightness", 0.02f);
+        moonBrightness = ic.readFloat("moonBrightness", 0.1f);
         moonAngularRadius = ic.readFloat("moonAngularRadius", 0.0093f);
     }
 }

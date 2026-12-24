@@ -216,7 +216,7 @@ A sky has no moon and no stars until you add a `NightSky`:
 ```java
 NightSky night = new NightSky();
 night.setMoonDirection(new Vector3f(0.3f, 0.5f, -0.8f)); // full if the sun is on the other side
-night.setMoonBrightness(0.02f); // relative to the sun
+night.setMoonBrightness(0.1f); // relative to the sun
 sky.getAtmosphere().setNightSky(night);
 ```
 

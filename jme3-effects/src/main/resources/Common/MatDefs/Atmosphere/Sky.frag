@@ -55,12 +55,14 @@ void main() {
         if (m_SunDiskLimit > 0.0) {
             float moon = NightSky_moonCoverage(dir, pixel);
             // A bright sky outshines the stars.
-            float visible = max(1.0 - brightness / 0.006, 0.0) * (1.0 - moon);
+            float visible = max(1.0 - brightness / 0.02, 0.0) * (1.0 - moon);
             if (visible > 0.0 && m_StarBrightness > 0.0) {
                 lights += NightSky_stars(dir, pixel) * m_StarBrightness * visible * visible;
             }
             if (moon > 0.0) {
-                lights += moon * NightSky_moon(dir, m_SunDirection);
+                // By day it is only as bright as the sky itself.
+                float day = clamp(brightness / 0.02, 0.0, 1.0);
+                lights += moon * NightSky_moon(dir, m_SunDirection) * mix(1.0, 0.12, day);
             }
         }
         color += lights * strength * transmittanceToSpace(dir.y);

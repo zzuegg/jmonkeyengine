@@ -128,14 +128,16 @@ class TestNightSky {
         steps.add(app -> {
             // A big half moon
             night.setStarBrightness(1f);
-            night.setMoonBrightness(0.02f);
+            night.setMoonBrightness(0.1f);
             night.setMoonAngularRadius(0.15f);
             night.setMoonDirection(new Vector3f(0.1f, 0.4f, -1f));
             sky.getAtmosphere().setSunDirection(new Vector3f(1f, -0.5f, -0.3f));
         });
+        // The same moon by day
+        steps.add(app -> sky.getAtmosphere().setSunDirection(new Vector3f(1f, 0.8f, -0.3f)));
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         for (int i = 0; i < frames.size(); i++) {
-            frames.get(i).save("night-" + i, i < 2 ? 1f : i < 3 ? 4f : 10f);
+            frames.get(i).save("night-" + i, i == frames.size() - 1 ? 1f : 2f);
             System.out.printf("picture %d: mean %.6f%n", i, mean(frames.get(i)));
         }
         double moonlit = mean(frames.get(5));
@@ -143,7 +145,7 @@ class TestNightSky {
         double dark = mean(frames.get(7));
         assertTrue(moonlit > 2 * starlit, "The moon gives no light: " + moonlit);
         assertTrue(starlit > 2 * dark, "The stars give no light: " + starlit);
-        assertTrue(mean(frames.get(0)) > 10 * moonlit, "The night is as bright as the day");
+        assertTrue(mean(frames.get(0)) > 4 * moonlit, "The night is as bright as the day");
     }
 
     /** From day to night, with clouds and haze, nothing may jump. */
@@ -171,7 +173,7 @@ class TestNightSky {
             }
         });
         for (int i = 0; i < kept.size(); i++) {
-            kept.get(i).save("nightfall-" + i, i == 0 ? 3f : 12f);
+            kept.get(i).save("nightfall-" + i, 2f);
         }
         double largest = 0;
         for (int i = start + 1; i < means.size(); i++) {
@@ -201,7 +203,7 @@ class TestNightSky {
                 });
             }
             List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
-            frames.get(frames.size() - 1).save("night-stars" + (smooth ? "-smooth" : ""), 10f);
+            frames.get(frames.size() - 1).save("night-stars" + (smooth ? "-smooth" : ""), 2f);
             // The light of blocks that are larger than the movement changes only if stars flicker.
             double change = 0;
             double light = 0;
