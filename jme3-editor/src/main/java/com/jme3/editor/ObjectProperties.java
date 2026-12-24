@@ -87,6 +87,7 @@ final class ObjectProperties {
     private Consumer<List<LightProbe>> baker;
     private final MaterialFiles materialFiles;
     private final Map<Decal, Map<List<Integer>, Vector4f>> grids = new WeakHashMap<>();
+    private final Mirrors mirrors = new Mirrors();
     private Consumer<Material> editor;
     private Consumer<List<Spatial>> materialSaver;
     private Runnable fileSaver;
@@ -145,6 +146,8 @@ final class ObjectProperties {
         long hash = 17 + System.identityHashCode(SceneSky.sunOf(document.getRoot()));
         for (Spatial item : document.getSelection().getItems()) {
             hash = hash * 31 + System.identityHashCode(item);
+            hash = hash * 31 + item.getNumControls();
+            hash = hash * 31 + (Mirrors.isShown(document.getShownLighting()) ? 1 : 0);
             Material material = Materials.of(item);
             if (material != null) {
                 hash = hash * 31 + System.identityHashCode(material);
@@ -197,6 +200,12 @@ final class ObjectProperties {
         panel.choice("Culling", s::getLocalCullHint, s::setCullHint);
         panel.choice("Shadows", s::getLocalShadowMode, (ShadowMode mode) -> s.setShadowMode(mode));
         panel.choice("Bucket", s::getLocalQueueBucket, (Bucket bucket) -> s.setQueueBucket(bucket));
+        if (Mirrors.isPossible(s)) {
+            panel.flag("Flat mirror", () -> Mirrors.isMirror(s), v -> mirrors.set(s, v));
+            if (single && Mirrors.isMirror(s) && !Mirrors.isShown(document.getShownLighting())) {
+                hint("To see it, choose \"Flat mirrors\" for the reflections in the panel \"Lighting\".");
+            }
+        }
         if (s instanceof Geometry) {
             geometry((Geometry) s, single);
         } else if (s instanceof Decal) {

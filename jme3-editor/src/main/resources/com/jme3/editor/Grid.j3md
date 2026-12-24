@@ -4,6 +4,8 @@ MaterialDef Editor Grid {
         Color AxisX
         Color AxisZ
         Float Reach
+        // Only if the picture is larger than the depth buffer of the scene.
+        Texture2D SceneDepth -LINEAR
     }
 
     Technique {
@@ -14,6 +16,13 @@ MaterialDef Editor Grid {
             WorldViewProjectionMatrix
             WorldMatrix
             CameraPosition
+            WorldViewMatrix
+            Resolution
+            DepthToDistance
+        }
+
+        Defines {
+            SCENE_DEPTH : SceneDepth
         }
 
         RenderState {

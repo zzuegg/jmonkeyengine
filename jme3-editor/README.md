@@ -100,6 +100,14 @@ scene.depthFirstTraversal(part -> {
 - The panel "Lighting" chooses the techniques and effects of the frame graph: how lights reach surfaces, shadows,
   ambient occlusion, bounced light, reflections, fog, glow, exposure, colors and more. "Save settings with the scene"
   starts with those of the editor. All of it can be undone.
+- Most stages of the picture have several techniques to choose from, for example temporal smoothing, SMAA or FXAA for
+  smooth edges. The next one takes over the values that both have. "Picture quality" is for all stages, and each stage
+  can also have a quality of its own.
+- With less "Resolution in %", the scene is drawn with fewer pixels, which is faster. "Smooth edges" makes the picture
+  large again.
+- Computers without ray tracing use another technique instead, which the panel names. It is saved with the scene.
+- "Flat mirrors" need objects that are mirrors: switch on "Flat mirror" in their properties. Reflections need deferred
+  lighting.
 
 The settings are the frame graph itself, kept as user data of the scene. A game shows the scene like this:
 
@@ -118,6 +126,9 @@ if (shadows != null) {
 }
 viewPort.setPipeline(graph);
 ```
+
+A menu for players can change the quality of all stages without one of their own with
+`graph.setQuality(Quality.HIGH)`.
 
 `graph` is null if the scene has no settings of its own. Lights of child nodes are in the light lists of these nodes.
 Games need the module jme3-effects for the effects. Copies of a scene from the asset manager share one frame graph.

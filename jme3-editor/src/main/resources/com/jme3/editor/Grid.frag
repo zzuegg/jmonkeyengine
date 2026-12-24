@@ -1,5 +1,12 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
+#ifdef SCENE_DEPTH
+    #import "Common/ShaderLib/Depth.glsllib"
+    uniform sampler2D m_SceneDepth;
+    uniform vec2 g_Resolution;
+    varying float viewDistance;
+#endif
+
 uniform vec3 g_CameraPosition;
 uniform vec4 m_Color;
 uniform vec4 m_AxisX;
@@ -18,6 +25,12 @@ float lines(vec2 position, float distance) {
 }
 
 void main() {
+    #ifdef SCENE_DEPTH
+        float depth = texture2D(m_SceneDepth, gl_FragCoord.xy / g_Resolution).r;
+        if (!Depth_isBackground(depth) && viewDistance > Depth_toDistance(depth) * 1.0005) {
+            discard;
+        }
+    #endif
     vec2 position = worldPosition.xz;
     float alpha = m_Color.a * max(0.35 * lines(position, 1.0), 0.8 * lines(position, 10.0));
     vec3 color = m_Color.rgb;

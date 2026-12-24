@@ -281,12 +281,13 @@ public abstract class LensBlur extends RenderTechnique {
             focusTexture = history.current();
         }
         TextureDesc desc = TextureDesc.screen(Format.RG16F).withLinearFilter(false);
+        // Without anti-aliasing, the depth does not move inside the pixels. This can add passes of
+        // its own, which have to come first.
+        FrameTexture velocity = builder.find(FrameKeys.VELOCITY) == null ? null : motionVectors.build(builder);
         FramePass pass = builder.addPass("Depth of field circles");
         FrameHistory history = null;
         FrameTexture result;
-        // Without anti-aliasing, the depth does not move inside the pixels.
-        if (builder.find(FrameKeys.VELOCITY) != null) {
-            FrameTexture velocity = motionVectors.build(builder);
+        if (velocity != null) {
             history = builder.createHistory("Circles", desc);
             result = history.current();
             pass.write(result).fullscreen(circles)
