@@ -522,7 +522,7 @@ public final class Kart {
         float slip = velocity.x * right.x + velocity.z * right.z;
 
         if (driftPressed && !driftHeld && grounded) {
-            velocity.y += onTheMoon(race) ? 6.2f : 3.6f;
+            velocity.y += onTheMoon(race) && !isNearGap(race.track()) ? 6.2f : 3.6f;
             grounded = false;
             airTime = 0f;
             race.emit(RaceEvent.Type.HOP, this, null, position, 1f);
@@ -773,7 +773,9 @@ public final class Kart {
                 if (impact > 4f) {
                     race.emit(RaceEvent.Type.LAND, this, null, position, impact);
                 }
-                if (airTime > 0.7f && controllable()) {
+                // On the moon every hop is long, which is no jump yet.
+                float jump = race.meddler() == null ? 0.7f : 0.7f / race.meddler().weight();
+                if (airTime > jump && controllable()) {
                     boost(race, 0.6f);
                     light(race, 0.12f);
                 }

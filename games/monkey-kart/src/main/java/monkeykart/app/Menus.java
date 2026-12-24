@@ -87,6 +87,8 @@ public final class Menus extends BaseAppState {
     private Party party;
     /** Fills the places of the players again, while they join, or null. */
     private Runnable joining;
+    /** What the free places say. */
+    private String shownKeys;
     /** The players without a gamepad for whom the others do not wait. */
     private final Set<Party.Member> given = new HashSet<>();
     /** Whose gamepads are gone according to the pause menu, or null while that is not shown. */
@@ -582,6 +584,7 @@ public final class Menus extends BaseAppState {
         open(content, this::showFriends, null);
         Runnable fill = () -> {
             seats.detachAllChildren();
+            shownKeys = joinKeys();
             for (int i = 0; i < SplitScreen.MOST; i++) {
                 seats.add(seat(i));
             }
@@ -637,7 +640,7 @@ public final class Menus extends BaseAppState {
         done.addClass("primary");
         open(page("shade").add(panel().add(label("Controls", "heading"), seats,
                 label("Hold drift in a bend: the sparks turn green, gold and pink, and letting go gives a boost.", "small"),
-                row(done, button("Change the buttons of gamepads", () -> showControls(back))))), back, done);
+                row(done, button("Change the buttons of gamepads", () -> showControls(() -> showKeys(back)))))), back, done);
     }
 
     private void updateJoining() {
@@ -665,6 +668,9 @@ public final class Menus extends BaseAppState {
         }
         if (isChanged) {
             play(move);
+        }
+        // Somebody may also have plugged in a gamepad.
+        if (isChanged || !joinKeys().equals(shownKeys)) {
             joining.run();
         }
         if (isLeaving) {
@@ -1252,7 +1258,7 @@ public final class Menus extends BaseAppState {
             fillTeam(heist, 1 - team, party == null ? "Rivals" : teamName(1 - team));
             if (heist.points(0) == heist.points(1)) {
                 resultLines.add(label("Even on points. " + (party != null ? teamName(heist.winner())
-                        : isOurs(heist.winner()) ? "You" : "They") + " were closest to the mango at the end.", "small"));
+                        : isOurs(heist.winner()) ? "You" : "They") + " had it or came closest at the end.", "small"));
             }
             return;
         }
@@ -1360,7 +1366,7 @@ public final class Menus extends BaseAppState {
                 names.append(names.length() == 0 ? "" : " and ").append(firstName(race.view().driver(kart)));
             }
         }
-        return "Team " + names;
+        return names.length() == 0 ? "The computer" : "Team " + names;
     }
 
     /** Shows the points of a team and who has made them. */
