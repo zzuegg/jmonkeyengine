@@ -120,6 +120,27 @@ class LavaTest {
     }
 
     @Test
+    void geysersWorkBelowLavaAndTheGreatOneCrossesTheLake() {
+        race.enterStage(3);
+        run(8f);
+        for (Tile tile : track.tiles()) {
+            if (tile.kind != Tile.Kind.GEYSER) {
+                continue;
+            }
+            run(1f); // A kart rests between two throws.
+            while (!tile.isOn(race.beat()) || tile.untilChange(race.beat()) < 1.5f) {
+                run(0.01f);
+            }
+            race.moveTo(kart, tile.start + 0.4f * tile.length, tile.side);
+            kart.input.throttle = 1f;
+            assertEquals(1, run(0.3f, RaceEvent.Type.GEYSER), "geyser at " + tile.start + ", " + tile.side);
+            if (track.roadAt(tile.start) == 2) {
+                assertEquals(0, run(4f, RaceEvent.Type.BURNT));
+            }
+        }
+    }
+
+    @Test
     void itemsBurn() {
         race.enterStage(2);
         run(5f);

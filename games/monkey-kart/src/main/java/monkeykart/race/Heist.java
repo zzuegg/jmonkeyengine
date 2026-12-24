@@ -181,7 +181,7 @@ public final class Heist {
                 return;
             }
             track.point(distance, kart.place.side, end);
-            end.y += LYING_HEIGHT;
+            end.y = Math.max(race.lavaHeight(), end.y) + LYING_HEIGHT;
             safe.distance = distance;
             safe.side = kart.place.side;
         } else {
@@ -271,7 +271,9 @@ public final class Heist {
         position.set(carrier.position).addLocal(0f, CARRIED_HEIGHT, 0f);
         place.distance = carrier.place.distance;
         place.side = carrier.place.side;
-        if (carrier.grounded && isSolid(place.distance, place.side)) {
+        // Karts that hop on lava are never on the ground, but a mango can lie there as well.
+        boolean landed = carrier.grounded || race.isBelowLava(race.track().roadHeight(place.distance, place.side));
+        if (landed && isSolid(place.distance, place.side)) {
             safe.distance = place.distance;
             safe.side = place.side;
         }
@@ -315,6 +317,8 @@ public final class Heist {
 
     private void wait(float dt) {
         lying += dt;
+        // Lava lifts it up while it rises.
+        position.y = Math.max(position.y, race.lavaHeight() + LYING_HEIGHT);
         for (Kart kart : race.karts()) {
             // Whoever is slowed would only drop it again.
             if (kart.slowTime <= 0f && isReached(kart, 2f, 2.2f) && (kart != thrower || pause <= 0f)) {

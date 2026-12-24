@@ -95,7 +95,7 @@ MaterialDef Ground {
             SPECULAR_AA : UseSpecularAA
             SNOW_MAP : SnowMap
             ICY : Icy
-            LAVA : LavaHeight
+            LAVA : isSet(LavaHeight)
             USE_FOG : UseFog
             FOG_LINEAR : LinearFog
             FOG_EXP : ExpFog
@@ -126,7 +126,7 @@ MaterialDef Ground {
             SPECULAR_AA : UseSpecularAA
             SNOW_MAP : SnowMap
             ICY : Icy
-            LAVA : LavaHeight
+            LAVA : isSet(LavaHeight)
         }
     }
 

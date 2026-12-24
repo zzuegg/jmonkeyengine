@@ -719,6 +719,13 @@ public final class Kart {
         }
 
         float ground = track.height(place.distance, place.side);
+        // Before the lava, which may lie over the mouth of a geyser.
+        Tile tile = track.tileAt(place.distance, place.side);
+        if (tile != null && tile.kind == Tile.Kind.GEYSER && tile.isOn(race.beat()) && drumPause <= 0f
+                && position.y - Math.max(ground, race.lavaHeight()) < DRUM_REACH) {
+            fly(race, track, tile);
+            return;
+        }
         if (race.isBelowLava(ground) && position.y <= race.lavaHeight()) {
             hopOnLava(race);
             return;
@@ -762,13 +769,8 @@ public final class Kart {
             normal.set(Vector3f.UNIT_Y);
         }
         // Drums also catch karts that hop or bounce over them, which would land in the pit.
-        Tile tile = track.tileAt(place.distance, place.side);
         if (tile != null && tile.kind == Tile.Kind.DRUM && drumPause <= 0f && position.y - ground < DRUM_REACH) {
             jump(race, track, tile.isOn(race.beat()));
-        }
-        if (tile != null && tile.kind == Tile.Kind.GEYSER && tile.isOn(race.beat()) && drumPause <= 0f
-                && position.y - ground < DRUM_REACH) {
-            fly(race, track, tile);
         }
         float follow = Math.min(1f, dt * (grounded ? 14f : 2f));
         up.interpolateLocal(normal, follow).normalizeLocal();

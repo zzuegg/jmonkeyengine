@@ -1,6 +1,7 @@
 package monkeykart.view;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.bounding.BoundingBox;
 import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
@@ -10,6 +11,7 @@ import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
 
 /** Steam, smoke or molten rock that shoots up. It is made of two tubes, one inside the other. */
@@ -69,6 +71,12 @@ final class SteamColumn {
     /** Lets wind bend it, by some metres at the upper end. */
     void lean(float x, float z) {
         material.setVector2("Lean", new Vector2f(x, z));
+        for (Spatial tube : node.getChildren()) {
+            BoundingBox straight = (BoundingBox) ((Geometry) tube).getMesh().getBound();
+            Vector3f middle = straight.getCenter().add(x / 2f, 0f, z / 2f);
+            tube.setModelBound(new BoundingBox(middle, straight.getXExtent() + Math.abs(x) / 2f, straight.getYExtent(),
+                    straight.getZExtent() + Math.abs(z) / 2f));
+        }
     }
 
     Node node() {

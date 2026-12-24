@@ -158,11 +158,11 @@ void main() {
     vec3 glow = vec3(0.0);
     #ifdef LAVA
         // Close to the lava the ground is burnt black, and hot in its cracks.
-        float heat = smoothstep(3.6, 0.1, position.y - m_LavaHeight + 1.6 * (detail2.a - 0.5));
+        float heat = 1.0 - smoothstep(0.1, 3.6, position.y - m_LavaHeight + 1.6 * (detail2.a - 0.5));
         float cracks = 1.0 - smoothstep(0.12, 0.42, detail.a);
         surface.albedo *= 1.0 - 0.45 * heat;
         glow = mix(vec3(0.45, 0.025, 0.001), vec3(1.05, 0.18, 0.006), heat * cracks) * heat * heat * cracks;
-        glow += vec3(0.75, 0.10, 0.006) * smoothstep(0.55, 0.0, position.y - m_LavaHeight);
+        glow += vec3(0.75, 0.10, 0.006) * (1.0 - smoothstep(0.0, 0.55, position.y - m_LavaHeight));
     #endif
 
     PBRLightingUtils_calculatePreLightingValues(surface);

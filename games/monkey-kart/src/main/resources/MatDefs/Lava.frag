@@ -41,15 +41,15 @@ void main() {
 
     float hot = 0.16 + 0.55 * a.g * broad.g + 0.50 * b.g * broad.b + 0.16 * (b.a - 0.5);
     // Bright seams where the churning lava tears open.
-    hot += 0.40 * smoothstep(0.40, 0.05, a.r) * smoothstep(0.25, 0.7, broad.b);
-    float shore = smoothstep(0.10, 0.0, depth) * (0.75 + 0.25 * sin(g_Time * 1.3 + a.g * 9.0));
+    hot += 0.40 * (1.0 - smoothstep(0.05, 0.40, a.r)) * smoothstep(0.25, 0.7, broad.b);
+    float shore = (1.0 - smoothstep(0.0, 0.10, depth)) * (0.75 + 0.25 * sin(g_Time * 1.3 + a.g * 9.0));
     hot += 0.32 * shore;
 
     // Plates come together in some places and leave others open.
     float open = mix(0.92, 0.25, smoothstep(0.42, 0.66, broad.b + 0.25 * (a.b - 0.5))) + shore * 0.4;
     float width = max(0.08, fwidth(plate.r) * 1.5);
     float solid = smoothstep(open - width, open + width, plate.r + 0.12 * (b.a - 0.5));
-    float rim = smoothstep(open + 0.32, open, plate.r) * solid;
+    float rim = (1.0 - smoothstep(open, open + 0.32, plate.r)) * solid;
 
     float e = 0.004;
     float hx = texture2D(m_Noise, plateUv + vec2(e, 0.0)).r - plate.r;

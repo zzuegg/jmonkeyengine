@@ -56,7 +56,8 @@
         {"x": 280, "y": 15,  "z": -14,  "width": 11, "shoulder": 2},
         {"x": 254, "y": 11.5, "z": -44, "width": 11, "shoulder": 2},
         {"x": 226, "y": 5,   "z": -76,  "width": 11, "shoulder": 2},
-        {"x": 192, "y": 5,   "z": -115, "width": 11, "shoulder": 2},
+        {"x": 204, "y": 9.5, "z": -101, "width": 11, "shoulder": 2},
+        {"x": 190, "y": 12, "z": -117, "width": 11, "shoulder": 2},
         {"x": 168, "y": 12,  "z": -138, "width": 11, "shoulder": 2}
       ]}
   ],
@@ -67,7 +68,7 @@
     {"kind": "geyser", "at": 0.618, "side": -0.62, "width": 4.6, "length": 5.5, "pattern": "....xx", "shift": 0, "lift": 21, "pace": 32},
     {"kind": "geyser", "at": 0.618, "side": 0.0,  "width": 4.6, "length": 5.5, "pattern": "..xx..", "shift": 0, "lift": 21, "pace": 32},
     {"kind": "geyser", "at": 0.618, "side": 0.62, "width": 4.6, "length": 5.5, "pattern": "xx....", "shift": 0, "lift": 21, "pace": 32},
-    {"kind": "geyser", "sideRoad": 2, "at": 0.36, "side": 0.0, "width": 9, "length": 7, "pattern": "x", "lift": 27, "pace": 38}
+    {"kind": "geyser", "sideRoad": 2, "at": 0.36, "side": 0.0, "width": 9, "length": 7, "pattern": "x", "lift": 27, "pace": 36}
   ],
   "boostPads": [
     {"at": 0.120, "side": 0.4, "width": 4.5, "length": 7},
