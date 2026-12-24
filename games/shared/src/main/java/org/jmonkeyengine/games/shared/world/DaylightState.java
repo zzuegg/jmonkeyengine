@@ -45,7 +45,8 @@ import java.util.function.BiFunction;
  * <p>A {@link FrameGraph} draws the picture: any number of lamps, soft shadows, ambient occlusion that leaves sunlight
  * alone, sea and air in the full range of brightness, and edges smoothed over time. Players can choose other versions of
  * its parts, see {@link PictureSettings}. Hardware that can't do this uses the plain path of the engine with a
- * {@link FilterPostProcessor}. Materials need a few parameters for both, see ShaderLib/SceneLight.glsllib.
+ * {@link FilterPostProcessor}, and so does low quality in simple levels, see {@link #setSimple}. Materials need a few
+ * parameters for both, see ShaderLib/SceneLight.glsllib.
  *
  * <p>Attach it to any application and everything under the root node is lit. All parts can be adjusted or switched off
  * for slower machines through {@link Quality} and the getters.
@@ -131,9 +132,12 @@ public class DaylightState extends BaseAppState {
     private float cloudCoverage = -1f;
     private float exposure;
     private float viewScale = 1f;
+    /** False until the state is attached, and if the hardware can't do it. */
+    private boolean canUseGraph;
     private float shadowStrength = 1f;
     private float seaHeight;
     private boolean seaEnabled = true;
+    private boolean isSimple;
 
     private DirectionalLight sun;
     /** The part of the sun that shines through pale shadows in the frame graph. */
@@ -181,7 +185,7 @@ public class DaylightState extends BaseAppState {
      * @return false if this can't be done without a new state
      */
     public boolean setPicture(PictureSettings picture) {
-        if (picture.level() != quality) {
+        if (picture.level() != quality || canUseGraph && isPlain(picture) != (graph == null)) {
             return false;
         }
         if (graph != null) {
@@ -190,6 +194,10 @@ public class DaylightState extends BaseAppState {
         }
         this.picture = picture;
         return true;
+    }
+
+    private boolean isPlain(PictureSettings settings) {
+        return quality == Quality.LOW && (isSimple || !seaEnabled) && !settings.hasOwn();
     }
 
     private WorldGraph.Look createLook() {
@@ -212,6 +220,16 @@ public class DaylightState extends BaseAppState {
      */
     public void setSeaEnabled(boolean enabled) {
         this.seaEnabled = enabled;
+    }
+
+    /**
+     * Tells that there is little to draw for each pixel, as in levels without a sea. Scaling the picture up takes longer
+     * than drawing all of it then, so low quality uses the plain path. Has to be called before the state is attached.
+     *
+     * @param simple true for a level where measurements show that this is faster
+     */
+    public void setSimple(boolean simple) {
+        isSimple = simple;
     }
 
     /**
@@ -381,7 +399,7 @@ public class DaylightState extends BaseAppState {
     /**
      * Returns the frame graph, to change techniques.
      *
-     * @return the graph, or null before initialization, with low quality, or if the hardware can't use it
+     * @return the graph, or null before initialization, with low quality in a simple level, or if the hardware can't use it
      */
     public FrameGraph getFrameGraph() {
         return graph;
@@ -434,7 +452,8 @@ public class DaylightState extends BaseAppState {
         if (seaEnabled) {
             sea = createSea();
         }
-        graph = createGraph(assets, app.getRenderer());
+        canUseGraph = WorldGraph.isSupported(app.getRenderer());
+        graph = isPlain(picture) ? null : createGraph(assets, app.getRenderer());
         if (graph == null) {
             createPost(assets);
         }

@@ -60,6 +60,7 @@ public final class MaestroRules extends WorldRules {
         daylight.setClouds(new ColorRGBA(.34f, .34f, .52f, 1), new ColorRGBA(.07f, .09f, .22f, 1), .34f);
         daylight.setSeaColors(new ColorRGBA(.02f, .09f, .15f, 1), new ColorRGBA(.004f, .016f, .05f, 1), new ColorRGBA(.5f, .6f, .9f, 1));
         daylight.setExposure(.75f);
+        daylight.setSimple(true);
     }
 
     @Override

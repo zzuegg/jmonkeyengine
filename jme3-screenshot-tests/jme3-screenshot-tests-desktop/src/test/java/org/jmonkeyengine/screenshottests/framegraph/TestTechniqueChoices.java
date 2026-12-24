@@ -283,6 +283,70 @@ class TestTechniqueChoices {
         assertTrue(problems.isEmpty(), String.join("\n", problems));
     }
 
+    /** In a split screen, view ports do not start in the corner of the window. */
+    @Test
+    void everyChoiceInTheCornerOfASplitScreen() throws Exception {
+        int width = WIDTH / 2;
+        int height = HEIGHT / 2;
+        int count = 6;
+        TechniqueCatalog catalog = new TechniqueCatalog();
+        List<Run> runs = new ArrayList<>();
+        for (RenderSlot slot : catalog.getSlots()) {
+            for (TechniqueCatalog.Choice choice : catalog.getChoices(slot)) {
+                runs.add(new Run(slot, choice, Quality.MEDIUM));
+            }
+        }
+        List<List<Frame>> frames = List.of(new ArrayList<>(), new ArrayList<>());
+        for (int part = 0; part < 2; part++) {
+            float start = part * 0.5f;
+            List<Frame> results = frames.get(part);
+            List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+            for (int i = 0; i < runs.size() * count; i++) {
+                Run run = runs.get(i / count);
+                boolean first = i % count == 0;
+                steps.add(app -> {
+                    if (!first) {
+                        return;
+                    }
+                    app.getCamera().setFrustumPerspective(45f, WIDTH / (float) HEIGHT, 0.1f, 100f);
+                    app.getCamera().setViewPort(start, 1f, start, 1f);
+                    for (RenderSlot slot : catalog.getSlots()) {
+                        graph.setTechnique(slot, null);
+                    }
+                    graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
+                    run.choice.use(graph);
+                    LensEffects lens = graph.getTechnique(LensEffects.class);
+                    if (lens != null) {
+                        // The grain belongs to the pixels of the window.
+                        lens.setGrain(0f);
+                    }
+                });
+            }
+            int[] next = new int[1];
+            HdrRenderer.render(width * (part + 1), height * (part + 1), this::setUp, steps, frame -> {
+                if (next[0]++ % count == count - 1) {
+                    results.add(frame);
+                }
+            });
+        }
+        List<String> problems = new ArrayList<>();
+        for (int i = 0; i < runs.size(); i++) {
+            double error = 0;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    error += Math.abs(show(frames.get(0).get(i).get(x, y, 1))
+                            - show(frames.get(1).get(i).get(x + width, y + height, 1)));
+                }
+            }
+            error /= width * height;
+            System.out.printf("split screen %-50s %.5f%n", runs.get(i).getName(), error);
+            if (!(error < 0.01)) {
+                problems.add(runs.get(i).getName() + " differs from a view port that fills the output: " + error);
+            }
+        }
+        assertTrue(problems.isEmpty(), String.join("\n", problems));
+    }
+
     private static void finish(Run run, Frame frame, Frame previous, List<String> problems) {
         double sum = 0;
         double jump = 0;

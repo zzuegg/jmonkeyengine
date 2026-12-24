@@ -79,7 +79,8 @@ void main() {
     vec2 size = vec2(textureSize(m_Texture, 0));
     float aspect = size.x / size.y;
     vec2 fromCenter = texCoord - 0.5;
-    vec4 color = texelFetch(m_Texture, ivec2(gl_FragCoord.xy), 0);
+    // Not from gl_FragCoord, because in a split screen the picture starts elsewhere in the window.
+    vec4 color = texelFetch(m_Texture, ivec2(texCoord * size), 0);
     #ifdef FRINGE_SAMPLES
         color.rgb = getColor(fromCenter, aspect);
     #endif

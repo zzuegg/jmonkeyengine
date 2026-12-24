@@ -28,7 +28,8 @@ varying vec2 texCoord;
 #endif
 
 void main() {
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    // Not from gl_FragCoord, because in a split screen the picture starts elsewhere in the window.
+    ivec2 pixel = ivec2(texCoord * vec2(textureSize(m_Texture, 0)));
     ivec2 last = textureSize(m_Texture, 0) - 1;
     vec4 color = texelFetch(m_Texture, pixel, 0);
     vec3 center = vec3(0.0);
