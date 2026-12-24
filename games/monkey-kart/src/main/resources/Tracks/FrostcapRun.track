@@ -42,13 +42,13 @@
     {"x": 2,    "y": 8,    "z": -118, "width": 17, "shoulder": 5, "bank": 3}
   ],
   "sideRoads": [
-    {"from": 0.605, "to": 0.868, "fromSide": 0.9, "toSide": 0.9, "width": 10, "shoulder": 2.5, "fromLap": 2, "message": "THE LAKE IS FROZEN!", "ground": "ice",
+    {"from": 0.605, "to": 0.868, "fromSide": -0.9, "toSide": -0.9, "width": 10, "shoulder": 2.5, "fromLap": 2, "message": "THE LAKE IS FROZEN!", "ground": "ice",
       "columns": "Models/Scenery/IceSpikes.glb", "columnSpacing": 11,
       "road": [
-        {"x": 276, "y": 9.5,  "z": -160, "width": 10, "shoulder": 2.5},
-        {"x": 224, "y": 6.8, "z": -158, "width": 10, "shoulder": 2.5},
-        {"x": 168, "y": 6.8, "z": -150, "width": 10, "shoulder": 2.5},
-        {"x": 112, "y": 6.8, "z": -146, "width": 10, "shoulder": 2.5}
+        {"x": 280, "y": 9.5,  "z": -140, "width": 10, "shoulder": 2.5},
+        {"x": 234, "y": 6.8, "z": -100, "width": 10, "shoulder": 2.5},
+        {"x": 180, "y": 6.8, "z": -76, "width": 10, "shoulder": 2.5},
+        {"x": 124, "y": 6.8, "z": -108, "width": 10, "shoulder": 2.5}
       ]}
   ],
   "ice": [
@@ -57,8 +57,7 @@
   "boostPads": [
     {"at": 0.150, "side": 0.0, "width": 4.5, "length": 7},
     {"at": 0.300, "side": -0.4, "width": 4.5, "length": 7},
-    {"at": 0.905, "side": 0.4, "width": 4.5, "length": 7},
-    {"sideRoad": 1, "at": 0.5, "side": 0.0, "width": 4, "length": 7}
+    {"at": 0.905, "side": 0.4, "width": 4.5, "length": 7}
   ],
   "itemBoxes": [
     {"at": 0.10, "count": 5},

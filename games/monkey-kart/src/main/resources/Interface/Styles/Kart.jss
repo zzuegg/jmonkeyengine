@@ -148,4 +148,4 @@ slider { padding: 4px 10px; border-radius: 10px;
 .races button { flex-direction: column; align-items: start; padding: 7px 18px; gap: 0; font-size: 22px; }
 .races button:focus-visible .small { color: var(--on-accent); }
 .lobby button { font-size: 20px; padding: 8px 18px; }
-.small-tracks { gap: 7px; }
+.small-tracks { display: grid; grid-columns: 218sp 218sp; gap: 7px; width: 443sp; }

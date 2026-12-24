@@ -25,9 +25,11 @@ import java.util.logging.Logger;
 import monkeykart.app.RaceSetup;
 import monkeykart.race.CreatureState;
 import monkeykart.race.Gadget;
+import monkeykart.race.HeistState;
 import monkeykart.race.Kart;
 import monkeykart.race.KartInput;
 import monkeykart.race.KartState;
+import monkeykart.race.MeddlerState;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
@@ -59,6 +61,7 @@ public final class RaceGuest extends OnlineGame {
     private final List<Player> players = new ArrayList<>();
     private String name;
     private Driver driver;
+    private RaceSetup.Mode wish = RaceSetup.Mode.RACE;
     private int self = -1;
     private boolean greeted;
     private String failure;
@@ -69,6 +72,9 @@ public final class RaceGuest extends OnlineGame {
     /** The tick of the network at which the countdown began, or -1. */
     private int startTick = -1;
     private RemoteObject world;
+    /** What a special race needs besides, or null. */
+    private RemoteObject heist;
+    private RemoteObject meddler;
     /** The own kart as it really is on this computer, while the race has it a little smoother. */
     private final KartState exact = new KartState();
     private boolean predicts;
@@ -86,6 +92,11 @@ public final class RaceGuest extends OnlineGame {
     private final SyncValues latestKart = new SyncValues(Fields.KART);
     private final SyncValues latestRider = new SyncValues(Fields.RIDER);
     private final SyncValues latestWorld = new SyncValues(Fields.WORLD);
+    private final HeistState heistState = new HeistState();
+    private final HeistState latestHeistState = new HeistState();
+    private final MeddlerState meddlerState = new MeddlerState();
+    private final SyncValues latestHeist = new SyncValues(Fields.HEIST);
+    private final SyncValues latestMeddler = new SyncValues(Fields.MEDDLER);
     private final SyncValues latestProjectile = new SyncValues(Fields.PROJECTILE);
     private final float[] angles = new float[16];
 
@@ -187,6 +198,12 @@ public final class RaceGuest extends OnlineGame {
         greeted = false;
     }
 
+    @Override
+    public void setWish(RaceSetup.Mode next) {
+        wish = next;
+        greeted = false;
+    }
+
     private void fail(String reason) {
         if (failure == null && !closed) {
             failure = reason;
@@ -237,6 +254,8 @@ public final class RaceGuest extends OnlineGame {
         String chosen = in.readUTF();
         checkTrack(chosen);
         track = chosen;
+        mode = readMode(in);
+        together = in.readBoolean();
         difficulty = in.readFloat();
         racing = in.readBoolean();
         untilStart = in.readFloat();
@@ -245,7 +264,7 @@ public final class RaceGuest extends OnlineGame {
         }
         self = in.readByte();
         players.clear();
-        readPlayers(in, players);
+        players.addAll(readPlayers(in));
         if (greeted && self >= 0) {
             // The host decides who gets a driver that two of them want.
             driver = players.get(self).driver;
@@ -259,16 +278,6 @@ public final class RaceGuest extends OnlineGame {
         }
     }
 
-    private static void readPlayers(DataInputStream in, List<Player> store) throws IOException {
-        int count = in.readByte();
-        if (count < 1 || count > MOST_PLAYERS) {
-            throw new IOException(count + " players");
-        }
-        for (int i = 0; i < count; i++) {
-            store.add(new Player(cleanName(in.readUTF()), Driver.valueOf(in.readUTF())));
-        }
-    }
-
     // ---- races
 
     private void readStart(DataInputStream in) throws IOException {
@@ -277,18 +286,19 @@ public final class RaceGuest extends OnlineGame {
         String trackName = in.readUTF();
         checkTrack(trackName);
         int fingerprint = in.readInt();
+        RaceSetup.Mode about = readMode(in);
+        boolean areTogether = in.readBoolean();
         float level = in.readFloat();
         long seed = in.readLong();
         int player = in.readByte();
-        List<Player> racing = new ArrayList<>();
-        readPlayers(in, racing);
+        List<Player> racing = readPlayers(in);
         Track loaded = (Track) assets.loadAsset("Tracks/" + trackName + ".track");
         if (loaded.fingerprint() != fingerprint) {
             fail("The host has another version of this track.");
             client.close();
             return;
         }
-        setup = RaceSetup.online(trackName, drivers(racing), level, seed);
+        setup = RaceSetup.online(about, trackName, drivers(racing), areTogether, level, seed);
         List<String> names = new ArrayList<>();
         for (Player each : racing) {
             names.add(each.name);
@@ -309,6 +319,8 @@ public final class RaceGuest extends OnlineGame {
         }
         predicts = false;
         world = null;
+        heist = null;
+        meddler = null;
         startTick = -1;
         moment = 0;
         ahead = 0f;
@@ -360,6 +372,7 @@ public final class RaceGuest extends OnlineGame {
             client.send(new Message(Message.Kind.HELLO, out -> {
                 out.writeUTF(name);
                 out.writeUTF(driver.name());
+                out.writeUTF(wish.name());
             }));
         }
         try {
@@ -390,6 +403,13 @@ public final class RaceGuest extends OnlineGame {
         Fields.read(latestWorld, worldState);
         race.load(worldState, seconds);
         Fields.readParcel(world.getValues(), race);
+        if (race.meddler() != null) {
+            meddler = meddler == null ? find(Fields.MEDDLER) : meddler;
+            if (meddler != null) {
+                Fields.read(meddler.getLatestValues(latestMeddler), meddlerState);
+                race.meddler().load(meddlerState);
+            }
+        }
 
         // Where the turning ground was when the others were where they are shown.
         double view = sync.getViewTick() - startTick;
@@ -416,8 +436,26 @@ public final class RaceGuest extends OnlineGame {
         if (isAhead) {
             showOwn(prediction);
         }
+        if (race.heist() != null) {
+            showHeist();
+        }
         race.followMoment(seconds);
         tellNews(view);
+    }
+
+    /** The golden mango is where the others are shown, unless it has to do with the own kart, which is ahead of them. */
+    private void showHeist() {
+        heist = heist == null ? find(Fields.HEIST) : heist;
+        if (heist == null) {
+            return;
+        }
+        Fields.read(heist.getValues(), heistState);
+        Fields.read(heist.getLatestValues(latestHeist), latestHeistState);
+        boolean isAboutOwn = latestHeistState.isAbout(kart) || heistState.isAbout(kart);
+        // Between two states the distance can jump, from the end of a lap to the beginning of the next.
+        heistState.place.distance = latestHeistState.place.distance;
+        heistState.place.side = latestHeistState.place.side;
+        race.heist().load(isAboutOwn || latestHeistState.winner >= 0 ? latestHeistState : heistState);
     }
 
     private void measureAngles(double tick, float[] store) {
@@ -567,7 +605,10 @@ public final class RaceGuest extends OnlineGame {
             News next = i.next();
             RaceEvent event = next.event;
             boolean isOwn = event.kart == kart;
-            if (next.tick > view && !isOwn && !isAheadOfOthers(event.type)) {
+            // The end of a heist comes for everybody at once, after the point that decides it.
+            boolean isEnd = race.heist() != null && event.type == RaceEvent.Type.FINISH;
+            if (next.tick > view && (!isOwn || isEnd) && !isAheadOfOthers(event.type)
+                    || isEnd && race.heist().winner() < 0) {
                 continue;
             }
             i.remove();
@@ -589,6 +630,8 @@ public final class RaceGuest extends OnlineGame {
             case BOMB_LANDED:
             case BELLS:
             case GONG:
+            case CARDS_DEALT:
+            case CARD_PLAYED:
                 return true;
             default:
                 return false;

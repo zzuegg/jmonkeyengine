@@ -574,7 +574,9 @@ final class RaceDisplay {
         }
     }
 
-    private void center(BitmapText text, float y, float scale) {
+    /** @param wanted the scale, which is less if the text would not fit */
+    private void center(BitmapText text, float y, float wanted) {
+        float scale = Math.min(wanted, (width - 2f * MARGIN) / Math.max(1f, text.getLineWidth()));
         text.setLocalScale(scale);
         text.setLocalTranslation((width - text.getLineWidth() * scale) / 2f,
                 y + (scale - 1f) * text.getLineHeight() / 2f, 2f);

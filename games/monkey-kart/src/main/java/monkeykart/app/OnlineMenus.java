@@ -44,6 +44,7 @@ final class OnlineMenus {
     private static final String STUN = "stun.cloudflare.com:3478";
     private static final String TRACK = "track";
     private static final String RACING = "racing";
+    private static final String MODE = "mode";
 
     private final Menus menus;
     private final Records records;
@@ -76,6 +77,9 @@ final class OnlineMenus {
     private String shownState;
     private UiElement list;
     private UiElement players;
+    /** The choice between one team and two for the friends in a heist. Null for a guest. */
+    private UiElement teams;
+    private boolean together;
     private Label choice;
     private Label notice;
     /** What the player has typed, to correct it if it was wrong. */
@@ -150,7 +154,8 @@ final class OnlineMenus {
     }
 
     private void showQuick() {
-        quickPage = new QuickPage(menus, this::raceComputer, this::leave);
+        quickPage = new QuickPage(menus, this::raceComputer, this::leave,
+                () -> RaceSetup.ONLINE_MODES.indexOf(wish()), this::setWish);
         updateQuickPage();
     }
 
@@ -169,6 +174,19 @@ final class OnlineMenus {
         }
     }
 
+    /** @return what the player wants to race with whoever is there */
+    private RaceSetup.Mode wish() {
+        return RaceSetup.ONLINE_MODES.stream().filter(mode -> mode.name().equals(records.text("wish", "")))
+                .findFirst().orElse(RaceSetup.Mode.RACE);
+    }
+
+    private void setWish(int number) {
+        records.setText("wish", RaceSetup.ONLINE_MODES.get(number).name());
+        if (game != null) {
+            game.setWish(wish());
+        }
+    }
+
     private void updateQuickPage() {
         if (quickPage != null && quickPage.isOpen()) {
             quickPage.update(game, name(), waited, game == null ? "" : trackName(game.track()));
@@ -180,6 +198,7 @@ final class OnlineMenus {
         RaceHost.prepareNetwork();
         Server opened = openServer();
         game = openLobby(opened);
+        game.setWish(wish());
         return opened;
     }
 
@@ -207,6 +226,7 @@ final class OnlineMenus {
             waited = Math.min(waited, QuickRace.PATIENCE - SECOND_CHANCE);
             gathered = 0f;
             game = new RaceGuest(match.getClient(), menus.getApplication().getAssetManager(), name(), menus.driver());
+            game.setWish(wish());
         } else if (role == QuickMatch.Role.SEARCHING && game != null) {
             // The host has gone again.
             closeGame();
@@ -242,7 +262,8 @@ final class OnlineMenus {
 
     private void raceComputer() {
         close();
-        menus.raceComputer();
+        records.save();
+        menus.raceComputer(wish());
     }
 
     // ---- races with friends
@@ -328,7 +349,7 @@ final class OnlineMenus {
             Button button = menus.button("", () -> join(() -> directory.join(each)));
             String track = info.get(TRACK);
             button.add(Menus.label(OnlineGame.cleanText(info.getTitle(), 28), "name"), Menus.label(
-                    trackName(track) + "  "
+                    trackName(track) + modeName(info.get(MODE)) + "  "
                     + (info.isFull() ? "full" : info.getPlayers() + " of " + info.getMaxPlayers())
                     + (info.get(RACING) != null ? ", racing" : "") + (each.isLocal() ? ", nearby" : ""), "small"));
             button.setEnabled(!info.isFull());
@@ -351,10 +372,16 @@ final class OnlineMenus {
         return track != null && tracks.contains(track) ? menus.load(track).definition().name : "";
     }
 
+    /** @return the name of a special race, or nothing for a usual one and one that this game does not have */
+    private static String modeName(String mode) {
+        return RaceSetup.ONLINE_MODES.stream().filter(each -> each != RaceSetup.Mode.RACE && each.name().equals(mode))
+                .map(each -> ", " + each.label).findFirst().orElse("");
+    }
+
     private void back() {
         records.save();
         directory.stopSearch();
-        menus.chooseDriver(RaceSetup.Mode.ONLINE);
+        menus.chooseOnlineDriver();
     }
 
     /** @return the name that the player has chosen, or one that this computer keeps until then */
@@ -404,7 +431,7 @@ final class OnlineMenus {
     /** @return what others see of this race in the list */
     private GameInfo info() {
         GameInfo info = new GameInfo(name() + "'s race", game.players().size(), OnlineGame.MOST_PLAYERS)
-                .with(TRACK, game.track());
+                .with(TRACK, game.track()).with(MODE, game.mode().name());
         return game.race() == null ? info : info.with(RACING, "yes");
     }
 
@@ -500,8 +527,19 @@ final class OnlineMenus {
                 }
             });
             first.addClass("primary");
-            facts.add(list, menus.levels(this::chooseLevel));
+            List<String> names = new ArrayList<>();
+            RaceSetup.ONLINE_MODES.forEach(mode -> names.add(mode.label));
+            teams = menus.segments(List.of("Two teams", "One team"), together ? 1 : 0, number -> {
+                together = number == 1;
+                host.chooseMode(host.mode(), together);
+            });
+            // As wide as the tracks, so that it needs one line.
+            notice.css("width: 443sp");
+            facts.add(menus.segments(names, RaceSetup.ONLINE_MODES.indexOf(host.mode()),
+                    number -> host.chooseMode(RaceSetup.ONLINE_MODES.get(number), together)), teams, list,
+                    menus.levels(this::chooseLevel));
         } else {
+            teams = null;
             first = leave;
         }
         facts.add(notice, first == leave ? Menus.row(leave) : Menus.row(leave, first));
@@ -528,7 +566,7 @@ final class OnlineMenus {
             state.append(player.name()).append('/').append(player.driver()).append('\n');
         }
         int left = (int) Math.ceil(game.untilStart());
-        state.append(left).append(game.track()).append(game.difficulty()).append(game.isRaceOfOthers()).append(game.self());
+        state.append(left).append(game.track()).append(game.mode()).append(game.isTogether()).append(game.difficulty()).append(game.isRaceOfOthers()).append(game.self());
         if (hosted != null) {
             state.append(hosted.getCode()).append(hosted.getProblem());
         }
@@ -545,20 +583,26 @@ final class OnlineMenus {
         for (int i = 0; i < OnlineGame.MOST_PLAYERS; i++) {
             boolean taken = i < all.size();
             players.add(playerLine(i, taken ? all.get(i).name() : "free, or the computer",
-                    taken ? all.get(i).driver().label : "", taken, i == game.self()));
+                    taken ? all.get(i).driver().label.split(" ")[0] : "", taken, i == game.self()));
         }
         boolean isHost = game instanceof RaceHost;
-        choice.setText(isHost ? "What to race" : trackName(game.track()) + ", "
+        boolean isHeist = game.mode() == RaceSetup.Mode.HEIST;
+        String about = isHeist && game.isTogether() ? game.mode().label + " in one team"
+                : isHeist ? game.mode().label + " in two teams" : game.mode().label;
+        choice.setText(isHost ? "What to race" : trackName(game.track()) + ", " + about + ", "
                 + Menus.levelName(game.difficulty()));
+        if (teams != null) {
+            teams.css(isHeist && RaceSetup.canBeTogether(all.size()) ? "display: flex" : "display: none");
+        }
         notice.setText(isHost ? invitation()
                 : game.isRaceOfOthers() ? "The others are racing. You are part of the next race."
                 : left >= 0 ? "The race starts in " + left + " s." : "The host starts the race.");
     }
 
-    /** @return a line of the list of players */
-    static UiElement playerLine(int number, String name, String driver, boolean isTaken, boolean isOwn) {
+    /** @return a line of the list of players. @param note a word or two at the end */
+    static UiElement playerLine(int number, String name, String note, boolean isTaken, boolean isOwn) {
         UiElement line = new UiElement().addClass("line").add(Menus.label(number + 1 + ".", "rank"),
-                Menus.label(name, "name", isTaken ? "taken" : "small"), Menus.label(driver.split(" ")[0], "small"));
+                Menus.label(name, "name", isTaken ? "taken" : "small"), Menus.label(note, "small"));
         return isOwn ? line.addClass("player") : line;
     }
 

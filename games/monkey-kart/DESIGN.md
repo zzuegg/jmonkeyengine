@@ -87,10 +87,11 @@ Shockwaves, coconuts, charging and ballooning karts knock them away.
 - **Time trial:** against the clock and the ghost of the best run.
 - **Mango Heist:** one golden mango, two teams of four. It appears 110 m in front of most karts, and whoever is left behind drives faster. The carrier is slower and cannot use items or the ability, but can throw
   the mango to a partner. Rivals steal it by touching the carrier, and a hit makes the carrier drop it. Bringing it over the
-  line gives a point, three points win, and after four minutes the team that leads. *Done, not online yet.*
-- **Online:** a quick match without any choices besides the driver, and lobbies for friends. *Done.*
+  line gives a point, three points win, and after four minutes the team that leads. *Done, also online.*
+- **Online:** a quick match without any choices besides the driver and a wish for the kind of race, and lobbies for friends. There is one
+  meeting place for all wishes, which take turns, because three would leave players alone more often. *Done.*
 - **Meddler:** twice in each lap the last driver, or the last player who is no computer, picks how the race changes for everyone, from three of seven cards. The card
-  counts until the next one is played.
+  counts until the next one is played. *Done, also online: the light depends on the step of the race, so the host plays the card that the guest saw.*
 - **Split screen** for two to four players in every mode.
 
 ## Build order

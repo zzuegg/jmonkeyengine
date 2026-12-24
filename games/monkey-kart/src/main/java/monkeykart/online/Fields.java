@@ -8,12 +8,16 @@ import com.jme3.network.sync.SyncProtocol;
 import com.jme3.network.sync.SyncSchema;
 import com.jme3.network.sync.SyncValues;
 import com.jme3.network.sync.VectorField;
+import java.util.Map;
 import monkeykart.race.CreatureState;
 import monkeykart.race.Gadget;
+import monkeykart.race.HeistState;
 import monkeykart.race.ItemType;
 import monkeykart.race.Kart;
 import monkeykart.race.KartInput;
 import monkeykart.race.KartState;
+import monkeykart.race.Meddler;
+import monkeykart.race.MeddlerState;
 import monkeykart.race.Parcel;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
@@ -69,6 +73,7 @@ final class Fields {
     private static final NumberField GUM_TIME = KART.number("gumTime", SECONDS).ownerOnly();
     private static final NumberField DRUM_PAUSE = KART.number("drumPause", SECONDS).ownerOnly();
     private static final NumberField AIR_TIME = KART.number("airTime", SECONDS).ownerOnly();
+    private static final NumberField PACE = KART.number("pace", 0.0005f).ownerOnly();
     private static final NumberField LOWER_TIME = KART.number("lowerTime", SECONDS).ownerOnly();
     private static final NumberField FELL_AT = KART.number("fellAt", 0.01f).ownerOnly();
     private static final NumberField PIT_END = KART.number("pitEnd", 0.004f).ownerOnly();
@@ -149,6 +154,36 @@ final class Fields {
     private static final NumberField C = CREATURE.number("c", 0.01f);
     private static final NumberField D = CREATURE.number("d", 0.01f);
 
+    /** The golden mango. Karts are one more than their index, or 0 for nobody. */
+    static final SyncSchema HEIST = new SyncSchema("heist");
+    static final IntegerField HEIST_RACE = HEIST.integer("race");
+    private static final VectorField HEIST_POSITION = HEIST.vector("position", 0.005f);
+    private static final NumberField HEIST_DISTANCE = HEIST.number("distance", 0.05f);
+    private static final NumberField HEIST_SIDE = HEIST.number("side", 0.05f);
+    private static final NumberField HEIST_WAY = HEIST.number("way", 0.1f);
+    private static final IntegerField HEIST_CARRIER = HEIST.integer("carrier");
+    private static final IntegerField HEIST_THROWER = HEIST.integer("thrower");
+    private static final IntegerField HEIST_CATCHER = HEIST.integer("catcher");
+    /** One more than the team, or 0. */
+    private static final IntegerField HEIST_WINNER = HEIST.integer("winner");
+    private static final FlagField HEIST_FLYING = HEIST.flag("flying");
+    private static final IntegerField[] HEIST_POINTS = integers(HEIST, "points", 2);
+    private static final IntegerField[] HEIST_DELIVERIES = integers(HEIST, "deliveries", HeistState.MOST_KARTS);
+
+    /** The cards of the last driver. Cards and karts are one more than their number, or 0 for none. */
+    static final SyncSchema MEDDLER = new SyncSchema("meddler");
+    static final IntegerField MEDDLER_RACE = MEDDLER.integer("race");
+    private static final IntegerField CHOOSER = MEDDLER.integer("chooser");
+    private static final IntegerField[] HAND = integers(MEDDLER, "hand", Meddler.HAND);
+    private static final IntegerField DEALT_AT = MEDDLER.integer("dealtAt");
+    private static final IntegerField ACTIVE = MEDDLER.integer("active");
+    private static final IntegerField BEFORE = MEDDLER.integer("before");
+    private static final IntegerField PLAYED_AT = MEDDLER.integer("playedAt");
+
+    private static final Map<SyncSchema, IntegerField> RACES = Map.of(KART, KART_RACE, RIDER, RIDER_RACE,
+            WORLD, WORLD_RACE, PROJECTILE, PROJECTILE_RACE, GADGET, GADGET_RACE, CREATURE, CREATURE_RACE,
+            HEIST, HEIST_RACE, MEDDLER, MEDDLER_RACE);
+
     private Fields() {
     }
 
@@ -162,15 +197,12 @@ final class Fields {
 
     static SyncProtocol createProtocol() {
         return new SyncProtocol(TICKS_PER_SECOND, TICKS_PER_UPDATE).add(KART).add(RIDER).add(WORLD).add(PROJECTILE)
-                .add(GADGET).add(CREATURE).setInput(INPUT);
+                .add(GADGET).add(CREATURE).add(HEIST).add(MEDDLER).setInput(INPUT);
     }
 
     /** @return the number of the race that something belongs to */
     static int raceOf(SyncValues values) {
-        SyncSchema schema = values.getSchema();
-        IntegerField field = schema == KART ? KART_RACE : schema == RIDER ? RIDER_RACE : schema == WORLD ? WORLD_RACE
-                : schema == PROJECTILE ? PROJECTILE_RACE : schema == GADGET ? GADGET_RACE : CREATURE_RACE;
-        return field.get(values);
+        return RACES.get(values.getSchema()).get(values);
     }
 
     /** @return the index of a kart, of the kart of a rider, or of a creature */
@@ -233,6 +265,7 @@ final class Fields {
         GUM_TIME.set(values, state.gumTime);
         DRUM_PAUSE.set(values, state.drumPause);
         AIR_TIME.set(values, state.airTime);
+        PACE.set(values, state.pace);
         LOWER_TIME.set(values, state.lowerTime);
         FELL_AT.set(values, Math.max(NEVER, state.fellAt));
         PIT_END.set(values, state.pitEnd);
@@ -276,6 +309,7 @@ final class Fields {
         state.gumTime = GUM_TIME.get(values);
         state.drumPause = DRUM_PAUSE.get(values);
         state.airTime = AIR_TIME.get(values);
+        state.pace = PACE.get(values);
         state.lowerTime = LOWER_TIME.get(values);
         state.fellAt = FELL_AT.get(values);
         state.pitEnd = PIT_END.get(values);
@@ -446,4 +480,55 @@ final class Fields {
         state.d = D.get(values);
     }
 
+    // ---- special races
+
+    static void write(SyncValues values, HeistState state) {
+        HEIST_POSITION.set(values, state.position);
+        HEIST_DISTANCE.set(values, state.place.distance);
+        HEIST_SIDE.set(values, state.place.side);
+        HEIST_WAY.set(values, state.way);
+        HEIST_CARRIER.set(values, state.carrier + 1);
+        HEIST_THROWER.set(values, state.thrower + 1);
+        HEIST_CATCHER.set(values, state.catcher + 1);
+        HEIST_WINNER.set(values, state.winner + 1);
+        HEIST_FLYING.set(values, state.flying);
+        set(HEIST_POINTS, values, state.points);
+        set(HEIST_DELIVERIES, values, state.deliveries);
+    }
+
+    static void read(SyncValues values, HeistState state) {
+        HEIST_POSITION.get(values, state.position);
+        state.place.distance = HEIST_DISTANCE.get(values);
+        state.place.side = HEIST_SIDE.get(values);
+        state.way = HEIST_WAY.get(values);
+        state.carrier = HEIST_CARRIER.get(values) - 1;
+        state.thrower = HEIST_THROWER.get(values) - 1;
+        state.catcher = HEIST_CATCHER.get(values) - 1;
+        state.winner = HEIST_WINNER.get(values) - 1;
+        state.flying = HEIST_FLYING.get(values);
+        get(HEIST_POINTS, values, state.points);
+        get(HEIST_DELIVERIES, values, state.deliveries);
+    }
+
+    static void write(SyncValues values, MeddlerState state) {
+        CHOOSER.set(values, state.chooser + 1);
+        for (int i = 0; i < HAND.length; i++) {
+            HAND[i].set(values, state.hand[i] + 1);
+        }
+        DEALT_AT.set(values, state.dealtAt);
+        ACTIVE.set(values, state.active + 1);
+        BEFORE.set(values, state.before + 1);
+        PLAYED_AT.set(values, state.playedAt);
+    }
+
+    static void read(SyncValues values, MeddlerState state) {
+        state.chooser = CHOOSER.get(values) - 1;
+        for (int i = 0; i < HAND.length; i++) {
+            state.hand[i] = HAND[i].get(values) - 1;
+        }
+        state.dealtAt = DEALT_AT.get(values);
+        state.active = ACTIVE.get(values) - 1;
+        state.before = BEFORE.get(values) - 1;
+        state.playedAt = PLAYED_AT.get(values);
+    }
 }

@@ -59,7 +59,11 @@ public final class Meddler {
     private final List<Card> hand = new ArrayList<>();
     private Kart chooser;
     private Card active;
-    private float age;
+    /** What counted before that. */
+    private Card before;
+    /** The steps in which the cards were dealt, and in which one was played. */
+    private int dealtAt;
+    private int playedAt;
     /** When a computer driver takes a card. */
     private float decision;
     /** There are two rounds of cards in each lap. */
@@ -83,17 +87,61 @@ public final class Meddler {
 
     /** @return the number of the card that the light is on */
     public int pointer() {
-        return (int) (age / TURN) % HAND;
+        return (int) (age() / TURN) % HAND;
     }
 
     /** @return seconds until the card counts by itself */
     public float timeLeft() {
-        return Math.max(0f, PATIENCE - age);
+        return Math.max(0f, PATIENCE - age());
     }
 
     /** @return the card that counts now, or null */
     public Card active() {
         return active;
+    }
+
+    /** @return the card that counts in this step, also when it is one of the past. A card counts from the step after it was played */
+    Card rule() {
+        return race.tick() > playedAt ? active : before;
+    }
+
+    /** @return for how many seconds the cards have been there */
+    private float age() {
+        return Math.max(0, race.tick() - dealtAt) * Race.STEP;
+    }
+
+    /** Writes down what others have to know. */
+    public void save(MeddlerState state) {
+        state.chooser = chooser == null ? MeddlerState.NONE : chooser.index;
+        for (int i = 0; i < HAND; i++) {
+            state.hand[i] = i < hand.size() ? hand.get(i).ordinal() : MeddlerState.NONE;
+        }
+        state.dealtAt = dealtAt;
+        state.active = active == null ? MeddlerState.NONE : active.ordinal();
+        state.before = before == null ? MeddlerState.NONE : before.ordinal();
+        state.playedAt = playedAt;
+    }
+
+    /** Takes over what was saved, in a race that runs on another computer. */
+    public void load(MeddlerState state) {
+        chooser = state.chooser == MeddlerState.NONE ? null : race.karts().get(state.chooser);
+        hand.clear();
+        for (int card : state.hand) {
+            if (card != MeddlerState.NONE) {
+                hand.add(cardAt(card));
+            }
+        }
+        if (chooser != null && hand.size() != HAND) {
+            throw new IllegalArgumentException(hand.size() + " cards to choose from");
+        }
+        dealtAt = state.dealtAt;
+        active = cardAt(state.active);
+        before = cardAt(state.before);
+        playedAt = state.playedAt;
+    }
+
+    private static Card cardAt(int number) {
+        return number == MeddlerState.NONE ? null : Card.values()[number];
     }
 
     void step(float dt) {
@@ -108,8 +156,7 @@ public final class Meddler {
             }
             return;
         }
-        age += dt;
-        if (age >= PATIENCE || race.isComputer(chooser) && age >= decision) {
+        if (age() >= PATIENCE || race.isComputer(chooser) && age() >= decision) {
             play(hand.get(Math.min(HAND - 1, pointer())));
         }
     }
@@ -137,7 +184,7 @@ public final class Meddler {
         cards.remove(active);
         Collections.shuffle(cards, random);
         hand.addAll(cards.subList(0, HAND));
-        age = 0f;
+        dealtAt = race.tick();
         decision = 1.5f + 4f * random.nextFloat();
         race.emit(RaceEvent.Type.CARDS_DEALT, chooser, null, chooser.position, HAND);
     }
@@ -151,7 +198,7 @@ public final class Meddler {
         if (kart != chooser) {
             return false;
         }
-        if (kart.input.useItem && age > LOCKED && !race.isComputer(kart)) {
+        if (kart.input.useItem && age() > LOCKED && !race.isComputer(kart)) {
             play(hand.get(pointer()));
         }
         return true;
@@ -162,7 +209,9 @@ public final class Meddler {
         Kart meddler = chooser == null ? race.standings().get(race.standings().size() - 1) : chooser;
         chooser = null;
         hand.clear();
+        before = rule();
         active = card;
+        playedAt = race.tick();
         race.removeDropped();
         race.emit(RaceEvent.Type.CARD_PLAYED, meddler, null, meddler.position, card.ordinal());
         if (card == Card.PEELS) {
@@ -175,6 +224,7 @@ public final class Meddler {
         chooser = null;
         hand.clear();
         active = null;
+        before = null;
     }
 
     private void dropPeels(Kart owner) {
@@ -193,24 +243,24 @@ public final class Meddler {
 
     /** @return the share of the grip that is left */
     float grip() {
-        return active == Card.RAIN ? RAIN_GRIP : 1f;
+        return rule() == Card.RAIN ? RAIN_GRIP : 1f;
     }
 
     /** @return how strongly everything falls */
     float weight() {
-        return active == Card.MOON ? MOON_WEIGHT : 1f;
+        return rule() == Card.MOON ? MOON_WEIGHT : 1f;
     }
 
     /** @return how fast drifts charge */
     float charge() {
-        return active == Card.RAIN ? RAIN_CHARGE : 1f;
+        return rule() == Card.RAIN ? RAIN_CHARGE : 1f;
     }
 
     float boost() {
-        return active == Card.HOT_ROAD ? HOT_BOOST : 1f;
+        return rule() == Card.HOT_ROAD ? HOT_BOOST : 1f;
     }
 
     float light() {
-        return active == Card.LANTERNS ? BRIGHT_LIGHT : 1f;
+        return rule() == Card.LANTERNS ? BRIGHT_LIGHT : 1f;
     }
 }

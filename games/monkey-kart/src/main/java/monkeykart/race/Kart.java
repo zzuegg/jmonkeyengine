@@ -52,6 +52,8 @@ public final class Kart {
     public final int index;
     /** The side that it is on in a heist, 0 or 1. */
     int team;
+    /** How fast it drives because of the golden mango of a heist, compared to its usual speed. */
+    float pace = 1f;
     public final KartStats stats;
     public final Ability ability;
     public final KartInput input = new KartInput();
@@ -199,6 +201,7 @@ public final class Kart {
         state.progress = progress;
         state.drumPause = drumPause;
         state.airTime = airTime;
+        state.pace = pace;
         state.lastSafeDistance = lastSafeDistance;
         state.turnRate = turnRate;
         state.yaw = yaw;
@@ -247,6 +250,7 @@ public final class Kart {
         progress = state.progress;
         drumPause = state.drumPause;
         airTime = state.airTime;
+        pace = state.pace;
         lastSafeDistance = state.lastSafeDistance;
         turnRate = state.turnRate;
         yaw = state.yaw;
@@ -429,7 +433,7 @@ public final class Kart {
 
     /** @return whether every push lifts it off the road */
     private boolean isLight(Race race) {
-        return race.meddler() != null && race.meddler().active() == Meddler.Card.MOON || race.trick(this) == Trick.FEATHER;
+        return race.meddler() != null && race.meddler().rule() == Meddler.Card.MOON || race.trick(this) == Trick.FEATHER;
     }
 
     /** @return whether the hit had an effect */

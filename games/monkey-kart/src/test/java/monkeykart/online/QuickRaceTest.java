@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.network.transport.NetworkConditions;
+import java.util.ArrayList;
 import java.util.List;
+import monkeykart.app.RaceSetup;
 import monkeykart.view.Driver;
 import org.junit.jupiter.api.Test;
 
@@ -74,6 +76,41 @@ class QuickRaceTest {
             assertFalse(quick.isGivenUp());
             pass(table, quick, 20f);
             assertTrue(quick.isGivenUp());
+        }
+    }
+
+    /** Nobody has to look for others who want the same: they take turns. */
+    @Test
+    void everybodysWishHasItsTurn() throws Exception {
+        try (OnlineTable table = new OnlineTable("LagoonLoop")) {
+            table.host.setWish(RaceSetup.Mode.MEDDLER);
+            QuickRace quick = new QuickRace(table.host, 0f, TRACKS, 1L);
+            assertEquals(RaceSetup.Mode.MEDDLER, table.host.mode());
+            OnlineTable.Seat guest = table.join("Guest", Driver.PIP, NetworkConditions.WIFI);
+            guest.game.setWish(RaceSetup.Mode.HEIST);
+            List<RaceSetup.Mode> raced = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                assertTrue(table.play(5, () -> table.host.players().size() == 2
+                        && guest.game.players().size() == 2
+                        && table.host.players().get(1).wish() == guest.game.players().get(1).wish()
+                        && guest.game.race() == null));
+                pass(table, quick, 20f);
+                assertTrue(table.play(15, () -> table.seats.stream().noneMatch(s -> s.game.race() == null
+                        || s.game.isWaiting())));
+                for (OnlineTable.Seat seat : table.seats) {
+                    assertEquals(table.host.mode(), seat.game.setup().mode);
+                    assertEquals(table.host.mode() == RaceSetup.Mode.HEIST, seat.game.race().heist() != null);
+                    assertEquals(table.host.mode() == RaceSetup.Mode.MEDDLER, seat.game.race().meddler() != null);
+                }
+                raced.add(table.host.mode());
+                if (i == 2) {
+                    guest.game.setWish(RaceSetup.Mode.RACE);
+                    assertTrue(table.play(5, () -> table.host.players().get(1).wish() == RaceSetup.Mode.RACE));
+                }
+                table.host.kart().finished = true;
+                quick.update(46f);
+            }
+            assertEquals(List.of(RaceSetup.Mode.MEDDLER, RaceSetup.Mode.HEIST, RaceSetup.Mode.MEDDLER, RaceSetup.Mode.RACE), raced);
         }
     }
 

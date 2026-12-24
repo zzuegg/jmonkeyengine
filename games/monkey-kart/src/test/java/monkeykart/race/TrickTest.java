@@ -75,14 +75,14 @@ class TrickTest {
 
     @Test
     void withoutBrakesTheKartRunsOnAndIsFaster() {
-        startLap(1, 0.3f);
+        startLap(1, 0.46f);
         kart.input.throttle = 0f;
         kart.input.brake = 1f;
         drive(3f, 0f);
         float unbraked = kart.speed();
         assertTrue(unbraked > 15f, "nothing slows it down: " + unbraked);
 
-        startLap(2, 0.3f);
+        startLap(2, 0.46f);
         kart.input.throttle = 1f;
         kart.input.brake = 0f;
         drive(3f, 0f);

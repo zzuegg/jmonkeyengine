@@ -12,7 +12,18 @@ import monkeykart.view.Driver;
 /** What to race: the track, the drivers and who controls them. */
 public final class RaceSetup {
     /** What the race is about. */
-    public enum Mode { RACE, TIME_TRIAL, CUP, ONLINE, HEIST, MEDDLER }
+    public enum Mode {
+        RACE("Race"), TIME_TRIAL("Time trial"), CUP("Cup"), HEIST("Mango Heist"), MEDDLER("Meddler");
+
+        public final String label;
+
+        Mode(String label) {
+            this.label = label;
+        }
+    }
+
+    /** What can be raced with players on other computers. */
+    public static final List<Mode> ONLINE_MODES = List.of(Mode.RACE, Mode.HEIST, Mode.MEDDLER);
 
     /** How many karts race. */
     public static final int FIELD = 8;
@@ -21,6 +32,8 @@ public final class RaceSetup {
     private static final float MEDIUM_TURNING = 0.6f;
 
     public final Mode mode;
+    /** Whether the players sit at several computers. */
+    public final boolean online;
     public final String track;
     public final List<Driver> drivers;
     /** The first karts of the list belong to players, the others to the computer. */
@@ -42,13 +55,13 @@ public final class RaceSetup {
     /** @param strongestFirst the drivers of the computer, the best one first, whatever their places at the start */
     RaceSetup(Mode mode, String track, List<Driver> drivers, int players, float difficulty, long seed,
             List<Driver> strongestFirst) {
-        this(mode, track, drivers, players, mode == Mode.ONLINE ? 1 : Math.max(1, players), difficulty, seed,
-                strongestFirst, false);
+        this(mode, track, drivers, players, Math.max(1, players), difficulty, seed, strongestFirst, false, false);
     }
 
     private RaceSetup(Mode mode, String track, List<Driver> drivers, int players, int views, float difficulty, long seed,
-            List<Driver> strongestFirst, boolean together) {
+            List<Driver> strongestFirst, boolean together, boolean online) {
         this.together = together;
+        this.online = online;
         this.views = views;
         this.mode = mode;
         this.track = track;
@@ -67,12 +80,12 @@ public final class RaceSetup {
 
     /** @return the same race, but the computer drives for everybody */
     RaceSetup demo(int views, float difficulty, long seed) {
-        return new RaceSetup(mode, track, drivers, 0, views, difficulty, seed, reversed(drivers), false);
+        return new RaceSetup(mode, track, drivers, 0, views, difficulty, seed, reversed(drivers), false, false);
     }
 
     /** @return the same race, with all players in one team */
     RaceSetup inOneTeam(boolean isWanted) {
-        return new RaceSetup(mode, track, drivers, players, views, difficulty, seed, strongestFirst, isWanted);
+        return new RaceSetup(mode, track, drivers, players, views, difficulty, seed, strongestFirst, isWanted, online);
     }
 
     /** @return the team of each kart in a heist, 0 or 1. They are equally large */
@@ -137,14 +150,26 @@ public final class RaceSetup {
         return race.karts().get(drivers.size() - 1 - player);
     }
 
-    /** Players on several computers, and the computer for the rest of the field. */
-    public static RaceSetup online(String track, List<Driver> players, float difficulty, long seed) {
+    /** @return whether so many players can be in one team of a heist */
+    public static boolean canBeTogether(int players) {
+        return players <= FIELD / 2;
+    }
+
+    /**
+     * Players on several computers, and the computer for the rest of the field.
+     *
+     * @param together whether all players are in one team of a heist, if they fit
+     */
+    public static RaceSetup online(Mode mode, String track, List<Driver> players, boolean together, float difficulty,
+            long seed) {
         List<Driver> others = new ArrayList<>(List.of(Driver.values()));
         others.removeAll(players);
         Collections.shuffle(others, new Random(seed));
         List<Driver> drivers = new ArrayList<>(players);
         drivers.addAll(others.subList(0, FIELD - players.size()));
-        return new RaceSetup(Mode.ONLINE, track, drivers, players.size(), difficulty, seed);
+        return new RaceSetup(mode, track, drivers, players.size(), 1, difficulty, seed,
+                reversed(drivers.subList(players.size(), drivers.size())),
+                mode == Mode.HEIST && together && canBeTogether(players.size()), true);
     }
 
     /** One player alone, against the clock. */

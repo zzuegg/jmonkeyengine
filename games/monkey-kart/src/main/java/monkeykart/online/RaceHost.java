@@ -26,9 +26,11 @@ import java.util.logging.Logger;
 import monkeykart.app.RaceSetup;
 import monkeykart.race.CreatureState;
 import monkeykart.race.Gadget;
+import monkeykart.race.HeistState;
 import monkeykart.race.Kart;
 import monkeykart.race.KartInput;
 import monkeykart.race.KartState;
+import monkeykart.race.MeddlerState;
 import monkeykart.race.Projectile;
 import monkeykart.race.Race;
 import monkeykart.race.RaceEvent;
@@ -61,8 +63,8 @@ public final class RaceHost extends OnlineGame {
         int items;
         int abilities;
 
-        Member(HostedConnection connection, String name, Driver driver) {
-            super(name, driver);
+        Member(HostedConnection connection, String name, Driver driver, RaceSetup.Mode wish) {
+            super(name, driver, wish);
             this.connection = connection;
         }
     }
@@ -94,6 +96,10 @@ public final class RaceHost extends OnlineGame {
     private final Map<Projectile, HostedObject> projectiles = new IdentityHashMap<>();
     private final Map<Gadget, HostedObject> gadgets = new IdentityHashMap<>();
     private HostedObject world;
+    /** What a special race needs besides, or null. */
+    private HostedObject heist;
+    private HostedObject meddler;
+    private final Vector3f lastMango = new Vector3f();
     private static volatile Thread closing;
     /** For tests. */
     Runnable afterStep = () -> { };
@@ -102,6 +108,8 @@ public final class RaceHost extends OnlineGame {
     private final KartState kartState = new KartState();
     private final CreatureState creatureState = new CreatureState();
     private final WorldState worldState = new WorldState();
+    private final HeistState heistState = new HeistState();
+    private final MeddlerState meddlerState = new MeddlerState();
 
     /**
      * Opens a lobby.
@@ -114,7 +122,7 @@ public final class RaceHost extends OnlineGame {
         super(assets);
         this.server = server;
         this.track = track;
-        own = new Member(null, cleanName(name), driver);
+        own = new Member(null, cleanName(name), driver, mode);
         members.add(own);
         sync = new SyncHostedService(Fields.createProtocol());
         server.getServices().addService(sync);
@@ -190,7 +198,24 @@ public final class RaceHost extends OnlineGame {
         lobbyChanged = true;
     }
 
-    /** Chooses what to race next. */
+    @Override
+    public void setWish(RaceSetup.Mode wish) {
+        own.wish = wish;
+        lobbyChanged = true;
+    }
+
+    /**
+     * Chooses what the next race is about.
+     *
+     * @param areTogether whether all players are in one team of a heist, if they fit
+     */
+    public void chooseMode(RaceSetup.Mode nextMode, boolean areTogether) {
+        mode = nextMode;
+        together = areTogether;
+        lobbyChanged = true;
+    }
+
+    /** Chooses where to race next. */
     public void choose(String nextTrack, float nextDifficulty) {
         track = nextTrack;
         difficulty = nextDifficulty;
@@ -294,7 +319,7 @@ public final class RaceHost extends OnlineGame {
         try {
             Member member = memberOf(source);
             if (message.kind() == Message.Kind.HELLO) {
-                message.read(in -> greet(source, member, in.readUTF(), in.readUTF()));
+                message.read(in -> greet(source, member, in.readUTF(), in.readUTF(), readMode(in)));
             } else if (message.kind() == Message.Kind.READY && member != null) {
                 message.read(in -> member.ready |= in.readInt() == number);
             }
@@ -304,7 +329,8 @@ public final class RaceHost extends OnlineGame {
         }
     }
 
-    private void greet(HostedConnection source, Member known, String name, String driverName) {
+    private void greet(HostedConnection source, Member known, String name, String driverName,
+            RaceSetup.Mode wish) {
         Driver driver = Driver.valueOf(driverName);
         Member member = known;
         if (member == null) {
@@ -316,7 +342,7 @@ public final class RaceHost extends OnlineGame {
                 // Already gone.
                 return;
             }
-            member = new Member(source, cleanName(name), free(driver));
+            member = new Member(source, cleanName(name), free(driver), wish);
             members.add(member);
             silent.remove(source);
         } else if (race == null) {
@@ -325,6 +351,7 @@ public final class RaceHost extends OnlineGame {
                 member.driver = driver;
             }
         }
+        member.wish = wish;
         lobbyChanged = true;
     }
 
@@ -349,15 +376,13 @@ public final class RaceHost extends OnlineGame {
         for (Member receiver : members) {
             send(receiver, new Message(Message.Kind.LOBBY, out -> {
                 out.writeUTF(track);
+                out.writeUTF(mode.name());
+                out.writeBoolean(together);
                 out.writeFloat(difficulty);
                 out.writeBoolean(race != null);
                 out.writeFloat(untilStart);
                 out.writeByte(members.indexOf(receiver));
-                out.writeByte(members.size());
-                for (Member member : members) {
-                    out.writeUTF(member.name);
-                    out.writeUTF(member.driver.name());
-                }
+                writePlayers(out, members);
             }));
         }
     }
@@ -382,7 +407,7 @@ public final class RaceHost extends OnlineGame {
         }
         number++;
         racing = true;
-        setup = RaceSetup.online(track, drivers(members), difficulty, seed);
+        setup = RaceSetup.online(mode, track, drivers(members), together, difficulty, seed);
         Track loaded = (Track) assets.loadAsset("Tracks/" + track + ".track");
         race = setup.createRace(loaded);
         setup.addComputers(race);
@@ -405,14 +430,12 @@ public final class RaceHost extends OnlineGame {
                 out.writeInt(number);
                 out.writeUTF(track);
                 out.writeInt(loaded.fingerprint());
+                out.writeUTF(mode.name());
+                out.writeBoolean(together);
                 out.writeFloat(difficulty);
                 out.writeLong(seed);
                 out.writeByte(player);
-                out.writeByte(members.size());
-                for (Member member : members) {
-                    out.writeUTF(member.name);
-                    out.writeUTF(member.driver.name());
-                }
+                writePlayers(out, members);
             }));
         }
         lobbyChanged = true;
@@ -469,6 +492,15 @@ public final class RaceHost extends OnlineGame {
             Fields.begin(object.getValues(), number, i);
             creatures.add(object);
         }
+        if (race.heist() != null) {
+            heist = sync.create(Fields.HEIST);
+            Fields.HEIST_RACE.set(heist.getValues(), number);
+            lastMango.set(race.heist().position);
+        }
+        if (race.meddler() != null) {
+            meddler = sync.create(Fields.MEDDLER);
+            Fields.MEDDLER_RACE.set(meddler.getValues(), number);
+        }
         writeRace();
     }
 
@@ -488,6 +520,8 @@ public final class RaceHost extends OnlineGame {
         projectiles.clear();
         gadgets.clear();
         world = null;
+        heist = null;
+        meddler = null;
         race = null;
         racing = false;
         kart = null;
@@ -583,6 +617,18 @@ public final class RaceHost extends OnlineGame {
         }
         race.save(worldState);
         Fields.write(world.getValues(), worldState, race.parcel());
+        if (heist != null) {
+            race.heist().save(heistState);
+            Fields.write(heist.getValues(), heistState);
+            if (lastMango.distanceSquared(heistState.position) > JUMP * JUMP) {
+                heist.teleported();
+            }
+            lastMango.set(heistState.position);
+        }
+        if (meddler != null) {
+            race.meddler().save(meddlerState);
+            Fields.write(meddler.getValues(), meddlerState);
+        }
         for (int i = 0; i < creatures.size(); i++) {
             race.creatures().get(i).save(creatureState);
             Fields.write(creatures.get(i).getValues(), creatureState);

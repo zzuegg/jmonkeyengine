@@ -35,6 +35,7 @@ public final class KartState {
     public float progress;
     public float drumPause;
     public float airTime;
+    public float pace = 1f;
     public float lastSafeDistance;
     public float turnRate;
     public float yaw;
