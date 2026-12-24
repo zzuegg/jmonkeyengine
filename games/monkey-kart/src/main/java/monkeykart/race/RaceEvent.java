@@ -51,7 +51,11 @@ public final class RaceEvent {
         /** A geyser threw a kart up. */
         GEYSER,
         /** A rock from the volcano hits the road. */
-        BOMB_LANDED
+        BOMB_LANDED,
+        /** A kart caught a paper lantern that the wind carries. */
+        LANTERN_TAKEN,
+        /** Bells ring, because the wind is about to turn. */
+        BELLS
     }
 
     public final Type type;

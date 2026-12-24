@@ -581,6 +581,9 @@ public final class Kart {
                     top *= 0.6f;
                 }
             }
+            if (race.wind() != null) {
+                top *= race.wind().pace(this, forward);
+            }
             if (uses(Ability.STRIPE_RUSH)) {
                 top = Math.max(top, TOP_SPEED * 1.45f);
             } else if (uses(Ability.LANTERN_WINGS)) {
@@ -651,6 +654,9 @@ public final class Kart {
         velocity.x = forward.x * ahead + right.x * slip;
         velocity.z = forward.z * ahead + right.z * slip;
 
+        if (race.wind() != null) {
+            race.wind().push(this, dt);
+        }
         move(race, track, dt);
         if (!race.isReplaying()) {
             recent.record(this, dt);

@@ -199,6 +199,37 @@ public final class ComputerDriver {
     }
 
     /** Decides at each fork which way to go. @return the place as a distance on the chosen road */
+    private boolean wantsRoad(Track track, int road, float ahead) {
+        float luck = random.nextFloat();
+        TrackDefinition.SideRoad definition = track.definition().sideRoads.get(road - 1);
+        float speed = Math.max(18f, kart.speed());
+        if (!holds(track, road, ahead, speed)) {
+            return false;
+        }
+        if (race.wind() != null && definition.windy) {
+            // Good drivers have listened to the bells.
+            boolean isFast = race.wind().gain(road, ahead / speed, speed) > 0.05f;
+            return isFast == luck < 0.55f + 0.45f * skill;
+        }
+        return luck < 0.3f + 0.5f * skill + definition.draw;
+    }
+
+    /** @return whether all floors of a side road are there when this kart crosses them */
+    private boolean holds(Track track, int road, float ahead, float speed) {
+        for (Tile tile : track.tiles()) {
+            if (tile.kind != Tile.Kind.FLOOR || track.roadAt(tile.start) != road) {
+                continue;
+            }
+            float way = ahead + tile.start - track.at(road, 0f);
+            float arrival = race.beat() + way / speed * race.beatRate();
+            // Some time is left for bends and for whoever is in the way.
+            if (!tile.isOn(arrival - 0.5f, arrival + (tile.length / speed + 0.25f * way / speed) * race.beatRate() + 0.5f)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private float chooseRoad(Track track, float distance) {
         if (track.roadAt(distance) > 0) {
             return distance;
@@ -210,8 +241,7 @@ public final class ComputerDriver {
             }
             if (decidedRoad != r) {
                 decidedRoad = r;
-                takesRoad = random.nextFloat() < 0.3f + 0.5f * skill
-                        + track.definition().sideRoads.get(r - 1).draw;
+                takesRoad = wantsRoad(track, r, Math.max(0f, ahead));
             }
             return takesRoad ? track.at(r, 0f) - ahead : distance;
         }

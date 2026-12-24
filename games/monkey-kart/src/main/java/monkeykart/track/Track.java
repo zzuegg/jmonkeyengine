@@ -3,6 +3,7 @@ package monkeykart.track;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -717,6 +718,15 @@ public final class Track {
             hash = 31 * hash + Objects.hash(definition.theme.waterHeight, definition.theme.tide);
             for (TrackDefinition.Tiles group : definition.tiles) {
                 hash = 31 * hash + Objects.hash(group.lift, group.pace);
+            }
+        }
+        if (definition.wind != null) {
+            hash = 31 * hash + Objects.hash(definition.wind.beats, Arrays.hashCode(definition.wind.turns));
+            for (TrackDefinition.Range range : definition.wind.open) {
+                hash = 31 * hash + Objects.hash(range.from, range.to);
+            }
+            for (TrackDefinition.SideRoad road : definition.sideRoads) {
+                hash = 31 * hash + (road.windy ? 1 : 0);
             }
         }
         if (definition.snow) {

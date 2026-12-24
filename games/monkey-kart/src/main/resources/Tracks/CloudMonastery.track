@@ -1,0 +1,109 @@
+{
+  "name": "Cloud Monastery",
+  "idea": "The wind turns with the bells. With it the open ridge is the fast way, against it the courtyard is.",
+  "laps": 3,
+  "tempo": 100,
+  "rescueHeight": -4,
+  "wind": {
+    "turns": [90, 270],
+    "beats": 16,
+    "warning": 4,
+    "open": [{"from": 0.440, "to": 0.565}]
+  },
+  "theme": {
+    "music": "Sounds/Music/CloudMonastery.ogg",
+    "groundMaterial": "Materials/MonasteryGround.j3m",
+    "skyMaterial": "Materials/MonasterySky.j3m",
+    "waterMaterial": "Materials/CloudSea.j3m",
+    "sunDirection": [0.55, -0.46, 0.60],
+    "sunColor": [1.0, 0.86, 0.68],
+    "sunBrightness": 3.7,
+    "fogColor": [0.78, 0.74, 0.82],
+    "fogDensity": 0.0019,
+    "waterHeight": 5,
+    "lakes": [{"x": 150, "z": 20, "radius": 96}, {"x": 218, "z": -10, "radius": 62}, {"x": 120, "z": -70, "radius": 44}],
+    "hillHeight": 22,
+    "rimHeight": 0,
+    "terrainSeed": 53
+  },
+  "road": [
+    {"x": 0, "y": 22, "z": -70, "width": 17, "shoulder": 4, "bank": 0},
+    {"x": 0, "y": 22, "z": 10, "width": 17, "shoulder": 4, "bank": 0},
+    {"x": 4, "y": 22, "z": 82, "width": 16, "shoulder": 4, "bank": 3},
+    {"x": 30, "y": 23.5, "z": 138, "width": 16, "shoulder": 4, "bank": 6},
+    {"x": 76, "y": 25.5, "z": 163, "width": 16, "shoulder": 4, "bank": 2},
+    {"x": 122, "y": 26.5, "z": 152, "width": 15, "shoulder": 3, "bank": -3},
+    {"x": 168, "y": 27, "z": 137, "width": 15, "shoulder": 3, "bank": 1},
+    {"x": 216, "y": 27, "z": 145, "width": 15, "shoulder": 3, "bank": 4},
+    {"x": 268, "y": 26.5, "z": 150, "width": 16, "shoulder": 4, "bank": 6},
+    {"x": 314, "y": 25, "z": 112, "width": 16, "shoulder": 4, "bank": 5},
+    {"x": 344, "y": 23.5, "z": 60, "width": 16, "shoulder": 3, "bank": 3},
+    {"x": 354, "y": 22, "z": -6, "width": 16, "shoulder": 3, "bank": 3},
+    {"x": 338, "y": 20, "z": -74, "width": 16, "shoulder": 4, "bank": 5},
+    {"x": 288, "y": 18.5, "z": -122, "width": 16, "shoulder": 4, "bank": 6},
+    {"x": 228, "y": 18.5, "z": -136, "width": 16, "shoulder": 4, "bank": 0},
+    {"x": 174, "y": 19.5, "z": -118, "width": 15, "shoulder": 3, "bank": -3},
+    {"x": 120, "y": 20.5, "z": -120, "width": 15, "shoulder": 3, "bank": 3},
+    {"x": 66, "y": 21.5, "z": -146, "width": 16, "shoulder": 4, "bank": 3},
+    {"x": 14, "y": 22, "z": -128, "width": 17, "shoulder": 4, "bank": 5}
+  ],
+  "sideRoads": [
+    {"from": 0.215, "to": 0.430, "fromSide": 0.9, "toSide": 0.9, "width": 11, "shoulder": 2, "windy": true, "ground": "rock",
+      "road": [
+        {"x": 100, "y": 30, "z": 190, "width": 11, "shoulder": 2},
+        {"x": 150, "y": 34, "z": 200, "width": 11, "shoulder": 2},
+        {"x": 204, "y": 34, "z": 198, "width": 11, "shoulder": 2},
+        {"x": 250, "y": 30, "z": 182, "width": 11, "shoulder": 2}
+      ]},
+    {"from": 0.705, "to": 0.908, "fromSide": 0.9, "toSide": 0.9, "width": 11, "shoulder": 2, "windy": true, "ground": "rock",
+      "road": [
+        {"x": 232, "y": 22, "z": -166, "width": 11, "shoulder": 2},
+        {"x": 180, "y": 26, "z": -178, "width": 11, "shoulder": 2},
+        {"x": 126, "y": 26, "z": -178, "width": 11, "shoulder": 2},
+        {"x": 76, "y": 24, "z": -170, "width": 11, "shoulder": 2}
+      ]},
+    {"from": 0.458, "to": 0.668, "fromSide": -0.9, "toSide": -0.9, "width": 11, "shoulder": 2, "fromLap": 2, "draw": 0.4, "message": "THE EAST WIND BRINGS CLOUDS INTO THE PASS!", "ground": "rock",
+      "road": [
+        {"x": 303, "y": 24.6, "z": 66, "width": 11, "shoulder": 2},
+        {"x": 298, "y": 23.6, "z": 18, "width": 11, "shoulder": 2},
+        {"x": 296, "y": 22, "z": -34, "width": 11, "shoulder": 2},
+        {"x": 289, "y": 20, "z": -80, "width": 11, "shoulder": 2}
+      ]}
+  ],
+  "tiles": [
+    {"kind": "floor", "sideRoad": 3, "at": 0.36, "count": 6, "spacing": 11, "side": 0, "width": 11, "length": 11, "pattern": "xxxxxxxxxxxxxxxx................", "shift": 0}
+  ],
+  "boostPads": [
+    {"at": 0.110, "side": 0.4, "width": 4.5, "length": 7},
+    {"at": 0.590, "side": -0.4, "width": 4.5, "length": 7},
+    {"at": 0.935, "side": 0.3, "width": 4.5, "length": 7}
+  ],
+  "itemBoxes": [
+    {"at": 0.095, "count": 5},
+    {"at": 0.410, "count": 5},
+    {"at": 0.630, "count": 5},
+    {"sideRoad": 1, "at": 0.5, "count": 3},
+    {"sideRoad": 2, "at": 0.5, "count": 3}
+  ],
+  "mangoes": [
+    {"at": 0.030, "count": 6, "from": 0.6, "to": 0.6},
+    {"at": 0.160, "count": 7, "from": 0.2, "to": -0.6},
+    {"at": 0.270, "count": 7, "from": -0.5, "to": 0.5},
+    {"at": 0.345, "count": 6, "from": 0.4, "to": -0.4},
+    {"at": 0.500, "count": 7, "from": 0.6, "to": -0.6},
+    {"at": 0.735, "count": 7, "from": 0.5, "to": -0.5},
+    {"at": 0.900, "count": 6, "from": -0.4, "to": 0.5},
+    {"sideRoad": 1, "at": 0.25, "count": 7, "from": -0.4, "to": 0.4},
+    {"sideRoad": 1, "at": 0.68, "count": 7, "from": 0.4, "to": -0.4},
+    {"sideRoad": 2, "at": 0.25, "count": 7, "from": 0.4, "to": -0.4},
+    {"sideRoad": 2, "at": 0.68, "count": 7, "from": -0.4, "to": 0.4},
+    {"sideRoad": 3, "at": 0.12, "count": 8, "from": 0.3, "to": 0.0}
+  ],
+  "creatures": [
+    {"kind": "skylantern", "at": 0.060, "count": 3, "spacing": 9, "range": 0.8},
+    {"kind": "skylantern", "at": 0.470, "count": 4, "spacing": 14, "range": 0.8},
+    {"kind": "skylantern", "at": 0.955, "count": 2, "spacing": 11, "range": 0.8}
+  ],
+  "scenery": [],
+  "landmarks": []
+}

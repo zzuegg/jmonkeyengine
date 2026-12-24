@@ -587,6 +587,7 @@ public final class RaceGuest extends OnlineGame {
             case TURNED_AROUND:
             case TOTEM_LANDED:
             case BOMB_LANDED:
+            case BELLS:
             case GONG:
                 return true;
             default:
