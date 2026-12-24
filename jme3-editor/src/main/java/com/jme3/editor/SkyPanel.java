@@ -37,8 +37,10 @@ import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.CloudParameters;
 import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsTechnique;
+import com.jme3.atmosphere.NightSky;
 import com.jme3.light.DirectionalLight;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -108,7 +110,8 @@ final class SkyPanel {
         AerialPerspectiveTechnique air = find(graph, AerialPerspectiveTechnique.class);
         CloudShadowTechnique shadows = find(graph, CloudShadowTechnique.class);
         List<Object> state = Arrays.asList(sky, isTaken(), graph, clouds, air, shadows,
-                SceneSky.sunOf(document.getRoot()), SceneSky.hasSun(document), SceneSky.findSun(document));
+                SceneSky.sunOf(document.getRoot()), SceneSky.hasSun(document), SceneSky.findSun(document),
+                sky == null ? null : sky.getNightSky());
         if (state.equals(shown)) {
             return;
         }
@@ -127,6 +130,7 @@ final class SkyPanel {
             return;
         }
         describe(sky);
+        describeNight(sky);
         describeClouds(sky, clouds, shadows, graph);
         effect("Haze far away", AerialPerspectiveTechnique.class, air, RenderSlots.ATMOSPHERE, () -> new AerialPerspectiveTechnique(sky));
         if (clouds != null || air != null) {
@@ -178,6 +182,33 @@ final class SkyPanel {
                 () -> (double) SceneSky.getHaze(sky.getParameters()), v -> sky.getParameters().setHaze(v.floatValue()),
                 () -> SceneSky.getDust(sky.getParameters()), dust -> SceneSky.setDust(sky.getParameters(), dust))
                 .setRange(0, 50).setStep(0.02));
+    }
+
+    private void describeNight(Atmosphere sky) {
+        NightSky night = sky.getNightSky();
+        CheckBox box = new CheckBox("", night != null);
+        box.onChange(next -> {
+            if (SceneSky.of(document) == sky) {
+                SceneSky.setNight(document, next);
+            }
+        });
+        panel.row("Moon and stars", box);
+        if (night == null) {
+            return;
+        }
+        BooleanSupplier present = () -> SceneSky.of(document) == sky && sky.getNightSky() == night;
+        panel.row("Age of the moon", StateRow.bind(document.getHistory(), "Age of the moon",
+                new NumberField(0), present, () -> (double) SceneSky.getMoonAge(document),
+                v -> SceneSky.setMoonAge(document, v.floatValue()),
+                () -> SceneSky.getPlace(document), place -> SceneSky.setPlace(document, place))
+                .setRange(0, SceneSky.MONTH));
+        // Without any light, it would not be the light of the night, and the sun would be needed again.
+        panel.number("Moonlight", night::getMoonBrightness, v -> night.setMoonBrightness((float) v))
+                .setRange(0.001, 1).setStep(0.001);
+        panel.number("Size of the moon", () -> 2 * night.getMoonAngularRadius() * FastMath.RAD_TO_DEG,
+                v -> night.setMoonAngularRadius((float) v / 2 * FastMath.DEG_TO_RAD)).setRange(0.1, 60).setStep(0.05);
+        panel.number("Starlight", night::getStarBrightness, v -> night.setStarBrightness((float) v))
+                .setRange(0, 100).setStep(0.02);
     }
 
     /** Changes the brightness, but not the color. */
