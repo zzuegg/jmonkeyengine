@@ -11,6 +11,8 @@ import com.jme3.renderer.Camera;
 import org.jmonkeyengine.games.jaime.HeadlessRun;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.save.Progress;
+import org.jmonkeyengine.games.shared.world.DaylightState;
+import org.jmonkeyengine.games.shared.world.FogBankFilter;
 import org.junit.jupiter.api.Test;
 
 /** The end of the game. */
@@ -48,5 +50,35 @@ class FestivalTest {
         assertEquals("3 of 90 lanterns in 3 h 2 min", festival.getResult());
         assertEquals(0, session.getMangoes());
         assertEquals(10, progress.getWorld("LanternHarbor").getLanternsInWorld(), "the harbor keeps its lanterns");
+    }
+
+    @Test
+    void theSunComesOutOfTheSeaLittleByLittle() {
+        Festival festival = new Festival();
+        HeadlessRun run = new HeadlessRun("LanternHarbor", new HarborRules(festival), Progress.withAllAbilities());
+        DaylightState daylight = new DaylightState();
+        new HarborRules(false).light(daylight);
+        FogBankFilter fog = new FogBankFilter(0, 0, 1, 2);
+        for (int i = 0; i < 5; i++) {
+            run.play("wait 8", 9);                      // to the last seconds of the night
+        }
+        Vector3f direction = null;
+        float glow = 1;
+        boolean risen = false;
+        for (int i = 0; i < 100; i++) {
+            run.play("wait .25", 1);
+            festival.show(daylight, fog);
+            assertEquals(glow, daylight.getSunGlow(), .12f, "the sky must not change at once");
+            glow = daylight.getSunGlow();
+            Vector3f now = daylight.getSunDirection().clone();
+            if (direction != null && now.dot(direction) < .99f) {
+                assertEquals(0, glow, .12f, "nobody may see how the moon becomes the sun");
+                assertTrue(now.y > 0, "the sun starts below the horizon");
+                risen = true;
+            }
+            direction = now;
+        }
+        assertTrue(risen);
+        assertEquals(1, glow);
     }
 }

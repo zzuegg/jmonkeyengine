@@ -30,6 +30,8 @@ public final class Festival extends Story {
     static final float LANTERNS_START = 30;
     private static final float DAWN_STARTS = 42;
     private static final float DAWN_TAKES = 20;
+    /** The part of the dawn when the moon is gone and the sun starts to rise from below the horizon. */
+    private static final float SUNRISE = .3f;
     /** The bow is part of the shot that shows everyone in the morning. */
     private static final float BOW = 65;
     private static final float BEAT = .5f;
@@ -40,6 +42,9 @@ public final class Festival extends Story {
     private static final Vector3f MOON = new Vector3f(.45f, -.55f, .5f);
     private static final ColorRGBA[] NIGHT_SKY = {new ColorRGBA(.018f, .035f, .11f, 1), new ColorRGBA(.13f, .17f, .30f, 1), new ColorRGBA(.05f, .07f, .12f, 1)};
     private static final ColorRGBA[] MORNING_SKY = {new ColorRGBA(.12f, .24f, .52f, 1), new ColorRGBA(1.05f, .52f, .26f, 1), new ColorRGBA(.30f, .20f, .20f, 1)};
+
+    private static final ColorRGBA MORNING_FOG_LIGHT = new ColorRGBA(.80f, .46f, .34f, 1);
+    private static final ColorRGBA MORNING_FOG_DARK = new ColorRGBA(.42f, .27f, .27f, 1);
 
     private final List<Guest> guests = new ArrayList<>();
     private List<Musician> band;
@@ -129,21 +134,30 @@ public final class Festival extends Story {
     @Override
     void show(DaylightState daylight, FogBankFilter fog) {
         float dawn = FastMath.saturate((time - DAWN_STARTS) / DAWN_TAKES);
-        fog.setDensity(FastMath.interpolateLinear(dawn, .23f, .02f), .003f);
+        float thick = (1 - dawn) * (1 - dawn);
+        fog.setDensity(.23f * thick * thick, .003f);
         if (dawn == 0) {
             return;
         }
-        if (dawn < .3f) {                                      // the moon goes, and then the sun comes out of the sea
-            daylight.setSun(MOON, NIGHT.mult(1 - dawn / .3f));
+        fog.setColors(mix(dawn, HarborRules.FOG_LIGHT, MORNING_FOG_LIGHT), mix(dawn, HarborRules.FOG_DARK, MORNING_FOG_DARK),
+                HarborRules.FOG_GLOW);
+        if (dawn < SUNRISE) {                                  // the moon goes, and then the sun comes out of the sea
+            float moon = 1 - dawn / SUNRISE;
+            daylight.setSun(MOON, NIGHT.mult(moon));
+            daylight.setSunGlow(moon);
         } else {
-            float up = (dawn - .3f) / .7f;
-            daylight.setSun(new Vector3f(-.16f, -.01f - .19f * up, -1), MORNING.mult(FastMath.sqrt(up)));
+            float up = (dawn - SUNRISE) / (1 - SUNRISE);
+            float height = .23f * up - .03f;                   // it starts below the horizon, and nothing is lit from there
+            float light = Math.max(height, 0) / .20f;
+            daylight.setSun(new Vector3f(-.16f, -height, -1), MORNING.mult(light * (2 - light)));
+            daylight.setSunGlow(FastMath.saturate(up * 3));
         }
-        daylight.setSkyColors(mix(dawn, 0), mix(dawn, 1), mix(dawn, 2));
+        daylight.setSkyColors(mix(dawn, NIGHT_SKY[0], MORNING_SKY[0]), mix(dawn, NIGHT_SKY[1], MORNING_SKY[1]),
+                mix(dawn, NIGHT_SKY[2], MORNING_SKY[2]));
     }
 
-    private static ColorRGBA mix(float dawn, int part) {
-        return new ColorRGBA().interpolateLocal(NIGHT_SKY[part], MORNING_SKY[part], dawn);
+    private static ColorRGBA mix(float dawn, ColorRGBA night, ColorRGBA morning) {
+        return new ColorRGBA().interpolateLocal(night, morning, dawn);
     }
 
     @Override
