@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.AssetManager;
-import com.jme3.asset.DesktopAssetManager;
 import com.jme3.scene.Spatial;
 import com.jme3.system.JmeSystem;
 import java.io.IOException;
@@ -59,7 +58,7 @@ class FarModelsTest {
             public void close() {
             }
         };
-        Logger logger = Logger.getLogger(DesktopAssetManager.class.getName());
+        Logger logger = Logger.getLogger(AssetManager.class.getName());
         logger.addHandler(handler);
         List<Spatial> far = new ArrayList<>();
         try {
