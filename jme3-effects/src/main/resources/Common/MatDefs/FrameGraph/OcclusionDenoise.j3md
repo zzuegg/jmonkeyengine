@@ -4,6 +4,8 @@ MaterialDef Occlusion Denoise {
         Int BoundDrawBuffer
         Texture2D Texture
         Texture2D Distance
+        // Optional
+        Texture2D Normals
         Int Step
         // Only for a parallel projection
         Float DepthRange
@@ -27,6 +29,7 @@ MaterialDef Occlusion Denoise {
         Defines {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             ORTHOGRAPHIC : Orthographic
+            NORMALS : Normals
         }
     }
 }

@@ -1,0 +1,94 @@
+#ifndef __OCCLUSION_HISTORY_LIB__
+#define __OCCLUSION_HISTORY_LIB__
+
+// What passes need that combine results with those of earlier frames. Import it after
+// Occlusion.glsllib.
+
+/** The change of the depth buffer to the next pixel of the same surface. */
+float Occlusion_slope(sampler2D depths, ivec2 pixel, ivec2 direction, ivec2 last, float depth) {
+    float a = depth - texelFetch(depths, max(pixel - direction, ivec2(0)), 0).r;
+    float b = texelFetch(depths, min(pixel + direction, last), 0).r - depth;
+    if (any(lessThan(pixel - direction, ivec2(0)))) {
+        return b;
+    }
+    if (any(greaterThan(pixel + direction, last))) {
+        return a;
+    }
+    return abs(a) < abs(b) ? a : b;
+}
+
+#ifdef ORTHOGRAPHIC
+    /** Distances repeat in the history after this, see Occlusion_storedDistance(). */
+    float Occlusion_period() {
+        // Rarely changes while the radius does.
+        return exp2(ceil(log2(8.0 * m_Radius)));
+    }
+#endif
+
+/**
+ * Returns a distance as it is kept in the history, which has half precision. That is too
+ * little for a parallel projection, where it can be large everywhere, so only the
+ * remainder is kept. The rare surface that then looks like another one is caught by the
+ * comparison with the last few frames.
+ */
+float Occlusion_storedDistance(float distance) {
+    #ifdef ORTHOGRAPHIC
+        return fract(distance / Occlusion_period());
+    #else
+        return min(distance, 65000.0);
+    #endif
+}
+
+/** Returns the difference of two stored distances. */
+float Occlusion_storedDifference(float a, float b) {
+    #ifdef ORTHOGRAPHIC
+        float difference = abs(a - b);
+        return min(difference, 1.0 - difference) * Occlusion_period();
+    #else
+        return abs(a - b);
+    #endif
+}
+
+#ifdef HISTORY
+    uniform mat4 m_ViewToPreviousView;
+    uniform vec4 m_PreviousViewScaleOffset;
+
+    /**
+     * Finds where a pixel was in the previous frame.
+     *
+     * @param velocity how far it has moved, see FrameKeys.VELOCITY
+     * @param steepness how much the distance changes to the next pixels
+     * @param previousUv receives where it was
+     * @param expected receives the stored distance it had if only the camera has moved
+     * @param allowed receives how far the distance can be from that
+     * @return false if it was not in the image
+     */
+    bool Occlusion_findPrevious(vec2 uv, float distance, vec2 velocity, float steepness, out vec2 previousUv,
+            out float expected, out float allowed) {
+        vec4 previous = m_ViewToPreviousView * vec4(Occlusion_position(uv, distance), 1.0);
+        float previousDistance = -previous.z;
+        #ifndef ORTHOGRAPHIC
+            previous.xy /= max(previousDistance, 1e-6);
+        #endif
+        // Where the camera alone would have moved this, and where it really was.
+        vec2 cameraUv = (previous.xy - m_PreviousViewScaleOffset.zw) / m_PreviousViewScaleOffset.xy;
+        previousUv = uv - velocity;
+        expected = Occlusion_storedDistance(previousDistance);
+        #ifdef ORTHOGRAPHIC
+            allowed = 0.02 * m_Radius + m_DepthError;
+        #else
+            allowed = 0.02 * m_Radius + 0.003 * distance;
+        #endif
+        allowed += 1.5 * steepness;
+        // An object that moves across the image can also move towards the camera.
+        vec2 moved = abs((previousUv - cameraUv) * m_PreviousViewScaleOffset.xy);
+        #ifndef ORTHOGRAPHIC
+            moved *= distance;
+        #endif
+        allowed += moved.x + moved.y;
+        return previousDistance > 0.0 && all(greaterThanEqual(previousUv, vec2(0.0)))
+                && all(lessThanEqual(previousUv, vec2(1.0)));
+    }
+#endif
+
+#endif

@@ -69,6 +69,11 @@ uniform sampler2D m_GBufferEmissive;
 #ifdef BENT_NORMALS
     uniform sampler2D m_BentNormals;
 #endif
+#ifdef INDIRECT_LIGHT
+    uniform sampler2D m_IndirectLight;
+    // Light from surfaces in the image.
+    vec3 indirectLight;
+#endif
 #ifdef SHADOW_MASK
     uniform sampler2D m_ShadowMask;
     vec4 shadowMask;
@@ -190,13 +195,25 @@ void readLight(int index, vec3 normal, out vec4 light0, out vec4 light1, out vec
     }
 #endif
 
+/** Returns how much light of the surroundings gets here, and reads the light of the surfaces in the image. */
+float readOcclusion() {
+    float visible = 1.0;
+    #ifdef AMBIENT_OCCLUSION
+        visible = texture2D(m_AmbientOcclusion, texCoord).r;
+    #endif
+    #ifdef INDIRECT_LIGHT
+        // Both have found the same objects, so they don't count twice.
+        vec4 indirect = texture2D(m_IndirectLight, texCoord);
+        visible = min(visible, indirect.a);
+        indirectLight = indirect.rgb;
+    #endif
+    return visible;
+}
+
 /** The light model of the Lighting material, see SPLighting.frag. */
 vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 viewDirection, ClusterRange lights) {
     vec3 color = vec3(0.0);
-    float occlusion = surface.occlusion;
-    #ifdef AMBIENT_OCCLUSION
-        occlusion *= texture2D(m_AmbientOcclusion, texCoord).r;
-    #endif
+    float occlusion = surface.occlusion * readOcclusion();
     #ifdef USE_AMBIENT_LIGHT
         color = surface.baseColor * g_AmbientLightColor.rgb * occlusion;
     #endif
@@ -204,6 +221,9 @@ vec3 computePhong(GBufferSurface surface, vec3 position, vec3 fromCamera, vec3 v
         vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, viewDirection);
         // The ambient light stands for the light that the grid knows better.
         color = mix(color, bounced.rgb * surface.baseColor * occlusion, bounced.a);
+    #endif
+    #ifdef INDIRECT_LIGHT
+        color += indirectLight * surface.baseColor * surface.occlusion;
     #endif
     float shininess = GBuffer_getShininess(surface);
     for (int i = 0; i < lights.count; i++) {
@@ -326,10 +346,7 @@ void main() {
     surface.albedo = data.baseColor;
     surface.metallic = data.metallic;
     surface.roughness = clamp(data.roughness, 1e-2, 1.0);
-    surface.ao = vec3(data.occlusion);
-    #ifdef AMBIENT_OCCLUSION
-        surface.ao *= texture2D(m_AmbientOcclusion, texCoord).r;
-    #endif
+    surface.ao = vec3(data.occlusion * readOcclusion());
     #ifdef BENT_NORMALS
         bentNormal = GBuffer_unpackNormal(texture2D(m_BentNormals, texCoord).rg);
     #elif defined(SUBSURFACE)
@@ -446,6 +463,9 @@ void main() {
 
     // Before anything changes the diffuse color.
     surface.directLightContribution += surface.diffuseColor * data.transmission * leafLight;
+    #ifdef INDIRECT_LIGHT
+        surface.directLightContribution += surface.diffuseColor * indirectLight * data.occlusion;
+    #endif
 
     #ifdef GLOBAL_ILLUMINATION
         vec4 bounced = GlobalIllumination_sampleRelative(fromCamera, surface.normal, surface.viewDir);
@@ -479,6 +499,9 @@ void main() {
             vec3 specular = getProbeLight(surface);
             subsurfaceLight += (1.0 - transmittance)
                     * getIndirectLight(surface, specular, fromCamera, surface.normal);
+            #ifdef INDIRECT_LIGHT
+                subsurfaceLight += (1.0 - transmittance) * indirectLight * data.occlusion;
+            #endif
             if (data.translucency > 0.0) {
                 bentNormal = -bentNormal;
                 #ifdef LOCAL_REFLECTIONS

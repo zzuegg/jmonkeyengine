@@ -11,6 +11,7 @@ MaterialDef Deferred Lighting {
         // Optional
         Texture2D AmbientOcclusion
         Texture2D BentNormals
+        Texture2D IndirectLight
         Texture2D ShadowMask
         Texture2D LampVisibility
         // Set by IlluminationGrid
@@ -54,6 +55,7 @@ MaterialDef Deferred Lighting {
             BOUND_DRAW_BUFFER : BoundDrawBuffer
             AMBIENT_OCCLUSION : AmbientOcclusion
             BENT_NORMALS : BentNormals
+            INDIRECT_LIGHT : IndirectLight
             SHADOW_MASK : ShadowMask
             LAMP_VISIBILITY : LampVisibility
             GLOBAL_ILLUMINATION : IlluminationMap

@@ -1,0 +1,27 @@
+#ifndef __OCCLUSION_NOISE_LIB__
+#define __OCCLUSION_NOISE_LIB__
+
+/** Returns two well spread random numbers, different for each pixel and noiseIndex. */
+vec2 Occlusion_noise(ivec2 pixel, float noiseIndex) {
+    // Position on a Hilbert curve, so that neighbors get different values.
+    int x = pixel.x & 63;
+    int y = pixel.y & 63;
+    int index = 0;
+    for (int s = 32; s > 0; s /= 2) {
+        int rx = (x & s) > 0 ? 1 : 0;
+        int ry = (y & s) > 0 ? 1 : 0;
+        index += s * s * ((3 * rx) ^ ry);
+        if (ry == 0) {
+            if (rx == 1) {
+                x = 63 - x;
+                y = 63 - y;
+            }
+            int swap = x;
+            x = y;
+            y = swap;
+        }
+    }
+    return fract(0.5 + (float(index) + noiseIndex) * vec2(0.754877666, 0.569840291));
+}
+
+#endif
