@@ -79,14 +79,15 @@ tasks.register('reviewClasspath') {
     doLast { out.get().asFile.text = cp.asPath }
 }
 
-// Makes models smaller, without a visible difference. Run it after the art scripts, files that are compressed already stay.
+// Makes models smaller and joins their parts, without a visible difference. Run it after the art scripts, files that are
+// done already stay. The parts that props hide stay apart: see "hides" in Models/Monkey/props.json.
 // Example: ../gradlew :shared:compressModels -Pmodels="shared/src/main/resources monkey-platformer/src/main/resources"
 tasks.register('compressModels', JavaExec) {
     classpath = sourceSets.tools.runtimeClasspath
     mainClass = 'org.jmonkeyengine.games.shared.tools.CompressModels'
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     workingDir = rootDir
-    args = (project.findProperty('models') ?: 'shared/src/main/resources monkey-platformer/src/main/resources').tokenize()
+    args = ['--apart=Hat,HatBand,Sack,SackTie'] + (project.findProperty('models') ?: 'shared/src/main/resources monkey-platformer/src/main/resources').tokenize()
 }
 
 // Turns large textures into KTX2 files. Run it after the art scripts, and write .ktx2 into new materials.

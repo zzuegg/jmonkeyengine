@@ -31,10 +31,11 @@ import org.lwjgl.util.meshoptimizer.MeshOptimizer;
 /**
  * Makes glTF files several times smaller with EXT_meshopt_compression, which the engine unpacks while loading. Numbers
  * are rounded to a precision that nobody can see. Vertices and triangles are sorted, except where something shines
- * through. Files that are compressed already are left alone, so it can run over whole asset folders again after an art
- * script.
+ * through. Parts that are drawn the same way become one, see {@link JoinParts}. Files that are done already are left
+ * alone, so it can run over whole asset folders again after an art script.
  *
  * <p>Arguments: files and folders, and optionally "--expand" to get plain files back, for a script that reads them.
+ * "--apart=Hat,Sack" names skinned nodes that a program shows and hides, so they do not become part of another one.
  * Name all folders whose materials the models use, because these tell what shines through.
  */
 public final class CompressModels {
@@ -46,10 +47,16 @@ public final class CompressModels {
     /** No rounding. */
     private static final int EXACT = Integer.MIN_VALUE;
     private static final Pattern DEFINITION = Pattern.compile(":\\s*(\\S+\\.j3md)");
+    /** Light on top of light, which is the same in every order. */
+    private static final Pattern ORDERED = Pattern.compile("Blend (?!Additive|AlphaAdditive)");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     /** All materials that something shines through, such as "Nature/Cascade". */
     private final Set<String> blended = new HashSet<>();
+    /** Those of them that have to be drawn from the back to the front. */
+    private final Set<String> ordered = new HashSet<>();
+    private final Set<String> known = new HashSet<>();
+    private final Set<String> apart = new HashSet<>();
     private long before;
     private long after;
 
@@ -59,6 +66,11 @@ public final class CompressModels {
     public static void main(String[] args) throws IOException {
         CompressModels tool = new CompressModels();
         boolean expand = List.of(args).contains("--expand");
+        for (String arg : args) {
+            if (arg.startsWith("--apart=")) {
+                tool.apart.addAll(List.of(arg.substring(arg.indexOf('=') + 1).split(",")));
+            }
+        }
         tool.findBlended(Stream.of(args).filter(a -> !a.startsWith("--")).map(Path::of).toList());
         for (String arg : args) {
             if (!arg.startsWith("--")) {
@@ -86,25 +98,46 @@ public final class CompressModels {
                             text += Files.exists(found) ? Files.readString(found) : "";
                         }
                     }
+                    String name = materials.relativize(file).toString().replace('\\', '/').replaceFirst("\\.j3m$", "");
+                    known.add(name);
                     if (text.contains("Blend ")) {
-                        String name = materials.relativize(file).toString().replace('\\', '/');
-                        blended.add(name.substring(0, name.length() - 4));
+                        blended.add(name);
+                        if (ORDERED.matcher(text).find()) {
+                            ordered.add(name);
+                        }
                     }
                 }
             }
         }
     }
 
+    /** A material of a folder that was not named. Something may shine through it. */
+    private boolean isUnknown(String material) {
+        return material.indexOf('/') > 0 && !known.contains(material);
+    }
+
     private void convert(Path file, boolean expand) {
         try {
             JsonObject doc = GSON.fromJson(Files.readString(file), JsonObject.class);
             JsonArray buffers = doc.getAsJsonArray("buffers");
-            if (buffers == null || isCompressed(doc) != expand) {
+            if (buffers == null) {
+                return;
+            }
+            boolean compressed = isCompressed(doc);
+            Predicate<JsonObject> sorted = p -> isBlended(doc, p, n -> ordered.contains(n) || isUnknown(n));
+            boolean join = !expand && JoinParts.isNeeded(doc, sorted, apart);
+            if (compressed != expand && !join) {
                 return;
             }
             Path binary = file.resolveSibling(buffers.get(0).getAsJsonObject().get("uri").getAsString());
             byte[] data = Files.readAllBytes(binary);
-            byte[] result = expand ? expand(doc, data) : compress(doc, data, blended::contains);
+            byte[] result = compressed ? expand(doc, data) : data;
+            if (join) {
+                result = JoinParts.join(doc, result, sorted, apart);
+            }
+            if (!expand) {
+                result = compress(doc, result, n -> blended.contains(n) || isUnknown(n));
+            }
             // both are complete before one of them is replaced, because they only fit together
             Path newBinary = binary.resolveSibling(binary.getFileName() + ".new");
             Path newFile = file.resolveSibling(file.getFileName() + ".new");
