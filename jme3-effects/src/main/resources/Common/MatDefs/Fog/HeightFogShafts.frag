@@ -161,5 +161,5 @@ void main() {
     #else
         float lit = getLit(ray, position, noise);
     #endif
-    gl_FragColor = vec4(lit, max(min(-position.z, m_Range.y) - m_Range.x, 1e-3), 0.0, 1.0);
+    gl_FragColor = vec4(lit, HeightFog_getEnd(position, m_Range), 0.0, 1.0);
 }

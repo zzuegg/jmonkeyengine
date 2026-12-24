@@ -48,7 +48,7 @@ void main() {
     }
     float lit = 1.0;
     #ifdef SHAFTS
-        lit = getLit(max(min(-position.z, m_Range.y) - m_Range.x, 1e-3));
+        lit = getLit(HeightFog_getEnd(position, m_Range));
     #endif
     vec4 fog = HeightFogLight_get(HeightFog_getRay(position, m_Range), lit);
     // Alpha is below 1 if the view port lies over another one, which is behind the fog then.

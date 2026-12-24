@@ -71,6 +71,14 @@ float HeightFog_getDepth(FogRay ray, float way) {
     return way * (m_Fog.a + m_HeightFog.x * (mean * above + 1.0 - above));
 }
 
+/**
+ * Returns the distance at which the fog for a position ends, to compare neighboring pixels. It is
+ * at least 0.001, and fits into a half precision texture.
+ */
+float HeightFog_getEnd(vec3 position, vec2 range) {
+    return clamp(min(-position.z, range.y) - range.x, 1e-3, 6e4);
+}
+
 /** Returns 1 - exp(-depth), also precise for thin fog. */
 float HeightFog_getLoss(float depth) {
     return depth < 1e-2 ? depth * (1.0 - depth * (0.5 - depth / 6.0)) : 1.0 - exp(-depth);
