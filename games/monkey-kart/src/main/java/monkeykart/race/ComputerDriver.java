@@ -223,7 +223,7 @@ public final class ComputerDriver {
             float way = ahead + tile.start - track.at(road, 0f);
             float arrival = race.beat() + way / speed * race.beatRate();
             // Some time is left for bends and for whoever is in the way.
-            if (!tile.isOn(arrival - 0.5f, arrival + (tile.length / speed + 0.25f * way / speed) * race.beatRate() + 0.5f)) {
+            if (!tile.isOn(arrival - 0.5f, arrival + (tile.length / speed + 0.12f * way / speed) * race.beatRate() + 0.5f)) {
                 return false;
             }
         }

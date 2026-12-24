@@ -177,7 +177,7 @@ final class Terrain {
             strength *= 0.46f;
         }
         float height = theme.waterHeight + 5f + theme.hillHeight * hills * 1.25f;
-        float shore = smooth(theme.landReach, 2.06f * theme.landReach, distance + 0.33f * theme.landReach * noise(x * 0.011f + 7f, z * 0.011f));
+        float shore = smooth(theme.landReach, 2.0625f * theme.landReach, distance + 0.325f * theme.landReach * noise(x * 0.011f + 7f, z * 0.011f));
         float beyond = theme.rimHeight > 0f ? theme.rimHeight * (1f + 0.6f * hills) : theme.waterHeight - 9f;
         return height * (1f - shore) + beyond * shore;
     }

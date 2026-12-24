@@ -9,7 +9,6 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
-import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -1061,7 +1060,9 @@ public final class TrackView {
                 if (part instanceof Node && name.startsWith("Wheel")) {
                     // One turn in 90 seconds.
                     moving.add(new Moving(part, Vector3f.UNIT_Z, FastMath.TWO_PI / 90f, 0f));
-                } else if (part instanceof Node && name.startsWith("Bell")) {
+                } else if (part instanceof Node && name.startsWith("Bell")
+                        && !String.valueOf(part.getParent().getName()).startsWith("Bell")) {
+                    // Loaded models have two nodes of this name, one in the other.
                     bells.add(part);
                 } else if (part instanceof Node && name.startsWith("Hand")) {
                     // The faces of a clock look away from its middle.

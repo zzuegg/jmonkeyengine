@@ -44,11 +44,17 @@ public final class Wind {
         int turn = turnAt(beat);
         turned(turn, store);
         float since = beat - turn * definition.beats;
-        if (since < TURNING) {
+        // It has blown the same way before the start.
+        if (since < TURNING && turn > 0) {
             Vector3f before = turned(turn - 1, new Vector3f());
             store.interpolateLocal(before, 1f - since / TURNING);
         }
         return store;
+    }
+
+    /** @return where it blows to once it has turned, also while it still does */
+    public Vector3f settled(float beat, Vector3f store) {
+        return turned(turnAt(beat), store);
     }
 
     /** @return where it blows to after it has turned the next time */
@@ -130,7 +136,7 @@ public final class Wind {
      * @param road the number of a side road
      * @param seconds until somebody gets there
      * @param speed how fast they drive
-     * @return how much faster they are there because of the wind, on average, or negative
+     * @return how much faster they are there because of the wind, on average, or negative. The storm of the last lap adds to it
      */
     public float gain(int road, float seconds, float speed) {
         Track track = race.track();
@@ -145,6 +151,6 @@ public final class Wind {
             track.direction(track.at(road, 0f) + way, along);
             sum += share(along.x * wind.x + along.z * wind.z);
         }
-        return sum / parts;
+        return sum / parts * strength();
     }
 }

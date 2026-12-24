@@ -1,5 +1,6 @@
 // The shape of the sea of clouds, read by its vertices and its pixels.
-uniform sampler2D m_Noise;
+// Without a precision its declarations in the two shaders would differ on OpenGL ES.
+uniform highp sampler2D m_Noise;
 uniform vec2 m_Moved;
 uniform float g_Time;
 

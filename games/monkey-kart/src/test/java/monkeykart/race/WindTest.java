@@ -81,6 +81,9 @@ class WindTest {
         assertTrue(wind.at(8f, new Vector3f()).x > 0.99f);
         assertTrue(wind.at(24f, new Vector3f()).x < -0.99f);
         assertTrue(wind.at(40f, new Vector3f()).x > 0.99f);
+        assertTrue(wind.at(0f, new Vector3f()).x > 0.99f, "blows before the start");
+        assertTrue(wind.at(16.1f, new Vector3f()).x > 0f, "takes time to turn");
+        assertTrue(wind.settled(16.1f, new Vector3f()).x < -0.99f);
         assertTrue(wind.next(8f, new Vector3f()).x < -0.99f);
         assertFalse(wind.isRinging(11.5f));
         assertTrue(wind.isRinging(12.5f));

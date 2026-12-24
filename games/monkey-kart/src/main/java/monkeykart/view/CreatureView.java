@@ -405,8 +405,9 @@ abstract class CreatureView {
             node.setLocalScale(SIZE * Math.max(0.05f, shown));
             // It leans to where it is carried, and its flame flickers.
             Vector3f wind = race.wind().at(race.beat(), new Vector3f());
-            node.setLocalRotation(turn.fromAngles(0.16f * wind.z + 0.05f * FastMath.sin(time * 1.7f + lantern.yaw), lantern.yaw,
-                    -0.16f * wind.x + 0.05f * FastMath.cos(time * 1.3f + lantern.yaw)));
+            turn.fromAngles(0.16f * wind.z + 0.05f * FastMath.sin(time * 1.7f + lantern.yaw), 0f,
+                    -0.16f * wind.x + 0.05f * FastMath.cos(time * 1.3f + lantern.yaw));
+            node.setLocalRotation(turn.multLocal(new Quaternion().fromAngles(0f, lantern.yaw, 0f)));
             paper.setFloat("EmissiveIntensity", 0.85f + 0.12f * FastMath.sin(time * 9f + lantern.yaw * 5f));
         }
     }

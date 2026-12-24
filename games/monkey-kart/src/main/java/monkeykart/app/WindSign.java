@@ -112,7 +112,7 @@ final class WindSign {
         if (isRinging) {
             source.next(beat, wind);
         } else {
-            source.at(beat, wind);
+            source.settled(beat, wind);
         }
         float ahead = wind.x * FastMath.sin(player.yaw) + wind.z * FastMath.cos(player.yaw);
         float right = -wind.x * FastMath.cos(player.yaw) + wind.z * FastMath.sin(player.yaw);

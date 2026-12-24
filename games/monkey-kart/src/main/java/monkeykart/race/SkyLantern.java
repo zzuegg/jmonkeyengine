@@ -63,7 +63,7 @@ public final class SkyLantern extends Creature {
             return;
         }
         for (Kart kart : race.karts()) {
-            if (kart.rescueTime <= 0f && distance(kart, position) < REACH && Math.abs(kart.position.y + 1f - position.y) < 2.2f) {
+            if (!kart.finished && kart.rescueTime <= 0f && distance(kart, position) < REACH && Math.abs(kart.position.y + 1f - position.y) < 2.2f) {
                 kart.light(race, LIGHT);
                 race.emit(RaceEvent.Type.LANTERN_TAKEN, kart, null, position, 1f);
                 away = AWAY;

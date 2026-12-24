@@ -252,7 +252,7 @@ final class TileView {
                 glow = 0.24f + 0.20f * FastMath.abs(FastMath.cos(until * FastMath.PI));
             }
         } else {
-            float gone = FastMath.clamp(tile.sinceBeat(beat) / 0.8f, 0f, 1f);
+            float gone = FastMath.clamp((tile.sinceBeat(beat) - 1f) / 0.8f, 0f, 1f);
             float back = FastMath.clamp(1f - until / 1.5f, 0f, 1f);
             size = Math.max(1f - gone, back * back * (3f - 2f * back));
         }
