@@ -23,6 +23,7 @@ import com.jme3.post.ssao.SSAOFilter;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.CascadedSunShadows;
@@ -30,6 +31,8 @@ import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial.CullHint;
+import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.instancing.InstancedGeometry;
 import com.jme3.scene.shape.Box;
 import com.jme3.texture.Image;
@@ -115,6 +118,8 @@ public class DaylightState extends BaseAppState {
     private static final float SHADOW_FADE = 25f;
     private static final float SHADOW_LAMBDA = 0.72f;
     private static final float GLOW = 0.035f;
+    /** The name that the {@link WaterFilter} gives to the view that it mirrors. */
+    private static final String MIRROR_VIEW = "reflectionView";
     private static final float PLAIN_OCCLUSION_RADIUS = 1.1f;
 
     /** Players mostly look at the hero, who is a bit below the middle. */
@@ -130,6 +135,7 @@ public class DaylightState extends BaseAppState {
     private final ColorRGBA seaLight = new ColorRGBA(1f, 0.95f, 0.85f, 1f);
     private final ColorRGBA shadeColor = new ColorRGBA(1f, 1f, 1f, 1f);
     private float cloudCoverage = -1f;
+    private float sunGlow = 1f;
     private float exposure;
     private float viewScale = 1f;
     /** False until the state is attached, and if the hardware can't do it. */
@@ -142,7 +148,10 @@ public class DaylightState extends BaseAppState {
     private DirectionalLight sun;
     /** The part of the sun that shines through pale shadows in the frame graph. */
     private DirectionalLight paleSun;
+    private Node skies;
     private Geometry sky;
+    /** What the sea mirrors, null without a sea. */
+    private Geometry mirroredSky;
     private EnvironmentProbeControl probe;
     private FrameGraph graph;
     private FilterPostProcessor post;
@@ -265,16 +274,45 @@ public class DaylightState extends BaseAppState {
     public void setSun(Vector3f direction, ColorRGBA color) {
         sunDirection.set(direction).normalizeLocal();
         sunColor.set(color);
-        float strongest = Math.max(Math.max(color.r, color.g), Math.max(color.b, 1e-4f));
-        skyColors.put("SunColor", new ColorRGBA(color.r / strongest, color.g / strongest, color.b / strongest, 1f));
         if (sun != null) {
             applySun();
             sky.getMaterial().setVector3("SunDirection", sunDirection);
-            applySkyColors();
+            if (mirroredSky != null) {
+                mirroredSky.getMaterial().setVector3("SunDirection", sunDirection);
+            }
         }
+        applySunGlow();
         if (sea != null) {
             sea.setLightDirection(sunDirection);
         }
+    }
+
+    /**
+     * Sets how much of the sun is seen in the sky: its disc, the glow around it and its path on the sea. The strength of
+     * its light does not change them, so a sun that rises or sets needs both. Can be called as often as once per picture.
+     *
+     * @param glow 0 for none, 1 is usual
+     */
+    public void setSunGlow(float glow) {
+        sunGlow = FastMath.saturate(glow);
+        applySunGlow();
+    }
+
+    /**
+     * Returns how much of the sun is seen in the sky.
+     *
+     * @return from 0 to 1
+     */
+    public float getSunGlow() {
+        return sunGlow;
+    }
+
+    private void applySunGlow() {
+        float strongest = Math.max(Math.max(sunColor.r, sunColor.g), Math.max(sunColor.b, 1e-4f));
+        ColorRGBA seen = sunColor.mult(sunGlow / strongest);
+        seen.a = 1f;
+        skyColors.put("SunColor", seen);
+        applySkyColors();
     }
 
     /**
@@ -332,6 +370,9 @@ public class DaylightState extends BaseAppState {
     private void applySkyColors() {
         if (sky != null) {
             skyColors.forEach(sky.getMaterial()::setColor);
+        }
+        if (mirroredSky != null) {
+            skyColors.forEach(mirroredSky.getMaterial()::setColor);
         }
     }
 
@@ -450,12 +491,7 @@ public class DaylightState extends BaseAppState {
         }
         skyMaterial.setFloat("SunDisc", 0f);
         skyMaterial.setFloat("Brightness", AMBIENT_BOOST);
-        sky = new Geometry("sky", new Box(1, 1, 1));
-        sky.setMaterial(skyMaterial);
-        sky.setQueueBucket(RenderQueue.Bucket.Sky);
-        sky.setCullHint(com.jme3.scene.Spatial.CullHint.Never);
-        sky.setShadowMode(ShadowMode.Off);
-        sky.setModelBound(new BoundingBox(Vector3f.ZERO, 1, 1, 1));
+        sky = createSky("sky", skyMaterial);
 
         probe = new EnvironmentProbeControl(assets, 128);
         probe.tag(sky);
@@ -464,6 +500,17 @@ public class DaylightState extends BaseAppState {
 
         if (seaEnabled) {
             sea = createSea();
+            Material mirrored = skyMaterial.clone();
+            mirrored.setBoolean("Mirrored", true);
+            mirroredSky = createSky("mirrored sky", mirrored);
+        }
+        skies = new Node("skies");
+        skies.setCullHint(CullHint.Never);
+        skies.setShadowMode(ShadowMode.Off);
+        skies.addControl(new SkyChoice());
+        skies.attachChild(sky);
+        if (mirroredSky != null) {
+            skies.attachChild(mirroredSky);
         }
         canUseGraph = WorldGraph.isSupported(app.getRenderer());
         graph = isPlain(picture) ? null : createGraph(assets, app.getRenderer());
@@ -471,6 +518,33 @@ public class DaylightState extends BaseAppState {
             createPost(assets);
         }
         applySun();
+    }
+
+    private static Geometry createSky(String name, Material material) {
+        Geometry result = new Geometry(name, new Box(1, 1, 1));
+        result.setMaterial(material);
+        result.setQueueBucket(RenderQueue.Bucket.Sky);
+        result.setCullHint(CullHint.Never);
+        result.setShadowMode(ShadowMode.Off);
+        result.setModelBound(new BoundingBox(Vector3f.ZERO, 1, 1, 1));
+        return result;
+    }
+
+    /** Shows the sea its own sky. Sits on their parent, because controls of hidden objects are not asked. */
+    private final class SkyChoice extends AbstractControl {
+        @Override
+        protected void controlUpdate(float tpf) {
+            // depends only on who looks
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            if (mirroredSky != null) {
+                boolean mirror = MIRROR_VIEW.equals(vp.getName());
+                sky.setCullHint(mirror ? CullHint.Always : CullHint.Never);
+                mirroredSky.setCullHint(mirror ? CullHint.Never : CullHint.Always);
+            }
+        }
     }
 
     /** Returns null if the hardware can't do it. */
@@ -558,7 +632,9 @@ public class DaylightState extends BaseAppState {
     protected void cleanup(Application app) {
         sun = null;
         paleSun = null;
+        skies = null;
         sky = null;
+        mirroredSky = null;
         probe = null;
         sea = null;
         shadows = null;
@@ -577,7 +653,7 @@ public class DaylightState extends BaseAppState {
         InstancedGeometry.setInstanceCullingFunction(new InstanceCulling(
                 getApplication().getCamera(), quality.getDetailDistance()));
         root.addLight(sun);
-        root.attachChild(sky);
+        root.attachChild(skies);
         root.addControl(probe);
         if (graph == null) {
             getApplication().getViewPort().addProcessor(post);
@@ -601,7 +677,7 @@ public class DaylightState extends BaseAppState {
         }
         root.removeControl(probe);
         root.removeLight(probe);
-        sky.removeFromParent();
+        skies.removeFromParent();
         root.removeLight(sun);
     }
 
@@ -610,6 +686,10 @@ public class DaylightState extends BaseAppState {
         // The probe is baked in the first frame without the sun disc, because the sun is a light already.
         if (framesUntilSun > 0 && --framesUntilSun == 0) {
             sky.getMaterial().setFloat("SunDisc", 30f);
+            if (mirroredSky != null) {
+                mirroredSky.getMaterial().setFloat("SunDisc", 30f);
+                mirroredSky.getMaterial().setFloat("Brightness", 1f);
+            }
             sky.getMaterial().setFloat("Brightness", 1f);
         }
     }

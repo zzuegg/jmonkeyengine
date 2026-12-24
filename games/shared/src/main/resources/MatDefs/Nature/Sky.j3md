@@ -7,6 +7,8 @@ MaterialDef Sky {
         Color SunColor : 1.0 0.93 0.80 1.0
         // Brightness of the sun disc. Set to 0 while baking a light probe, the sun is a light of its own.
         Float SunDisc : 30.0
+        // For the sky that the sea mirrors: waves spread the sun into a path of light, instead of showing a second sun.
+        Boolean Mirrored
         // Scales everything. Light probes are baked with more, which stands in for light bounced off the ground.
         Float Brightness : 1.0
         Color Zenith : 0.055 0.19 0.56 1.0
@@ -29,6 +31,10 @@ MaterialDef Sky {
             ProjectionMatrix
             WorldMatrixInverse
             Time
+        }
+
+        Defines {
+            MIRRORED : Mirrored
         }
 
         RenderState {
