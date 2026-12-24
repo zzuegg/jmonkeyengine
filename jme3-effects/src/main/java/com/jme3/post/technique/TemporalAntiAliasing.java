@@ -182,7 +182,7 @@ public class TemporalAntiAliasing extends RenderTechnique {
     }
 
     /** Points that cover an area evenly, no matter how many of them are used. */
-    private static float halton(int index, int base) {
+    static float halton(int index, int base) {
         float result = 0f;
         float fraction = 1f;
         while (index > 0) {

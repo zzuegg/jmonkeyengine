@@ -132,6 +132,7 @@ public class TechniqueCatalog {
         add(RenderSlots.AMBIENT_OCCLUSION, "Ray traced", RayTracedAmbientOcclusion::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);
+        add(RenderSlots.REFLECTIONS, "Flat mirrors", PlanarReflections::new);
         add(RenderSlots.REFLECTIONS, "Ray traced", RayTracedReflections::new);
         add(RenderSlots.VOLUMETRICS, "Volumetric light", VolumetricLight::new);
         add(RenderSlots.VOLUMETRICS, "Height fog", HeightFog::new);

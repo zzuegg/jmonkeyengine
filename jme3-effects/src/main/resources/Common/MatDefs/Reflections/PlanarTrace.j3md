@@ -1,0 +1,37 @@
+MaterialDef Planar Reflections {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Depth -LINEAR
+        Texture2D Normals -LINEAR
+        Texture2D GBufferMaterial -LINEAR
+        Texture2D AmbientSpecular -LINEAR
+        Texture2D MirrorColor -LINEAR
+        Texture2D MirrorDepth -LINEAR
+        Vector4 Plane
+        Float Tolerance
+        Vector3 ToMirrorView
+        Matrix4 MirrorViewProjection
+        Matrix4 MirrorInverse
+        Float PixelsPerUnit
+        Float MaxRoughness
+        Int Samples
+        Int Steps
+        Int Index
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Reflections/PlanarTrace.frag
+
+        WorldParameters {
+            ProjectionMatrix
+            ViewMatrix
+            DepthToDistance
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+        }
+    }
+}
