@@ -1,8 +1,8 @@
 // Replaces values that would spread over the whole image when it is filtered.
 vec3 cleanColor(vec3 color) {
-    if (isnan(color.r) || isnan(color.g) || isnan(color.b)) {
-        return vec3(0.0);
-    }
+    // Comparisons with NaN are false. With isnan() instead, shaders that call this in a loop
+    // can draw everything black on Direct3D 11.
+    color = vec3(color.r >= 0.0 ? color.r : 0.0, color.g >= 0.0 ? color.g : 0.0, color.b >= 0.0 ? color.b : 0.0);
     // Slightly below the largest value of a 16 bit float.
-    return clamp(color, 0.0, 60000.0);
+    return min(color, vec3(60000.0));
 }
