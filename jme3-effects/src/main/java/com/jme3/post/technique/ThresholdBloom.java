@@ -57,7 +57,7 @@ public class ThresholdBloom extends Bloom {
     private float threshold = 1f;
     private float softness = 0.5f;
     private float limit = 10f;
-    private float radius = 0.06f;
+    private float radius = 0.08f;
     private Material brightParts;
     private Material blur;
 
@@ -117,7 +117,7 @@ public class ThresholdBloom extends Bloom {
      * Sets how far the glow reaches.
      *
      * @param radius the distance as a part of the height of the picture (0.005 to 0.5,
-     *     default 0.06)
+     *     default 0.08)
      */
     public void setRadius(float radius) {
         if (!(radius >= 0.005f && radius <= 0.5f)) {
@@ -191,7 +191,7 @@ public class ThresholdBloom extends Bloom {
         oc.write(threshold, "threshold", 1f);
         oc.write(softness, "softness", 0.5f);
         oc.write(limit, "limit", 10f);
-        oc.write(radius, "radius", 0.06f);
+        oc.write(radius, "radius", 0.08f);
     }
 
     @Override
@@ -201,6 +201,6 @@ public class ThresholdBloom extends Bloom {
         threshold = ic.readFloat("threshold", 1f);
         softness = ic.readFloat("softness", 0.5f);
         limit = ic.readFloat("limit", 10f);
-        radius = ic.readFloat("radius", 0.06f);
+        radius = ic.readFloat("radius", 0.08f);
     }
 }

@@ -7,8 +7,9 @@ uniform vec2 m_Direction;
 varying vec2 texCoord;
 
 float weight(int distance) {
-    float x = float(distance) * 2.5 / float(RADIUS + 1);
-    return exp(-0.5 * x * x);
+    // Ends at zero. Otherwise a bright light would show that the area is a square.
+    float x = float(distance) / float(RADIUS + 1);
+    return x < 1.0 ? (exp(-5.0 * x * x) - 0.0067) / 0.9933 : 0.0;
 }
 
 void main() {
