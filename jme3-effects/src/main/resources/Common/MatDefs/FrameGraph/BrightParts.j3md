@@ -1,0 +1,21 @@
+MaterialDef BrightParts {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        Texture2D SceneExposure
+        Float Threshold
+        Float Softness
+        Float Limit
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 : Common/MatDefs/FrameGraph/BrightParts.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            SCENE_EXPOSURE : SceneExposure
+        }
+    }
+}

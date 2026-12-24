@@ -39,7 +39,9 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.AdaptiveExposure;
 import com.jme3.post.technique.AutoExposure;
+import com.jme3.post.technique.AverageExposure;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -64,7 +66,7 @@ class TestAutoExposure {
     private static final int HEIGHT = 270;
     private static final float TPF = 1f / 60f;
 
-    private AutoExposure exposure;
+    private AdaptiveExposure exposure = new AutoExposure();
     private Geometry lamp;
 
     /** Makes all frames equally long. */
@@ -104,7 +106,6 @@ class TestAutoExposure {
 
     private void setUp(SimpleApplication app) {
         app.setTimer(new FixedTimer());
-        exposure = new AutoExposure();
         FrameGraph graph = new FrameGraph(app.getAssetManager());
         graph.setTechnique(RenderSlots.EXPOSURE, exposure);
         ToneMapping toneMapping = new ToneMapping(ToneMapping.Curve.CLAMP);
@@ -119,6 +120,18 @@ class TestAutoExposure {
 
     private static float center(HdrRenderer.Frame frame) {
         return frame.get(WIDTH / 2, HEIGHT / 2, 0);
+    }
+
+    @Test
+    void averageAdaptsSmoothly() throws Exception {
+        exposure = new AverageExposure();
+        adaptsSmoothly();
+    }
+
+    @Test
+    void averageStaysCalm() throws Exception {
+        exposure = new AverageExposure();
+        staysCalm();
     }
 
     @Test
@@ -209,14 +222,14 @@ class TestAutoExposure {
         HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
             stops.add(Math.log(center(frame) / 0.1) / Math.log(2));
             if (stops.size() == steps.size()) {
-                frame.saveUnchecked("auto-exposure", 1f);
+                frame.saveUnchecked(exposure.getClass().getSimpleName(), 1f);
             }
         });
         double largest = 0;
         for (int i = 11; i < stops.size(); i++) {
             largest = Math.max(largest, Math.abs(stops.get(i) - stops.get(i - 1)));
         }
-        System.out.printf("exposure: %.3f to %.3f stops, largest step %.4f stops%n", stops.get(10),
+        System.out.printf(exposure.getClass().getSimpleName() + ": %.3f to %.3f stops, largest step %.4f stops%n", stops.get(10),
                 stops.get(stops.size() - 1), largest);
         // Differences of 0.01 stops are far below what is visible.
         assertTrue(largest < 0.01, "The exposure trembles by " + largest + " stops");

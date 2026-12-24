@@ -66,7 +66,13 @@ public class ToneMapping extends RenderTechnique {
         /** Keeps colors as they are, and only compresses the brightest ones. */
         NEUTRAL,
         /** Cuts off everything that is too bright. */
-        CLAMP
+        CLAMP,
+        /** Like AGX, with more contrast and stronger colors. */
+        AGX_PUNCHY,
+        /** Soft shadows and highlights with little contrast, like older games with HDR. */
+        FILMIC,
+        /** Changes the brightness and keeps the colors, with bright shadows. */
+        REINHARD
     }
 
     private Curve curve = Curve.AGX;
@@ -130,10 +136,24 @@ public class ToneMapping extends RenderTechnique {
 
     private void updateMaterial() {
         if (material != null) {
-            material.setInt("Curve", curve.ordinal());
+            setCurveOf(material);
             material.setBoolean("Dither", dithered);
-            material.setFloat("Exposure", FastMath.pow(2f, exposure));
         }
+    }
+
+    /** Sets the parameters that all shaders with these curves need. */
+    void setCurveOf(Material material) {
+        material.setInt("Curve", curve.ordinal());
+        material.setFloat("Exposure", FastMath.pow(2f, exposure));
+    }
+
+    /**
+     * Adds the passes of {@link LocalToneMapping}.
+     *
+     * @return the change of the exposure for each part of the picture, or null for none
+     */
+    FrameTexture buildLocalExposure(FrameGraphBuilder builder) {
+        return null;
     }
 
     @Override
@@ -149,12 +169,17 @@ public class ToneMapping extends RenderTechnique {
 
     @Override
     protected void build(FrameGraphBuilder builder) {
+        FrameTexture localExposure = buildLocalExposure(builder);
         FrameTexture result = builder.createTexture("Tone mapped", TextureDesc.screen(builder.getColorFormat()));
         FramePass pass = builder.addPass("Tone mapping").write(result).fullscreen(material)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR));
         FrameTexture sceneExposure = builder.find(FrameKeys.EXPOSURE);
         if (sceneExposure != null) {
             pass.texture("SceneExposure", sceneExposure);
+        }
+        if (localExposure != null) {
+            pass.texture("LocalExposure", localExposure);
+            pass.prepare(context -> setCurveOf(material));
         }
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
