@@ -1,0 +1,38 @@
+MaterialDef Shadow Casters {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        // For instancing of the mesh
+        Boolean UseInstancing
+        // For hardware skinning
+        Int NumberOfBones
+        Matrix4Array BoneMatrices
+    }
+
+    Technique {
+        VertexShader   Slang : Common/MatDefs/Shadow/PreShadow.slang
+        FragmentShader Slang : Common/MatDefs/Shadow/PreShadow.slang
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+        }
+    }
+
+    Technique {
+        VertexShader   GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.vert
+        FragmentShader GLSL300 GLSL150 : Common/MatDefs/Shadow/PreShadow.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            ViewProjectionMatrix
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            INSTANCING : UseInstancing
+            NUM_BONES : NumberOfBones
+        }
+    }
+}

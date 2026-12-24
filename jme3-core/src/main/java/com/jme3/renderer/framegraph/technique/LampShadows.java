@@ -427,7 +427,7 @@ public class LampShadows extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
-        casterRenderer = new ShadowCasterRenderer(assetManager);
+        casterRenderer = new ShadowCasterRenderer(assetManager, renderManager.getRenderer());
         points = new VisiblePoints(assetManager, renderManager.getRenderer());
     }
 
