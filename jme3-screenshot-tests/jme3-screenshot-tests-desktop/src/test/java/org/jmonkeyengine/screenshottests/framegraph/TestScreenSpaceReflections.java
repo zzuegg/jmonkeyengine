@@ -44,6 +44,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.ScreenSpaceReflections;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.technique.DeferredLighting;
 import com.jme3.renderer.framegraph.technique.GBufferGeometry;
@@ -64,6 +65,7 @@ import org.jmonkeyengine.screenshottests.framegraph.HdrRenderer.Frame;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -130,12 +132,19 @@ class TestScreenSpaceReflections {
         setPipeline(app, new ScreenSpaceReflections());
     }
 
-    @Test
-    void sharpAlsoInMotion() throws Exception {
+    @ParameterizedTest
+    @EnumSource(names = {"LOW", "MEDIUM"})
+    void sharpAlsoInMotion(Quality quality) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        long[] times = new long[2];
         for (int i = 0; i < 140; i++) {
             int frame = i;
             steps.add(app -> {
+                if (frame == 0) {
+                    ((FrameGraph) app.getViewPort().getPipeline()).setQuality(quality);
+                } else if (frame == 10 || frame == 39) {
+                    times[frame / 39] = System.nanoTime();
+                }
                 if (frame >= 40 && frame < 60) {
                     ball.move(0.05f, 0f, 0f);
                 } else if (frame >= 90 && frame < 110) {
@@ -145,7 +154,7 @@ class TestScreenSpaceReflections {
         }
         List<Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         for (int i : new int[]{0, 39, 59, 89, 109, 139}) {
-            frames.get(i).save("ss-reflections-" + i, 1f);
+            frames.get(i).save("ss-reflections-" + quality + "-" + i, 1f);
         }
         double flicker = 0;
         for (int i = 30; i < 39; i++) {
@@ -153,7 +162,7 @@ class TestScreenSpaceReflections {
         }
         double ballError = getDifference(frames.get(59), frames.get(89));
         double cameraError = getDifference(frames.get(109), frames.get(139));
-        String values = "still " + flicker + ", ball moving " + ballError + ", camera moving " + cameraError;
+        String values = quality + ", " + (times[1] - times[0]) / 29 / 1000 + " us per frame, still " + flicker + ", ball moving " + ballError + ", camera moving " + cameraError;
         System.out.println("measure " + values);
         assertTrue(flicker < 0.01, "Noise in a still picture: " + values);
         assertTrue(ballError < 0.03, "A trail or blur behind the ball: " + values);
