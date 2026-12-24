@@ -1,6 +1,5 @@
 package org.jmonkeyengine.games.shared.level;
 
-import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetManager;
 import com.jme3.light.PointLight;
 import com.jme3.material.MatParam;
@@ -50,11 +49,13 @@ public class LevelLoader {
     /** User data that is true on models that move, which are kept out of instancing. */
     public static final String MOVES = "moves";
 
+    /** User data that is true on models that have a light version for the distance. */
+    public static final String FAR = "far";
+
     private static final int ANISOTROPY = 8;
 
     private final AssetManager assetManager;
     private final Map<String, Material> materials = new HashMap<>();
-    private final Map<String, Boolean> hasFarModel = new HashMap<>();
     private float areaSize = 40f;
     private boolean farModels;
 
@@ -78,6 +79,7 @@ public class LevelLoader {
 
     /**
      * Also loads the light version of every model that has one, which is the file whose name ends with {@code _Far}.
+     * The extra {@code "far"} of the model tells that there is one.
      * The level then needs {@link InstanceCulling}, which {@code DaylightState} sets up, or both versions are drawn.
      *
      * @param farModels true to load the light versions
@@ -130,12 +132,11 @@ public class LevelLoader {
             }
             String asset = node.getUserData(ASSET);
             if (asset != null) {
-                String far = asset.replace(".gltf", "_Far.gltf");
-                boolean both = farModels && !Boolean.TRUE.equals(node.getUserData(MOVES)) && hasFarModel.computeIfAbsent(far,
-                        k -> assetManager.locateAsset(new AssetKey<>(k)) != null);
-                attach(node, loadModel(asset), both ? InstanceCulling.NEAR : 0, scene, areas, colliders);
+                Node model = loadModel(asset);
+                boolean both = farModels && !Boolean.TRUE.equals(node.getUserData(MOVES)) && hasFarModel(model);
+                attach(node, model, both ? InstanceCulling.NEAR : 0, scene, areas, colliders);
                 if (both) {
-                    attach(node, loadModel(far), InstanceCulling.FAR, scene, areas, colliders);
+                    attach(node, loadModel(asset.replace(".gltf", "_Far.gltf")), InstanceCulling.FAR, scene, areas, colliders);
                 }
             } else if (Boolean.FALSE.equals(node.getUserData(SHADOW))) {
                 node.setShadowMode(ShadowMode.Receive);
@@ -156,6 +157,12 @@ public class LevelLoader {
         }
         scene.setShadowMode(ShadowMode.CastAndReceive);
         return new Level(scene, markers, colliders);
+    }
+
+    private static boolean hasFarModel(Node model) {
+        boolean[] found = new boolean[1];
+        model.depthFirstTraversal(s -> found[0] |= Boolean.TRUE.equals(s.getUserData(FAR)));
+        return found[0];
     }
 
     private static Geometry firstInstance(InstancedGeometry instanced) {
