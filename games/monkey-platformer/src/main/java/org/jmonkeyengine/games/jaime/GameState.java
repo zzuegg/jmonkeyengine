@@ -202,6 +202,11 @@ public final class GameState extends BaseAppState {
             session.update(tpf, player, 0);
             portraitTime += tpf;
             camera.portrait(cam, session.getView().getNode().getLocalTranslation(), session.getPlayer().getFacing(), portraitTime);
+            if (daylight != null) {
+                // He stands beside the middle of the picture. A lens has to look at his face.
+                Vector3f face = cam.getScreenCoordinates(session.getView().getNode().getLocalTranslation().add(0, .8f, 0));
+                daylight.setFocusPoint(face.x / cam.getWidth(), face.y / cam.getHeight());
+            }
             return;
         }
         if (controls.take(Action.CENTER)) {
