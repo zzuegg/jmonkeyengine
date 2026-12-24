@@ -1,13 +1,13 @@
 Material TempleGround : MatDefs/Ground.j3md {
     MaterialParameters {
         Color0 : Repeat Textures/Ground/Paving.jpg
-        Detail0 : Repeat Textures/Ground/PavingDetail.png
+        Detail0 : Repeat Textures/Ground/PavingDetail.ktx2
         Color1 : Repeat Textures/Ground/Sand.jpg
-        Detail1 : Repeat Textures/Ground/SandDetail.png
+        Detail1 : Repeat Textures/Ground/SandDetail.ktx2
         Color2 : Repeat Textures/Ground/Grass.jpg
-        Detail2 : Repeat Textures/Ground/GrassDetail.png
+        Detail2 : Repeat Textures/Ground/GrassDetail.ktx2
         Color3 : Repeat Textures/Ground/Rock.jpg
-        Detail3 : Repeat Textures/Ground/RockDetail.png
+        Detail3 : Repeat Textures/Ground/RockDetail.ktx2
         Repeat : 0.2 0.16 0.22 0.10
     }
 }

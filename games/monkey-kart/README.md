@@ -69,6 +69,12 @@ ability that only this driver has; see `DESIGN.md`.
   `jme3-ui` module with the style sheet `Interface/Styles/Kart.jss`.
 
 `asset-source` holds the scripts that make every model, texture and sound; see `CREDITS.md`.
+Afterwards the files are made smaller, which changes only those that are not done yet:
+
+    ../gradlew :shared:compressModels -Pmodels="shared/src/main/resources monkey-kart/src/main/resources"
+    ../gradlew :shared:compressTextures -Ptextures=monkey-kart/src/main/resources    # *Detail.png become .ktx2
+
+A script that reads such a model needs the plain file first, with `--expand` in front of the folder.
 
 To review pictures and motion without playing, `monkeykart.app.Capture` films a race that
 the computer drives, for example:

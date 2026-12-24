@@ -26,6 +26,7 @@ import com.jme3.util.BufferUtils;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,6 +64,31 @@ class CompressModelsTest {
         CompressModels.main(new String[] {"--expand", folder.toString()});
         assertTrue(!Files.readString(folder.resolve("Hill.gltf")).contains("meshopt"));
         check(load());
+    }
+
+    /** The same for a file that holds the description and the data. */
+    @Test
+    void keepsTheShapeOfSingleFiles() throws IOException {
+        writeHill(SIZE, 1);
+        byte[] data = Files.readAllBytes(folder.resolve("Hill.bin"));
+        String text = Files.readString(folder.resolve("Hill.gltf")).replace("\"uri\":\"Hill.bin\",", "").strip();
+        text += " ".repeat(3 - (text.length() + 3) % 4);
+        ByteBuffer all = ByteBuffer.allocate(28 + text.length() + data.length).order(ByteOrder.LITTLE_ENDIAN);
+        all.putInt(0x46546C67).putInt(2).putInt(all.capacity()).putInt(text.length()).putInt(0x4E4F534A);
+        all.put(text.getBytes(StandardCharsets.UTF_8)).putInt(data.length).putInt(0x004E4942).put(data);
+        Path file = folder.resolve("Single.glb");
+        Files.write(file, all.array());
+        CompressModels.main(new String[] {folder.toString()});
+        long small = Files.size(file);
+        assertTrue(small * 4 < all.capacity(), small + " of " + all.capacity() + " bytes");
+        check(geometries(loadModel("Single.glb")).get(0));
+
+        CompressModels.main(new String[] {folder.toString()});
+        assertEquals(small, Files.size(file), "a second time changes nothing");
+
+        CompressModels.main(new String[] {"--expand", folder.toString()});
+        assertTrue(!new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1).contains("meshopt"));
+        check(geometries(loadModel("Single.glb")).get(0));
     }
 
     /** Data that sorting makes so short that compressing it alone would not be worth it. */
