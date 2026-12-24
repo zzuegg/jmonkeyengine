@@ -6,6 +6,7 @@
 #else
     uniform sampler2D m_Depth;
 #endif
+#import "Common/MatDefs/FrameGraph/OcclusionHistory.glsllib"
 
 // Brings occlusion to the full resolution and combines it with earlier frames.
 
@@ -16,12 +17,10 @@ uniform float m_Intensity;
     uniform mat3 m_ViewToWorld;
 #endif
 #ifdef HISTORY
-    // Occlusion, distance (see storedDistance(), or -1 for the background), how many frames are in it,
-    // and the occlusion of only the last few frames.
+    // Occlusion, distance (see Occlusion_storedDistance(), or -1 for the background), how many
+    // frames are in it, and the occlusion of only the last few frames.
     uniform sampler2D m_History;
     uniform float m_MaxFrames;
-    uniform mat4 m_ViewToPreviousView;
-    uniform vec4 m_PreviousViewScaleOffset;
     #ifdef BENT_HISTORY
         uniform sampler2D m_BentNormalHistory;
     #endif
@@ -43,51 +42,6 @@ layout(location = 0) out vec4 outOcclusion;
     layout(location = 1) out vec4 outBentNormal;
 #endif
 
-/** The change of the depth buffer to the next pixel of the same surface. */
-float slope(ivec2 pixel, ivec2 direction, ivec2 last, float depth) {
-    float a = depth - texelFetch(m_Depth, max(pixel - direction, ivec2(0)), 0).r;
-    float b = texelFetch(m_Depth, min(pixel + direction, last), 0).r - depth;
-    if (any(lessThan(pixel - direction, ivec2(0)))) {
-        return b;
-    }
-    if (any(greaterThan(pixel + direction, last))) {
-        return a;
-    }
-    return abs(a) < abs(b) ? a : b;
-}
-
-#ifdef ORTHOGRAPHIC
-    /** Distances repeat in the history after this, see storedDistance(). */
-    float period() {
-        // Rarely changes while the radius does.
-        return exp2(ceil(log2(8.0 * m_Radius)));
-    }
-#endif
-
-/**
- * Returns a distance as it is kept in the history, which has half precision. That is too
- * little for a parallel projection, where it can be large everywhere, so only the
- * remainder is kept. The rare surface that then looks like another one is caught by the
- * comparison with the last few frames.
- */
-float storedDistance(float distance) {
-    #ifdef ORTHOGRAPHIC
-        return fract(distance / period());
-    #else
-        return min(distance, 65000.0);
-    #endif
-}
-
-/** Returns the difference of two stored distances. */
-float storedDifference(float a, float b) {
-    #ifdef ORTHOGRAPHIC
-        float difference = abs(a - b);
-        return min(difference, 1.0 - difference) * period();
-    #else
-        return abs(a - b);
-    #endif
-}
-
 void main() {
     ivec2 size = textureSize(m_Depth, 0);
     ivec2 smallSize = textureSize(m_Texture, 0);
@@ -103,7 +57,8 @@ void main() {
         #endif
         return;
     }
-    vec2 slopes = vec2(slope(pixel, ivec2(1, 0), size - 1, depth), slope(pixel, ivec2(0, 1), size - 1, depth));
+    vec2 slopes = vec2(Occlusion_slope(m_Depth, pixel, ivec2(1, 0), size - 1, depth),
+            Occlusion_slope(m_Depth, pixel, ivec2(0, 1), size - 1, depth));
     float tolerance = Occlusion_tolerance(distance);
 
     ivec2 nearest = ivec2(floor((vec2(pixel) - m_TexelOffset) * 0.5 + 0.5));
@@ -150,34 +105,16 @@ void main() {
     float recent = occlusion;
 
     #ifdef HISTORY
-        vec4 previous = m_ViewToPreviousView * vec4(Occlusion_position(uv, distance), 1.0);
-        float previousDistance = -previous.z;
-        #ifndef ORTHOGRAPHIC
-            previous.xy /= max(previousDistance, 1e-6);
-        #endif
-        // Where the camera alone would have moved this, and where it really was.
-        vec2 cameraUv = (previous.xy - m_PreviousViewScaleOffset.zw) / m_PreviousViewScaleOffset.xy;
-        vec2 previousUv = uv - texelFetch(m_Velocity, pixel, 0).rg;
-        #ifdef ORTHOGRAPHIC
-            float allowed = 0.02 * m_Radius + m_DepthError;
-        #else
-            float allowed = 0.02 * m_Radius + 0.003 * distance;
-        #endif
         // Neighbors on a steep surface are at other distances.
-        allowed += 1.5 * abs(Occlusion_surfaceDistance(depth - abs(slopes.x) - abs(slopes.y), uv) - distance);
-        // An object that moves across the image can also move towards the camera.
-        vec2 moved = abs((previousUv - cameraUv) * m_PreviousViewScaleOffset.xy);
-        #ifndef ORTHOGRAPHIC
-            moved *= distance;
-        #endif
-        allowed += moved.x + moved.y;
-
-        if (previousDistance > 0.0 && all(greaterThanEqual(previousUv, vec2(0.0)))
-                && all(lessThanEqual(previousUv, vec2(1.0)))) {
+        float steepness = abs(Occlusion_surfaceDistance(depth - abs(slopes.x) - abs(slopes.y), uv) - distance);
+        vec2 previousUv;
+        float expected;
+        float allowed;
+        if (Occlusion_findPrevious(uv, distance, texelFetch(m_Velocity, pixel, 0).rg, steepness, previousUv,
+                expected, allowed)) {
             vec2 corner = previousUv * vec2(size) - 0.5;
             ivec2 first = ivec2(floor(corner));
             vec2 part = corner - vec2(first);
-            float expected = storedDistance(previousDistance);
             float historyWeights = 0.0;
             vec4 history = vec4(0.0);
             #ifdef BENT_HISTORY
@@ -188,7 +125,7 @@ void main() {
                 ivec2 other = clamp(first + offset, ivec2(0), size - 1);
                 vec4 value = texelFetch(m_History, other, 0);
                 float weight = (offset.x == 1 ? part.x : 1.0 - part.x) * (offset.y == 1 ? part.y : 1.0 - part.y);
-                if (weight == 0.0 || value.g < 0.0 || storedDifference(value.g, expected) > allowed) {
+                if (weight == 0.0 || value.g < 0.0 || Occlusion_storedDifference(value.g, expected) > allowed) {
                     continue; // background or another surface
                 }
                 historyWeights += weight;
@@ -217,10 +154,11 @@ void main() {
         }
     #endif
 
-    outOcclusion = vec4(Occlusion_round(occlusion), storedDistance(distance), frames, Occlusion_round(recent));
+    outOcclusion = vec4(Occlusion_round(occlusion), Occlusion_storedDistance(distance), frames,
+            Occlusion_round(recent));
     // Broken values would stay in the history and spread from there.
     if (any(isnan(outOcclusion))) {
-        outOcclusion = vec4(1.0, storedDistance(distance), 1.0, 1.0);
+        outOcclusion = vec4(1.0, Occlusion_storedDistance(distance), 1.0, 1.0);
     }
     #ifdef BENT_NORMALS
         if (!(dot(bent, bent) > 0.0)) {

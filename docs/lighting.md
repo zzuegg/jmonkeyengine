@@ -85,7 +85,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 |---|---|
 | `GEOMETRY` | `GBufferGeometry`, or `VisibilityBuffer` for scenes with very many objects and triangles. That one needs the [Slang compiler](slang-materials.md#turn-it-on), so name `GBufferGeometry` as the alternative. With Vulkan, `setMeshShaders(true)` draws with mesh shaders if the graphics card has them. The picture is the same, so measure which one is faster. The slot can stay empty for `DeferredLighting`, which then fills it by itself |
 | `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point, spot and area lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
-| `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
+| `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other. `ScreenSpaceGlobalIllumination`: the same for what is in the picture. [Both together](#bounced-light) look best |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
@@ -276,6 +276,22 @@ Walls should be at least a fifth as thick as the distance between probes (`setSp
 Large scenes with many plants and props take long until their light is complete. `setSmallestObject` leaves small objects
 out: they are lit, but reflect nothing. `setFilter` does the same for objects of your choice. Meshes with levels of detail
 are drawn with a coarse one, as long as its triangles are smaller than the distance between probes.
+
+`ScreenSpaceGlobalIllumination` takes the light from the picture instead. It draws nothing again, so the number of
+objects does not matter, and small objects count too. But light is missing if its source is outside of the picture or
+behind something. It can also add these small objects to the light probes:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
+graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ProbeGlobalIllumination());
+graph.addTechnique(RenderSlots.GLOBAL_ILLUMINATION, new ScreenSpaceGlobalIllumination());
+```
+
+It darkens corners by itself. A technique in `AMBIENT_OCCLUSION` adds smaller details, and nothing gets dark twice.
+With `ForwardPlusLighting` or `ForwardLighting` it needs `GBufferGeometry` in the slot `GEOMETRY`, and does not darken
+corners. Without a G-buffer it does nothing, and the log says so.
+`jme3test.light.TestGlobalIllumination` switches between all three.
 
 ### Skin, wax and leaves
 

@@ -130,6 +130,11 @@ class TechniqueSerializationTest {
         occlusion.setBentNormals(true);
         occlusion.setTemporal(false);
 
+        ScreenSpaceGlobalIllumination screenLight = new ScreenSpaceGlobalIllumination();
+        screenLight.setRadius(5f);
+        screenLight.setThickness(0.3f);
+        screenLight.setIntensity(1.3f);
+
         FastAmbientOcclusion fastOcclusion = new FastAmbientOcclusion();
         fastOcclusion.setRadius(3f);
         fastOcclusion.setIntensity(1.2f);
@@ -221,6 +226,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog, heightFog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion, fastOcclusion);
+        graph.setTechnique(RenderSlots.GLOBAL_ILLUMINATION, screenLight);
         graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections, mirrors);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing, smaa, fxaa, upscaling);
@@ -253,6 +259,10 @@ class TechniqueSerializationTest {
         RayTracedAmbientOcclusion loadedTracedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
         assertEquals(2f, loadedTracedOcclusion.getRadius());
         assertEquals(1.5f, loadedTracedOcclusion.getIntensity());
+        ScreenSpaceGlobalIllumination loadedLight = loaded.getTechnique(ScreenSpaceGlobalIllumination.class);
+        assertEquals(5f, loadedLight.getRadius());
+        assertEquals(0.3f, loadedLight.getThickness());
+        assertEquals(1.3f, loadedLight.getIntensity());
         FastAmbientOcclusion loadedFastOcclusion = loaded.getTechnique(FastAmbientOcclusion.class);
         assertEquals(3f, loadedFastOcclusion.getRadius());
         assertEquals(1.2f, loadedFastOcclusion.getIntensity());

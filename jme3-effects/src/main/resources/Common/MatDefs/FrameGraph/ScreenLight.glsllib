@@ -1,0 +1,21 @@
+#ifndef __SCREEN_LIGHT_LIB__
+#define __SCREEN_LIGHT_LIB__
+#import "Common/ShaderLib/GBuffer.glsllib"
+
+uniform sampler2D m_Light;
+uniform sampler2D m_GBufferColor;
+uniform sampler2D m_GBufferMaterial;
+
+/** Returns what a pixel reflects of the bounced light, or 0 if it is not in the G-buffer. */
+vec3 ScreenLight_getReflected(ivec2 pixel) {
+    vec4 material = texelFetch(m_GBufferMaterial, pixel, 0);
+    if (material.w == 0.0) {
+        return vec3(0.0);
+    }
+    // Stored as the square root, see GBuffer_packColor().
+    vec4 surface = texelFetch(m_GBufferColor, pixel, 0);
+    float metallic = GBuffer_getShadingModel(material) == GBUFFER_MODEL_PHONG ? 0.0 : GBuffer_getMetallic(material);
+    return texelFetch(m_Light, pixel, 0).rgb * surface.rgb * surface.rgb * (surface.a * (1.0 - metallic));
+}
+
+#endif

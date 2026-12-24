@@ -81,4 +81,11 @@ float Occlusion_depthWeight(float difference, float tolerance) {
     return 1.0 / (1.0 + x * x);
 }
 
+/** Weighs a sample by the direction of its surface. */
+float Occlusion_normalWeight(vec3 normal, vec3 other) {
+    float x = max(dot(normal, other), 0.0);
+    x *= x;
+    return x * x + 1e-4;
+}
+
 #endif

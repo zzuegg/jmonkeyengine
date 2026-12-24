@@ -36,6 +36,7 @@ import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
+import com.jme3.renderer.framegraph.technique.ProbeGlobalIllumination;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -130,6 +131,8 @@ public class TechniqueCatalog {
         add(RenderSlots.AMBIENT_OCCLUSION, "Fast", FastAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ground truth", GroundTruthAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ray traced", RayTracedAmbientOcclusion::new);
+        add(RenderSlots.GLOBAL_ILLUMINATION, "Light probes", ProbeGlobalIllumination::new);
+        add(RenderSlots.GLOBAL_ILLUMINATION, "Screen space", ScreenSpaceGlobalIllumination::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Disc", DiscSubsurfaceScattering::new);
         add(RenderSlots.REFLECTIONS, "Screen space", ScreenSpaceReflections::new);

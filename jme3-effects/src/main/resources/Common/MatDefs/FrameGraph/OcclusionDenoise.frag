@@ -7,6 +7,16 @@
 uniform sampler2D m_Texture;
 uniform sampler2D m_Distance;
 uniform int m_Step;
+#ifdef NORMALS
+    #import "Common/ShaderLib/GBuffer.glsllib"
+    // Keeps the sides of an edge apart, for results that differ a lot between them.
+    uniform sampler2D m_Normals;
+    ivec2 fullSize;
+
+    vec3 fetchNormal(ivec2 texel) {
+        return GBuffer_unpackNormal(texelFetch(m_Normals, Occlusion_source(texel, fullSize), 0).rg);
+    }
+#endif
 
 ivec2 size;
 
@@ -54,6 +64,11 @@ void main() {
         tolerance /= distance * distance;
     #endif
 
+    #ifdef NORMALS
+        fullSize = textureSize(m_Normals, 0);
+        vec3 normal = fetchNormal(texel);
+    #endif
+
     vec4 sum = center * 4.0;
     float weights = 4.0;
     for (int y = -1; y <= 1; y++) {
@@ -70,6 +85,9 @@ void main() {
             float expected = linear + dot(slopes, vec2(offset));
             float weight = Occlusion_depthWeight(linearize(otherDistance) - expected, tolerance)
                     * float((2 - abs(x)) * (2 - abs(y)));
+            #ifdef NORMALS
+                weight *= Occlusion_normalWeight(normal, fetchNormal(other));
+            #endif
             sum += texelFetch(m_Texture, other, 0) * weight;
             weights += weight;
         }
