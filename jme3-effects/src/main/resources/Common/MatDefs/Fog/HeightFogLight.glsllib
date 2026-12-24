@@ -1,0 +1,41 @@
+#ifndef __HEIGHT_FOG_LIGHT_LIB__
+#define __HEIGHT_FOG_LIGHT_LIB__
+#import "Common/MatDefs/Fog/HeightFog.glsllib"
+
+// The light in the fog of HeightFog.glsllib. It is the same everywhere, except for the shafts.
+
+const int MAX_SUNS = 4;
+uniform float m_Anisotropy;
+// The mean light of the surroundings, and how it changes with the direction
+uniform vec3 m_Ambient[4];
+// Directions to the lights, and their colors. The first one has shafts.
+uniform vec3 m_SunDirections[MAX_SUNS];
+uniform vec3 m_SunColors[MAX_SUNS];
+uniform int m_SunCount;
+
+/** Returns how much light is scattered by an angle, times 4 pi. See Henyey and Greenstein. */
+float HeightFogLight_getPhase(float cosine) {
+    float g = m_Anisotropy;
+    float d = max(1.0 + g * g - 2.0 * g * cosine, 1e-4);
+    return (1.0 - g * g) / (d * sqrt(d));
+}
+
+/**
+ * Returns the light that the fog sends to the camera in rgb, and how much of the light from
+ * behind gets through in a.
+ *
+ * @param lit how much of the fog the first light reaches
+ */
+vec4 HeightFogLight_get(FogRay ray, float lit) {
+    vec3 light = max(m_Ambient[0] + m_Anisotropy * (m_Ambient[1] * ray.direction.x
+            + m_Ambient[2] * ray.direction.y + m_Ambient[3] * ray.direction.z), vec3(0.0));
+    for (int i = 0; i < m_SunCount; i++) {
+        // See getLight() in FogLight.frag.
+        light += m_SunColors[i] * (0.25 * HeightFogLight_getPhase(dot(m_SunDirections[i], ray.direction))
+                * (i == 0 ? lit : 1.0));
+    }
+    float loss = HeightFog_getLoss(HeightFog_getDepth(ray, ray.reach));
+    return vec4(m_Fog.rgb * light * loss, 1.0 - loss);
+}
+
+#endif

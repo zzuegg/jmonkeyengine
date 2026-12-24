@@ -41,6 +41,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.FastAmbientOcclusion;
 import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -58,11 +59,13 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 
 /**
- * Shows ambient occlusion around still and moving objects, with both lighting techniques.
+ * Shows ambient occlusion around still and moving objects, with both lighting techniques, and
+ * compares it with the fast version for slow hardware.
  */
 public class TestGroundTruthAmbientOcclusion extends SimpleApplication implements ActionListener {
 
     private final GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
+    private final FastAmbientOcclusion fast = new FastAmbientOcclusion();
     private final Node carousel = new Node("Carousel");
     private FrameGraph graph;
     private BitmapText text;
@@ -93,7 +96,8 @@ public class TestGroundTruthAmbientOcclusion extends SimpleApplication implement
         inputManager.addMapping("quality", new KeyTrigger(KeyInput.KEY_3));
         inputManager.addMapping("radius", new KeyTrigger(KeyInput.KEY_4));
         inputManager.addMapping("lighting", new KeyTrigger(KeyInput.KEY_5));
-        inputManager.addListener(this, "occlusion", "bent", "quality", "radius", "lighting");
+        inputManager.addMapping("technique", new KeyTrigger(KeyInput.KEY_6));
+        inputManager.addListener(this, "occlusion", "bent", "quality", "radius", "lighting", "technique");
         updateText();
     }
 
@@ -162,16 +166,22 @@ public class TestGroundTruthAmbientOcclusion extends SimpleApplication implement
         switch (name) {
             case "occlusion":
                 occlusion.setEnabled(!occlusion.isEnabled());
+                fast.setEnabled(occlusion.isEnabled());
                 break;
             case "bent":
                 occlusion.setBentNormals(!occlusion.isBentNormals());
                 break;
             case "quality":
                 Quality[] values = Quality.values();
-                occlusion.setQuality(values[(occlusion.getQuality().ordinal() + 1) % values.length]);
+                graph.setQuality(values[(graph.getQuality().ordinal() + 1) % values.length]);
                 break;
             case "radius":
                 occlusion.setRadius(occlusion.getRadius() >= 4f ? 0.5f : occlusion.getRadius() * 2f);
+                fast.setRadius(occlusion.getRadius());
+                break;
+            case "technique":
+                graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION,
+                        graph.getTechnique(RenderSlots.AMBIENT_OCCLUSION) == fast ? occlusion : fast);
                 break;
             default:
                 if (graph.getTechnique(RenderSlots.LIGHTING) instanceof DeferredLighting) {
@@ -187,8 +197,9 @@ public class TestGroundTruthAmbientOcclusion extends SimpleApplication implement
     private void updateText() {
         text.setText("1: ambient occlusion (" + (occlusion.isEnabled() ? "on" : "off") + ")\n"
                 + "2: bent normals (" + (occlusion.isBentNormals() ? "on" : "off") + ")\n"
-                + "3: quality (" + occlusion.getQuality() + ")\n"
+                + "3: quality (" + graph.getQuality() + ")\n"
                 + "4: radius (" + occlusion.getRadius() + ")\n"
-                + "5: lighting (" + graph.getTechnique(RenderSlots.LIGHTING) + ")");
+                + "5: lighting (" + graph.getTechnique(RenderSlots.LIGHTING) + ")\n"
+                + "6: technique (" + graph.getTechnique(RenderSlots.AMBIENT_OCCLUSION) + ")");
     }
 }

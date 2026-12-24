@@ -41,6 +41,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.LensEffects;
 import com.jme3.post.technique.SubsurfaceScattering;
 import com.jme3.post.technique.TechniqueCatalog;
 import com.jme3.post.technique.ToneMapping;
@@ -191,6 +192,12 @@ class TestTechniqueChoices {
                             run.supported = run.choice.isSupported(app.getRenderer());
                             run.choice.use(graph);
                         }
+                    }
+                    LensEffects lens = graph.getTechnique(LensEffects.class);
+                    if (lens != null && frame == FRAMES - 2) {
+                        // Film grain changes on purpose, everything else must be calm.
+                        // TestLensEffects tests the grain.
+                        lens.setGrain(0f);
                     }
                     start[0] = System.nanoTime();
                 });

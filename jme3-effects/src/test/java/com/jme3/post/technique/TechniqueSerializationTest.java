@@ -114,6 +114,12 @@ class TechniqueSerializationTest {
         occlusion.setBentNormals(true);
         occlusion.setTemporal(false);
 
+        FastAmbientOcclusion fastOcclusion = new FastAmbientOcclusion();
+        fastOcclusion.setRadius(3f);
+        fastOcclusion.setIntensity(1.2f);
+        fastOcclusion.setAmbientShareInAlpha(true);
+        fastOcclusion.setUnknownAmbientShare(0.4f);
+
         VolumetricLight fog = new VolumetricLight();
         fog.setColor(ColorRGBA.Blue);
         fog.setDensity(0.2f);
@@ -122,6 +128,11 @@ class TechniqueSerializationTest {
         fog.setDistance(60f);
         fog.setSeaLevel(-2f);
         fog.setQuality(Quality.HIGH);
+
+        HeightFog heightFog = new HeightFog();
+        heightFog.setDensity(0.4f);
+        heightFog.setShafts(HeightFog.Shafts.SCREEN_SPACE);
+        heightFog.setThickness(3f);
 
         SubsurfaceScattering scattering = new SubsurfaceScattering();
         scattering.setProfile(5, new SubsurfaceProfile(1f, 2f, 3f, 4f));
@@ -149,6 +160,18 @@ class TechniqueSerializationTest {
         motionBlur.setMaxLength(0.1f);
         motionBlur.setQuality(Quality.HIGH);
 
+        FastDepthOfField fastDepthOfField = new FastDepthOfField();
+        fastDepthOfField.setFStop(3f);
+        FastMotionBlur fastMotionBlur = new FastMotionBlur();
+        fastMotionBlur.setMaxLength(0.2f);
+        LensFlares flares = new LensFlares();
+        flares.setIntensity(0.3f);
+        LensEffects lens = new LensEffects();
+        lens.setVignette(0.1f);
+        lens.setFringes(0.01f);
+        lens.setGrain(0.02f);
+        lens.setGrainSize(0.003f);
+
         ColorGrading grading = new ColorGrading();
         grading.setTemperature(4000f);
         grading.setTint(0.2f);
@@ -165,18 +188,20 @@ class TechniqueSerializationTest {
         FrameGraph graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
         graph.setTechnique(RenderSlots.FINISHING, lookup);
-        graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
+        graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField, fastDepthOfField);
         graph.setTechnique(RenderSlots.SUBSURFACE_SCATTERING, scattering);
         graph.setTechnique(RenderSlots.LOCAL_REFLECTIONS, localReflections);
-        graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
-        graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
+        graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur, fastMotionBlur);
+        graph.setTechnique(RenderSlots.VOLUMETRICS, fog, heightFog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
-        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion, fastOcclusion);
         graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
         graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
+        graph.setTechnique(RenderSlots.LENS_FLARES, flares);
+        graph.setTechnique(RenderSlots.LENS_EFFECTS, lens);
         FrameGraph loaded = BinaryExporter.saveAndLoad(assetManager, graph);
 
         FftBloom loadedFft = loaded.getTechnique(FftBloom.class);
@@ -197,6 +222,11 @@ class TechniqueSerializationTest {
         RayTracedAmbientOcclusion loadedTracedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
         assertEquals(2f, loadedTracedOcclusion.getRadius());
         assertEquals(1.5f, loadedTracedOcclusion.getIntensity());
+        FastAmbientOcclusion loadedFastOcclusion = loaded.getTechnique(FastAmbientOcclusion.class);
+        assertEquals(3f, loadedFastOcclusion.getRadius());
+        assertEquals(1.2f, loadedFastOcclusion.getIntensity());
+        assertTrue(loadedFastOcclusion.isAmbientShareInAlpha());
+        assertEquals(0.4f, loadedFastOcclusion.getUnknownAmbientShare());
         RayTracedReflections loadedReflections = loaded.getTechnique(RayTracedReflections.class);
         assertEquals(0.8f, loadedReflections.getIntensity());
         assertEquals(0.4f, loadedReflections.getMaxRoughness());
@@ -248,11 +278,23 @@ class TechniqueSerializationTest {
         assertEquals(60f, loadedFog.getDistance());
         assertEquals(-2f, loadedFog.getSeaLevel());
         assertEquals(Quality.HIGH, loadedFog.getQuality());
+        HeightFog loadedHeightFog = loaded.getTechnique(HeightFog.class);
+        assertEquals(0.4f, loadedHeightFog.getDensity());
+        assertEquals(HeightFog.Shafts.SCREEN_SPACE, loadedHeightFog.getShafts());
+        assertEquals(3f, loadedHeightFog.getThickness());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
         MotionBlur loadedMotionBlur = loaded.getTechnique(MotionBlur.class);
         assertEquals(0.02f, loadedMotionBlur.getExposureTime());
         assertEquals(0.1f, loadedMotionBlur.getMaxLength());
         assertEquals(Quality.HIGH, loadedMotionBlur.getQuality());
+        assertEquals(3f, loaded.getTechnique(FastDepthOfField.class).getFStop());
+        assertEquals(0.2f, loaded.getTechnique(FastMotionBlur.class).getMaxLength());
+        assertEquals(0.3f, loaded.getTechnique(LensFlares.class).getIntensity());
+        LensEffects loadedLens = loaded.getTechnique(LensEffects.class);
+        assertEquals(0.1f, loadedLens.getVignette());
+        assertEquals(0.01f, loadedLens.getFringes());
+        assertEquals(0.02f, loadedLens.getGrain());
+        assertEquals(0.003f, loadedLens.getGrainSize());
         ColorGrading loadedGrading = loaded.getTechnique(ColorGrading.class);
         assertEquals(4000f, loadedGrading.getTemperature());
         assertEquals(0.2f, loadedGrading.getTint());

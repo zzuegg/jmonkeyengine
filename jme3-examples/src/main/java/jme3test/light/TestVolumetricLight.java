@@ -45,7 +45,9 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.FogTechnique;
 import com.jme3.post.technique.FogVolume;
+import com.jme3.post.technique.HeightFog;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.post.technique.VolumetricLight;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -62,11 +64,15 @@ import com.jme3.scene.shape.Sphere;
 
 /**
  * The sun shines through the windows of a hall into fog, with a lamp that moves, a spotlight,
- * mist on the ground, and dark smoke.
+ * mist on the ground, and dark smoke. The last key switches to the cheaper {@link HeightFog}, which
+ * only has the light of the sun.
  */
 public class TestVolumetricLight extends SimpleApplication implements ActionListener {
 
-    private final VolumetricLight fog = new VolumetricLight();
+    private final VolumetricLight volumetricLight = new VolumetricLight();
+    private final HeightFog heightFog = new HeightFog();
+    private FogTechnique fog = volumetricLight;
+    private FrameGraph graph;
     private final PointLight lamp = new PointLight(new Vector3f(), new ColorRGBA(3f, 1.2f, 0.4f, 1f), 7f);
     private FogVolume mist;
     private Geometry bulb;
@@ -96,7 +102,7 @@ public class TestVolumetricLight extends SimpleApplication implements ActionList
                 14f, new ColorRGBA(3f, 6f, 12f, 1f), 0.2f, 0.3f));
 
         fog.setDensity(0.035f);
-        FrameGraph graph = new FrameGraph(assetManager);
+        graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.GEOMETRY, new GBufferGeometry());
         graph.setTechnique(RenderSlots.SHADOWS, new CascadedSunShadows(sun));
         graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
@@ -105,7 +111,7 @@ public class TestVolumetricLight extends SimpleApplication implements ActionList
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
         viewPort.setPipeline(graph);
 
-        String[] keys = {"Fog", "Mist", "Move", "Thinner", "Thicker", "Scattering"};
+        String[] keys = {"Fog", "Mist", "Move", "Thinner", "Thicker", "Scattering", "Technique"};
         for (int i = 0; i < keys.length; i++) {
             inputManager.addMapping(keys[i], new KeyTrigger(KeyInput.KEY_1 + i));
         }
@@ -197,6 +203,14 @@ public class TestVolumetricLight extends SimpleApplication implements ActionList
             case "Thicker":
                 fog.setDensity(fog.getDensity() * 1.5f);
                 break;
+            case "Technique":
+                FogTechnique other = fog == volumetricLight ? heightFog : volumetricLight;
+                other.setDensity(fog.getDensity());
+                other.setAnisotropy(fog.getAnisotropy());
+                other.setEnabled(fog.isEnabled());
+                fog = other;
+                graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
+                break;
             default:
                 fog.setAnisotropy(fog.getAnisotropy() > 0.7f ? -0.3f : fog.getAnisotropy() + 0.2f);
                 break;
@@ -205,8 +219,9 @@ public class TestVolumetricLight extends SimpleApplication implements ActionList
     }
 
     private void updateHelp() {
-        help.setText(String.format("1: fog %s%n2: mist %s%n3: lamp %s%n4, 5: density %.3f%n6: scattering %.1f",
+        help.setText(String.format("1: fog %s%n2: mist %s%n3: lamp %s%n4, 5: density %.3f%n6: scattering %.1f%n7: %s",
                 fog.isEnabled() ? "on" : "off", mist.getParent() != null ? "on" : "off",
-                moving ? "moves" : "stands", fog.getDensity(), fog.getAnisotropy()));
+                moving ? "moves" : "stands", fog.getDensity(), fog.getAnisotropy(),
+                fog.getClass().getSimpleName()));
     }
 }
