@@ -49,6 +49,7 @@ import com.jme3.ui.widget.Dropdown;
 import com.jme3.ui.widget.Label;
 import com.jme3.ui.widget.NumberField;
 import java.util.ArrayList;
+import java.util.function.Consumer;
 import java.util.List;
 import java.util.logging.Filter;
 import java.util.logging.Logger;
@@ -145,6 +146,31 @@ public class EditorTest {
         // A panel that is not known any more leaves no gap.
         other.restore(saved, title -> title.equals("Tree") ? null : new Label(title));
         assertEquals(2, other.groups().size());
+    }
+
+    @Test
+    public void testPropertyPanelKeepsGroupsFolded() {
+        PropertyPanel properties = new PropertyPanel();
+        properties.css("width: 400px");
+        panel.getRoot().add(properties);
+        for (int i = 0; i < 2; i++) {
+            properties.clear();
+            Consumer<Object> describe = item -> {
+                properties.section("First").flag("On", () -> true, v -> { });
+                properties.section("Second").flag("On", () -> true, v -> { });
+            };
+            if (i == 0) {
+                describe.accept(this);
+            } else {
+                properties.each(List.of(1, 2), describe);
+            }
+            assertTrue(properties.getElements().get(0).getElements().get(1).isShown());
+            assertEquals(i == 0, properties.getElements().get(1).getElements().get(1).isShown());
+            panel.update();
+            if (i == 0) {
+                panel.click(properties.getElements().get(1).getElements().get(0));
+            }
+        }
     }
 
     @Test
