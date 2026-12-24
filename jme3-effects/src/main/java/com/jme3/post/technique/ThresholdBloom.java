@@ -49,8 +49,7 @@ import java.io.IOException;
 
 /**
  * A strong glow around everything brighter than a threshold, like neon signs and magic in
- * stylized games. Unlike the other glows it adds light, so {@link #setIntensity(float)} is the
- * strength of the glow: 0.5 by default, and dark things don't glow at all.
+ * stylized games. Unlike the other glows it adds light, and dark things don't glow at all.
  */
 public class ThresholdBloom extends Bloom {
 
@@ -63,6 +62,19 @@ public class ThresholdBloom extends Bloom {
 
     public ThresholdBloom() {
         setIntensity(0.5f);
+    }
+
+    /**
+     * Sets how strong the glow is. This light is added to the picture.
+     *
+     * @param intensity 0 for no glow (up to 100, default 0.5)
+     */
+    @Override
+    public final void setIntensity(float intensity) {
+        if (!(intensity >= 0f && intensity <= 100f)) {
+            throw new IllegalArgumentException("intensity must be between 0 and 100: " + intensity);
+        }
+        applyIntensity(intensity);
     }
 
     public float getThreshold() {

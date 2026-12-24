@@ -808,8 +808,12 @@ class FrameGraphTest {
 
         changes.clear();
         graph.setTechnique(RenderSlots.BLOOM, null);
-        assertEquals(Arrays.asList(Quality.MEDIUM), changes);
+        // Its resources are released later, so it hears nothing yet.
+        assertTrue(changes.isEmpty());
         assertEquals(Quality.LOW, used.getQuality());
+        assertEquals(Quality.MEDIUM, fallback.getQuality());
+        new FrameGraph(new DesktopAssetManager()).setTechnique(RenderSlots.BLOOM, fallback);
+        assertEquals(Arrays.asList(Quality.MEDIUM), changes);
     }
 
     @Test

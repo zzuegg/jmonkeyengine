@@ -87,7 +87,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `SHADOWS` | `CascadedSunShadows` for one light such as the sun, up to 200 units away (`setDistance`), `LampShadows` for point, spot and area lights, `RayTracedShadows` for up to four lights, `RayTracedLampShadows` for all lamps |
 | `GLOBAL_ILLUMINATION` | `ProbeGlobalIllumination`: light that surfaces reflect onto each other |
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
-| `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `RayTracedAmbientOcclusion` |
+| `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
@@ -100,6 +100,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LENS_FLARES` | `LensFlares`: reflections of bright lights inside the lens |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
+| `SHARPENING` | Empty so far. Works on the picture after tone mapping |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 | `LENS_EFFECTS` | `LensEffects`: vignette, color fringes and film grain |
 
@@ -479,7 +480,7 @@ void main() {
 }
 ```
 
-Use it like the others, with `graph.setTechnique(RenderSlots.FINISHING, new Vignette())`.
+Use it like the others, with `graph.setTechnique(RenderSlots.LENS_EFFECTS, new Vignette())`.
 
 What to know:
 

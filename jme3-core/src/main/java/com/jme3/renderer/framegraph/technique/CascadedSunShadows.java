@@ -45,6 +45,7 @@ import com.jme3.math.Matrix4f;
 import com.jme3.math.Vector4f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.Limits;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
@@ -163,6 +164,7 @@ public class CascadedSunShadows extends RenderTechnique {
     private DirectionalLight light;
     /** 0 to choose it by the quality. */
     private int mapSize;
+    private int maxTextureSize = 16384;
     private int cascadeCount = SunShadows.MAX_CASCADES;
     private float distance = 200f;
     private float splitLambda = 0.85f;
@@ -214,7 +216,12 @@ public class CascadedSunShadows extends RenderTechnique {
     }
 
     public int getMapSize() {
-        return mapSize > 0 ? mapSize : byQuality(1024, 2048, 3072, 4096);
+        if (mapSize > 0) {
+            return mapSize;
+        }
+        // Not larger than the graphics card can take
+        int count = Math.max(ShadowCascades.getColumns(cascadeCount), ShadowCascades.getRows(cascadeCount));
+        return Math.min(byQuality(1024, 2048, 3072, 4096), maxTextureSize / count);
     }
 
     /**
@@ -445,6 +452,8 @@ public class CascadedSunShadows extends RenderTechnique {
 
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        Integer size = renderManager.getRenderer().getLimits().get(Limits.TextureSize);
+        maxTextureSize = size == null ? 4096 : size;
         this.renderManager = renderManager;
         casterRenderer = new ShadowCasterRenderer(assetManager, renderManager.getRenderer());
         maskMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/SunShadowMask.j3md");

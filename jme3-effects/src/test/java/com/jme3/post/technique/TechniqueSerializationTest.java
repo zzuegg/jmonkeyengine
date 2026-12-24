@@ -114,6 +114,12 @@ class TechniqueSerializationTest {
         occlusion.setBentNormals(true);
         occlusion.setTemporal(false);
 
+        FastAmbientOcclusion fastOcclusion = new FastAmbientOcclusion();
+        fastOcclusion.setRadius(3f);
+        fastOcclusion.setIntensity(1.2f);
+        fastOcclusion.setAmbientShareInAlpha(true);
+        fastOcclusion.setUnknownAmbientShare(0.4f);
+
         VolumetricLight fog = new VolumetricLight();
         fog.setColor(ColorRGBA.Blue);
         fog.setDensity(0.2f);
@@ -183,7 +189,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur, fastMotionBlur);
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
-        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion);
+        graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion, fastOcclusion);
         graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
@@ -211,6 +217,11 @@ class TechniqueSerializationTest {
         RayTracedAmbientOcclusion loadedTracedOcclusion = loaded.getTechnique(RayTracedAmbientOcclusion.class);
         assertEquals(2f, loadedTracedOcclusion.getRadius());
         assertEquals(1.5f, loadedTracedOcclusion.getIntensity());
+        FastAmbientOcclusion loadedFastOcclusion = loaded.getTechnique(FastAmbientOcclusion.class);
+        assertEquals(3f, loadedFastOcclusion.getRadius());
+        assertEquals(1.2f, loadedFastOcclusion.getIntensity());
+        assertTrue(loadedFastOcclusion.isAmbientShareInAlpha());
+        assertEquals(0.4f, loadedFastOcclusion.getUnknownAmbientShare());
         RayTracedReflections loadedReflections = loaded.getTechnique(RayTracedReflections.class);
         assertEquals(0.8f, loadedReflections.getIntensity());
         assertEquals(0.4f, loadedReflections.getMaxRoughness());

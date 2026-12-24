@@ -171,6 +171,8 @@ public class LocalReflections extends RenderTechnique {
     private float blendDistance = 0.3f;
     /** 0 to choose it by the quality. */
     private int resolution;
+    /** That of the tiles in the map. */
+    private int mapResolution;
     private int maxProbes = 32;
     private int copiesPerFrame = 2;
 
@@ -238,7 +240,7 @@ public class LocalReflections extends RenderTechnique {
 
     @Override
     protected void qualityChanged() {
-        if (resolution == 0) {
+        if (map != null && getResolution() != mapResolution) {
             releaseMap();
         }
     }
@@ -357,6 +359,7 @@ public class LocalReflections extends RenderTechnique {
     }
 
     private void createMap(int capacity) {
+        mapResolution = getResolution();
         columns = Math.min(MAX_COLUMNS, maxTextureSize / getCellWidth());
         int maxRows = maxTextureSize / getResolution();
         tileLimit = columns * maxRows;

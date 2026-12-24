@@ -37,15 +37,7 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.material.Material;
-import com.jme3.math.Matrix3f;
-import com.jme3.math.Matrix4f;
-import com.jme3.math.Vector2f;
-import com.jme3.math.Vector3f;
-import com.jme3.math.Vector4f;
-import com.jme3.renderer.Camera;
-import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
-import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameHistory;
@@ -54,13 +46,11 @@ import com.jme3.renderer.framegraph.FramePass;
 import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.PassContext;
 import com.jme3.renderer.framegraph.RenderSlots;
-import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
 import com.jme3.renderer.framegraph.technique.MotionVectors;
 import com.jme3.shader.VarType;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
-import java.util.EnumSet;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -86,91 +76,28 @@ import java.util.WeakHashMap;
  * draws forward neither occlude nor get darker. Needs OpenGL 3.3 or OpenGL ES 3.0 with
  * floating point render targets.
  */
-public class GroundTruthAmbientOcclusion extends RenderTechnique {
-
-    /** Where the camera was when a view port was rendered the last time. */
-    private static final class CameraState {
-        final Vector3f location = new Vector3f();
-        final Matrix3f worldToView = new Matrix3f();
-        final Vector4f viewScaleOffset = new Vector4f();
-
-        void set(CameraState other) {
-            location.set(other.location);
-            worldToView.set(other.worldToView);
-            viewScaleOffset.set(other.viewScaleOffset);
-        }
-    }
+public class GroundTruthAmbientOcclusion extends OcclusionTechnique {
 
     /** What the passes in one place of the frame remember. Both places can be in use at once. */
     private static final class Memory {
         final MotionVectors motionVectors = new MotionVectors();
-        final Map<ViewPort, CameraState> previousCameras = new WeakHashMap<>();
+        final Map<ViewPort, OcclusionCamera.State> previousCameras = new WeakHashMap<>();
     }
 
     /** Changes the noise and the texels every frame. Repeats after this many frames. */
     private static final int NOISE_FRAMES = 64;
     private static final int DENOISE_PASSES = 2;
 
-    private float radius = 1f;
-    private float intensity = 1f;
     private boolean bentNormals;
     private boolean temporal = true;
-    private boolean ambientShareInAlpha;
-    private float unknownAmbientShare = 1f;
     private int maxFrames = 24;
 
-    private Format distanceFormat = Format.R32F;
     private Material depthMaterial;
     private Material traceMaterial;
     private Material denoiseMaterial;
     private Material resolveMaterial;
-    private Material applyMaterial;
     private Memory early;
     private Memory late;
-    private FrameTexture result;
-
-    private final CameraState current = new CameraState();
-    private final Matrix4f viewToPreviousView = new Matrix4f();
-    private final Matrix3f rotation = new Matrix3f();
-    private final Matrix3f viewToWorld = new Matrix3f();
-    private final Vector2f texelOffset = new Vector2f();
-    private final Vector2f pixelsPerUnit = new Vector2f();
-    private final Vector3f direction = new Vector3f();
-    private final Vector3f translation = new Vector3f();
-
-    public float getRadius() {
-        return radius;
-    }
-
-    /**
-     * Sets how far away an object can be and still darken a surface. The effect gets
-     * weaker over the last 60% of that distance.
-     *
-     * @param radius the distance in world units (greater than 0, default 1)
-     */
-    public void setRadius(float radius) {
-        if (!(radius > 0f)) {
-            throw new IllegalArgumentException("radius must be greater than 0: " + radius);
-        }
-        this.radius = radius;
-    }
-
-    public float getIntensity() {
-        return intensity;
-    }
-
-    /**
-     * Sets how dark the occlusion looks, as an exponent.
-     *
-     * @param intensity 0 for no occlusion, 1 for what was measured, more to exaggerate
-     *     (not negative, default 1)
-     */
-    public void setIntensity(float intensity) {
-        if (!(intensity >= 0f)) {
-            throw new IllegalArgumentException("intensity must not be negative: " + intensity);
-        }
-        this.intensity = intensity;
-    }
 
     public boolean isBentNormals() {
         return bentNormals;
@@ -208,131 +135,35 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         }
     }
 
-    public boolean isAmbientShareInAlpha() {
-        return ambientShareInAlpha;
-    }
-
-    /**
-     * Darkens only ambient light if the lighting does not read the occlusion itself, as with
-     * {@link com.jme3.renderer.framegraph.technique.ForwardLighting}. For this, the materials
-     * of all opaque objects have to write into the alpha of their color how much of it is
-     * ambient light: 0 is only direct light and glow, which stay as they are, and 1 is only
-     * ambient light. Usual materials write 1, so they get darker as a whole. Afterwards the
-     * alpha is 1. Has no effect if the lighting has used the occlusion.
-     * <p>
-     * If an object has more lights than fit into one pass, the engine multiplies the light of
-     * the further passes with their alpha. A material must write 1 in these passes, where
-     * g_IsFirstLightPass is false. All light of such objects then counts as ambient light, so
-     * use clustered lights or enough lights per pass, see
-     * {@link com.jme3.renderer.RenderManager#setSinglePassLightBatchSize(int)}. Without this
-     * technique, or if the lighting uses the occlusion, the alpha stays as the materials write it.
-     *
-     * @param ambientShareInAlpha true if the materials do so (default false)
-     */
-    public void setAmbientShareInAlpha(boolean ambientShareInAlpha) {
-        if (this.ambientShareInAlpha != ambientShareInAlpha) {
-            this.ambientShareInAlpha = ambientShareInAlpha;
-            invalidate();
-        }
-    }
-
-    public float getUnknownAmbientShare() {
-        return unknownAmbientShare;
-    }
-
-    /**
-     * Sets how much of the light is taken as ambient where the alpha is 1, as usual materials
-     * write it. With less than 1 they get less dark in sunlight, next to materials that
-     * tell their share. Those must stay below 0.99 then. Only has an effect together with
-     * {@link #setAmbientShareInAlpha(boolean)}.
-     *
-     * @param share the share, from 0 to 1 (default 1)
-     */
-    public void setUnknownAmbientShare(float share) {
-        if (!(share >= 0f && share <= 1f)) {
-            throw new IllegalArgumentException("The share must be from 0 to 1.");
-        }
-        if (unknownAmbientShare != share) {
-            unknownAmbientShare = share;
-            invalidate();
-        }
-    }
-
-    @Override
-    public boolean isSupported(Renderer renderer) {
-        EnumSet<Caps> caps = renderer.getCaps();
-        return (caps.contains(Caps.GLSL330) || caps.contains(Caps.OpenGLES30))
-                && caps.contains(Caps.HalfFloatColorBufferR)
-                && caps.contains(Caps.HalfFloatColorBufferRG)
-                && caps.contains(Caps.HalfFloatColorBufferRGBA);
-    }
-
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
+        super.initialize(assetManager, renderManager);
         depthMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionDepth.j3md");
         traceMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionTrace.j3md");
         denoiseMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionDenoise.j3md");
         resolveMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionResolve.j3md");
-        applyMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/OcclusionApply.j3md");
         early = new Memory();
         early.motionVectors.initialize(assetManager);
         late = new Memory();
         late.motionVectors.initialize(assetManager);
-        distanceFormat = renderManager.getRenderer().getCaps().contains(Caps.FloatColorBufferR)
-                ? Format.R32F : Format.R16F;
     }
 
     @Override
-    protected void declare(Requirements requirements) {
-        requirements.after(RenderSlots.LIGHTING, this::applyToImage);
-    }
-
-    @Override
-    protected void build(FrameGraphBuilder builder) {
-        result = null;
-        FrameTexture depth = builder.find(FrameKeys.SCENE_DEPTH);
-        if (depth != null) {
-            result = addPasses(builder, "Occlusion", early, depth, builder.find(FrameKeys.NORMALS),
-                    bentNormals);
-        }
-    }
-
-    /** Darkens the finished image if the lighting has not used the occlusion. */
-    private void applyToImage(FrameGraphBuilder builder) {
-        FrameTexture own = result;
-        result = null;
-        if (builder.find(FrameKeys.AMBIENT_OCCLUSION) != own || own != null && builder.isRead(own)) {
-            return; // or another technique has replaced it
-        }
-        // The normals can belong to another depth buffer, or lack objects that were drawn
-        // later. If there already are passes, nothing uses them, so the graph skips them.
-        FrameTexture occlusion = addPasses(builder, "Late occlusion", late,
-                builder.get(FrameKeys.SCENE_DEPTH), null, false);
-        FrameTexture color = builder.createTexture("SceneColor with occlusion",
-                TextureDesc.screen(builder.getColorFormat()));
-        FramePass pass = builder.addPass("Occlusion apply").write(color).fullscreen(applyMaterial)
-                .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
-                .texture("Occlusion", occlusion)
-                .param("AmbientShareInAlpha", ambientShareInAlpha)
-                .param("UnknownShare", unknownAmbientShare);
-        if (ambientShareInAlpha) {
-            pass.texture("Depth", builder.get(FrameKeys.SCENE_DEPTH));
-        }
-        builder.publish(FrameKeys.SCENE_COLOR, color);
-    }
-
-    private FrameTexture addPasses(FrameGraphBuilder builder, String name, Memory memory, FrameTexture depth,
-            FrameTexture normals, boolean bentNormals) {
+    FrameTexture addPasses(FrameGraphBuilder builder, boolean isLate, FrameTexture depth, FrameTexture normals) {
+        String name = isLate ? "Late occlusion" : "Occlusion";
+        Memory memory = isLate ? late : early;
+        // Nothing reads them anymore after the lighting.
+        boolean bentNormals = this.bentNormals && !isLate;
         FrameTexture[] distances = new FrameTexture[3];
         for (int i = 0; i < distances.length; i++) {
             FrameTexture source = i == 0 ? depth : distances[i - 1];
             distances[i] = builder.createTexture(name + " distance " + i,
-                    TextureDesc.fixed(distanceFormat, half(source.getWidth()), half(source.getHeight()))
+                    TextureDesc.fixed(camera.getDistanceFormat(), OcclusionCamera.half(source.getWidth()), OcclusionCamera.half(source.getHeight()))
                             .withLinearFilter(false));
             builder.addPass(name + " distance " + i).write(distances[i]).fullscreen(depthMaterial)
                     .texture("Texture", source)
                     .param("FromDepth", i == 0)
-                    .param("HalfPrecision", distanceFormat == Format.R16F)
+                    .param("HalfPrecision", camera.getDistanceFormat() == Format.R16F)
                     .prepare(context -> updateCamera(depthMaterial, context, depth));
         }
 
@@ -400,54 +231,17 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         return output;
     }
 
-    private static int half(int size) {
-        return (size + 1) / 2;
-    }
-
     // -------------------------------------------------------------- every frame
 
     private void updateCamera(Material material, PassContext context, FrameTexture depth) {
-        Camera camera = context.getCamera();
-        Matrix4f projection = camera.getProjectionMatrix();
-        boolean orthographic = projection.m33 != 0f;
-        if (orthographic) {
-            current.viewScaleOffset.set(2f / projection.m00, 2f / projection.m11,
-                    (-1f - projection.m03) / projection.m00, (-1f - projection.m13) / projection.m11);
-        } else {
-            current.viewScaleOffset.set(2f / projection.m00, 2f / projection.m11,
-                    (projection.m02 - 1f) / projection.m00, (projection.m12 - 1f) / projection.m11);
-        }
-        current.location.set(camera.getLocation());
-        if (orthographic) {
-            // Distances start at the near plane, which can be far from the camera.
-            float near = (projection.m23 + 1f) / projection.m22;
-            current.location.addLocal(camera.getDirection(direction).multLocal(near));
-            float range = 2f / Math.abs(projection.m22);
-            material.setFloat("DepthRange", range);
-            material.setFloat("DepthError", range * (distanceFormat == Format.R16F ? 1e-3f : 4e-7f));
-        }
-        camera.getViewMatrix().toRotationMatrix(current.worldToView);
-
         // All four pixels in turn, diagonal ones first.
         int texel = temporal ? (int) (context.getFrame() & 3) : 0;
-        texelOffset.set(texel & 1, (texel & 1) ^ (texel >> 1));
-        material.setVector4("ViewScaleOffset", current.viewScaleOffset);
-        material.setVector2("TexelOffset", texelOffset);
-        material.setBoolean("Orthographic", orthographic);
-        material.setFloat("Radius", radius);
-        material.setFloat("PixelSize", current.viewScaleOffset.y / depth.getHeight());
-    }
-
-    private void updateNormal(Material material, PassContext context) {
-        material.setParam("WorldToView", VarType.Matrix3, current.worldToView);
-        pixelsPerUnit.set(context.getWidth() / current.viewScaleOffset.x,
-                context.getHeight() / current.viewScaleOffset.y);
-        material.setVector2("PixelsPerUnit", pixelsPerUnit);
+        camera.apply(material, context, depth, getRadius(), texel & 1, (texel & 1) ^ (texel >> 1));
     }
 
     private void updateTrace(PassContext context, FrameTexture depth) {
         updateCamera(traceMaterial, context, depth);
-        updateNormal(traceMaterial, context);
+        camera.applyNormals(traceMaterial, context);
         // The step between frames is the one of XeGTAO, chosen to give well spread values.
         traceMaterial.setFloat("NoiseIndex", temporal ? 288f * (context.getFrame() % NOISE_FRAMES) : 0f);
         traceMaterial.setInt("Slices", byQuality(1, 1, 2, 8));
@@ -457,35 +251,30 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
     private void updateResolve(PassContext context, Memory memory, FrameTexture depth, FrameHistory history,
             FrameHistory bentHistory) {
         updateCamera(resolveMaterial, context, depth);
-        updateNormal(resolveMaterial, context);
-        resolveMaterial.setFloat("Intensity", intensity);
-        viewToWorld.set(current.worldToView).transposeLocal();
-        resolveMaterial.setParam("ViewToWorld", VarType.Matrix3, viewToWorld);
+        camera.applyNormals(resolveMaterial, context);
+        resolveMaterial.setFloat("Intensity", getIntensity());
+        resolveMaterial.setParam("ViewToWorld", VarType.Matrix3, camera.getViewToWorld());
 
-        CameraState previous = memory.previousCameras.get(context.getViewPort());
+        OcclusionCamera.State previous = memory.previousCameras.get(context.getViewPort());
         boolean valid = history != null && previous != null && context.isHistoryValid(history);
         resolveMaterial.setBoolean("UseHistory", valid);
         // Bent normals can have been turned on later.
         resolveMaterial.setBoolean("UseBentHistory",
                 valid && bentHistory != null && context.isHistoryValid(bentHistory));
         if (valid) {
-            // Relative to the camera, to stay precise far from the origin of the world.
-            previous.worldToView.mult(viewToWorld, rotation);
-            previous.worldToView.mult(current.location.subtract(previous.location, translation), translation);
-            viewToPreviousView.setTransform(translation, Vector3f.UNIT_XYZ, rotation);
-            resolveMaterial.setMatrix4("ViewToPreviousView", viewToPreviousView);
-            resolveMaterial.setVector4("PreviousViewScaleOffset", previous.viewScaleOffset);
+            camera.applyPrevious(resolveMaterial, previous);
             resolveMaterial.setFloat("MaxFrames", maxFrames);
         }
         if (previous == null) {
-            previous = new CameraState();
+            previous = new OcclusionCamera.State();
             memory.previousCameras.put(context.getViewPort(), previous);
         }
-        previous.set(current);
+        camera.store(previous);
     }
 
     @Override
     protected void cleanup(RenderManager renderManager) {
+        super.cleanup(renderManager);
         early.motionVectors.cleanup();
         early = null;
         late.motionVectors.cleanup();
@@ -494,31 +283,21 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         traceMaterial = null;
         denoiseMaterial = null;
         resolveMaterial = null;
-        applyMaterial = null;
-        result = null;
     }
 
     @Override
     public void write(JmeExporter ex) throws IOException {
         super.write(ex);
         OutputCapsule oc = ex.getCapsule(this);
-        oc.write(radius, "radius", 1f);
-        oc.write(intensity, "intensity", 1f);
         oc.write(bentNormals, "bentNormals", false);
         oc.write(temporal, "temporal", true);
-        oc.write(ambientShareInAlpha, "ambientShareInAlpha", false);
-        oc.write(unknownAmbientShare, "unknownAmbientShare", 1f);
     }
 
     @Override
     public void read(JmeImporter im) throws IOException {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
-        radius = ic.readFloat("radius", 1f);
-        intensity = ic.readFloat("intensity", 1f);
         bentNormals = ic.readBoolean("bentNormals", false);
         temporal = ic.readBoolean("temporal", true);
-        ambientShareInAlpha = ic.readBoolean("ambientShareInAlpha", false);
-        unknownAmbientShare = ic.readFloat("unknownAmbientShare", 1f);
     }
 }

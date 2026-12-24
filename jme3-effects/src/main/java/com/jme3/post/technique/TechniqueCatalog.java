@@ -127,6 +127,7 @@ public class TechniqueCatalog {
 
     /** Creates a catalog with the techniques of the engine. */
     public TechniqueCatalog() {
+        add(RenderSlots.AMBIENT_OCCLUSION, "Fast", FastAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ground truth", GroundTruthAmbientOcclusion::new);
         add(RenderSlots.AMBIENT_OCCLUSION, "Ray traced", RayTracedAmbientOcclusion::new);
         add(RenderSlots.SUBSURFACE_SCATTERING, "Separable", SubsurfaceScattering::new);
