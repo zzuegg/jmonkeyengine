@@ -35,7 +35,10 @@ import monkeykart.track.Track;
 import monkeykart.view.Driver;
 import org.jmonkeyengine.games.shared.controls.ControlsTable;
 import org.jmonkeyengine.games.shared.controls.PlayerControls;
+import org.jmonkeyengine.games.shared.picture.PictureTable;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
+import org.jmonkeyengine.games.shared.world.WorldGraph;
 
 /** The menus, and the way through the game: title, choices, race and results. */
 public final class Menus extends BaseAppState {
@@ -464,7 +467,7 @@ public final class Menus extends BaseAppState {
             leaveRace();
             // The old race is only gone in the next frame.
             work = () -> {
-                backdrop = new Backdrop(getApplication(), load(tracks.get(0)), records.quality());
+                backdrop = new Backdrop(getApplication(), load(tracks.get(0)), records.picture());
                 if (music != null) {
                     music.play();
                 }
@@ -762,15 +765,8 @@ public final class Menus extends BaseAppState {
         RadioGroup<Quality> picture = new RadioGroup<>(records.quality());
         picture.option(Quality.LOW, "Fast").option(Quality.MEDIUM, "Good").option(Quality.HIGH, "Best")
                 .option(Quality.ULTRA, "Ultra");
-        picture.onChange(value -> {
-            records.setQuality(value);
-            if (race != null) {
-                race.updateQuality();
-            }
-            if (backdrop != null) {
-                backdrop.setQuality(value);
-            }
-        });
+        // Another level starts without the changes to the one before.
+        picture.onChange(value -> setPicture(new PictureSettings(value)));
         picture.addClass("segmented");
         Runnable done = () -> {
             records.save();
@@ -791,8 +787,36 @@ public final class Menus extends BaseAppState {
             whole.on(EventType.FOCUS, event -> play(move));
             content.add(whole);
         }
-        content.add(button("Back", done));
+        UiElement buttons = row(button("Back", done));
+        if (WorldGraph.isSupported(getApplication().getRenderer())) {
+            buttons.add(button("Picture in detail", () -> showPicture(back)));
+        }
+        content.add(buttons);
         open(page("shade").add(content), done, musicVolume);
+    }
+
+    private void setPicture(PictureSettings picture) {
+        records.setPicture(picture);
+        if (race != null) {
+            race.updatePicture();
+        }
+        if (backdrop != null) {
+            backdrop.setPicture(picture);
+        }
+    }
+
+    /** Every step on the way to the picture. @param back what to do after the options */
+    private void showPicture(Runnable back) {
+        PictureTable table = new PictureTable(getApplication().getRenderer(), records.picture(), this::setPicture);
+        table.onMove(() -> play(move));
+        Runnable done = () -> {
+            records.save();
+            showOptions(back);
+        };
+        Button close = button("Back", done);
+        close.addClass("primary");
+        UiElement content = panel().add(label("Picture in detail", "heading"), table, row(close, button("Reset all", table::reset)));
+        open(page("shade").add(content), done, table.first());
     }
 
     /** What the keys and the buttons of a gamepad do in a race. */
@@ -1361,7 +1385,7 @@ public final class Menus extends BaseAppState {
         loading(() -> {
             leaveRace();
             work = () -> {
-                backdrop = new Backdrop(getApplication(), load(done.tracks.get(0)), records.quality());
+                backdrop = new Backdrop(getApplication(), load(done.tracks.get(0)), records.picture());
                 if (music != null) {
                     music.play();
                 }
@@ -1503,6 +1527,9 @@ public final class Menus extends BaseAppState {
                 break;
             case "special":
                 showSpecial();
+                break;
+            case "picture":
+                showPicture(this::showTitle);
                 break;
             case "controls":
                 showControls(this::showTitle);

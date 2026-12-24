@@ -22,6 +22,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
@@ -31,6 +32,7 @@ import org.jmonkeyengine.games.jaime.ui.GameUi;
 import org.jmonkeyengine.games.jaime.world.Level;
 import org.jmonkeyengine.games.shared.world.DaylightState;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
 
 /**
  * Flies to the sights of the worlds, saves pictures and measures noise. At every sight it takes three short films:
@@ -283,11 +285,11 @@ public final class FlyThrough extends SimpleApplication {
         }
         if (LEVEL.equals("MangoCove")) {
             rootNode.attachChild(IslandScenery.load(assetManager, LEVEL, quality, cam));
-            stateManager.attach(IslandScenery.daylight(0, quality));
+            stateManager.attach(IslandScenery.daylight(0, picture()));
         } else {
             game = GameState.script(LEVEL, in -> in.clear(), progress());
             Options options = new Options();
-            options.quality = quality;
+            options.setPicture(picture());
             game.setOptions(options);
             stateManager.attach(new GameUi());
             stateManager.attach(game);
@@ -304,6 +306,17 @@ public final class FlyThrough extends SimpleApplication {
         target.addColorTarget(FrameBufferTarget.newTarget(Image.Format.RGBA8));
         target.setDepthTarget(FrameBufferTarget.newTarget(Image.Format.Depth24));
         viewPort.setOutputFrameBuffer(target);
+    }
+
+    /** Own choices come from -Dpicture="HAZE=Height fog, quality HIGH;FOCUS=...". */
+    private PictureSettings picture() {
+        Map<String, String> own = new HashMap<>();
+        for (String choice : System.getProperty("picture", "").split(";")) {
+            if (choice.contains("=")) {
+                own.put(choice.substring(0, choice.indexOf('=')), choice.substring(choice.indexOf('=') + 1));
+            }
+        }
+        return PictureSettings.read(quality, own);
     }
 
     private List<Sight> choose(List<Sight> all) {

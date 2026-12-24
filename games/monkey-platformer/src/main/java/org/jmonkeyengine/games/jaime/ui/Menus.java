@@ -21,7 +21,10 @@ import org.jmonkeyengine.games.jaime.save.Storage;
 import org.jmonkeyengine.games.jaime.worlds.World;
 import org.jmonkeyengine.games.jaime.worlds.harbor.Story;
 import org.jmonkeyengine.games.shared.controls.ControlsTable;
+import org.jmonkeyengine.games.shared.picture.PictureTable;
 import org.jmonkeyengine.games.shared.world.DaylightState.Quality;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
+import org.jmonkeyengine.games.shared.world.WorldGraph;
 
 /** All menus of the game. One page is open at a time, and gets all input. Mouse, keys and gamepads all work. */
 public final class Menus {
@@ -177,17 +180,35 @@ public final class Menus {
         Options o = flow.getOptions();
         Runnable done = keeping(back);
         Slider sound = slider(o.soundVolume, 0, 1, .05f, v -> o.soundVolume = v);
+        UiElement pictures = new UiElement().addClass("both");
+        if (WorldGraph.isSupported(flow.getApplication().getRenderer())) {
+            pictures.add(button("Details", () -> picture(() -> options(back))).addClass("small"));
+        }
+        // Another level starts without the changes to the one before.
+        pictures.add(choice(o.quality, v -> o.setPicture(new PictureSettings(v))));
         UiElement list = new UiElement().addClass("options").add(
                 option("Sounds", sound),
                 option("Music", slider(o.musicVolume, 0, 1, .05f, v -> o.musicVolume = v)),
                 option("Camera speed", slider(o.cameraSpeed, .3f, 2.5f, .1f, v -> o.cameraSpeed = v)),
                 option("Camera up and down reversed", toggle(o.invertY, v -> o.invertY = v)),
-                option("Picture", choice(o.quality, v -> o.quality = v)),
+                option("Picture", pictures),
                 option("Whole screen", toggle(o.fullscreen, v -> o.fullscreen = v)),
                 option("Wait for the screen (no tearing)", toggle(o.verticalSync, v -> o.verticalSync = v)));
         UiElement pair = new UiElement().addClass("pair").add(
                 button("Easier to see and play", () -> help(() -> options(back))), button("Done", done));
         open("shaded", done, sound, panel("Options", list, pair), keys());
+    }
+
+    /** Every step on the way to the picture. */
+    private void picture(Runnable back) {
+        Options o = flow.getOptions();
+        Runnable done = keeping(back);
+        PictureTable table = new PictureTable(flow.getApplication().getRenderer(), o.getPicture(), settings -> {
+            o.setPicture(settings);
+            flow.applyOptions();
+        });
+        open("shaded", done, table.first(), panel("Picture in detail", table, new UiElement().addClass("pair").add(
+                button("Done", done).asPrimary(), button("Reset all", table::reset))).addClass("tall"), keys());
     }
 
     /** Options for players who see, react or feel motion differently. */

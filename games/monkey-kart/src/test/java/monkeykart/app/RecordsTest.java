@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.plugins.ClasspathLocator;
+import com.jme3.renderer.framegraph.Quality;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,6 +20,9 @@ import monkeykart.race.KartStats;
 import monkeykart.track.Track;
 import monkeykart.track.TrackLoader;
 import monkeykart.view.Driver;
+import org.jmonkeyengine.games.shared.world.DaylightState;
+import org.jmonkeyengine.games.shared.world.PictureSettings;
+import org.jmonkeyengine.games.shared.world.PictureStage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,6 +67,19 @@ class RecordsTest {
         assertEquals(0f, pose.position.x, 1e-4f);
         ghost.poseAt(50f, pose);
         assertEquals(ghost.duration() * 20f, pose.position.x, 0.02f);
+    }
+
+    @Test
+    void ownChoicesForThePictureSurviveARestart() {
+        PictureSettings own = new PictureSettings(DaylightState.Quality.MEDIUM).with(PictureStage.MOTION,
+                new PictureSettings.Choice("Fast", Quality.HIGH));
+        Records records = new Records(folder.resolve("picture"));
+        records.setPicture(own.with(PictureStage.FILM, new PictureSettings.Choice("Film", Quality.LOW)));
+        records.setPicture(own);
+        records.save();
+        assertEquals(own, new Records(folder.resolve("picture")).picture());
+        records.setPicture(new PictureSettings(DaylightState.Quality.HIGH));
+        assertFalse(records.picture().hasOwn());
     }
 
     @Test

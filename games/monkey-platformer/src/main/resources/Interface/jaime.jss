@@ -152,6 +152,7 @@ button {
 .options { width: 640sp; gap: 11px; }
 .option { flex-direction: row; align-items: center; justify-content: space-between; min-height: 40sp; }
 .option slider { width: 280px; }
+.option .both { flex-direction: row; align-items: center; gap: 12px; }
 slider track { size: 10px; border-radius: 5px; background: var(--surface-sunken); }
 slider range { border-radius: 5px; background: linear-gradient(90deg, #ee9417, #ffc95e); }
 slider thumb { size: 28px; border: 3px #5a2c0e; background: #fff5dc; }
@@ -171,6 +172,22 @@ radio-group.segmented { background: var(--surface-sunken); border-color: #5a2c0e
 
 .pair { flex-direction: row; gap: 16px; }
 .pair button { flex: 1; }
+
+/* every stage of the picture */
+.picture { gap: 2px; }
+.stage { flex-direction: row; gap: 8px; align-items: center; font-size: 18px; }
+.stage .what { width: 170sp; }
+.stage:own .what { color: var(--accent); }
+.stage .version { width: 240sp; }
+.stage .quality { width: 150sp; }
+.stage .quality:none { opacity: 0; }
+stepper { flex-direction: row; justify-content: space-between; align-items: center; min-height: 27sp; padding: 0 10px 1px 10px;
+    border-radius: 14px; background: var(--surface-sunken); font-size: 17px; cursor: pointer;
+    &:hover { background: #45240d; }
+    &:focus-visible { background: var(--accent); color: var(--on-accent); }
+}
+stepper .arrow { padding: 0 6px; }
+.picture .note { width: 576sp; font-size: 17px; color: var(--accent); height: 46sp; margin: 3px 0 0 0; white-space: normal; }
 
 /* the controls */
 .controls { gap: 2px; }
