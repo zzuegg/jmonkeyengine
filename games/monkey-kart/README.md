@@ -34,7 +34,7 @@ has changed.
 
 ## Modes
 
-- Mango Cup: four races with points against the same seven rivals, with standings and a podium.
+- Mango Cup and Mandrill Cup: four races each with points against the same seven rivals, with standings and a podium.
 - Race: eight karts, three laps, three levels of difficulty.
 - Special races, Mango Heist: two teams of four and one golden mango. Whoever brings it over the line gets a point,
   three win. Rivals steal it by touching the carrier, and the item button throws it to a partner.
