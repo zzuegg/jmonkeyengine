@@ -53,7 +53,6 @@ import com.jme3.renderer.framegraph.technique.MotionVectors;
 import com.jme3.texture.Image.Format;
 import java.io.IOException;
 import java.util.Map;
-import java.util.Objects;
 import java.util.WeakHashMap;
 
 /**
@@ -65,27 +64,10 @@ import java.util.WeakHashMap;
  */
 public class MotionBlur extends RenderTechnique {
 
-    /** How many samples are used at most along a streak. */
-    public enum Quality {
-        /** For slow or mobile hardware. */
-        LOW(8),
-        /** The default. */
-        MEDIUM(16),
-        /** For fast hardware, high resolutions or very long streaks. */
-        HIGH(32);
-
-        private final int samples;
-
-        Quality(int samples) {
-            this.samples = samples;
-        }
-    }
-
     private static final String MATERIALS = "Common/MatDefs/MotionBlur/";
 
     private float exposureTime = 0.01f;
     private float maxLength = 0.05f;
-    private Quality quality = Quality.MEDIUM;
 
     private Material streaks;
     private Material tiles;
@@ -128,17 +110,8 @@ public class MotionBlur extends RenderTechnique {
         invalidate();
     }
 
-    public Quality getQuality() {
-        return quality;
-    }
-
-    /**
-     * Sets how smooth long streaks are.
-     *
-     * @param quality the quality (not null, default MEDIUM)
-     */
-    public void setQuality(Quality quality) {
-        this.quality = Objects.requireNonNull(quality, "quality");
+    @Override
+    protected void qualityChanged() {
         updateMaterial();
     }
 
@@ -152,7 +125,7 @@ public class MotionBlur extends RenderTechnique {
 
     private void updateMaterial() {
         if (gather != null) {
-            gather.setInt("Samples", quality.samples);
+            gather.setInt("Samples", byQuality(8, 16, 32, 64));
         }
     }
 
@@ -229,7 +202,6 @@ public class MotionBlur extends RenderTechnique {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(exposureTime, "exposureTime", 0.01f);
         oc.write(maxLength, "maxLength", 0.05f);
-        oc.write(quality, "quality", Quality.MEDIUM);
     }
 
     @Override
@@ -238,6 +210,5 @@ public class MotionBlur extends RenderTechnique {
         InputCapsule ic = im.getCapsule(this);
         exposureTime = ic.readFloat("exposureTime", 0.01f);
         maxLength = ic.readFloat("maxLength", 0.05f);
-        quality = ic.readEnum("quality", Quality.class, Quality.MEDIUM);
     }
 }

@@ -132,6 +132,10 @@ public abstract class RenderTechnique implements Savable {
     }
 
     private boolean enabled = true;
+    /** Null to use the one of the graph. */
+    private Quality quality;
+    /** What the technique was told the last time. */
+    private Quality knownQuality = Quality.MEDIUM;
     /** Whether it takes part in the current frame. */
     boolean running;
     FrameGraph graph;
@@ -248,16 +252,104 @@ public abstract class RenderTechnique implements Savable {
         }
     }
 
+    /**
+     * Returns the quality this technique works with.
+     *
+     * @return its own quality if one was set, otherwise that of the graph
+     */
+    public final Quality getQuality() {
+        return quality != null ? quality : graph != null ? graph.getQuality() : Quality.MEDIUM;
+    }
+
+    /**
+     * Sets how much time this technique may take for a better picture. What exactly changes
+     * depends on the technique. Properties that were set one by one, such as the size of a
+     * shadow map, stay as they are.
+     *
+     * @param quality the quality, or null to use that of the graph (default=null)
+     * @see FrameGraph#setQuality(Quality)
+     */
+    public final void setQuality(Quality quality) {
+        this.quality = quality;
+        updateQuality();
+    }
+
+    /**
+     * Tests whether this technique has a quality of its own.
+     *
+     * @return false if it uses that of the graph
+     */
+    public final boolean hasOwnQuality() {
+        return quality != null;
+    }
+
+    /** Called when the quality can be another one. */
+    final void updateQuality() {
+        Quality now = getQuality();
+        if (now != knownQuality) {
+            knownQuality = now;
+            qualityChanged();
+        }
+    }
+
+    /**
+     * Called when {@link #getQuality()} returns something else than before, which can be before
+     * {@link #initialize(AssetManager, RenderManager)}. At first it is MEDIUM. Calls
+     * {@link #invalidate()}, so a technique only needs to override this if it keeps values that
+     * depend on the quality somewhere else.
+     */
+    protected void qualityChanged() {
+        invalidate();
+    }
+
+    /**
+     * Chooses one of four values by the quality.
+     *
+     * @param low the value for {@link Quality#LOW}
+     * @param medium the value for {@link Quality#MEDIUM}
+     * @param high the value for {@link Quality#HIGH}
+     * @param ultra the value for {@link Quality#ULTRA}
+     * @return one of them
+     */
+    protected final int byQuality(int low, int medium, int high, int ultra) {
+        return (int) byQuality((float) low, medium, high, ultra);
+    }
+
+    /**
+     * Chooses one of four values by the quality.
+     *
+     * @param low the value for {@link Quality#LOW}
+     * @param medium the value for {@link Quality#MEDIUM}
+     * @param high the value for {@link Quality#HIGH}
+     * @param ultra the value for {@link Quality#ULTRA}
+     * @return one of them
+     */
+    protected final float byQuality(float low, float medium, float high, float ultra) {
+        switch (getQuality()) {
+            case LOW:
+                return low;
+            case HIGH:
+                return high;
+            case ULTRA:
+                return ultra;
+            default:
+                return medium;
+        }
+    }
+
     @Override
     public void write(JmeExporter ex) throws IOException {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(enabled, "enabled", true);
+        oc.write(quality, "quality", null);
     }
 
     @Override
     public void read(JmeImporter im) throws IOException {
         InputCapsule ic = im.getCapsule(this);
         enabled = ic.readBoolean("enabled", true);
+        quality = ic.readEnum("quality", Quality.class, null);
+        updateQuality();
     }
 
     @Override

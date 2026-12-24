@@ -110,7 +110,8 @@ public class SubsurfaceScattering extends RenderTechnique {
     private final SubsurfaceProfile[] profiles = new SubsurfaceProfile[SubsurfaceProfiles.COUNT];
     private final SubsurfaceProfiles scaledProfiles = new SubsurfaceProfiles();
     private float scale = 1f;
-    private int samples = 16;
+    /** 0 to choose it by the quality. */
+    private int samples;
 
     private Material collect;
     private Material spreadX;
@@ -176,7 +177,7 @@ public class SubsurfaceScattering extends RenderTechnique {
     }
 
     public int getSamples() {
-        return samples;
+        return samples > 0 ? samples : byQuality(8, 16, 24, 40);
     }
 
     /**
@@ -184,7 +185,7 @@ public class SubsurfaceScattering extends RenderTechnique {
      * then from top to bottom. Small and distant objects need fewer. Choose more if edges of shadows
      * leave stripes on objects that fill the screen, and fewer for speed.
      *
-     * @param samples 2 to 64 (default=16)
+     * @param samples 2 to 64 (default=16, or by the quality)
      */
     public void setSamples(int samples) {
         if (samples < 2 || samples > 64) {
@@ -243,7 +244,7 @@ public class SubsurfaceScattering extends RenderTechnique {
                 .texture("Light", visible)
                 .texture("Depth", depth)
                 .texture("GBufferMaterial", material)
-                .prepare(context -> updateSpread(spreadX, samples, context));
+                .prepare(context -> updateSpread(spreadX, getSamples(), context));
 
         FrameTexture result = builder.createTexture("SceneColor", TextureDesc.screen(builder.getColorFormat()));
         scaledProfiles.bind(builder.addPass("Spread light along y").write(result).fullscreen(spreadY))
@@ -255,7 +256,7 @@ public class SubsurfaceScattering extends RenderTechnique {
                 .texture("Depth", depth)
                 .texture("GBufferMaterial", material)
                 .prepare(context -> updateSpread(spreadY,
-                        objects.isScatteringLight() ? samples : 0, context));
+                        objects.isScatteringLight() ? getSamples() : 0, context));
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
@@ -282,7 +283,7 @@ public class SubsurfaceScattering extends RenderTechnique {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(profiles, "profiles", null);
         oc.write(scale, "scale", 1f);
-        oc.write(samples, "samples", 16);
+        oc.write(samples, "samples", 0);
     }
 
     @Override
@@ -294,7 +295,7 @@ public class SubsurfaceScattering extends RenderTechnique {
             profiles[i] = (SubsurfaceProfile) saved[i];
         }
         scale = ic.readFloat("scale", 1f);
-        samples = ic.readInt("samples", 16);
+        samples = ic.readInt("samples", 0);
         updateProfiles();
     }
 }

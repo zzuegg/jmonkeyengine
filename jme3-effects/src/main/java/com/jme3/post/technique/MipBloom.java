@@ -97,7 +97,9 @@ public class MipBloom extends Bloom {
         } while (Math.min(source.getWidth(), source.getHeight()) >= 16);
 
         FrameTexture result = source;
-        for (int i = levels.size() - 2; i >= 0; i--) {
+        // The glow is so soft that a quarter of the size looks almost the same.
+        int largest = Math.min(byQuality(1, 0, 0, 0), levels.size() - 1);
+        for (int i = levels.size() - 2; i >= largest; i--) {
             FrameTexture level = levels.get(i);
             FrameTexture target = builder.createTexture("Bloom up " + i, TextureDesc.fixed(
                     level.getDesc().getFormat(), level.getWidth(), level.getHeight()));

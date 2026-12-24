@@ -62,7 +62,6 @@ import com.jme3.texture.Image.Format;
 import java.io.IOException;
 import java.util.EnumSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.WeakHashMap;
 
 /**
@@ -89,28 +88,6 @@ import java.util.WeakHashMap;
  */
 public class GroundTruthAmbientOcclusion extends RenderTechnique {
 
-    /**
-     * How much work goes into each frame. A lower quality has more noise while things move.
-     */
-    public enum Quality {
-        /** For slow or mobile hardware. */
-        LOW(1, 4),
-        /** The default. */
-        MEDIUM(1, 8),
-        /** For fast hardware. */
-        HIGH(2, 10),
-        /** For screenshots and comparisons. */
-        ULTRA(8, 32);
-
-        private final int slices;
-        private final int steps;
-
-        Quality(int slices, int steps) {
-            this.slices = slices;
-            this.steps = steps;
-        }
-    }
-
     /** Where the camera was when a view port was rendered the last time. */
     private static final class CameraState {
         final Vector3f location = new Vector3f();
@@ -136,7 +113,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
 
     private float radius = 1f;
     private float intensity = 1f;
-    private Quality quality = Quality.MEDIUM;
     private boolean bentNormals;
     private boolean temporal = true;
     private boolean ambientShareInAlpha;
@@ -194,19 +170,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
             throw new IllegalArgumentException("intensity must not be negative: " + intensity);
         }
         this.intensity = intensity;
-    }
-
-    public Quality getQuality() {
-        return quality;
-    }
-
-    /**
-     * Sets how much work goes into each frame.
-     *
-     * @param quality the quality (not null, default MEDIUM)
-     */
-    public void setQuality(Quality quality) {
-        this.quality = Objects.requireNonNull(quality, "quality");
     }
 
     public boolean isBentNormals() {
@@ -487,8 +450,8 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         updateNormal(traceMaterial, context);
         // The step between frames is the one of XeGTAO, chosen to give well spread values.
         traceMaterial.setFloat("NoiseIndex", temporal ? 288f * (context.getFrame() % NOISE_FRAMES) : 0f);
-        traceMaterial.setInt("Slices", quality.slices);
-        traceMaterial.setInt("Steps", quality.steps);
+        traceMaterial.setInt("Slices", byQuality(1, 1, 2, 8));
+        traceMaterial.setInt("Steps", byQuality(4, 8, 10, 32));
     }
 
     private void updateResolve(PassContext context, Memory memory, FrameTexture depth, FrameHistory history,
@@ -541,7 +504,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(radius, "radius", 1f);
         oc.write(intensity, "intensity", 1f);
-        oc.write(quality, "quality", Quality.MEDIUM);
         oc.write(bentNormals, "bentNormals", false);
         oc.write(temporal, "temporal", true);
         oc.write(ambientShareInAlpha, "ambientShareInAlpha", false);
@@ -554,7 +516,6 @@ public class GroundTruthAmbientOcclusion extends RenderTechnique {
         InputCapsule ic = im.getCapsule(this);
         radius = ic.readFloat("radius", 1f);
         intensity = ic.readFloat("intensity", 1f);
-        quality = ic.readEnum("quality", Quality.class, Quality.MEDIUM);
         bentNormals = ic.readBoolean("bentNormals", false);
         temporal = ic.readBoolean("temporal", true);
         ambientShareInAlpha = ic.readBoolean("ambientShareInAlpha", false);

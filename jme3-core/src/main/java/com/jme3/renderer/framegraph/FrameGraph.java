@@ -131,6 +131,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     private Format depthFormat = Format.Depth;
     private float renderScale = 1f;
     private int samples = 1;
+    private Quality quality = Quality.MEDIUM;
     private int usedSamples = 1;
     private boolean depthOutput;
     private boolean reversedDepth;
@@ -251,6 +252,37 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
     }
 
     /**
+     * Returns the quality of all techniques that have none of their own.
+     *
+     * @return the quality (not null)
+     */
+    public Quality getQuality() {
+        return quality;
+    }
+
+    /**
+     * Sets how much time the techniques may take for a better picture, for example from the
+     * settings menu of a game. A technique can have a
+     * {@link RenderTechnique#setQuality(Quality) quality of its own}, and properties that were set
+     * one by one stay as they are.
+     * <p>
+     * This does not change which techniques are used, nor
+     * {@link #setRenderScale(float) the resolution}.
+     *
+     * @param quality the quality (not null, default=MEDIUM)
+     */
+    public void setQuality(Quality quality) {
+        this.quality = Objects.requireNonNull(quality, "quality");
+        for (Slot s : slots) {
+            for (RenderTechnique[] choice : s.choices) {
+                for (RenderTechnique t : choice) {
+                    t.updateQuality();
+                }
+            }
+        }
+    }
+
+    /**
      * Returns the technique in a slot. Before the first frame this is the preferred
      * one, and afterwards the one that the hardware supports.
      *
@@ -360,12 +392,14 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                 t.cleanupOwner.removed.remove(t);
                 t.cleanupOwner = null;
             }
+            t.updateQuality();
         }
         return choice;
     }
 
     private void detach(RenderTechnique technique) {
         technique.graph = null;
+        technique.updateQuality();
         if (technique.initialized && !removed.contains(technique)) {
             removed.add(technique);
             technique.cleanupOwner = this;
@@ -1027,6 +1061,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         oc.write(depthFormat, "depthFormat", Format.Depth);
         oc.write(renderScale, "renderScale", 1f);
         oc.write(samples, "samples", 1);
+        oc.write(quality, "quality", Quality.MEDIUM);
         oc.write(depthOutput, "depthOutput", false);
         oc.write(reversedDepth, "reversedDepth", false);
         String[] names = new String[slots.size()];
@@ -1049,6 +1084,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
         depthFormat = ic.readEnum("depthFormat", Format.class, Format.Depth);
         renderScale = ic.readFloat("renderScale", 1f);
         samples = ic.readInt("samples", 1);
+        quality = ic.readEnum("quality", Quality.class, Quality.MEDIUM);
         depthOutput = ic.readBoolean("depthOutput", false);
         reversedDepth = ic.readBoolean("reversedDepth", false);
         String[] names = ic.readStringArray("slots", new String[0]);
@@ -1063,6 +1099,7 @@ public class FrameGraph implements RenderPipeline<PipelineContext>, Savable {
                 for (int k = 0; k < saved.length; k++) {
                     choice[k] = (RenderTechnique) saved[k];
                     choice[k].graph = this;
+                    choice[k].updateQuality();
                 }
                 if (choice.length > 0) {
                     s.choices.add(choice);

@@ -44,6 +44,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.MotionBlur;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.scene.Geometry;
@@ -184,8 +185,8 @@ class TestMotionBlur {
             steps.add(app -> move(app, time, speed, cameraSpeed));
         }
         steps.add(app -> move(app, NOW, speed, cameraSpeed));
-        MotionBlur.Quality[] qualities = MotionBlur.Quality.values();
-        for (MotionBlur.Quality quality : qualities) {
+        Quality[] qualities = Quality.values();
+        for (Quality quality : qualities) {
             steps.add(app -> {
                 MotionBlur technique = createTechnique();
                 technique.setQuality(quality);
@@ -211,7 +212,7 @@ class TestMotionBlur {
         kept.get(0).save("motion-" + name + "-off", 0.7f);
         double off = difference(reference, kept.get(0));
         double light = reference.measure(0)[0];
-        for (MotionBlur.Quality quality : qualities) {
+        for (Quality quality : qualities) {
             HdrRenderer.Frame frame = kept.get(quality.ordinal() + 1);
             frame.save("motion-" + name + "-" + quality, 0.7f);
             double on = difference(reference, frame);

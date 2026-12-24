@@ -169,7 +169,8 @@ public class LocalReflections extends RenderTechnique {
     private static final Comparator<Candidate> BY_COPY = (a, b) -> Long.compare(a.tile.lastCopy, b.tile.lastCopy);
 
     private float blendDistance = 0.3f;
-    private int resolution = 512;
+    /** 0 to choose it by the quality. */
+    private int resolution;
     private int maxProbes = 32;
     private int copiesPerFrame = 2;
 
@@ -235,8 +236,15 @@ public class LocalReflections extends RenderTechnique {
         blendDistance = distance;
     }
 
+    @Override
+    protected void qualityChanged() {
+        if (resolution == 0) {
+            releaseMap();
+        }
+    }
+
     public int getResolution() {
-        return resolution;
+        return resolution > 0 ? resolution : byQuality(256, 512, 512, 512);
     }
 
     /**
@@ -244,7 +252,7 @@ public class LocalReflections extends RenderTechnique {
      * pixel of its tile, which are 3 MB with the default, as much as a cube map with 256 pixels.
      * The texture has room for at least 8 probes.
      *
-     * @param resolution the width and height of a tile: 64, 128, 256 or 512 (default 512)
+     * @param resolution the width and height of a tile: 64, 128, 256 or 512 (default 512, 256 with low quality)
      */
     public void setResolution(int resolution) {
         if (resolution < 64 || resolution > 512 || Integer.bitCount(resolution) != 1) {
@@ -345,15 +353,15 @@ public class LocalReflections extends RenderTechnique {
     }
 
     private int getCellWidth() {
-        return resolution * 3 / 2;
+        return getResolution() * 3 / 2;
     }
 
     private void createMap(int capacity) {
         columns = Math.min(MAX_COLUMNS, maxTextureSize / getCellWidth());
-        int maxRows = maxTextureSize / resolution;
+        int maxRows = maxTextureSize / getResolution();
         tileLimit = columns * maxRows;
         int rows = Math.min(maxRows, (capacity + columns - 1) / columns);
-        Image image = new Image(Format.RGBA16F, columns * getCellWidth(), rows * resolution, null,
+        Image image = new Image(Format.RGBA16F, columns * getCellWidth(), rows * getResolution(), null,
                 ColorSpace.Linear);
         if (map == null) {
             map = new Texture2D(image);
@@ -604,13 +612,13 @@ public class LocalReflections extends RenderTechnique {
         float width = map.getImage().getWidth();
         float height = map.getImage().getHeight();
         int left = tile.index % columns * getCellWidth();
-        int bottom = tile.index / columns * resolution;
+        int bottom = tile.index / columns * getResolution();
         int lastLevel = Math.max(0, tile.probe.getNbMipMaps() - 1);
         for (int level = 0; level < LEVELS; level++) {
             // As in LocalReflections.glsllib.
-            int size = resolution >> Math.min(level, 3);
-            int x = level == 0 ? 0 : level < 3 ? resolution : resolution * 5 / 4 - level / 7 * resolution / 4;
-            int y = level < 2 ? 0 : resolution / 2;
+            int size = getResolution() >> Math.min(level, 3);
+            int x = level == 0 ? 0 : level < 3 ? getResolution() : getResolution() * 5 / 4 - level / 7 * getResolution() / 4;
+            int y = level < 2 ? 0 : getResolution() / 2;
             if (level > 2) {
                 x += (level - 3) % 2 * size;
                 y += (level - 3) / 2 * size;
@@ -657,10 +665,10 @@ public class LocalReflections extends RenderTechnique {
         float width = map.getImage().getWidth();
         float height = map.getImage().getHeight();
         record[15] = tile.index % columns * getCellWidth() / width;
-        record[19] = tile.index / columns * resolution / height;
-        record[23] = resolution / width;
-        record[27] = resolution / height;
-        record[31] = resolution;
+        record[19] = tile.index / columns * getResolution() / height;
+        record[23] = getResolution() / width;
+        record[27] = getResolution() / height;
+        record[31] = getResolution();
         record[35] = layer;
     }
 
@@ -701,7 +709,7 @@ public class LocalReflections extends RenderTechnique {
         super.write(ex);
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(blendDistance, "blendDistance", 0.3f);
-        oc.write(resolution, "resolution", 512);
+        oc.write(resolution, "resolution", 0);
         oc.write(maxProbes, "maxProbes", 32);
         oc.write(copiesPerFrame, "copiesPerFrame", 2);
     }
@@ -711,7 +719,7 @@ public class LocalReflections extends RenderTechnique {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
         blendDistance = ic.readFloat("blendDistance", 0.3f);
-        resolution = ic.readInt("resolution", 512);
+        resolution = ic.readInt("resolution", 0);
         maxProbes = ic.readInt("maxProbes", 32);
         copiesPerFrame = ic.readInt("copiesPerFrame", 2);
     }

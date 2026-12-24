@@ -74,7 +74,8 @@ public class CloudsTechnique extends RenderTechnique {
 
     private Atmosphere atmosphere;
     private CloudParameters parameters;
-    private float resolutionScale = 0.5f;
+    /** 0 to choose it by the quality. */
+    private float resolutionScale;
     private AssetManager assetManager;
     private CloudNoise noise;
     /** A graph can serve several view ports, and each needs its own previous frames. */
@@ -144,7 +145,7 @@ public class CloudsTechnique extends RenderTechnique {
      * @return the scale of the width and the height
      */
     public float getResolutionScale() {
-        return resolutionScale;
+        return resolutionScale > 0f ? resolutionScale : byQuality(0.35f, 0.5f, 0.7f, 1f);
     }
 
     /**
@@ -152,7 +153,7 @@ public class CloudsTechnique extends RenderTechnique {
      * grows with the square of the scale.
      *
      * @param scale the desired scale of the width and the height (&gt;0,
-     *     &le;1, default=0.5)
+     *     &le;1, default=0.5, or by the quality)
      */
     public void setResolutionScale(float scale) {
         if (!(scale > 0f && scale <= 1f)) {
@@ -219,7 +220,7 @@ public class CloudsTechnique extends RenderTechnique {
             view.clouds.resetHistory();
         }
         view.lastFrame = context.getFrame();
-        view.clouds.setResolutionScale(resolutionScale);
+        view.clouds.setResolutionScale(getResolutionScale());
         view.clouds.update(renderManager, camera, context.getWidth(), context.getHeight(), context.getTpf());
         view.clouds.applyTo(view.material);
         view.aerialPerspective.update(renderManager, camera);
@@ -242,7 +243,7 @@ public class CloudsTechnique extends RenderTechnique {
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(atmosphere, "atmosphere", null);
         oc.write(parameters, "parameters", null);
-        oc.write(resolutionScale, "resolutionScale", 0.5f);
+        oc.write(resolutionScale, "resolutionScale", 0f);
     }
 
     @Override
@@ -251,6 +252,6 @@ public class CloudsTechnique extends RenderTechnique {
         InputCapsule ic = im.getCapsule(this);
         atmosphere = (Atmosphere) ic.readSavable("atmosphere", null);
         parameters = (CloudParameters) ic.readSavable("parameters", null);
-        resolutionScale = ic.readFloat("resolutionScale", 0.5f);
+        resolutionScale = ic.readFloat("resolutionScale", 0f);
     }
 }

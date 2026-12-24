@@ -45,6 +45,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
@@ -109,7 +110,7 @@ class TechniqueSerializationTest {
         GroundTruthAmbientOcclusion occlusion = new GroundTruthAmbientOcclusion();
         occlusion.setRadius(2.5f);
         occlusion.setIntensity(1.5f);
-        occlusion.setQuality(GroundTruthAmbientOcclusion.Quality.HIGH);
+        occlusion.setQuality(Quality.HIGH);
         occlusion.setBentNormals(true);
         occlusion.setTemporal(false);
 
@@ -120,7 +121,7 @@ class TechniqueSerializationTest {
         fog.setAnisotropy(-0.5f);
         fog.setDistance(60f);
         fog.setSeaLevel(-2f);
-        fog.setQuality(VolumetricLight.Quality.HIGH);
+        fog.setQuality(Quality.HIGH);
 
         SubsurfaceScattering scattering = new SubsurfaceScattering();
         scattering.setProfile(5, new SubsurfaceProfile(1f, 2f, 3f, 4f));
@@ -141,12 +142,12 @@ class TechniqueSerializationTest {
         depthOfField.setUnitsPerMeter(10f);
         depthOfField.setMaxRadius(0.05f);
         depthOfField.setBlades(6, 0.3f);
-        depthOfField.setQuality(DepthOfField.Quality.HIGH);
+        depthOfField.setQuality(Quality.HIGH);
 
         MotionBlur motionBlur = new MotionBlur();
         motionBlur.setExposureTime(0.02f);
         motionBlur.setMaxLength(0.1f);
-        motionBlur.setQuality(MotionBlur.Quality.HIGH);
+        motionBlur.setQuality(Quality.HIGH);
 
         ColorGrading grading = new ColorGrading();
         grading.setTemperature(4000f);
@@ -222,7 +223,7 @@ class TechniqueSerializationTest {
         GroundTruthAmbientOcclusion loadedOcclusion = loaded.getTechnique(GroundTruthAmbientOcclusion.class);
         assertEquals(2.5f, loadedOcclusion.getRadius());
         assertEquals(1.5f, loadedOcclusion.getIntensity());
-        assertEquals(GroundTruthAmbientOcclusion.Quality.HIGH, loadedOcclusion.getQuality());
+        assertEquals(Quality.HIGH, loadedOcclusion.getQuality());
         assertTrue(loadedOcclusion.isBentNormals());
         assertFalse(loadedOcclusion.isTemporal());
         LocalReflections rooms = loaded.getTechnique(LocalReflections.class);
@@ -246,12 +247,12 @@ class TechniqueSerializationTest {
         assertEquals(-0.5f, loadedFog.getAnisotropy());
         assertEquals(60f, loadedFog.getDistance());
         assertEquals(-2f, loadedFog.getSeaLevel());
-        assertEquals(VolumetricLight.Quality.HIGH, loadedFog.getQuality());
+        assertEquals(Quality.HIGH, loadedFog.getQuality());
         assertEquals(8, loaded.getTechnique(TemporalAntiAliasing.class).getFrames());
         MotionBlur loadedMotionBlur = loaded.getTechnique(MotionBlur.class);
         assertEquals(0.02f, loadedMotionBlur.getExposureTime());
         assertEquals(0.1f, loadedMotionBlur.getMaxLength());
-        assertEquals(MotionBlur.Quality.HIGH, loadedMotionBlur.getQuality());
+        assertEquals(Quality.HIGH, loadedMotionBlur.getQuality());
         ColorGrading loadedGrading = loaded.getTechnique(ColorGrading.class);
         assertEquals(4000f, loadedGrading.getTemperature());
         assertEquals(0.2f, loadedGrading.getTint());
@@ -274,7 +275,7 @@ class TechniqueSerializationTest {
         assertEquals(0.05f, loadedDepthOfField.getMaxRadius());
         assertEquals(6, loadedDepthOfField.getBladeCount());
         assertEquals(0.3f, loadedDepthOfField.getBladeRotation());
-        assertEquals(DepthOfField.Quality.HIGH, loadedDepthOfField.getQuality());
+        assertEquals(Quality.HIGH, loadedDepthOfField.getQuality());
     }
 
     @Test

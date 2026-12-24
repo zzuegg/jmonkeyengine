@@ -95,8 +95,8 @@ public final class WorldGraph {
         occlusion.setAmbientShareInAlpha(true);
         occlusion.setUnknownAmbientShare(UNKNOWN_AMBIENT_SHARE);
         occlusion.setRadius(OCCLUSION_RADIUS);
-        occlusion.setQuality(detailed ? GroundTruthAmbientOcclusion.Quality.HIGH
-                : GroundTruthAmbientOcclusion.Quality.LOW);
+        occlusion.setQuality(detailed ? com.jme3.renderer.framegraph.Quality.HIGH
+                : com.jme3.renderer.framegraph.Quality.LOW);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, occlusion);
 
         graph.addSlotBefore(RenderSlots.WATER, COVERED);

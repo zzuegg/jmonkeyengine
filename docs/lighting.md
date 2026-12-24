@@ -103,6 +103,30 @@ System.out.println(graph.describe(viewPort));                         // after t
 
 [Worlds and effects](worlds.md) has the techniques for air, clouds, water, particles and decals.
 
+### Quality
+
+One line sets how much time all techniques may take, for example from the settings menu of your game. A technique can
+have its own quality, and values that you set one by one stay as they are:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setQuality(Quality.HIGH);                                     // LOW, MEDIUM (the default), HIGH, ULTRA
+graph.getTechnique(LampShadows.class).setQuality(Quality.LOW);      // only this one
+graph.getTechnique(CascadedSunShadows.class).setMapSize(4096);      // stays, whatever the quality is
+```
+
+`TechniqueCatalog` lists the choices for each slot, so a menu can offer them without knowing the classes. You can add
+your own:
+
+<!-- given: FrameGraph graph, Renderer renderer -->
+```java
+for (TechniqueCatalog.Choice choice : new TechniqueCatalog().getChoices(RenderSlots.BLOOM)) {
+    if (choice.isSupported(renderer)) {
+        System.out.println(choice.getName()); // choice.use(graph) puts it into the slot
+    }
+}
+```
+
 ### Many lights
 
 `ForwardPlusLighting` and `DeferredLighting` both allow hundreds of point and spot lights. **Give each light a

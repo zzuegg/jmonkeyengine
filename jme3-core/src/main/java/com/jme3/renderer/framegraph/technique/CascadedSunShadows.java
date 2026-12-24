@@ -161,7 +161,8 @@ public class CascadedSunShadows extends RenderTechnique {
     }
 
     private DirectionalLight light;
-    private int mapSize = 2048;
+    /** 0 to choose it by the quality. */
+    private int mapSize;
     private int cascadeCount = SunShadows.MAX_CASCADES;
     private float distance = 200f;
     private float splitLambda = 0.85f;
@@ -213,7 +214,7 @@ public class CascadedSunShadows extends RenderTechnique {
     }
 
     public int getMapSize() {
-        return mapSize;
+        return mapSize > 0 ? mapSize : byQuality(1024, 2048, 3072, 4096);
     }
 
     /**
@@ -224,7 +225,7 @@ public class CascadedSunShadows extends RenderTechnique {
      * {@link #setCachingStaticObjects(boolean)}. With more than one cascade, the graphics
      * hardware must support textures of twice this size.
      *
-     * @param mapSize the width and height in pixels, 256 to 8192 (default=2048)
+     * @param mapSize the width and height in pixels, 256 to 8192 (default=2048, or by the quality)
      */
     public void setMapSize(int mapSize) {
         if (mapSize < 256 || mapSize > 8192) {
@@ -467,7 +468,7 @@ public class CascadedSunShadows extends RenderTechnique {
         }
         Camera camera = viewPort.getCamera();
         ShadowCascades cascades = view.cascades;
-        cascades.update(camera, light.getDirection(), cascadeCount, mapSize, distance, splitLambda,
+        cascades.update(camera, light.getDirection(), cascadeCount, getMapSize(), distance, splitLambda,
                 cachingStaticObjects);
         float end = Math.min(distance, camera.getFrustumFar());
         float pixelSize = (camera.getFrustumTop() - camera.getFrustumBottom()) / view.height;
@@ -494,7 +495,7 @@ public class CascadedSunShadows extends RenderTechnique {
         tileCount = finer == null ? 0 : finer.getPlacedCount();
 
         data[0].w = FastMath.tan(sunAngle * 0.5f * FastMath.DEG_TO_RAD);
-        data[3].set(cascadeCount, end, 10f / end, mapSize);
+        data[3].set(cascadeCount, end, 10f / end, getMapSize());
         findOutdatedTiles(view);
     }
 
@@ -523,8 +524,8 @@ public class CascadedSunShadows extends RenderTechnique {
     protected void build(FrameGraphBuilder builder) {
         View view = views.computeIfAbsent(builder.getViewPort(), key -> new View());
         view.height = builder.getHeight();
-        TextureDesc desc = TextureDesc.fixed(getDepthFormat(), mapSize * ShadowCascades.getColumns(cascadeCount),
-                mapSize * ShadowCascades.getRows(cascadeCount));
+        TextureDesc desc = TextureDesc.fixed(getDepthFormat(), getMapSize() * ShadowCascades.getColumns(cascadeCount),
+                getMapSize() * ShadowCascades.getRows(cascadeCount));
         FrameTexture map = builder.createPersistentTexture("Sun shadow maps", desc);
         FrameTexture still = null;
         if (cachingStaticObjects) {
@@ -696,7 +697,7 @@ public class CascadedSunShadows extends RenderTechnique {
         super.write(ex);
         OutputCapsule oc = ex.getCapsule(this);
         oc.write(light, "light", null);
-        oc.write(mapSize, "mapSize", 2048);
+        oc.write(mapSize, "mapSize", 0);
         oc.write(cascadeCount, "cascadeCount", SunShadows.MAX_CASCADES);
         oc.write(distance, "distance", 200f);
         oc.write(splitLambda, "splitLambda", 0.85f);
@@ -713,7 +714,7 @@ public class CascadedSunShadows extends RenderTechnique {
         super.read(im);
         InputCapsule ic = im.getCapsule(this);
         light = (DirectionalLight) ic.readSavable("light", null);
-        mapSize = ic.readInt("mapSize", 2048);
+        mapSize = ic.readInt("mapSize", 0);
         cascadeCount = ic.readInt("cascadeCount", SunShadows.MAX_CASCADES);
         distance = ic.readFloat("distance", 200f);
         splitLambda = ic.readFloat("splitLambda", 0.85f);
