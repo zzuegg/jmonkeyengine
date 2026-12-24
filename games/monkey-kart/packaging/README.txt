@@ -20,6 +20,11 @@ Pause                    P or Escape             Start
 
 Everything except Escape and Start can be changed on the page "Controls".
 
+SPECIAL RACES
+
+In Mango Heist two teams race for a mango. Meddler is a race with cards that change it. Both can be played alone, on a
+split screen and online.
+
 PLAY ONLINE
 
 Choose "Play online" and a driver. The game joins others who are waiting, or waits for them for up to a minute. The race
