@@ -19,6 +19,9 @@ After such a script, make the files small again. Without this step the assets ta
     ../gradlew :shared:compressModels                      # models and levels, with meshoptimizer
     ../gradlew :shared:compressTextures                    # *_Color.png and *_Surface.png become .ktx2
 
+The first one also joins the parts of a model that share a material and bones, because every part is drawn on its own.
+A part that the game shows or hides by its name has to be in the list `--apart` in `../shared/build.gradle`.
+
 A script that reads a finished model, such as `../shared/assets-src/monkey/build.py` for a single costume, needs the
 plain file first: `../gradlew :shared:compressModels -Pmodels="--expand shared/src/main/resources/Models/Monkey"`.
 
