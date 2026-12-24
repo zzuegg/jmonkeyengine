@@ -42,6 +42,8 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.PointLight;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Plane;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.framegraph.FrameGraph;
@@ -49,6 +51,11 @@ import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.SubsurfaceProfile;
 import com.jme3.renderer.framegraph.technique.LocalReflections;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.scene.shape.Box;
+import com.jme3.scene.shape.Quad;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture3D;
 import com.jme3.texture.image.ColorSpace;
@@ -139,6 +146,13 @@ class TechniqueSerializationTest {
         scattering.setScale(10f);
         scattering.setSamples(20);
 
+        PlanarReflections mirrors = new PlanarReflections();
+        mirrors.setIntensity(0.6f);
+        mirrors.setMaxRoughness(0.5f);
+        mirrors.setMaxMirrors(3);
+        mirrors.setResolution(0.4f);
+        mirrors.setFrameGraph(new FrameGraph(assetManager));
+
         LocalReflections localReflections = new LocalReflections();
         localReflections.setBlendDistance(0.1f);
         localReflections.setResolution(128);
@@ -183,7 +197,7 @@ class TechniqueSerializationTest {
         graph.setTechnique(RenderSlots.VOLUMETRICS, fog, heightFog);
         graph.setTechnique(RenderSlots.SHADOWS, shadows);
         graph.setTechnique(RenderSlots.AMBIENT_OCCLUSION, tracedOcclusion, occlusion, fastOcclusion);
-        graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections);
+        graph.setTechnique(RenderSlots.REFLECTIONS, reflections, screenReflections, mirrors);
         graph.setTechnique(RenderSlots.EXPOSURE, autoExposure);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, antiAliasing);
         graph.setTechnique(RenderSlots.BLOOM, fft, mip);
@@ -264,6 +278,12 @@ class TechniqueSerializationTest {
         assertEquals(60f, loadedFog.getDistance());
         assertEquals(-2f, loadedFog.getSeaLevel());
         assertEquals(Quality.HIGH, loadedFog.getQuality());
+        PlanarReflections loadedMirrors = loaded.getTechnique(PlanarReflections.class);
+        assertEquals(0.6f, loadedMirrors.getIntensity());
+        assertEquals(0.5f, loadedMirrors.getMaxRoughness());
+        assertEquals(3, loadedMirrors.getMaxMirrors());
+        assertEquals(0.4f, loadedMirrors.getResolution());
+        assertTrue(loadedMirrors.getFrameGraph().isDepthOutput());
         HeightFog loadedHeightFog = loaded.getTechnique(HeightFog.class);
         assertEquals(0.4f, loadedHeightFog.getDensity());
         assertEquals(HeightFog.Shafts.SCREEN_SPACE, loadedHeightFog.getShafts());
@@ -296,6 +316,42 @@ class TechniqueSerializationTest {
         assertEquals(6, loadedDepthOfField.getBladeCount());
         assertEquals(0.3f, loadedDepthOfField.getBladeRotation());
         assertEquals(Quality.HIGH, loadedDepthOfField.getQuality());
+    }
+
+    @Test
+    void findsMirrorPlaneAndSavesIt() {
+        // A mirror with a frame that stands out, turned and moved
+        Node mirror = new Node("Mirror");
+        mirror.attachChild(new Geometry("Glass", new Box(1f, 2f, 0.05f)));
+        Geometry frame = new Geometry("Frame", new Box(1f, 0.1f, 0.2f));
+        frame.setLocalTranslation(0f, 2f, 0f);
+        mirror.attachChild(frame);
+        mirror.setLocalScale(2f);
+        mirror.setLocalTranslation(10f, 0f, 0f);
+        mirror.rotate(0f, FastMath.HALF_PI, 0f);
+        FlatMirror control = new FlatMirror();
+        control.setTolerance(0.02f);
+        mirror.addControl(control);
+        Node loaded = BinaryExporter.saveAndLoad(assetManager, mirror);
+        for (Spatial copy : new Spatial[]{mirror, mirror.clone(), loaded}) {
+            copy.updateGeometricState();
+            FlatMirror found = copy.getControl(FlatMirror.class);
+            assertEquals(0.02f, found.getTolerance());
+            Plane plane = new Plane();
+            assertTrue(found.findPlane(new Vector3f(20f, 0f, 0f), plane));
+            assertEquals(1f, plane.getNormal().x, 1e-5f);
+            assertEquals(10.1f, plane.getConstant(), 1e-4f);
+            assertTrue(found.findPlane(Vector3f.ZERO, plane));
+            assertEquals(-1f, plane.getNormal().x, 1e-5f);
+            assertEquals(-9.9f, plane.getConstant(), 1e-4f);
+        }
+        // A surface has only one side.
+        Geometry floor = new Geometry("Floor", new Quad(1f, 1f));
+        FlatMirror front = new FlatMirror();
+        floor.addControl(front);
+        floor.updateGeometricState();
+        assertTrue(front.findPlane(new Vector3f(0f, 0f, 1f), new Plane()));
+        assertFalse(front.findPlane(new Vector3f(0f, 0f, -1f), new Plane()));
     }
 
     @Test

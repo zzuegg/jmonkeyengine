@@ -90,7 +90,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
-| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
+| `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections`, and `PlanarReflections` for [mirrors and polished floors](#mirrors-and-polished-floors) |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus |
@@ -207,6 +207,29 @@ graph.setTechnique(RenderSlots.REFLECTIONS, new RayTracedReflections(), new Scre
 Only objects that `DeferredLighting` lights itself show these reflections. Screen space reflections can only show
 what is in the picture. Light probes fill in the rest, so they should look like the surroundings. In buildings, add
 [`LocalReflections`](#rooms-that-reflect-themselves), and both kinds use the light probe of the right room.
+
+### Mirrors and polished floors
+
+Flat surfaces can reflect everything exactly, also what is outside of the picture or hidden in it:
+
+<!-- given: FrameGraph graph, Spatial floor -->
+```java
+graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting(), new ForwardLighting());
+graph.setTechnique(RenderSlots.REFLECTIONS, new PlanarReflections());
+graph.addTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections()); // for everything else
+
+floor.addControl(new FlatMirror());
+```
+
+The material decides how the mirror looks. Give it a low `Roughness`, and a `Metallic` of 1 for a mirror made of glass or
+metal. Rougher ones are blurry, more so for things that are farther away from them. Above a roughness of 0.6 the light
+probes are used instead (`setMaxRoughness`).
+
+The scene is drawn once more for each plane with a mirror in view, so use few of them. Objects in the same plane count
+once, such as the tiles of a floor. By default the two closest planes reflect (`setMaxMirrors`, or by the quality). To
+save more time, give the mirrors a simpler frame graph with `setFrameGraph`. That is also the place to add an
+[atmosphere, clouds or water](worlds.md) to them. A mirror that is seen in a mirror shows its light probes, and there is
+no fog on the way from a mirror to what it shows. `jme3test.light.TestPlanarReflections` shows a floor and a mirror.
 
 ### Rooms that reflect themselves
 
