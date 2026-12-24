@@ -113,6 +113,35 @@ bool isNewHere(vec2 uv, float ownSpeed) {
     return true;
 }
 
+// How far a picture that stands still may differ from the neighborhood, as a part of its range.
+#ifdef UPSCALING
+    const float BEYOND = 2.0;
+#else
+    const float BEYOND = 0.3;
+#endif
+const int PLACES = 8;
+
+/**
+ * Returns 1 if the light has changed since the last frame, and 0 if not. Then most places around
+ * here got brighter, or most got darker. Things that move or flicker don't do that.
+ */
+float getLightChange() {
+    float sum = 0.0;
+    for (int i = 0; i < PLACES; i++) {
+        float angle = 2.4 * float(i);
+        vec2 side = vec2(cos(angle), sin(angle)) * (4.0 + float(i));
+        vec2 place = clamp(texCoord + side / m_Resolution, vec2(0.0), vec2(0.99999));
+        float now = luminance(max(texelFetch(m_Texture, ivec2(place * SCENE_RESOLUTION), 0).rgb, vec3(0.0)));
+        vec4 history = texelFetch(m_History, ivec2(place * m_Resolution), 0);
+        float before = luminance(history.rgb) / max(history.a, 1e-6);
+        float change = (now - before) / max(max(now, before), 1e-4);
+        if (!isnan(change)) {
+            sum += sign(change) * smoothstep(0.005, 0.02, abs(change));
+        }
+    }
+    return smoothstep(0.55, 0.8, abs(sum) / float(PLACES));
+}
+
 #ifdef UPSCALING
     const float LINE_RISE = 0.35;
     const float LINE_KNOWN = 0.5;
@@ -261,9 +290,17 @@ void main() {
             vec3 extent = deviation * tolerance + 1e-4;
             vec3 low = mean - extent;
             vec3 high = mean + extent;
+            float changed = 1.0;
             if (speed > 0.25 || isNew) {
                 low = max(low, smallest - 1e-4);
                 high = min(high, largest + 1e-4);
+            } else {
+                // At the edge between two areas, this is much brighter than both of them, which
+                // would leave a line while it gets dark.
+                changed = getLightChange();
+                vec3 beyond = mix(BEYOND * (largest - smallest), vec3(0.0), changed) + 1e-4;
+                low = max(low, smallest - beyond);
+                high = min(high, largest + beyond);
             }
             vec3 middle = (low + high) * 0.5;
             vec3 difference = history.rgb - middle;
@@ -273,7 +310,7 @@ void main() {
                 if (speed < 0.25 && !isNew) {
                     line = clamp(oldLength.b + line - m_LineFade, 0.0, 1.0);
                     // Sparks and rain are seen only once at the same place, and must not stay.
-                    if (!lineVisible && line > LINE_KNOWN) {
+                    if (!lineVisible && line > LINE_KNOWN && changed < 0.5) {
                         distance = 0.0;
                         smallestScale = min(smallestScale, history.a);
                         largestScale = max(largestScale, history.a);

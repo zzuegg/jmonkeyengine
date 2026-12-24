@@ -143,7 +143,7 @@ public class AerialPerspective {
         material.setTexture("AerialPerspectiveLut", volume.getTexture());
         material.setVector2("AerialPerspectiveSize", new Vector2f(SLICE_SIZE, SLICE_COUNT));
         material.setVector2("AerialPerspectiveRange", sliceRange.mult(atmosphere.getUnitsPerKilometer()));
-        material.setVector3("SunIlluminance", atmosphere.illuminanceVector());
+        material.setVector3("SunIlluminance", atmosphere.lightIlluminanceVector());
     }
 
     /**
