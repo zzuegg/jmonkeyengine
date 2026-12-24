@@ -89,7 +89,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LOCAL_REFLECTIONS` | `LocalReflections`: rooms reflect themselves, with one light probe for each |
 | `AMBIENT_OCCLUSION` | `GroundTruthAmbientOcclusion`, `FastAmbientOcclusion` for slow and mobile hardware, `RayTracedAmbientOcclusion` |
 | `LIGHTING` | `ForwardLighting` (the default), `ForwardPlusLighting`, `DeferredLighting` |
-| `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
+| `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves. `DiscSubsurfaceScattering`: the same with less memory |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections`, and `PlanarReflections` for [mirrors and polished floors](#mirrors-and-polished-floors) |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
 | `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
@@ -295,6 +295,9 @@ material.setFloat("SubsurfaceTranslucency", 0.7f); // for thin parts
 A `SubsurfaceMap` makes parts of an object different: red is the strength, green lets light through. The sizes are real
 ones for a world in which a unit is a meter. For others, and for small characters, use `setScale`.
 `jme3test.light.TestSubsurfaceScattering` shows skin, wax, marble and leaves.
+
+`DiscSubsurfaceScattering` is another way to do the same, with the same settings. It needs less than half of the
+memory, and bright spots very close to the camera are smoother.
 
 ### Fog
 
