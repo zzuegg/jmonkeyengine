@@ -47,7 +47,20 @@ import java.util.WeakHashMap;
 final class Mirrors {
 
     /** Those that were switched off. Undo brings back the same ones, because files can have settings in them. */
-    private final Map<Spatial, FlatMirror> removed = new WeakHashMap<>();
+    private final Map<Spatial, Removed> removed = new WeakHashMap<>();
+
+    /** What the shapes of the mirrors were made of when they were found out. */
+    private final Map<FlatMirror, Integer> shapes = new WeakHashMap<>();
+
+    private static final class Removed {
+        final FlatMirror mirror;
+        final int place;
+
+        Removed(FlatMirror mirror, int place) {
+            this.mirror = mirror;
+            this.place = place;
+        }
+    }
 
     static boolean isPossible(Spatial item) {
         return item instanceof Geometry || item instanceof Node && !(item instanceof Decal
@@ -67,21 +80,50 @@ final class Mirrors {
     void set(Spatial item, boolean mirror) {
         FlatMirror now = item.getControl(FlatMirror.class);
         if (mirror && now == null) {
-            FlatMirror before = removed.remove(item);
-            item.addControl(before == null ? new FlatMirror() : before);
+            Removed before = removed.remove(item);
+            if (before == null) {
+                item.addControl(new FlatMirror());
+            } else {
+                item.addControlAt(Math.min(before.place, item.getNumControls()), before.mirror);
+            }
         } else if (!mirror && now != null) {
+            int place = 0;
+            while (item.getControl(place) != now) {
+                place++;
+            }
             item.removeControl(now);
-            removed.put(item, now);
+            removed.put(item, new Removed(now, place));
         }
     }
 
     /** Lets the engine find the mirrors of a scene that is edited, where no controls run. */
-    static void update(Spatial scene) {
+    void update(Spatial scene) {
         scene.depthFirstTraversal(part -> {
             FlatMirror mirror = part.getControl(FlatMirror.class);
             if (mirror != null) {
                 mirror.update(0);
+                int shape = shapeOf(part);
+                Integer before = shapes.put(mirror, shape);
+                if (before != null && before != shape) {
+                    mirror.updateShape();
+                }
             }
         });
+    }
+
+    /** Changes when the parts of an object change or move. */
+    private static int shapeOf(Spatial mirror) {
+        int[] hash = {1};
+        mirror.depthFirstTraversal(part -> {
+            if (part instanceof Geometry) {
+                hash[0] = 31 * hash[0] + System.identityHashCode(((Geometry) part).getMesh());
+            }
+            if (part != mirror) {
+                hash[0] = 31 * hash[0] + part.getLocalTranslation().hashCode();
+                hash[0] = 31 * hash[0] + part.getLocalRotation().hashCode();
+                hash[0] = 31 * hash[0] + part.getLocalScale().hashCode();
+            }
+        });
+        return hash[0];
     }
 }

@@ -94,9 +94,9 @@ final class GridTechnique extends RenderTechnique {
         grid.updateGeometricState();
         RenderManager renderManager = context.getRenderManager();
         // The one of the pass moves a little in each frame, for the anti-aliasing.
-        renderManager.setCamera(context.getViewPort().getCamera(), false);
+        renderManager.setCamera(context.getViewPort().getCamera(), false, context.getWidth(), context.getHeight());
         renderManager.renderGeometry(grid);
-        renderManager.setCamera(context.getCamera(), false);
+        renderManager.setCamera(context.getCamera(), false, context.getWidth(), context.getHeight());
     }
 
     @Override

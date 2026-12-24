@@ -153,16 +153,24 @@ final class TechniqueStages {
         return null;
     }
 
-    /** Returns the technique of a stage that the user has chosen, also if it is off, or null. */
-    static RenderTechnique getMain(TechniqueChoices choices, RenderSlot slot) {
-        List<RenderTechnique> all = getAll(choices, slot);
-        for (RenderTechnique technique : all) {
-            // It fills the gaps of another one, wherever it stands.
-            if (!(technique instanceof ScreenSpaceReflections || technique instanceof ScreenSpaceGlobalIllumination)) {
-                return technique;
+    /**
+     * Returns the technique that a stage is shown with, also if it is off, or null. Games can put techniques of
+     * their own beside it.
+     */
+    RenderTechnique getMain(TechniqueChoices choices, RenderSlot slot) {
+        RenderTechnique result = null;
+        int best = -1;
+        for (RenderTechnique technique : getAll(choices, slot)) {
+            // What only fills the gaps of another one comes last, wherever it stands.
+            boolean helps = technique instanceof ScreenSpaceReflections
+                    || technique instanceof ScreenSpaceGlobalIllumination;
+            int rank = (technique.isEnabled() ? 4 : 0) + (find(slot, technique) != null ? 2 : 0) + (helps ? 0 : 1);
+            if (rank > best) {
+                best = rank;
+                result = technique;
             }
         }
-        return all.isEmpty() ? null : all.get(0);
+        return result;
     }
 
     /** Clouds and the like use the same slots, but they belong to the sky. */
@@ -194,25 +202,30 @@ final class TechniqueStages {
                 wanted.add(replacement);
             }
         }
-        choices.replace(slot, getAll(choices, slot), wanted);
+        List<RenderTechnique> gone = getAll(choices, slot);
+        gone.removeIf(technique -> technique != old && find(slot, technique) == null);
+        choices.replace(slot, gone, wanted);
         choices.restore();
     }
 
     /** Computers that can't show a technique use this one instead, so that nobody has to go without it. */
     private static RenderTechnique createReplacement(RenderTechnique old, RenderTechnique next) {
-        RenderTechnique result = null;
+        RenderTechnique result;
         if (next instanceof DeferredLighting || next instanceof ForwardPlusLighting) {
             return new ForwardLighting();
         } else if (next instanceof RayTracedAmbientOcclusion) {
-            result = old instanceof FastAmbientOcclusion ? new FastAmbientOcclusion()
-                    : new GroundTruthAmbientOcclusion();
+            result = new GroundTruthAmbientOcclusion();
+            if (old instanceof FastAmbientOcclusion || old instanceof GroundTruthAmbientOcclusion) {
+                result = old;
+            }
         } else if (next instanceof RayTracedReflections) {
-            result = old instanceof PlanarReflections ? new PlanarReflections() : new ScreenSpaceReflections();
+            result = old instanceof PlanarReflections || old instanceof ScreenSpaceReflections ? old
+                    : new ScreenSpaceReflections();
+        } else {
+            return null;
         }
-        if (result != null) {
-            keepValues(old, result);
-        }
-        return result;
+        // One that is off would not replace anything.
+        return result.isEnabled() ? result : null;
     }
 
     private static void keepValues(RenderTechnique from, RenderTechnique to) {
@@ -266,6 +279,7 @@ final class TechniqueStages {
     /** Tells whether a technique does something else if its quality changes. */
     static boolean hasQuality(RenderTechnique technique) {
         return !(technique instanceof AdaptiveExposure || technique instanceof CameraExposure
+                || technique instanceof ColorGrading
                 || technique instanceof ForwardLighting || technique instanceof DeferredLighting
                 || technique instanceof RayTracedAmbientOcclusion || technique.getClass() == ToneMapping.class);
     }

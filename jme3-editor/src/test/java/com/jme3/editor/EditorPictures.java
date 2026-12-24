@@ -41,6 +41,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.post.technique.ColorGrading;
+import com.jme3.post.technique.GroundTruthAmbientOcclusion;
 import com.jme3.post.technique.LensEffects;
 import com.jme3.post.technique.MipBloom;
 import com.jme3.post.technique.PlanarReflections;
@@ -610,6 +611,23 @@ public final class EditorPictures {
             });
             picture("t6-half-" + edges.replace(" ", "-"));
         }
+        for (float scale : new float[]{0.5f, 2}) {
+            step(() -> {
+                lighting().setRenderScale(scale);
+                stages.use(lighting(), RenderSlots.ANTI_ALIASING, null);
+            });
+            picture("t6-not-smooth-" + scale);
+        }
+        step(() -> lighting().setRenderScale(1));
+        // The fallback is what this computer shows, so it follows.
+        step(() -> clickSection("Lighting"));
+        choose("Ambient occlusion", "Ray traced");
+        step(() -> setNumber("Radius", "3"));
+        step(() -> expect(lighting().getTechnique(GroundTruthAmbientOcclusion.class).getRadius() == 3,
+                "The fallback has another radius"));
+        step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        step(() -> expect(lighting().getTechnique(GroundTruthAmbientOcclusion.class).getRadius() == 1,
+                "Undo has not changed the fallback"));
         for (String light : new String[]{"Forward", "Deferred"}) {
             step(() -> stages.use(lighting(), RenderSlots.LIGHTING,
                     stages.getCatalog().find(RenderSlots.LIGHTING, light)));

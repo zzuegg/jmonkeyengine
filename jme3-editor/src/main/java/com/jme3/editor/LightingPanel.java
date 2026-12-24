@@ -179,7 +179,7 @@ final class LightingPanel {
         panel.choice("Picture quality", g::getQuality, g::setQuality);
         // The stage for smooth edges makes the picture large again.
         panel.number("Resolution in %", () -> g.getRenderScale() * 100.0, v -> g.setRenderScale((float) (v / 100)))
-                .setRange(25, 200).setDecimals(0).setStep(0.5);
+                .setRange(25, 200).setDecimals(0).setStep(1);
         stage("Technique", RenderSlots.LIGHTING);
         stage("Ambient occlusion", RenderSlots.AMBIENT_OCCLUSION);
         helper("Near things too", RenderSlots.GLOBAL_ILLUMINATION, stage("Bounced light",
@@ -248,7 +248,7 @@ final class LightingPanel {
      */
     private RenderTechnique stage(String name, RenderSlot slot) {
         FrameGraph g = graph;
-        RenderTechnique main = TechniqueStages.getMain(choices, slot);
+        RenderTechnique main = stages.getMain(choices, slot);
         if (main != null) {
             described.add(main);
         }
@@ -273,14 +273,14 @@ final class LightingPanel {
         });
         panel.row(name, choice);
         if (now != null && !now.isSupported(renderer)) {
-            RenderTechnique instead = choices.getReplacement(slot, now, renderer);
+            RenderTechnique instead = choices.getReplacement(now, renderer);
             TechniqueCatalog.Choice other = stages.find(slot, instead);
             hint(instead == null ? "This computer can't show it."
                     : "This computer shows \"" + (other == null ? instead.getClass().getSimpleName() : other.getName())
                     + "\" instead.");
         }
         if (now != null && TechniqueStages.needsDeferredLighting(slot, now)
-                && !(TechniqueStages.getMain(choices, RenderSlots.LIGHTING) instanceof DeferredLighting)) {
+                && !(stages.getMain(choices, RenderSlots.LIGHTING) instanceof DeferredLighting)) {
             hint("It needs deferred lighting.");
         }
         describe(now);
@@ -317,12 +317,27 @@ final class LightingPanel {
     }
 
     private void describeValues(RenderTechnique technique) {
+        // A fallback should look the same, so it follows as long as it has the same values.
+        List<RenderTechnique> fallbacks = choices.getFallbacks(technique);
         if (TechniqueStages.hasQuality(technique)) {
-            panel.choice("Quality", () -> StageQuality.of(technique), next -> technique.setQuality(next.quality));
+            List<RenderTechnique> all = new ArrayList<>(fallbacks);
+            all.removeIf(other -> StageQuality.of(other) != StageQuality.of(technique));
+            all.add(technique);
+            panel.choice("Quality", () -> StageQuality.of(technique),
+                    next -> all.forEach(one -> one.setQuality(next.quality)));
         }
         for (TechniqueStages.Value value : TechniqueStages.getValues(technique)) {
-            panel.number(value.getName(), value::get, value::set).setStep(value.getStep())
-                    .setDecimals(value.getStep() < 0.005 ? 4 : 3);
+            List<TechniqueStages.Value> all = new ArrayList<>();
+            for (RenderTechnique fallback : fallbacks) {
+                for (TechniqueStages.Value other : TechniqueStages.getValues(fallback)) {
+                    if (other.getName().equals(value.getName()) && other.get() == value.get()) {
+                        all.add(other);
+                    }
+                }
+            }
+            all.add(value);
+            panel.number(value.getName(), value::get, next -> all.forEach(one -> one.set(next)))
+                    .setStep(value.getStep()).setDecimals(value.getStep() < 0.005 ? 4 : 3);
         }
     }
 

@@ -346,21 +346,20 @@ public class PropertyPanel extends UiElement {
         UiElement head = new UiElement("section-title").add(arrow, new Label(title));
         UiElement group = new UiElement("property-section").add(head, body);
         head.getInteraction().setFocusable(true);
-        String key = sectionTitle;
         Consumer<Boolean> open = shown -> {
             body.setShown(shown);
             head.setState("expanded", shown);
             head.setState("collapsed", !shown);
             arrow.setSymbol(shown ? "chevron-down" : "chevron-right");
         };
-        open.accept(!folded.contains(key));
+        open.accept(!folded.contains(title));
         head.onClick(e -> {
             e.consume();
             open.accept(!body.isShown());
             if (body.isShown()) {
-                folded.remove(key);
+                folded.remove(title);
             } else {
-                folded.add(key);
+                folded.add(title);
             }
         });
         add(group);

@@ -94,6 +94,7 @@ final class SceneLook {
     /** The light that is not a part of the scene. */
     private List<Light> added = List.of();
     private boolean playing;
+    private final Mirrors mirrors = new Mirrors();
 
     SceneLook(SceneDocument document, ViewPort viewPort, RenderManager renderManager, AssetManager assetManager,
             Supplier<LightProbe> skyMaker, Function<Spatial, LightProbe> skyLighter) {
@@ -270,7 +271,7 @@ final class SceneLook {
         }
         FrameGraph own = document.getShownLighting();
         if (modern && Mirrors.isShown(own)) {
-            Mirrors.update(document.getRoot());
+            mirrors.update(document.getShown());
         }
         FrameGraph next = !modern ? plain : own != null ? own : usual;
         if (next != graph || graph.getTechnique(GridTechnique.class) == null) {

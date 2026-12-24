@@ -52,6 +52,7 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlot;
 import com.jme3.renderer.framegraph.RenderSlots;
@@ -63,6 +64,7 @@ import com.jme3.renderer.framegraph.technique.ForwardPlusLighting;
 import com.jme3.renderer.framegraph.technique.LampShadows;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.control.BillboardControl;
 import com.jme3.scene.shape.Quad;
 import com.jme3.system.JmeSystem;
 import com.jme3.system.NullRenderer;
@@ -159,7 +161,7 @@ public class SceneLightingTest {
             for (TechniqueCatalog.Choice choice : stages.getCatalog().getChoices(slot)) {
                 TechniqueChoices before = new TechniqueChoices(graph);
                 stages.use(graph, slot, choice);
-                RenderTechnique now = TechniqueStages.getMain(new TechniqueChoices(graph), slot);
+                RenderTechnique now = stages.getMain(new TechniqueChoices(graph), slot);
                 assertSame(choice, stages.find(slot, now), choice.toString());
                 now.setQuality(qualities[count++ % qualities.length]);
                 graph.setQuality(qualities[count % qualities.length]);
@@ -179,7 +181,7 @@ public class SceneLightingTest {
                 SceneFiles files = new SceneFiles(assetManager);
                 files.save(root, folder.resolve("Stage.j3o"), List.of());
                 FrameGraph read = SceneDocument.lightingOf(files.open("Stage.j3o").scene);
-                RenderTechnique same = TechniqueStages.getMain(new TechniqueChoices(read), slot);
+                RenderTechnique same = stages.getMain(new TechniqueChoices(read), slot);
                 assertSame(choice, stages.find(slot, same), choice.toString());
                 assertEquals(now.getQuality(), same.getQuality());
                 assertTrue(same.hasOwnQuality());
@@ -235,9 +237,40 @@ public class SceneLightingTest {
         graph.addTechnique(RenderSlots.REFLECTIONS, new ScreenSpaceReflections());
         PlanarReflections mirrors = new PlanarReflections();
         graph.addTechnique(RenderSlots.REFLECTIONS, mirrors);
-        assertSame(mirrors, TechniqueStages.getMain(new TechniqueChoices(graph), RenderSlots.REFLECTIONS));
+        assertSame(mirrors, stages.getMain(new TechniqueChoices(graph), RenderSlots.REFLECTIONS));
         stages.use(graph, RenderSlots.REFLECTIONS, null);
         assertNull(graph.getTechnique(RenderSlots.REFLECTIONS));
+    }
+
+    /** Stands for something that a game has made itself. */
+    private static final class OwnGlow extends RenderTechnique {
+        @Override
+        protected void build(FrameGraphBuilder builder) {
+        }
+    }
+
+    @Test
+    void techniquesOfAGameStay() {
+        TechniqueStages stages = new TechniqueStages();
+        FrameGraph graph = look.create();
+        OwnGlow own = new OwnGlow();
+        graph.addTechnique(RenderSlots.BLOOM, own);
+        stages.use(graph, RenderSlots.BLOOM, stages.getCatalog().find(RenderSlots.BLOOM, "Neon"));
+        assertTrue(new TechniqueChoices(graph).getAllWanted(RenderSlots.BLOOM).contains(own));
+        stages.use(graph, RenderSlots.BLOOM, null);
+        assertEquals(List.of(own), new TechniqueChoices(graph).getAllWanted(RenderSlots.BLOOM));
+    }
+
+    @Test
+    void theOneThatRunsIsShown() {
+        TechniqueStages stages = new TechniqueStages();
+        FrameGraph graph = look.create();
+        PlanarReflections mirrors = new PlanarReflections();
+        mirrors.setEnabled(false);
+        graph.addTechnique(RenderSlots.REFLECTIONS, mirrors);
+        ScreenSpaceReflections screen = new ScreenSpaceReflections();
+        graph.addTechnique(RenderSlots.REFLECTIONS, screen);
+        assertSame(screen, stages.getMain(new TechniqueChoices(graph), RenderSlots.REFLECTIONS));
     }
 
     @Test
@@ -246,11 +279,12 @@ public class SceneLightingTest {
         FlatMirror mirror = new FlatMirror();
         mirror.setTolerance(0.2f);
         floor.addControl(mirror);
+        floor.addControl(new BillboardControl());
         Mirrors mirrors = new Mirrors();
         mirrors.set(floor, false);
         assertFalse(Mirrors.isMirror(floor));
         mirrors.set(floor, true);
-        assertSame(mirror, floor.getControl(FlatMirror.class));
+        assertSame(mirror, floor.getControl(0));
     }
 
     @Test

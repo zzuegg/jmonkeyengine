@@ -106,15 +106,20 @@ final class TechniqueChoices {
     }
 
     /** Returns the fallback that a computer uses for a technique that it can't show, or null if it has none. */
-    RenderTechnique getReplacement(RenderSlot slot, RenderTechnique technique, Renderer renderer) {
-        for (RenderTechnique[] choice : slots.getOrDefault(slot, List.of())) {
-            for (int i = 1; choice[0] == technique && i < choice.length; i++) {
-                if (choice[i].isSupported(renderer)) {
-                    return choice[i];
+    RenderTechnique getReplacement(RenderTechnique technique, Renderer renderer) {
+        return getFallbacks(technique).stream().filter(other -> other.isSupported(renderer)).findFirst().orElse(null);
+    }
+
+    /** Returns the fallbacks of a technique. */
+    List<RenderTechnique> getFallbacks(RenderTechnique technique) {
+        for (List<RenderTechnique[]> choices : slots.values()) {
+            for (RenderTechnique[] choice : choices) {
+                if (choice[0] == technique) {
+                    return Arrays.asList(choice).subList(1, choice.length);
                 }
             }
         }
-        return null;
+        return List.of();
     }
 
     /** Returns all techniques that are wanted in a slot. */
