@@ -260,6 +260,28 @@ public struct VertexTransform {
     }
 
     /**
+     * Turns a tangent to the world. It lies in the surface, so it stretches with
+     * it, unlike a normal. Meshes without tangents have vectors of length 0.
+     */
+    public float3 tangentToWorld(float3 tangent) {
+#ifdef INSTANCING
+        float3 result = tangent.x * inInstanceData[0].xyz + tangent.y * inInstanceData[1].xyz
+                + tangent.z * inInstanceData[2].xyz;
+#else
+        float3 result = mul((float3x3) g_WorldMatrix, tangent);
+#endif
+        float size = length(result);
+        return size > 0 ? result / size : result;
+    }
+
+    /**
+     * Turns a tangent to the space of the camera.
+     */
+    public float3 tangentToView(float3 tangent) {
+        return mul((float3x3) g_ViewMatrix, tangentToWorld(tangent));
+    }
+
+    /**
      * Rotates a normal to the space of the camera.
      */
     public float3 normalToView(float3 normal) {
