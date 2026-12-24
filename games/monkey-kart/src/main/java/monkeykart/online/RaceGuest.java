@@ -451,7 +451,10 @@ public final class RaceGuest extends OnlineGame {
         }
         Fields.read(heist.getValues(), heistState);
         Fields.read(heist.getLatestValues(latestHeist), latestHeistState);
-        boolean isAboutOwn = latestHeistState.isAbout(kart) || heistState.carrier == kart.index;
+        boolean isAboutOwn = latestHeistState.isAbout(kart) || heistState.isAbout(kart);
+        // Between two states the distance can jump, from the end of a lap to the beginning of the next.
+        heistState.place.distance = latestHeistState.place.distance;
+        heistState.place.side = latestHeistState.place.side;
         race.heist().load(isAboutOwn || latestHeistState.winner >= 0 ? latestHeistState : heistState);
     }
 

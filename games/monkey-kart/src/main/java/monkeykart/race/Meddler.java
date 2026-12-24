@@ -131,6 +131,9 @@ public final class Meddler {
                 hand.add(cardAt(card));
             }
         }
+        if (chooser != null && hand.size() != HAND) {
+            throw new IllegalArgumentException(hand.size() + " cards to choose from");
+        }
         dealtAt = state.dealtAt;
         active = cardAt(state.active);
         before = cardAt(state.before);

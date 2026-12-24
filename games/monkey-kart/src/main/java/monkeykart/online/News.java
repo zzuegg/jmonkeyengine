@@ -53,6 +53,9 @@ final class News {
                 RaceEvent.Type type = RaceEvent.Type.values()[in.readByte()];
                 int kartIndex = in.readByte();
                 Kart kart = kartIndex < 0 ? null : race.karts().get(kartIndex);
+                if (!fits(type, kart, race)) {
+                    throw new IOException("Not in this race: " + type);
+                }
                 int itemIndex = in.readByte();
                 ItemType item = itemIndex < 0 ? null : ItemType.values()[itemIndex];
                 Vector3f position = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
@@ -60,5 +63,24 @@ final class News {
                         in.readBoolean())));
             }
         });
+    }
+
+    /** @return whether something can happen in this kind of race, and has a kart if it needs one */
+    private static boolean fits(RaceEvent.Type type, Kart kart, Race race) {
+        switch (type) {
+            case HEIST_APPEARED:
+                return race.heist() != null;
+            case HEIST_TAKEN:
+            case HEIST_STOLEN:
+            case HEIST_THROWN:
+            case HEIST_DROPPED:
+            case HEIST_DELIVERED:
+                return race.heist() != null && kart != null;
+            case CARDS_DEALT:
+            case CARD_PLAYED:
+                return race.meddler() != null && kart != null;
+            default:
+                return true;
+        }
     }
 }
