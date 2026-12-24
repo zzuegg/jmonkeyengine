@@ -92,7 +92,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `SUBSURFACE_SCATTERING` | `SubsurfaceScattering`: soft light in skin, wax and leaves |
 | `REFLECTIONS` | `ScreenSpaceReflections`, `RayTracedReflections` |
 | `VOLUMETRICS` | `VolumetricLight`: fog with beams of light. `HeightFog`: the same for the sun alone, and [much cheaper](#fog) |
-| `ANTI_ALIASING` | `TemporalAntiAliasing`, which can also [upscale](#more-frames-per-second-with-upscaling). See also [multisampling](#smooth-edges-without-blur) |
+| `ANTI_ALIASING` | `TemporalAntiAliasing`: the calmest picture, from several frames. `Smaa`, `Fxaa`: [only smooth edges](#smooth-edges-without-blur). `SpatialUpscaling`: only [upscales](#more-frames-per-second-with-upscaling), which the others do too |
 | `DEPTH_OF_FIELD` | `DepthOfField`: blurs what is not in focus. `FastDepthOfField` takes less time and has softer highlights |
 | `MOTION_BLUR` | `MotionBlur`: blurs what moves. `FastMotionBlur` takes less time, but moving objects keep a sharp outline |
 | `EXPOSURE` | `AutoExposure`: adapts to dark and bright places, like eyes do. `AverageExposure`: simpler, for older hardware. `CameraExposure`: fixed, with f-stop, exposure time and ISO |
@@ -100,7 +100,7 @@ System.out.println(graph.describe(viewPort));                         // after t
 | `LENS_FLARES` | `LensFlares`: reflections of bright lights inside the lens |
 | `COLOR_GRADING` | `ColorGrading`: white balance, contrast, and colors for shadows and highlights |
 | `TONE_MAPPING` | `ToneMapping`, with the curves AGX, AGX_PUNCHY, ACES, NEUTRAL, FILMIC, REINHARD and CLAMP. `LocalToneMapping`: the same curves, and also shows details in shadows and highlights at the same time |
-| `SHARPENING` | Empty so far. Works on the picture after tone mapping |
+| `SHARPENING` | `Sharpening`: takes back the small blur of anti-aliasing, upscaling and movement |
 | `FINISHING` | `ColorLookup`: a look from a `.cube` file |
 | `LENS_EFFECTS` | `LensEffects`: vignette, color fringes and film grain |
 
@@ -401,6 +401,16 @@ graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
 Pictures that stand still or move slowly look nearly like the full resolution. Fast movement is a bit softer, and very
 thin lines can get lost in it. Start with 0.67, and don't go below 0.5. On OpenGL ES, textures stay softer.
 
+`Smaa` and `Fxaa` also fill the full resolution. They use only one frame, so nothing can leave a trail, but the picture has
+fewer details and flickers more. With [multisampling](#smooth-edges-without-blur), use `SpatialUpscaling` instead, because
+the edges are smooth already. `Sharpening` makes all of these crisper:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.SHARPENING, new Sharpening());
+graph.getTechnique(Sharpening.class).setStrength(0.7f); // 0 to 1
+```
+
 ### Smooth edges without blur
 
 Multisampling (MSAA) smooths the edges of objects, and leaves everything else as sharp as it is. In the graph it also works
@@ -415,6 +425,15 @@ It is for `ForwardLighting` and `ForwardPlusLighting`. `DeferredLighting` ignore
 and holes in textures, such as those of leaves, still flicker. `TemporalAntiAliasing` smooths these too, and both work
 together. The edges of transparent objects are only smooth if nothing before them changes or reads the picture, such as fog
 or water.
+
+`Smaa` and `Fxaa` find the edges in the finished picture instead. They work with every way of lighting, on phones, and with
+transparent objects and leaves. `Fxaa` is the fastest and makes textures a little softer. `Smaa` keeps them sharper. In
+movement, thin lines and small highlights still flicker with both:
+
+<!-- given: FrameGraph graph -->
+```java
+graph.setTechnique(RenderSlots.ANTI_ALIASING, new Smaa());
+```
 
 ## Filters and shadow renderers that you already use
 

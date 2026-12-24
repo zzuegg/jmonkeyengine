@@ -1,0 +1,21 @@
+MaterialDef SMAA Edges {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Display
+        Int Quality : 1
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/AntiAliasing/SmaaEdges.frag
+
+        WorldParameters {
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            QUALITY : Quality
+        }
+    }
+}
