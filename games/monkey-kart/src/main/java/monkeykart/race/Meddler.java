@@ -10,7 +10,7 @@ import monkeykart.track.Track;
 
 /**
  * A race that its last driver changes. Shortly after the start, and each time that the leader begins a lap, whoever is last
- * gets three cards. A light moves over them, and the item button takes the one it is on. The card then counts for everybody
+ * gets three cards. Halfway around it is the turn of the last player who is no computer, unless that one leads. A light moves over them, and the item button takes the one it is on. The card then counts for everybody
  * until the next one is played.
  */
 public final class Meddler {
@@ -18,7 +18,7 @@ public final class Meddler {
     /** What can happen to the race. */
     public enum Card {
         RAIN("Rain", "Slippery road, and drifts charge faster"),
-        MOON("Moon jumps", "Everybody is as light as on the moon"),
+        MOON("Moon jumps", "High hops, and each boost lifts you off the road"),
         PEELS("Banana rain", "Peels fall from the sky"),
         BUMPERS("Bumpers", "Karts bounce off each other"),
         HOT_ROAD("Hot road", "Every boost lasts twice as long"),
@@ -38,6 +38,8 @@ public final class Meddler {
     public static final int HAND = 3;
     /** The first cards come so long after the start. */
     private static final float FIRST = 2f;
+    /** So long after the leader begins a lap, when everybody has read what is new on the track. */
+    private static final float AFTER_NEWS = 2.2f;
     /** How long the light stays on a card. */
     private static final float TURN = 0.9f;
     /** After this time the card counts that the light is on. */
@@ -60,7 +62,9 @@ public final class Meddler {
     private float age;
     /** When a computer driver takes a card. */
     private float decision;
-    private int stage;
+    /** There are two rounds of cards in each lap. */
+    private int round;
+    private float waited;
 
     Meddler(Race race, long seed) {
         this.race = race;
@@ -94,8 +98,13 @@ public final class Meddler {
 
     void step(float dt) {
         if (chooser == null) {
-            if (stage < race.stage() && race.clock() > FIRST && !race.isOver()) {
-                deal();
+            boolean isHalfway = race.standings().get(0).progress > (race.stage() - 0.5f) * race.track().length();
+            int now = 2 * race.stage() - (isHalfway ? 0 : 1);
+            waited = round < now ? waited + dt : 0f;
+            if (waited > AFTER_NEWS && race.clock() > FIRST && !race.isOver()) {
+                round = now;
+                waited = 0f;
+                deal(isHalfway);
             }
             return;
         }
@@ -105,11 +114,21 @@ public final class Meddler {
         }
     }
 
-    private void deal() {
-        stage = race.stage();
-        for (int i = race.karts().size() - 1; i >= 0 && chooser == null; i--) {
+    /** @return the last kart that still drives, or null. @param isHuman whether to look for one without computer, who does not lead */
+    private Kart last(boolean isHuman) {
+        for (int i = race.karts().size() - 1; i >= (isHuman ? 1 : 0); i--) {
             Kart kart = race.standings().get(i);
-            chooser = kart.finished ? null : kart;
+            if (!kart.finished && !(isHuman && race.isComputer(kart))) {
+                return kart;
+            }
+        }
+        return null;
+    }
+
+    private void deal(boolean isHalfway) {
+        chooser = isHalfway ? last(true) : null;
+        if (chooser == null) {
+            chooser = last(false);
         }
         if (chooser == null) {
             return;

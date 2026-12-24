@@ -107,7 +107,9 @@ track-map { size: 230px 190px; }
 .narrow .wrap { width: 400sp; }
 
 switch { padding: 4px 10px; border-radius: 10px; &:focus-visible { background: var(--mine); color: var(--accent); } }
-slider:focus-visible thumb { background: var(--accent); }
+slider { padding: 4px 10px; border-radius: 10px;
+    &:focus-visible { background: var(--mine); box-shadow: 0 0 0 2px var(--accent); }
+    &:focus-visible thumb { background: var(--accent); scale: 1.25; } }
 .setting { flex-direction: row; align-items: center; gap: 20px; }
 .setting label { width: 150sp; }
 .setting radio label { width: auto; }
@@ -116,8 +118,10 @@ slider:focus-visible thumb { background: var(--accent); }
     & radio { width: 82sp; font-size: 20px; padding: 6px 0; border-radius: 9px; justify-content: center; & mark { display: none; } }
     & radio:checked { background: var(--accent); color: var(--on-accent); } }
 .seats { flex-direction: row; gap: 14px; }
-.seat { width: 200sp; height: 262sp; align-items: center; gap: 6px; }
-.seat.free { opacity: 0.75; justify-content: center; }
+.seat { width: 214sp; height: 344sp; align-items: center; gap: 4px; padding: 14px 18px; }
+.keys { align-self: stretch; margin: 5px 0 0 0; }
+.key { flex-direction: row; justify-content: space-between; align-items: center; }
+.seat.free { justify-content: center; }
 .seat .portrait { size: 122px 110px; }
 .special { gap: 8px; }
 .special .wrap { width: 480sp; font-size: 22px; margin: 0 0 10px 0; }

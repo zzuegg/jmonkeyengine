@@ -192,7 +192,7 @@ class ReplayTest {
     @Test
     void aStateHoldsEverythingOfAKart() throws ReflectiveOperationException {
         // What does not decide how a kart goes on, or belongs to the race.
-        Set<String> others = Set.of("index", "stats", "ability", "input", "place", "recent", "rank", "finishTime",
+        Set<String> others = Set.of("index", "team", "stats", "ability", "input", "place", "recent", "rank", "finishTime",
                 "finishPlace", "bestLap", "lastLap", "lapStart", "forward", "right", "normal");
         for (Field field : Kart.class.getDeclaredFields()) {
             if (!Modifier.isStatic(field.getModifiers()) && !others.contains(field.getName())) {

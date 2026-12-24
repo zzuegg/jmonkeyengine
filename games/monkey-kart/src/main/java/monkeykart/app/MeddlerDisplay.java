@@ -153,7 +153,7 @@ final class MeddlerDisplay {
             time.setHeight(6f);
             time.setPosition(middle - left / 2f, height - 238f);
         } else if (meddler.chooser() != null) {
-            line = drivers.get(meddler.chooser().index).label + " chooses a card ...";
+            line = drivers.get(meddler.chooser().index).label.split(" ")[0] + " chooses a card ...";
         }
         if (meddler.active() != null && !isChoosing) {
             // At first in the middle, where nobody misses it.
@@ -168,6 +168,9 @@ final class MeddlerDisplay {
             }
         }
         boolean isUnderCards = isChoosing || meddler.active() != null && settled < 0.72f;
+        // Who else chooses is news, and there are no cards beside it to look at.
+        words.setColor(isUnderCards ? CREAM : GOLD);
+        words.setSize((isUnderCards ? 28f : 40f) * textScale);
         words.setText(line);
         words.setLocalTranslation(middle - words.getLineWidth() / 2f, height - (isUnderCards ? 246f : 24f), 2f);
         hint.setText(below);

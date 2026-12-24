@@ -182,7 +182,27 @@ class MeddlerTest {
     }
 
     @Test
-    void everyLapBringsNewCards() {
+    void halfwayAroundThePlayerChoosesUnlessInFront() {
+        for (boolean leads : new boolean[]{false, true}) {
+            Race race = race("LagoonLoop", 6L, 5, false);
+            Kart human = race.karts().get(4);
+            race.karts().stream().filter(kart -> kart != human).forEach(kart -> race.addComputer(kart, 0.6f));
+            runTo(race, 2.1f);
+            race.meddler().play(Meddler.Card.RAIN);
+            float half = 0.55f * race.track().length();
+            race.karts().forEach(kart -> race.moveTo(kart, 0.3f * race.track().length(), 0f));
+            for (Kart kart : race.karts()) {
+                race.moveTo(kart, half + (kart == human ? leads ? 60f : 0f : -5f * kart.index - 5f), 0f);
+            }
+            race.moveTo(race.karts().get(0), half + 30f, 0f);
+            runTo(race, race.clock() + 2.4f);
+            assertEquals(!leads, race.meddler().chooser() == human);
+            assertNotNull(race.meddler().chooser());
+        }
+    }
+
+    @Test
+    void everyLapBringsNewCardsTwice() {
         Race race = race("LagoonLoop", 6L, 8, true);
         int dealt = 0;
         int played = 0;
@@ -200,7 +220,7 @@ class MeddlerTest {
             }
             race.clearEvents();
         }
-        assertEquals(race.track().definition().laps, dealt);
+        assertEquals(2 * race.track().definition().laps, dealt);
         assertEquals(dealt, played);
     }
 }

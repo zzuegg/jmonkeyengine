@@ -6,8 +6,8 @@ import monkeykart.track.Track;
 import monkeykart.track.TrackPosition;
 
 /**
- * Two teams and one golden mango. It lies half a lap away, and whoever brings it over the line gets a point for the
- * team. Whoever has it is a bit slower and uses no items, but can throw it to a partner. An opponent steals it by
+ * Two teams and one golden mango. It appears in front of most karts, and whoever brings it over the line gets a point for
+ * the team. Whoever has it is a bit slower and uses no items, but can throw it to a partner. An opponent steals it by
  * touching the carrier, and a carrier who is hit drops it.
  */
 public final class Heist {
@@ -19,7 +19,7 @@ public final class Heist {
     /** If it is still a draw then, the team wins that has the mango or is closest to it. */
     public static final float LAST_LIMIT = 360f;
     /** How fast the carrier drives, compared to everybody else. */
-    static final float CARRIER_PACE = 0.91f;
+    private static final float CARRIER_PACE = 0.91f;
     /** Metres above a kart. */
     private static final float CARRIED_HEIGHT = 2.1f;
     private static final float LYING_HEIGHT = 1.1f;
@@ -33,6 +33,11 @@ public final class Heist {
     private static final float PATIENCE = 12f;
     /** Karts this close to each other are a group. */
     private static final float GROUP = 60f;
+    /** It appears so far in front of them. */
+    private static final float IN_FRONT = 110f;
+    /** Whoever is farther behind the mango than this drives faster, up to the last number, to have a part in it again. */
+    private static final float LEFT_BEHIND = 50f;
+    private static final float CATCH_UP = 0.22f;
 
     private final Race race;
     private final int[] points = new int[2];
@@ -55,15 +60,19 @@ public final class Heist {
     private float lying;
     private int winner = -1;
 
-    Heist(Race race) {
+    /** @param teams 0 or 1 for each kart */
+    Heist(Race race, int[] teams) {
         this.race = race;
+        for (Kart kart : race.karts()) {
+            kart.team = teams[kart.index];
+        }
         deliveries = new int[race.karts().size()];
-        appear(race.track().length() * 0.5f);
+        appear(IN_FRONT);
     }
 
     /** @return 0 or 1 */
     public static int teamOf(Kart kart) {
-        return kart.index % 2;
+        return kart.team;
     }
 
     public static boolean isTogether(Kart a, Kart b) {
@@ -101,6 +110,14 @@ public final class Heist {
     /** @return how far the mango still is from the line, in metres */
     public float distanceLeft() {
         return race.track().length() - way;
+    }
+
+    /** @return how fast a kart is because of the mango, compared to its usual speed */
+    float paceOf(Kart kart) {
+        if (kart == carrier) {
+            return CARRIER_PACE;
+        }
+        return 1f + CATCH_UP * FastMath.clamp((gapFrom(kart) - LEFT_BEHIND) / 100f, 0f, 1f);
     }
 
     /** @return metres from a kart to the mango along the road, negative if the mango is behind it */
@@ -347,7 +364,7 @@ public final class Heist {
                 best = track.mainDistance(kart.place.distance);
             }
         }
-        float distance = track.wrap(best + 70f);
+        float distance = track.wrap(best + IN_FRONT);
         // Not so close to the line that whoever finds it has won already.
         return distance > 0.8f * track.length() ? 0.15f * track.length() : distance;
     }
@@ -364,7 +381,7 @@ public final class Heist {
             return;
         }
         race.enterStage(1 + Math.max(points[0], points[1]));
-        appear(race.track().length() * 0.5f);
+        appear(inFrontOfMost());
     }
 
     private void end(int team) {

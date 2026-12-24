@@ -512,6 +512,10 @@ final class RaceDisplay {
         countAge += tpf;
         count.setCullHint(countAge < 0.95f ? CullHint.Never : CullHint.Always);
         center(count, height - 250f, 1f + 0.8f * FastMath.pow(Math.max(0f, 1f - countAge * 5f), 2f));
+        if (heist != null && height < 600f) {
+            // Beside the rules, which take the middle of a low part of the screen.
+            count.move(-0.27f * width, 0f, 0f);
+        }
         count.setAlpha(FastMath.clamp((0.95f - countAge) * 5f, 0f, 1f));
 
         if (player.finished) {
@@ -574,7 +578,8 @@ final class RaceDisplay {
         // The cards need its place.
         boolean isChoosing = meddler != null && meddler.isChoosing();
         abilityName.setCullHint((ready || active) && !isChoosing ? CullHint.Never : CullHint.Always);
-        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, height - 66f, 0f);
+        // In a heist the names of the teams are above it.
+        abilityName.setLocalTranslation(lanternLeft + 2f + LANTERN_WIDTH, height - (heist == null ? 66f : 82f), 0f);
     }
 
     private void updateParcel() {

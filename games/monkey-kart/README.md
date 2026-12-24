@@ -38,7 +38,7 @@ has changed.
 - Race: eight karts, three laps, three levels of difficulty.
 - Special races, Mango Heist: two teams of four and one golden mango. Whoever brings it over the line gets a point,
   three win. Rivals steal it by touching the carrier, and the item button throws it to a partner.
-- Special races, Meddler: in every lap the last driver gets three cards. The light moves from card to card, and the
+- Special races, Meddler: in every lap the last driver gets three cards, and halfway around the last player. The light moves from card to card, and the
   item button plays the one that is lit, for everybody: rain, moon jumps, peels, bumpers, a hot road, lanterns, or places upside down.
 - Time trial: alone, without item boxes, against the ghost of the best drive on this computer.
 - Play online: joins whoever is waiting, or waits up to a minute and then races the computer. Races start and follow
