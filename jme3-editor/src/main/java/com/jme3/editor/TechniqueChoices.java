@@ -104,6 +104,12 @@ final class TechniqueChoices {
         return choices == null || choices.isEmpty() ? null : choices.get(0)[0];
     }
 
+    /** Puts a technique in front of the others of a slot. Only {@link #restore()} shows it. */
+    void addFirst(RenderSlot slot, RenderTechnique technique) {
+        slots.computeIfAbsent(slot, key -> new ArrayList<>()).add(0, new RenderTechnique[] {technique});
+        enabled.put(technique, technique.isEnabled());
+    }
+
     /** Gives the frame graph the same techniques again. Slots that have not changed go on without an interruption. */
     void restore() {
         Map<RenderSlot, List<RenderTechnique[]>> now = read(graph);

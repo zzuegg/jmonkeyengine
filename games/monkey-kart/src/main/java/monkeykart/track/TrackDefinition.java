@@ -30,6 +30,10 @@ public final class TrackDefinition {
     public List<Range> openEdges = new ArrayList<>();
     /** Stretches without ground, to be jumped over. */
     public List<Range> gaps = new ArrayList<>();
+    /** Whether snow lies on the main road, which karts press down. */
+    public boolean snow;
+    /** Stretches where the wind blows the snow away, so that the road is ice. */
+    public List<Range> ice = new ArrayList<>();
     /** Pieces of road that change with the beat. */
     public List<Tiles> tiles = new ArrayList<>();
     /** Round pieces of road that turn. The road has to be straight and level there. */
@@ -65,7 +69,7 @@ public final class TrackDefinition {
         public float shoulder = 2f;
         /** The lap of the leader from which on it can be used. */
         public int fromLap = 1;
-        /** Whether it is made of asphalt, sand or rock. */
+        /** Whether it is made of asphalt, sand, rock or ice. */
         public String ground = "asphalt";
         /** A model that stands on both sides, or null. */
         public String columns;
@@ -171,7 +175,7 @@ public final class TrackDefinition {
 
     /** Animals or plants that get in the way. */
     public static final class Creatures {
-        /** crab, snapvine, toucan, totem or pendulum. */
+        /** crab, snapvine, toucan, totem, pendulum or snowball. */
         public String kind;
         public int sideRoad;
         public float at;
@@ -180,7 +184,7 @@ public final class TrackDefinition {
         public float spacing = 14f;
         /** Where snapvines grow, from -1 at the left edge to 1 at the right edge. More is beside the road. */
         public float side = 1.2f;
-        /** How far crabs, totems and pendulums move to each side, as a share of the road. For a toucan, how many metres it follows karts. */
+        /** How far crabs, totems and pendulums move to each side, as a share of the road, and how far from the middle snowballs start. For a toucan, how many metres it follows karts. */
         public float range = 0.9f;
         /** The lap of the leader from which on they are there. */
         public int fromLap = 1;
@@ -249,6 +253,12 @@ public final class TrackDefinition {
         public float scale = 1f;
     }
 
+    public static final class Lake {
+        public float x;
+        public float z;
+        public float radius = 50f;
+    }
+
     public static final class Theme {
         /** Blends asphalt, sand, grass and rock by the vertex colour. */
         public String groundMaterial = "Materials/JungleGround.j3m";
@@ -265,6 +275,8 @@ public final class TrackDefinition {
         public float waterHeight = -1.4f;
         /** How far the water falls with every lap of the leader. */
         public float tide;
+        /** Round places where the land lies below the water. */
+        public List<Lake> lakes = new ArrayList<>();
         public float hillHeight = 26f;
         /** The height of the mountains around the land, or 0 for an island in the sea. */
         public float rimHeight;

@@ -83,7 +83,7 @@ public class SceneLightingTest {
         document = new SceneDocument();
         document.open(root, null, List.of(), null);
         look = new SceneLook(document, new ViewPort("View", new Camera(8, 8)), new RenderManager(new NullRenderer()),
-                assetManager, LightProbe::new);
+                assetManager, LightProbe::new, sky -> new LightProbe());
     }
 
     private DirectionalLight addSun(String name) {

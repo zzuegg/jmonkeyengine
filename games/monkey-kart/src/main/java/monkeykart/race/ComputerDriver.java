@@ -23,6 +23,8 @@ public final class ComputerDriver {
     /** Where on the road this driver likes to be, so that the field spreads out. */
     private final float preference;
     private float wander;
+    /** How far beside its line it drives, to be in a rut. */
+    private float rut;
     private float wanderTarget;
     private float decision;
     private float itemDelay = 1f;
@@ -92,6 +94,7 @@ public final class ComputerDriver {
         // The way to a place ahead cuts the bend, which narrow roads have no room for.
         float room = Math.max(0.5f, track.barrier(ahead) - 2.2f - look * look * Math.abs(bend) / 4f);
         side = FastMath.clamp(side, -room, room);
+        side = followRuts(track, ahead, side, half, dt);
         side = aimForTurntable(track, side, look);
         side = playWithParcel(track, side, half);
         side = playHeist(track, side, half, dt);
@@ -120,6 +123,16 @@ public final class ComputerDriver {
         unstick(input, dt, speed);
         useItem(track, input, dt);
         useAbility(track, input, dt);
+    }
+
+    /** Looks for snow that others have pressed down, close to where the driver wants to be. */
+    private float followRuts(Track track, float ahead, float side, float half, float dt) {
+        if (race.snow() == null || track.roadAt(track.wrap(ahead)) != 0) {
+            return side;
+        }
+        float best = race.snow().bestNear(track.wrap(ahead), side, 1f + 1.6f * skill, half - 1.2f);
+        rut += (best - rut) * Math.min(1f, dt * 5f);
+        return side + rut;
     }
 
     /** Turning ground carries the kart aside on the way to the target, so the driver aims beside it. */

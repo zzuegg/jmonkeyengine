@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.3.0'
+version = '0.3.1'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
@@ -90,6 +90,14 @@ tasks.register('menuReview', JavaExec) {
     mainClass = 'org.jmonkeyengine.games.jaime.MenuReview'
     jvmArgs = ['--enable-native-access=ALL-UNNAMED']
     args = (project.findProperty('menus') ?: '').tokenize()
+}
+
+// Draws the icons of the masks. Run it after a mask or the leaf wings changed.
+tasks.register('maskIcons', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jmonkeyengine.games.jaime.MaskIcons'
+    jvmArgs = ['--enable-native-access=ALL-UNNAMED']
+    args = ['src/main/resources/Interface/Masks']
 }
 
 // Downloads that need nothing installed: ../gradlew :monkey-platformer:packages

@@ -18,7 +18,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 class WaysTest {
 
     @ParameterizedTest
-    @EnumSource(value = World.class, names = "LANTERN_HARBOR", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = World.class, names = {"LANTERN_HARBOR", "TOY_BOX"}, mode = EnumSource.Mode.EXCLUDE)
     void aGreatLanternFliesHomeFromEveryWorld(World world) {
         HeadlessRun run = new HeadlessRun(world.getLevel());
         var home = run.getSession().getLevel().getMarkers().stream().filter(m -> m.kind().equals("travel")).toList();

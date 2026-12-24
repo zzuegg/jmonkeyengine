@@ -5,7 +5,6 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
-import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -16,41 +15,30 @@ import com.jme3.scene.shape.Torus;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
-import java.util.Set;
 import monkeykart.race.Meddler;
 import monkeykart.race.Meddler.Card;
 
 /** What the cards of a race do to the world: rain, and a rubber ring around each kart. */
 final class MeddlerView {
 
-    /** Rain is made of blocks of this size, which repeat in all directions. */
-    private static final float BLOCK = 14f;
     private static final int DROPS = 420;
     private static final float FALL_SPEED = 23f;
-    private static final int AROUND = 1;
     private static final ColorRGBA WATER = new ColorRGBA(0.75f, 0.88f, 1f, 1f);
 
     private final Meddler meddler;
-    private final Node rain = new Node("Rain");
+    private final Weather rain;
     private final Material water;
-    private final Mesh drops;
-    private final List<Geometry> blocks = new ArrayList<>();
-    /** Where a block is already, in whole blocks. */
-    private final Set<Vector3f> filled = new HashSet<>();
     private final List<Geometry> rings = new ArrayList<>();
     private float wet;
     private float ringSize;
-    private float fallen;
 
     MeddlerView(AssetManager assets, Node world, Meddler meddler, List<KartView> karts) {
         this.meddler = meddler;
         water = new Material(assets, "MatDefs/Rain.j3md");
         Blending.cover(water);
-        drops = drops();
-        world.attachChild(rain);
+        rain = new Weather("Rain", world, drops(), water, FALL_SPEED);
 
         Mesh ring = new Torus(28, 10, 0.13f, 1f);
         for (KartView kart : karts) {
@@ -75,9 +63,9 @@ final class MeddlerView {
         FloatBuffer positions = BufferUtils.createFloatBuffer(DROPS * 9);
         FloatBuffer colors = BufferUtils.createFloatBuffer(DROPS * 12);
         for (int i = 0; i < DROPS; i++) {
-            float x = random.nextFloat() * BLOCK;
-            float y = random.nextFloat() * BLOCK;
-            float z = random.nextFloat() * BLOCK;
+            float x = random.nextFloat() * Weather.BLOCK;
+            float y = random.nextFloat() * Weather.BLOCK;
+            float z = random.nextFloat() * Weather.BLOCK;
             float angle = random.nextFloat() * FastMath.PI;
             float dx = 0.015f * FastMath.cos(angle);
             float dz = 0.015f * FastMath.sin(angle);
@@ -101,46 +89,14 @@ final class MeddlerView {
         return wet < 0.02f ? 0f : wet > 0.98f ? 1f : wet;
     }
 
-    private Geometry addBlock() {
-        Geometry block = new Geometry("Rain", drops);
-        block.setMaterial(water);
-        block.setQueueBucket(Bucket.Transparent);
-        block.setShadowMode(ShadowMode.Off);
-        blocks.add(block);
-        rain.attachChild(block);
-        return block;
-    }
-
-    /** @param camera where a picture is taken from */
-    private void rainAround(Vector3f camera) {
-        for (int x = -AROUND; x <= AROUND; x++) {
-            for (int z = -AROUND; z <= AROUND; z++) {
-                for (int y = 0; y < 2; y++) {
-                    Vector3f place = new Vector3f(FastMath.floor(camera.x / BLOCK) + x,
-                            FastMath.floor((camera.y + fallen) / BLOCK - 0.5f) + y, FastMath.floor(camera.z / BLOCK) + z);
-                    if (filled.add(place)) {
-                        Geometry block = filled.size() > blocks.size() ? addBlock() : blocks.get(filled.size() - 1);
-                        block.setCullHint(CullHint.Inherit);
-                        block.setLocalTranslation(place.x * BLOCK, place.y * BLOCK - fallen, place.z * BLOCK);
-                    }
-                }
-            }
-        }
-    }
-
     /** @param cameras where the pictures are taken from */
     void update(float tpf, List<Vector3f> cameras) {
         float change = Math.min(1f, tpf * 1.6f);
         wet += ((meddler.active() == Card.RAIN ? 1f : 0f) - wet) * change;
-        rain.setCullHint(wet > 0.02f ? CullHint.Inherit : CullHint.Always);
+        rain.setVisible(wet > 0.02f);
         if (wet > 0.02f) {
-            fallen = (fallen + FALL_SPEED * tpf) % BLOCK;
             water.setColor("Color", new ColorRGBA(WATER.r, WATER.g, WATER.b, wet));
-            filled.clear();
-            cameras.forEach(this::rainAround);
-            for (int i = filled.size(); i < blocks.size(); i++) {
-                blocks.get(i).setCullHint(CullHint.Always);
-            }
+            rain.update(tpf, cameras);
         }
         ringSize += ((meddler.active() == Card.BUMPERS ? 1f : 0f) - ringSize) * Math.min(1f, tpf * 7f);
         for (Geometry ring : rings) {

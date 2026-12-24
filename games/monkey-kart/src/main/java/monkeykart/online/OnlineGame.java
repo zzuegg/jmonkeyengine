@@ -20,7 +20,7 @@ import monkeykart.view.Driver;
 public abstract class OnlineGame {
 
     /** Both sides need the same. Must grow whenever the messages, the {@link Fields} or the rules change. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     public static final String GAME = "Canopy Kart";
     public static final int MOST_PLAYERS = RaceSetup.FIELD;
     private static final int LONGEST_NAME = 16;

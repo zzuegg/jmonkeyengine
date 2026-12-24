@@ -29,4 +29,5 @@ Open it there to change it (from the folder of the engine):
 
     ./gradlew :jme3-editor:run --args="games/monkey-platformer/src/main/resources:games/shared/src/main/resources Levels/ToyBox/ToyBox.j3o"
 
-Empty nodes with the value "kind" become things of the game, as in the other levels. It is not part of the story.
+Empty nodes with the value "kind" become things of the game, as in the other levels. It is not part of the story: with eight lanterns the toy chest
+in Lantern Harbor opens, and leads there and back.

@@ -1,9 +1,14 @@
 package org.jmonkeyengine.games.jaime.worlds.pinch;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.audio.AudioData;
+import com.jme3.audio.AudioKey;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import org.jmonkeyengine.games.jaime.Session;
 import org.jmonkeyengine.games.jaime.entity.Entity;
 import org.jmonkeyengine.games.jaime.input.InputFrame;
@@ -17,7 +22,14 @@ import org.jmonkeyengine.games.shared.world.DaylightState;
  */
 public final class PinchRules extends WorldRules {
 
+    private static final String FIGHT_MUSIC = "Sounds/BigPinch.ogg";
+    private static final String BARE_MUSIC = "Sounds/BigPinchBare.ogg";
+    private static final float MUSIC_LENGTH = 24 * 4 * 60 / 126f;
+
     private final boolean test;
+    private final List<AudioData> loadedMusic = new ArrayList<>();
+    private float musicTime;
+    private String playing;
     private BigPinch pinch;
     private Sparring sparring;
 
@@ -44,6 +56,51 @@ public final class PinchRules extends WorldRules {
         if (!test) {
             session.getSounds().loop("shore", null, .10f, 0);
         }
+        for (String file : List.of(FIGHT_MUSIC, BARE_MUSIC)) {
+            loadedMusic.add(session.getAssets().loadAudio(new AudioKey(file, false, true)));  // kept, so that a change is instant
+        }
+    }
+
+    /** The rules play their own: only the sea before the fight, then a tango that loses its instruments with his shell. */
+    @Override
+    public String music() {
+        return null;
+    }
+
+    @Override
+    public void step(Session session, float dt) {
+        musicTime = (musicTime + dt) % MUSIC_LENGTH;
+        String wanted = pinch == null ? null : switch (pinch.getAct()) {
+            case WAIT -> null;
+            case BEATEN -> super.music();
+            default -> pinch.isBare() ? BARE_MUSIC : FIGHT_MUSIC;
+        };
+        if (Objects.equals(wanted, playing)) {
+            return;
+        }
+        if (wanted == null) {
+            session.getSounds().stopMusic();
+        } else if (pinch.getAct() == BigPinch.Act.BEATEN) {
+            session.getSounds().music(wanted);
+        } else {
+            if (playing == null) {
+                musicTime = 0;
+            }
+            session.getSounds().music(wanted, musicTime);
+        }
+        playing = wanted;
+    }
+
+    @Override
+    public void show(Session session, float alpha, float tpf) {
+        if (FIGHT_MUSIC.equals(playing) || BARE_MUSIC.equals(playing)) {
+            session.getSounds().keepMusicAt(musicTime);
+        }
+    }
+
+    /** The file of the music that plays now, or null while only the sea is heard. */
+    String getPlaying() {
+        return playing;
     }
 
     @Override

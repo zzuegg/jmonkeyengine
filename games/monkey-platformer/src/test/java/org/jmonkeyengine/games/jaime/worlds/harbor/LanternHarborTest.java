@@ -219,7 +219,7 @@ class LanternHarborTest {
             }
         }
         assertEquals(10, names.size(), names::toString);
-        assertEquals(World.values().length - 2, worlds.size(), "a balloon for every other world, and the boat for the beach");
+        assertEquals(World.values().length - 3, worlds.size(), "a balloon for every other world, the boat for the beach and the toy chest");
         assertTrue(mangoes >= 100, mangoes + " mangoes");
     }
 

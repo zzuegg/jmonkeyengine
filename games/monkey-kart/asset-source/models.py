@@ -33,6 +33,11 @@ COLOURS = {
     "Cloth": (0.1, 0.25, 0.7, 0.0, 0.8, 0),
     "Bark": (0.36, 0.25, 0.15, 0.0, 0.9, 0),
     "PalmLeaf": (0.10, 0.27, 0.035, 0.0, 0.5, 0),
+    "Needles": (0.045, 0.11, 0.06, 0.0, 0.75, 0),
+    "Planks": (0.40, 0.26, 0.13, 0.0, 0.8, 0),
+    "SnowCap": (0.86, 0.90, 0.97, 0.0, 0.75, 0),
+    "SnowLumps": (0.86, 0.90, 0.97, 0.0, 0.75, 0),
+    "Ice": (0.45, 0.72, 0.88, 0.0, 0.12, 0),
     "Leaf": (0.07, 0.22, 0.03, 0.0, 0.55, 0),
     "LeafLight": (0.20, 0.38, 0.05, 0.0, 0.55, 0),
     "Flower": (0.85, 0.08, 0.22, 0.0, 0.6, 0),
@@ -1743,7 +1748,202 @@ def pendulum_frame():
     join("Bulbs", [ball(.13, "Bulb", (-8.4 + 16.8 * i / 13, y, 14.1), segments=8, rings=6) for i in range(14) for y in (-.5, .5)])
 
 
+def skirt(rng, z, radius, height, arms, droop, needles, snow):
+    """One whorl of a fir: branches that hang down, with snow on them."""
+    for i in range(arms):
+        a = 2 * math.pi * (i + rng.uniform(-.25, .25)) / arms
+        out = Vector((math.cos(a), math.sin(a), 0))
+        reach = radius * rng.uniform(.85, 1.1)
+        steps = 4
+        side = Vector((-out.y, out.x, 0))
+        for k in range(steps):
+            # Twigs on both sides of the branch, shorter towards its end.
+            t = (k + .6) / steps
+            at = out * reach * t + Vector((0, 0, z - droop * reach * t * t + height * .12 * (1 - t)))
+            length = reach * (.56 - .30 * t)
+            for s in (-1, 1):
+                turn = (out * (.75 + .5 * t) + side * s + Vector((0, 0, -.28))).normalized()
+                needles.append(blade(at, turn, (0, 0, 1), length, length * .34, "Needles", droop=.24, steps=1, fold=-.35))
+                if rng.random() < .8:
+                    snow.append(blade(at + Vector((0, 0, .05)), turn, (0, 0, 1), length * rng.uniform(.62, .92),
+                                      length * rng.uniform(.20, .28), "SnowCap", droop=.24, steps=1, fold=-.30))
+        tip = out * reach * .62 + Vector((0, 0, z - droop * reach * .38))
+        needles.append(blade(tip, out + Vector((0, 0, -droop * 1.1)), (0, 0, 1), reach * .5, reach * .13, "Needles", droop=.2, steps=1, fold=-.35))
+        snow.append(blade(tip + Vector((0, 0, .05)), out + Vector((0, 0, -droop * 1.1)), (0, 0, 1), reach * .42, reach * .10, "SnowCap",
+                          droop=.2, steps=1, fold=-.3))
+
+
+def fir(height, radius, whorls, seed):
+    """A fir under snow. The branches of each whorl cover the start of those below."""
+    rng = random.Random(seed)
+    needles, snow = [], []
+    foot = height * .11
+    for i in range(whorls):
+        t = i / (whorls - 1)
+        z = foot + (height * .93 - foot) * t ** .92
+        size = radius * (1 - t) ** .85 + radius * .10
+        skirt(rng, z, size, height / whorls, max(5, round(11 - 5 * t)), .42 + .12 * rng.random(), needles, snow)
+    needles.append(blade((0, 0, height * .90), (0, 0, 1), (1, 0, 0), height * .11, radius * .07, "Needles", droop=0, steps=2))
+    trunk = tube([(0, 0, -.6), (0, 0, height * .4), (0, 0, height * .93)], [height * .026, height * .019, height * .006], "Bark", 9, uv_length=.4)
+    middle = (0, 0, height * .36)
+    bake_occlusion([join("Fir", [trunk, leaves(needles, "Needles", middle), leaves(snow, "SnowCap", middle)])], height * .16, .38)
+
+
+def snow_rock():
+    """The rock of the other tracks, with snow on whatever faces up."""
+    rock()
+    from mathutils import noise
+    stone = bpy.data.objects["Rock"]
+    cover = stone.copy()
+    cover.data = stone.data.copy()
+    bpy.context.scene.collection.objects.link(cover)
+    cover.name = "Snow"
+    cover.data.materials.clear()
+    cover.data.materials.append(material("SnowCap"))
+    import bmesh
+    b = bmesh.new()
+    b.from_mesh(cover.data)
+    b.normal_update()
+    for vertex in b.verts:
+        up = vertex.normal.z + .28 * noise.noise(vertex.co * 2.4)
+        vertex.co += Vector((vertex.normal.x * .35, vertex.normal.y * .35, 1)) * (.13 * max(-.5, min(1, (up - .42) * 3)))
+    b.to_mesh(cover.data)
+    b.free()
+    cover.data.update()
+
+
+def crystal(base, lean, length, width, sides, mat):
+    """One spike of ice: a prism with a slanted point."""
+    d = Vector(lean).normalized()
+    side = d.cross(Vector((.3, .9, .1))).normalized()
+    up = d.cross(side)
+    v, f = [], []
+    for ring, (along, wide) in enumerate(((0, 1), (.62, .86), (1, .05))):
+        for i in range(sides):
+            a = 2 * math.pi * i / sides
+            shift = .10 * math.cos(a) * length if ring == 1 else 0
+            v.append(Vector(base) + d * (along * length + shift) + (side * math.cos(a) + up * math.sin(a)) * width * wide)
+    for ring in range(2):
+        for i in range(sides):
+            k = (i + 1) % sides
+            f.append((ring * sides + i, ring * sides + k, (ring + 1) * sides + k, (ring + 1) * sides + i))
+    f.append(tuple(2 * sides + i for i in range(sides)))
+    return mesh_object("crystal", v, f, mat, smooth=False)
+
+
+def ice_spikes():
+    """A group of ice spikes in a ring of snow."""
+    rng = random.Random(31)
+    parts = [crystal((0, 0, -.4), (.08, .05, 1), 3.4, .42, 6, "Ice")]
+    for i in range(7):
+        a = 2 * math.pi * i / 7 + rng.uniform(-.3, .3)
+        out = Vector((math.cos(a), math.sin(a), 0))
+        parts.append(crystal(out * rng.uniform(.25, .5) + Vector((0, 0, -.3)), out * rng.uniform(.3, .75) + Vector((0, 0, 1)),
+                             rng.uniform(1.1, 2.4), rng.uniform(.16, .30), 6, "Ice"))
+    spikes = join("Spikes", parts)
+    drift = ball(1.0, "SnowCap", (0, 0, 0), scale=(1.15, 1.0, .34), segments=20, rings=10)
+    bake_occlusion([spikes, join("Drift", [drift])], 1.2, .5)
+
+
+def snow_pad(size, at, thick=.22, turn=(0, 0, 0)):
+    return box((size[0], size[1], thick), "SnowCap", at, turn, thick * .45)
+
+
+def cabin():
+    """A log cabin with lit windows, a snowy roof and a chimney. The door faces -Y."""
+    parts = []
+    wide, deep, high = 6.2, 5.2, 2.9
+    for k in range(9):
+        z = .17 + k * .33
+        for s in (-1, 1):
+            parts.append(tube([(-wide / 2 - .35, s * deep / 2, z), (wide / 2 + .35, s * deep / 2, z)], .175, "Bark", 9, uv_length=.5))
+            parts.append(tube([(s * wide / 2, -deep / 2 - .35, z + .16), (s * wide / 2, deep / 2 + .35, z + .16)], .175, "Bark", 9, uv_length=.5))
+    ridge = high + 2.3
+    for s in (-1, 1):
+        # The gable, and one half of the roof.
+        for k in range(6):
+            t = k / 6
+            parts.append(tube([(s * wide / 2, -deep / 2 * (1 - t), high + .25 + 2.0 * t), (s * wide / 2, deep / 2 * (1 - t), high + .25 + 2.0 * t)],
+                              .175, "Bark", 9, uv_length=.5))
+        slant = math.degrees(math.atan2(2.3, deep / 2))
+        long = math.hypot(2.3, deep / 2) + .9
+        middle = (0, s * (deep / 4 + .28), high + 1.0)
+        parts.append(box((wide + 1.6, long, .16), "Planks", middle, (-s * slant, 0, 0), .03))
+        lift = Vector((0, s * math.sin(math.radians(slant)), math.cos(math.radians(slant)))) * .24
+        parts.append(box((wide + 1.75, long + .12, .36), "SnowCap", tuple(Vector(middle) + lift), (-s * slant, 0, 0), .16))
+    parts.append(tube([(-wide / 2 - .9, 0, ridge + .22), (wide / 2 + .9, 0, ridge + .22)], .3, "SnowCap", 12))
+    parts.append(box((.9, .9, 2.4), "Rock", (1.7, 1.0, ridge - .1), round_edges=.08))
+    parts.append(box((1.1, 1.1, .3), "SnowCap", (1.7, 1.0, ridge + 1.2), round_edges=.13))
+    parts.append(box((1.15, .16, 2.1), "Planks", (0, -deep / 2 - .16, 1.15), round_edges=.03))
+    for x in (-1.9, 1.9):
+        parts.append(box((1.25, .14, 1.15), "Wood", (x, -deep / 2 - .15, 1.75), round_edges=.03))
+        parts.append(box((1.45, .34, .12), "SnowCap", (x, -deep / 2 - .28, 1.14), round_edges=.05))
+    parts.append(box((wide + 1.4, 1.7, .22), "Planks", (0, -deep / 2 - 1.0, .1), round_edges=.03))
+    parts.append(ball(1, "SnowCap", (-2.7, -deep / 2 - .5, -.1), scale=(1.4, 1.0, .5)))
+    parts.append(ball(1, "SnowCap", (3.3, .4, -.1), scale=(1.1, 2.4, .7)))
+    parts.append(ball(1, "SnowCap", (-3.4, 1.0, -.1), scale=(1.0, 2.0, .6)))
+    lights = []
+    for x in (-1.9, 1.9):
+        for i in (-1, 1):
+            for k in (-1, 1):
+                lights.append(box((.48, .06, .43), "WindowLight", (x + i * .28, -deep / 2 - .24, 1.75 + k * .25), round_edges=.01))
+    bake_occlusion([join("Cabin", parts)], 1.4, .35)
+    join("Windows", lights)
+
+
+def snow_monkey():
+    """A snowman, but a monkey: three balls, round ears, a carrot of a tail and a scarf."""
+    parts = [ball(1.15, "SnowCap", (0, 0, .95), scale=(1, 1, .92), segments=32, rings=20),
+             ball(.82, "SnowCap", (0, 0, 2.35), segments=32, rings=20),
+             ball(.66, "SnowCap", (0, -.02, 3.42), segments=32, rings=20)]
+    for s in (-1, 1):
+        parts.append(ball(.30, "SnowCap", (s * .72, 0, 3.55), scale=(.8, .45, 1)))
+        parts.append(ball(.18, "Banner", (s * .74, -.10, 3.55), scale=(.8, .4, 1)))
+        parts.append(ball(.075, "Coconut", (s * .21, -.62, 3.60)))
+        arm = [(s * .7, -.1, 2.55), (s * 1.25, -.35, 2.75), (s * 1.75, -.35, 3.35)]
+        parts.append(tube(curve(arm, 5), [.085, .08, .075, .07, .065, .06, .055, .05, .045, .04, .035], "Bark", 8))
+        for turn in (-.35, .35):
+            parts.append(tube([(s * 1.68, -.35, 3.22), (s * (1.75 + turn), -.38, 3.62)], [.04, .02], "Bark", 6))
+    parts.append(ball(.36, "SnowCap", (0, -.45, 3.28), scale=(1.15, .7, .75)))
+    for i in range(5):
+        a = -1.0 + .5 * i
+        parts.append(ball(.045, "Coconut", (.30 * math.sin(a), -.71 + .04 * abs(a), 3.24 - .10 * math.cos(a))))
+    for z in (2.05, 2.4, 2.72):
+        parts.append(ball(.085, "Coconut", (0, -.80 + .12 * abs(z - 2.35), z)))
+    scarf = [(.62 * math.cos(2 * math.pi * i / 20), .62 * math.sin(2 * math.pi * i / 20), 2.93 + .04 * math.sin(i * 1.3)) for i in range(21)]
+    parts.append(tube(scarf, .17, "FeatherRed", 10, caps=False))
+    parts.append(box((.30, .10, 1.0), "FeatherRed", (.36, -.80, 2.42), (8, 0, -8), .04))
+    parts.append(ball(.55, "Banana", (0, .02, 3.98), scale=(1, 1, .55)))
+    parts.append(tube([(.78 * math.cos(2 * math.pi * i / 20), .78 * math.sin(2 * math.pi * i / 20), 3.86) for i in range(21)], .06, "Banana", 8, caps=False))
+    bake_occlusion([join("SnowMonkey", parts)], .7, .4)
+
+
+def snowball():
+    """Rolled from wet snow, so it is lumpy. Its radius is 1."""
+    from mathutils import noise
+    made = ball(1, "SnowLumps", segments=72, rings=44)
+    for vertex in made.data.vertices:
+        p = vertex.co
+        vertex.co = p * (1 + .055 * noise.noise(p * 2.6) + .035 * noise.noise(p * 6.5) + .015 * noise.noise(p * 15))
+    made.data.update()
+    # Projected from six sides, because a ball that rolls would show the poles of the usual map.
+    layer = made.data.uv_layers.active
+    for face in made.data.polygons:
+        k = max(range(3), key=lambda i: abs(face.normal[i]))
+        for corner in face.loop_indices:
+            p = made.data.vertices[made.data.loops[corner].vertex_index].co
+            layer.data[corner].uv = (p[(k + 1) % 3] * .5 + k * .37, p[(k + 2) % 3] * .5 + (.21 if p[k] > 0 else .68))
+    bake_occlusion([join("Snowball", [made])], .35, .45)
+
+
 MODELS = {
+    "Scenery/PineTall": lambda: fir(11.5, 2.9, 13, 3),
+    "Scenery/PineSmall": lambda: fir(4.6, 1.7, 8, 8),
+    "Scenery/SnowRock": snow_rock,
+    "Scenery/IceSpikes": ice_spikes,
+    "Scenery/Cabin": cabin,
+    "Scenery/SnowMonkey": snow_monkey,
+    "Scenery/Snowball": snowball,
     "Scenery/Carousel": carousel,
     "Scenery/TentRed": lambda: tent("StripesRed"),
     "Scenery/TentBlue": lambda: tent("StripesBlue"),

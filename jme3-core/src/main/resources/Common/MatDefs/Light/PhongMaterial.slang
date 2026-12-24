@@ -12,6 +12,7 @@ import Common.ShaderLib.World;
 import Common.ShaderLib.BlinnPhong;
 import Common.ShaderLib.ColorAdjust;
 import Common.ShaderLib.AreaLights;
+import Common.ShaderLib.AreaShadows;
 import Common.ShaderLib.GlobalIllumination;
 import Common.ShaderLib.Lights;
 import Common.ShaderLib.Parallax;
@@ -207,6 +208,11 @@ public bool evaluateSurface(SurfaceInput input, out PhongSurface surface, out fl
 #endif
     surface.normal = normal;
     surface.geometryNormal = normalize(input.normal);
+#ifdef HAS_BACK_FACES
+    if (!input.isFrontFace) {
+        surface.geometryNormal = -surface.geometryNormal;
+    }
+#endif
 #endif
 
     float4 diffuse = 1;
@@ -355,19 +361,30 @@ public float3 shade(PhongSurface surface, float3 lightColor, float2 amount) {
 
 #if defined(AREA_LIGHTS) && defined(CLUSTERED_LIGHTS)
 /**
- * Returns what the surface reflects of a light with a size, in the space of the camera.
+ * Returns what the surface reflects of a light with a size, which is in the world.
  */
 float3 shade(PhongSurface surface, AreaLight light) {
+    AreaLight inWorld = light;
+    light.toView(g_ViewMatrix);
     AreaView view = AreaView(light, surface.position);
     if (!any(view.color > 0.0)) {
         return 0.0;
     }
     // The width of the highlight is the same as with physical light models.
     float roughness = pow(2.0 / (max(m_Shininess, 0.0) + 2.0), 0.25);
+    float3 toCamera = getViewDirectionToCamera(surface.position);
+    // The shadow maps are in the world.
+    float3x3 toView = float3x3(g_ViewMatrix);
+    float3 origin = float3(g_ViewMatrix[0].w, g_ViewMatrix[1].w, g_ViewMatrix[2].w);
     float2 share;
-    float reflection = view.getReflection(surface.normal, getViewDirectionToCamera(surface.position), roughness, share);
+    float reflection = view.getReflection(surface.normal, toCamera, roughness, share);
     float3 reflected = m_Shininess > 1.0 ? surface.specular * surface.specularMap * share.x : 0.0;
-    return view.color * (surface.diffuse * (1.0 - reflected) * view.getDiffuse(surface.normal) + reflected * reflection);
+    float2 lit = float2(view.getDiffuse(surface.normal), reflection);
+    if (any(lit > 0.0)) {
+        lit *= getAreaShadow(inWorld, mul(surface.position - origin, toView), mul(surface.geometryNormal, toView),
+                mul(surface.normal, toView), mul(toCamera, toView), roughness, 0.0);
+    }
+    return view.color * (surface.diffuse * (1.0 - reflected) * lit.x + reflected * lit.y);
 }
 #endif
 
@@ -382,7 +399,6 @@ public float3 shade(PhongSurface surface) {
 #if defined(AREA_LIGHTS) && defined(CLUSTERED_LIGHTS)
         AreaLight area;
         if (readAreaLight(lights, i, area)) {
-            area.toView(g_ViewMatrix);
             color += shade(surface, area);
             continue;
         }

@@ -41,6 +41,23 @@ class BigPinchTest {
         assertEquals(1, beach.getSession().getLanterns().size());
     }
 
+    /** Only the sea before the fight, a tango in it, and fewer instruments once his shell is gone. */
+    @Test
+    void theMusicFollowsTheFight() {
+        PinchRules rules = (PinchRules) run.getSession().getRules();
+        assertNull(rules.getPlaying());
+        run.play("fight 1", 90);
+        assertEquals("Sounds/BigPinch.ogg", rules.getPlaying());
+        run.play("fight 2; fight 3", 180);
+        assertEquals("Sounds/BigPinchBare.ogg", rules.getPlaying());
+        run.getSession().returnToCheckpoint();
+        run.play("wait .1", 1);
+        assertNull(rules.getPlaying());
+        run.play("fight 4", 90);
+        run.play("wait 1", 2);
+        assertEquals("Sounds/MangoCove.ogg", rules.getPlaying());
+    }
+
     @Test
     void hisClawsBlockShellsUntilOneIsStuck() {
         run.play("at 0 .1 -10; wait .5", 5);

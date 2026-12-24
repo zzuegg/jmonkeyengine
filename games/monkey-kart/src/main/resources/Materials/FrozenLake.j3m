@@ -1,0 +1,9 @@
+Material FrozenLake : MatDefs/Lagoon.j3md {
+    MaterialParameters {
+        Ripples : Repeat Textures/Water/Ripples.png
+        IceMap : Repeat Textures/Water/LakeIce.png
+        SkyMap : Textures/Sky/Frost.hdr
+        ShallowColor : 0.42 0.66 0.78 1.0
+        DeepColor : 0.025 0.13 0.20 1.0
+    }
+}

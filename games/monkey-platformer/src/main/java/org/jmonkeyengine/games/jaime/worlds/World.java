@@ -12,6 +12,8 @@ public enum World {
     LANTERN_HARBOR("LanternHarbor", "Lantern Harbor", "Every light brings a piece of home back", 0, 10),
     MANGO_COVE("MangoCove", "Mango Cove", "Shells and sky", 0, 9),
     CANOPY_CITY("CanopyCity", "Canopy City", "One city, two sizes", 4, 9),
+    /** A bonus that belongs to no story. No map shows it, the way in is the toy chest of the harbor. */
+    TOY_BOX("ToyBox", "Toy Box", "Tonight you are one of the toys", 8, 0),
     BIG_PINCH("BigPinch", "Big Pinch's Beach", "He has the biggest shell of all", 11, 1),
     SUNKEN_TEMPLE("SunkenTemple", "Sunken Temple", "Water hangs on the walls", 13, 9),
     EMBER_CALDERA("EmberCaldera", "Ember Caldera", "The mountain has a heartbeat", 19, 9),
@@ -83,6 +85,11 @@ public enum World {
                 || LANTERN_HARBOR.wasVisited(progress) || wasVisited(progress);
     }
 
+    /** True for a world that has to be found: no menu and no map shows it. */
+    public boolean isSecret() {
+        return this == TOY_BOX;
+    }
+
     /** True if the player has been there. */
     public boolean wasVisited(Progress progress) {
         return progress.getWorld(level).getLanternsInWorld() > 0;
@@ -95,7 +102,8 @@ public enum World {
 
     /** True if this version of the game contains it. */
     public boolean isAvailable(AssetManager assets) {
-        return assets.locateAsset(new ModelKey("Levels/" + level + "/" + level + ".gltf")) != null;
+        String end = this == TOY_BOX ? ".j3o" : ".gltf";       // the only one that was made with the scene editor
+        return assets.locateAsset(new ModelKey("Levels/" + level + "/" + level + end)) != null;
     }
 
     /** The world with a level name, or null for a test level. */

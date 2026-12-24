@@ -39,6 +39,7 @@ import com.jme3.export.InputCapsule;
 import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
+import com.jme3.light.AreaLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightList;
 import com.jme3.light.PointLight;
@@ -80,16 +81,16 @@ import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 /**
- * Shadows of point and spot lights, for
+ * Shadows of point, spot and area lights, for
  * {@link com.jme3.renderer.framegraph.RenderSlots#SHADOWS}:
  * <pre>
  * graph.addTechnique(RenderSlots.SHADOWS, new LampShadows());
  * graph.setTechnique(RenderSlots.LIGHTING, new DeferredLighting());
  * rootNode.setShadowMode(ShadowMode.CastAndReceive);
  * </pre>
- * All point and spot lights with a radius get shadows, up to hundreds of them. It works
- * together with {@link CascadedSunShadows}. Objects cast shadows if their shadow mode is
- * Cast or CastAndReceive, and all lit objects receive them.
+ * All point and spot lights with a radius get shadows, up to hundreds of them, and all area
+ * lights. It works together with {@link CascadedSunShadows}. Objects cast shadows if their
+ * shadow mode is Cast or CastAndReceive, and all lit objects receive them.
  * <p>
  * A shadow map is kept until something in it changes, so lamps in a still room cost
  * little. The maps share one texture. Lamps that are large on the screen get more of it. If
@@ -100,10 +101,18 @@ import java.util.function.Predicate;
  * as its pixels need if there is enough space. So the shadow of a large lamp stays sharp close
  * to the camera. See {@link #setTiled(boolean)}.
  * <p>
+ * The shadows of an {@link AreaLight} are as soft as the light is large. They follow its shape,
+ * so they are softer along a tube than across it, and get sharp where an object touches the
+ * ground. A mesh that shows the light itself has no shadow if it is not larger than the light.
+ * <p>
  * Things to know:
  * <ul>
  * <li>Finer parts appear about half a second after a lamp has come into view or has stopped
- * moving. Lamps that move all the time do not have them.</li>
+ * moving. Lamps that move all the time and area lights do not have them.</li>
+ * <li>The map of an area light shows what its center sees. Things that only other parts of the
+ * light see, for example under a table right below it, can be too bright.</li>
+ * <li>For each pixel, an area light takes about nine times as long as the shadow of a point
+ * light. A few large ones are fine, hundreds are not.</li>
  * <li>It needs {@link DeferredLighting} or {@link ForwardPlusLighting}. Lights that
  * {@link ClusteredLights} passes on as usual have no shadows on objects that are drawn
  * forward. These are lights that belong to only some of the objects, and all lights of
@@ -216,6 +225,7 @@ public class LampShadows extends RenderTechnique {
     private final Vector3f extent = new Vector3f();
     private float radius;
     private boolean isBox;
+    private final Vector3f corner = new Vector3f();
 
     public LampShadows() {
         for (int i = 0; i < planes.length; i++) {
@@ -383,8 +393,8 @@ public class LampShadows extends RenderTechnique {
     /**
      * Chooses which lights have shadows. The filter is not saved with this technique.
      *
-     * @param filter returns true for lights with shadows, or null for all point and spot
-     *     lights (default=null, alias created)
+     * @param filter returns true for lights with shadows, or null for all point, spot
+     *     and area lights (default=null, alias created)
      */
     public void setLightFilter(Predicate<Light> filter) {
         this.filter = filter;
@@ -505,7 +515,8 @@ public class LampShadows extends RenderTechnique {
         LightList lights = spatial.getLocalLightList();
         for (int i = 0; i < lights.size(); i++) {
             Light light = lights.get(i);
-            if (light.isEnabled() && (light instanceof PointLight || light instanceof SpotLight)
+            if (light.isEnabled() && (light instanceof PointLight || light instanceof SpotLight
+                    || light instanceof AreaLight)
                     && (filter == null || filter.test(light))) {
                 addLamp(light, camera);
             }
@@ -522,17 +533,26 @@ public class LampShadows extends RenderTechnique {
         if (m != null && m.visibleFrame == view.frame) {
             return;
         }
-        float range = light instanceof PointLight ? ((PointLight) light).getRadius()
-                : ((SpotLight) light).getSpotRange();
-        if (!(range > 0f) || range > 1e6f) {
-            return;
+        float range;
+        if (light instanceof AreaLight) {
+            AreaLight area = (AreaLight) light;
+            range = area.getRange();
+            sphere.setCenter(area.getPosition());
+        } else {
+            range = light instanceof PointLight ? ((PointLight) light).getRadius()
+                    : ((SpotLight) light).getSpotRange();
+            if (!(range > 0f) || range > 1e6f) {
+                return;
+            }
+            sphere.setCenter(light instanceof PointLight ? ((PointLight) light).getPosition()
+                    : ((SpotLight) light).getPosition());
         }
-        sphere.setCenter(light instanceof PointLight ? ((PointLight) light).getPosition()
-                : ((SpotLight) light).getPosition());
-        sphere.setRadius(range);
-        camera.setPlaneState(0);
-        if (camera.contains(sphere) == Camera.FrustumIntersect.Outside) {
-            return;
+        if (range > 0f) {
+            sphere.setRadius(range);
+            camera.setPlaneState(0);
+            if (camera.contains(sphere) == Camera.FrustumIntersect.Outside) {
+                return;
+            }
         }
         if (m == null) {
             m = new LampShadowMap(light);
@@ -540,6 +560,7 @@ public class LampShadows extends RenderTechnique {
         }
         m.visibleFrame = view.frame;
         m.placement.set(light, nearDistance);
+        range = m.placement.reach;
         // The size of a pixel, where the light is.
         float pixel = (camera.getFrustumTop() - camera.getFrustumBottom()) / view.height;
         if (!camera.isParallelProjection()) {
@@ -679,9 +700,38 @@ public class LampShadows extends RenderTechnique {
         }
     }
 
+    /** Tests whether an object is not larger than the area light, because it shows the light. */
+    private boolean showsLight(Geometry geometry) {
+        if (!(map.light instanceof AreaLight)) {
+            return false;
+        }
+        AreaLight light = (AreaLight) map.light;
+        float x = light.getWidth() * 0.55f;
+        float y = light.getShape() == AreaLight.Shape.Sphere ? x : light.getHeight() * 0.55f;
+        if (center.lengthSquared() > x * x + y * y || !(geometry.getModelBound() instanceof BoundingBox)) {
+            return false;
+        }
+        boolean isRound = light.getShape() == AreaLight.Shape.Sphere || light.getShape() == AreaLight.Shape.Tube;
+        float z = isRound ? y : Math.min(x, y) * 0.1f;
+        BoundingBox box = (BoundingBox) geometry.getModelBound();
+        for (int i = 0; i < 8; i++) {
+            corner.set(i % 2 * 2 - 1, i / 2 % 2 * 2 - 1, i / 4 * 2 - 1)
+                    .multLocal(box.getXExtent(), box.getYExtent(), box.getZExtent()).addLocal(box.getCenter());
+            geometry.getWorldTransform().transformVector(corner, corner).subtractLocal(light.getPosition());
+            light.getRotation().inverse().multLocal(corner);
+            if (Math.abs(corner.x) > x || Math.abs(corner.y) > y || Math.abs(corner.z) > z) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void add(Geometry geometry, boolean bounded) {
         // Something smaller than half a texel only causes flicker.
         if (bounded && radius < (center.length() - radius) * 0.5f * map.placement.getTangent() / maxFaceSize) {
+            return;
+        }
+        if (bounded && showsLight(geometry)) {
             return;
         }
         long state = 0;
@@ -859,6 +909,10 @@ public class LampShadows extends RenderTechnique {
         int area = 0;
         for (LampShadowMap m : view.visible) {
             area += m.getArea();
+            if (m.light instanceof AreaLight) {
+                // The filter for area lights reads only whole maps.
+                continue;
+            }
             if (!m.isAllocated() || m.hasMoved() || m.hasOtherFaces()) {
                 // Not worth it for lamps that move all the time.
                 m.stillFrames = 0;

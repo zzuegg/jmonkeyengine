@@ -170,6 +170,8 @@ final class EditorWindow {
     private final MaterialFiles materialFiles;
     private final LightingPanel lighting;
     private final ProbeBaker baker;
+    private final SkyPanel sky;
+    private final Tab lightingTab;
     private final TerrainBrush brush;
     private final TerrainPanel terrain;
     private final Tab terrainTab;
@@ -209,9 +211,11 @@ final class EditorWindow {
 
         view = new SceneView(renderManager, document.getStage(), 1);
         look = new SceneLook(document, view.getViewPort(), renderManager, assetManager,
-                () -> StudioSky.createProbe(renderManager, assetManager));
+                () -> StudioSky.createProbe(renderManager, assetManager),
+                world -> StudioSky.see(world, renderManager, assetManager));
         lighting = new LightingPanel(document, look, app.getRenderer());
-        baker = new ProbeBaker(document, files, renderManager, assetManager);
+        sky = new SkyPanel(document, look, assetManager, app.getRenderer());
+        baker = new ProbeBaker(document, files, renderManager, assetManager, look.getSky()::createForProbes);
         properties.setBaker(this::bake);
         gizmo = new TransformGizmo(view.getCamera());
         gizmo.setHistory(document.getHistory());
@@ -245,7 +249,9 @@ final class EditorWindow {
         assets.getPane().choose(assets);
         dock.dock("Hierarchy", tree, Side.LEFT, 0.17f);
         Tab details = dock.dock("Properties", properties.getPanel().scrolling(), Side.RIGHT, 0.24f);
-        dock.dock(new Tab("Lighting", lighting.getPanel().scrolling()), details.getPane(), Side.CENTER, 1);
+        lightingTab = new Tab("Lighting", new ScrollPane(new UiElement("lighting-panel").css("flex-direction: column")
+                .add(sky.getPanel(), lighting.getPanel())).css("flex: 1"));
+        dock.dock(lightingTab, details.getPane(), Side.CENTER, 1);
         dock.dock(terrainTab, details.getPane(), Side.CENTER, 1);
         dock.dock(plantTab, details.getPane(), Side.CENTER, 1);
         details.getPane().choose(details);
@@ -340,6 +346,12 @@ final class EditorWindow {
                         .add("Cylinder", () -> addShape("Cylinder", new Cylinder(2, 48, 0.5f, 1, true)))
                         .add("Floor", () -> addShape("Floor", new Box(5, 0.05f, 5))))
                 .add("Decal", this::addDecal)
+                .add("Sky", () -> {
+                    stopPlaying();
+                    finishTyping();
+                    lightingTab.getPane().choose(lightingTab);
+                    sky.add();
+                })
                 .add("Terrain...", () -> terrainTab.getPane().choose(terrainTab))
                 .add("Plants...", () -> plantTab.getPane().choose(plantTab))
                 .addMenu("Light", new Menu()
@@ -1289,6 +1301,7 @@ final class EditorWindow {
         tree.setEnabled(!playing);
         properties.getPanel().setEnabled(!playing);
         lighting.getPanel().setEnabled(!playing);
+        sky.getPanel().setEnabled(!playing);
         terrain.setEnabled(!playing);
         plants.getPanel().setEnabled(!playing);
     }
@@ -1318,6 +1331,7 @@ final class EditorWindow {
         }
         updateBrush(tpf);
         properties.update();
+        sky.update();
         lighting.update();
         materialFiles.update(document.getStage(), player.isRunning());
         // Writing a terrain changes it for a moment, so its boxes have to be made again before it is drawn.

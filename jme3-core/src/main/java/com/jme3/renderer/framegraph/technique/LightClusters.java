@@ -682,7 +682,9 @@ public final class LightClusters {
                 data[position * 12] = up.x;
                 data[position * 12 + 1] = up.y;
                 data[position * 12 + 2] = up.z;
-                Arrays.fill(data, position * 12 + 3, position * 12 + 12, 0f);
+                // Where the shadow map is, or 0
+                data[position * 12 + 3] = (float) Math.floor(data[i * 12 + 3] * 0.01f);
+                Arrays.fill(data, position * 12 + 4, position * 12 + 12, 0f);
                 data[i * 12 + 3] = AREA_TYPE + 100 * (position + 1);
             }
         }

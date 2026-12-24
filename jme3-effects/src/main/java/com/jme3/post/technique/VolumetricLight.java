@@ -37,6 +37,7 @@ import com.jme3.export.JmeExporter;
 import com.jme3.export.JmeImporter;
 import com.jme3.export.OutputCapsule;
 import com.jme3.light.AmbientLight;
+import com.jme3.light.AreaLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
@@ -94,7 +95,7 @@ import java.util.stream.Stream;
  * </pre>
  * The lights cast shadows into the fog if the graph has techniques for that in
  * {@link RenderSlots#SHADOWS}: one that publishes {@link FrameKeys#SUN_SHADOWS} for the sun, and
- * one that publishes {@link FrameKeys#LAMP_SHADOWS} for point and spot lights. All of these
+ * one that publishes {@link FrameKeys#LAMP_SHADOWS} for point, spot and area lights. All of these
  * lights, ambient light and light probes light it, wherever they are attached in the
  * scene. If there are light probes, ambient light changes their brightness, as in the material
  * PBRLighting.
@@ -142,6 +143,11 @@ public class VolumetricLight extends RenderTechnique {
         final Vector3f position = new Vector3f();
         final Vector3f direction = new Vector3f();
         final ColorRGBA color = new ColorRGBA();
+        /** Of a light with a size, from its center to the side and to the top. */
+        final Vector3f halfWidth = new Vector3f();
+        final Vector3f halfHeight = new Vector3f();
+        AreaLight.Shape shape;
+        boolean twoSided;
         float range;
         float angle;
         long frame;
@@ -155,6 +161,19 @@ public class VolumetricLight extends RenderTechnique {
                 direction.set(spot.getDirection());
                 range = spot.getSpotRange();
                 angle = spot.getPackedAngleCos();
+            } else if (light instanceof AreaLight) {
+                AreaLight area = (AreaLight) light;
+                position.set(area.getPosition());
+                area.getHalfWidth(halfWidth);
+                area.getHalfHeight(halfHeight);
+                shape = area.getShape();
+                twoSided = area.isTwoSided();
+                range = area.getRange();
+                if (range <= 0f) {
+                    // It has no end, but this far away fog gets less than a thousandth of the light.
+                    float size = 4f * halfWidth.length() * halfHeight.length();
+                    range = FastMath.sqrt(80f * size * Math.max(color.r, Math.max(color.g, color.b)));
+                }
             } else {
                 position.set(((PointLight) light).getPosition());
                 range = ((PointLight) light).getRadius();
@@ -163,7 +182,9 @@ public class VolumetricLight extends RenderTechnique {
 
         boolean isSame(LampState other) {
             return position.equals(other.position) && direction.equals(other.direction)
-                    && color.equals(other.color) && range == other.range && angle == other.angle;
+                    && color.equals(other.color) && range == other.range && angle == other.angle
+                    && halfWidth.equals(other.halfWidth) && halfHeight.equals(other.halfHeight)
+                    && shape == other.shape && twoSided == other.twoSided;
         }
     }
 
@@ -543,7 +564,7 @@ public class VolumetricLight extends RenderTechnique {
         view.changes.clear();
         LampState now = new LampState();
         for (Light light : view.lights) {
-            if (!(light instanceof PointLight || light instanceof SpotLight)) {
+            if (!(light instanceof PointLight || light instanceof SpotLight || light instanceof AreaLight)) {
                 continue;
             }
             now.set(light, frame);
@@ -618,6 +639,7 @@ public class VolumetricLight extends RenderTechnique {
         lightMaterial.setInt("ShadowSamples", quality.shadowSamples);
         updateAmbient(view);
         lightMaterial.setParam("Ambient", VarType.Vector3Array, ambient);
+        lightMaterial.setBoolean("AreaLights", view.lights.stream().anyMatch(AreaLight.class::isInstance));
         clusters.apply(lightMaterial, context.getViewPort().getCamera(), view.lights, lampShadows);
         if (view.volumes.isEmpty() || underWater) {
             lightMaterial.clearParam("Volumes");

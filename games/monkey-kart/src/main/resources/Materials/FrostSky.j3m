@@ -1,0 +1,8 @@
+Material FrostSky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Frost.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+        CloudCover : 0.42
+        Brightness : 0.8
+    }
+}

@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class RaceTest {
 
-    private static Track load(String name) {
+    static Track load(String name) {
         DesktopAssetManager assets = new DesktopAssetManager();
         assets.registerLocator("/", ClasspathLocator.class);
         assets.registerLoader(TrackLoader.class, "track");
@@ -45,7 +45,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival"})
+    @ValueSource(strings = {"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun"})
     void computerDriversFinishTheRace(String name) {
         Track track = load(name);
         for (long seed = 1; seed <= 6; seed++) {
@@ -80,7 +80,7 @@ class RaceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival"})
+    @ValueSource(strings = {"LagoonLoop", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun"})
     void sameSeedGivesTheSameRace(String name) {
         String[] ends = new String[2];
         for (int run = 0; run < 2; run++) {

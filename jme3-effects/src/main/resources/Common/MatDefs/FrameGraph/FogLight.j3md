@@ -20,6 +20,8 @@ MaterialDef Fog Light {
         Texture2D SunLightMap -LINEAR
         Vector4Array SunLightMapData
         Texture2D LampShadowMap -LINEAR
+        // If there are lights with a size
+        Boolean AreaLights
         // Written by ClusteredLights
         Texture2D ClusterLights -LINEAR
         Texture2D ClusterIndices -LINEAR
@@ -51,6 +53,7 @@ MaterialDef Fog Light {
             SUN_SHADOWS : SunShadowMap
             SUN_LIGHT_MAP : SunLightMap
             LAMP_SHADOWS : LampShadowMap
+            AREA_LIGHTS : AreaLights
             SHADOW_SAMPLES : ShadowSamples
             HISTORY : UseHistory
         }

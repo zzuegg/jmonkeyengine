@@ -108,6 +108,7 @@ public final class RaceState extends BaseAppState {
 
         scene = new TrackScene(app, track, records.quality(), setup.views);
         view = new RaceView(app.getAssetManager(), race, drivers);
+        view.showSnow(scene.view());
         scene.node().attachChild(view.node());
         for (int i = 0; i < setup.views; i++) {
             Kart kart = i == 0 ? player : setup.kartOf(race, i);

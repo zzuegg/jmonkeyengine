@@ -46,6 +46,8 @@ public final class Race {
     private final List<Mango> mangoes = new ArrayList<>();
     private final List<Gadget> gadgets = new ArrayList<>();
     private final List<Creature> creatures = new ArrayList<>();
+    /** Null on tracks without snow. */
+    private final Snow snow;
     private final List<RaceEvent> events = new ArrayList<>();
     private final Random random;
     private final Vector3f temp = new Vector3f();
@@ -115,6 +117,7 @@ public final class Race {
                 boxes.add(box);
             }
         }
+        snow = track.definition().snow ? new Snow(track) : null;
         for (TrackDefinition.MangoRow row : track.definition().mangoes) {
             for (int i = 0; i < row.count; i++) {
                 float t = row.count == 1 ? 0f : i / (row.count - 1f);
@@ -264,6 +267,11 @@ public final class Race {
         return Collections.unmodifiableList(mangoes);
     }
 
+    /** @return the snow on the road, or null */
+    public Snow snow() {
+        return snow;
+    }
+
     public List<Creature> creatures() {
         return Collections.unmodifiableList(creatures);
     }
@@ -405,6 +413,9 @@ public final class Race {
         if (stage != stageBefore) {
             // Not before everybody has moved, so that a step is the same for all of them.
             openRoads = roadsOpenAt(Float.POSITIVE_INFINITY);
+        }
+        if (snow != null) {
+            snow.step(karts, STEP);
         }
         collideKarts();
         if (parcel != null && parcel.step(this, STEP)) {
@@ -644,6 +655,9 @@ public final class Race {
         }
         for (Creature creature : creatures) {
             creature.follow(this);
+        }
+        if (snow != null) {
+            snow.step(karts, seconds);
         }
         for (Gong gong : gongs) {
             gong.ringing += seconds;
@@ -1488,7 +1502,7 @@ public final class Race {
         }
         for (Creature creature : creatures) {
             if (creature.isOut(this) && creature.dangerReach > 0f && !(creature instanceof Toucan)
-                    && creature.position.distanceSquared(p.position) < 3f) {
+                    && creature.position.distance(p.position) < creature.reach()) {
                 creature.knock(this, p.velocity.mult(0.4f));
                 p.gone = true;
             }

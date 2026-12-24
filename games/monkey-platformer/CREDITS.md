@@ -25,6 +25,7 @@ BSD-3-Clause.
 | `Levels/MoonStage/*`, `Textures/Maestro/*`, `Models/Maestro/*` | `maestro-howl/moon_stage.py` |
 | `Sounds/MaestroHowl.ogg` | `maestro-howl/music.py` and `maestro-howl/notes.py` |
 | `Levels/BigPinch/*` | `big-pinch/big_pinch.py` |
+| `Sounds/BigPinch*.ogg` | `big-pinch/music.py` |
 | `Levels/AirshipCircus/*`, `Models/Circus/*` | `airship-circus/airship.py` and `airship-circus/circus_props.py` |
 | `Textures/Circus/*`, `Materials/Circus/*` | `airship-circus/textures.py`, `airship-circus/materials.py` |
 | `Sounds/AirshipCircus.ogg`, `Sounds/BaronsGalop.ogg` | `airship-circus/music.py` |
@@ -36,6 +37,7 @@ BSD-3-Clause.
 | `Materials/Temple/*`, `MatDefs/Temple/*` | written by hand |
 | `Sounds/SunkenTemple.ogg`, `Sounds/{gong,rush,spit,jelly,river}.ogg` | `sunken-temple/music.py` |
 | `Interface/*.png` | `interface.py` |
+| `Interface/Masks/*.png` | drawn from the masks in `games/shared` by the gradle task `maskIcons` |
 | `Interface/jaime.jss` | written by hand |
 | all other `Sounds/*`, music included | `sounds.py` |
 

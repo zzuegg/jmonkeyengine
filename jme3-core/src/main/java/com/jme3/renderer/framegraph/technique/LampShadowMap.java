@@ -31,6 +31,7 @@
  */
 package com.jme3.renderer.framegraph.technique;
 
+import com.jme3.light.AreaLight;
 import com.jme3.light.Light;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
@@ -44,14 +45,18 @@ import java.util.Arrays;
 import java.util.BitSet;
 
 /**
- * The shadow map of a point or spot light. It has the six faces of a cube, or one if the
- * light is a narrow cone.
+ * The shadow map of a point, spot or area light. It has the six faces of a cube, or one if
+ * the light is a narrow cone. The map of an area light shows what its center sees.
  */
 final class LampShadowMap {
 
     static final int FACES = 6;
     /** The far distance divided by the near distance. The shader has the same number. */
     private static final float DEPTH_RATIO = 65536f;
+    /** Up to this many times its size, the shadows of an area light are worth all details. */
+    private static final float AREA_REACH = 12f;
+    /** Up to this many times its size, an area light without a range has shadows. */
+    private static final float AREA_RANGE = 40f;
     /** Wider cones use the faces of a cube. */
     private static final float WIDEST_FACE = 55f * FastMath.DEG_TO_RAD;
     /** Up to this angle from its middle, a face of a cube shows something. */
@@ -77,6 +82,8 @@ final class LampShadowMap {
         float near;
         /** The outer angle of a cone, or pi. */
         float angle;
+        /** Up to where shadows are needed in detail. */
+        float reach;
 
         void set(Light light, float nearDistance) {
             direction.set(0f, 0f, 0f);
@@ -87,12 +94,35 @@ final class LampShadowMap {
                 range = spot.getSpotRange();
                 direction.set(spot.getDirection()).normalizeLocal();
                 angle = spot.getSpotOuterAngle();
+            } else if (light instanceof AreaLight) {
+                set((AreaLight) light, nearDistance);
+                return;
             } else {
                 PointLight point = (PointLight) light;
                 position.set(point.getPosition());
                 range = point.getRadius();
             }
+            reach = range;
             near = FastMath.clamp(nearDistance, range * 0.001f, range * 0.1f);
+        }
+
+        private void set(AreaLight light, float nearDistance) {
+            AreaLight.Shape shape = light.getShape();
+            position.set(light.getPosition());
+            boolean isBall = shape == AreaLight.Shape.Sphere;
+            float size = isBall ? light.getWidth() : Math.max(light.getWidth(), light.getHeight());
+            // Without a range the light has no end, but there it is less than a thousandth of its color.
+            range = light.getRange() > 0f ? light.getRange() : size * AREA_RANGE;
+            // Farther away, the light is weak.
+            reach = Math.min(range, size * AREA_REACH);
+            near = FastMath.clamp(nearDistance, reach * 0.001f, reach * 0.1f);
+            if (isBall || shape == AreaLight.Shape.Tube) {
+                // Nothing inside of the light has a shadow.
+                near = Math.max(near, (isBall ? light.getWidth() : light.getHeight()) * 0.5f);
+            } else if (!light.isTwoSided()) {
+                light.getRotation().mult(Vector3f.UNIT_Z, direction);
+                angle = FastMath.HALF_PI;
+            }
         }
 
         void set(Placement other) {
@@ -101,6 +131,7 @@ final class LampShadowMap {
             range = other.range;
             near = other.near;
             angle = other.angle;
+            reach = other.reach;
         }
 
         /**

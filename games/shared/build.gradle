@@ -44,6 +44,9 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation sourceSets.tools.output
     testRuntimeOnly 'org.lwjgl:lwjgl-meshoptimizer:3.4.3'
+    ['linux', 'linux-arm64', 'windows', 'windows-arm64', 'macos', 'macos-arm64'].each { platform ->
+        testRuntimeOnly "org.lwjgl:lwjgl-meshoptimizer:3.4.3:natives-$platform"
+    }
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
 }
