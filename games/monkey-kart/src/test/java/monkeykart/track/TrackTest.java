@@ -88,7 +88,7 @@ class TrackTest {
         Track track = load(name);
         Vector3f point = new Vector3f();
         for (int r = 1; r <= track.sideRoadCount(); r++) {
-            float middle = track.at(r, 0.4f);
+            float middle = track.at(r, 0.15f);
             track.point(middle, 0f, point);
             TrackPosition place = new TrackPosition();
             track.locate(point, track.mainDistance(middle), 100f, place);
