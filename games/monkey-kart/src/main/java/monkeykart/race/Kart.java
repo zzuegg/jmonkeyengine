@@ -39,6 +39,7 @@ public final class Kart {
     private static final float JUMP_SPEED = 24f;
     /** How karts hop on lava: the speed up, the speed forward and what is left of a higher speed after each hop. */
     private static final float LAVA_HOP = 6.6f;
+    private static final float MOON_LEAP = 5f;
     private static final float LAVA_SPEED = 14f;
     private static final float LAVA_LOSS = 0.72f;
     /** How high above a drum a kart still feels it. */
@@ -49,6 +50,8 @@ public final class Kart {
     private static final float MAX_SLOPE = 0.6f;
 
     public final int index;
+    /** The side that it is on in a heist, 0 or 1. */
+    int team;
     public final KartStats stats;
     public final Ability ability;
     public final KartInput input = new KartInput();
@@ -400,12 +403,32 @@ public final class Kart {
             }
             boostTime = seconds;
         }
+        if (grounded && onTheMoon(race) && !isNearGap(race.track())) {
+            // So light that every push lifts it off the road.
+            velocity.y += MOON_LEAP;
+            grounded = false;
+            airTime = 0f;
+        }
         forward(forward);
         float target = TOP_SPEED * stats.speed * 1.2f;
         float missing = target - speed();
         if (missing > 0f) {
             velocity.addLocal(forward.x * missing * 0.5f, 0f, forward.z * missing * 0.5f);
         }
+    }
+
+    /** @return whether somebody who flies on from here could miss the road */
+    private boolean isNearGap(Track track) {
+        for (float ahead = 0f; ahead < 60f; ahead += 4f) {
+            if (track.isGap(place.distance + ahead) || track.isOpenEdge(place.distance + ahead)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean onTheMoon(Race race) {
+        return race.meddler() != null && race.meddler().active() == Meddler.Card.MOON;
     }
 
     /** @return whether the hit had an effect */
@@ -499,7 +522,7 @@ public final class Kart {
         float slip = velocity.x * right.x + velocity.z * right.z;
 
         if (driftPressed && !driftHeld && grounded) {
-            velocity.y += 3.6f;
+            velocity.y += onTheMoon(race) ? 6.2f : 3.6f;
             grounded = false;
             airTime = 0f;
             race.emit(RaceEvent.Type.HOP, this, null, position, 1f);

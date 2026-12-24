@@ -27,6 +27,8 @@ public final class RaceSetup {
     public final int players;
     /** How many people look at the race on this computer. */
     public final int views;
+    /** Whether all players are in one team of a heist, and not each second one. */
+    public final boolean together;
     /** From 0 to 1. */
     public final float difficulty;
     public final long seed;
@@ -41,11 +43,12 @@ public final class RaceSetup {
     RaceSetup(Mode mode, String track, List<Driver> drivers, int players, float difficulty, long seed,
             List<Driver> strongestFirst) {
         this(mode, track, drivers, players, mode == Mode.ONLINE ? 1 : Math.max(1, players), difficulty, seed,
-                strongestFirst);
+                strongestFirst, false);
     }
 
     private RaceSetup(Mode mode, String track, List<Driver> drivers, int players, int views, float difficulty, long seed,
-            List<Driver> strongestFirst) {
+            List<Driver> strongestFirst, boolean together) {
+        this.together = together;
         this.views = views;
         this.mode = mode;
         this.track = track;
@@ -64,7 +67,23 @@ public final class RaceSetup {
 
     /** @return the same race, but the computer drives for everybody */
     RaceSetup demo(int views, float difficulty, long seed) {
-        return new RaceSetup(mode, track, drivers, 0, views, difficulty, seed, reversed(drivers));
+        return new RaceSetup(mode, track, drivers, 0, views, difficulty, seed, reversed(drivers), false);
+    }
+
+    /** @return the same race, with all players in one team */
+    RaceSetup inOneTeam(boolean isWanted) {
+        return new RaceSetup(mode, track, drivers, players, views, difficulty, seed, strongestFirst, isWanted);
+    }
+
+    /** @return the team of each kart in a heist, 0 or 1. They are equally large */
+    private int[] teams() {
+        int[] teams = new int[drivers.size()];
+        int free = drivers.size() / 2 - players;
+        for (int i = 0; i < teams.length; i++) {
+            boolean isPlayer = i >= teams.length - players;
+            teams[i] = !together ? i % 2 : isPlayer || i % 2 == 1 && free-- > 0 ? 1 : 0;
+        }
+        return teams;
     }
 
     /** @return how well the computer drives with a driver, about 0 to 1 */
@@ -93,7 +112,7 @@ public final class RaceSetup {
             race.addKart(driver.stats, driver.ability);
         }
         if (mode == Mode.HEIST) {
-            race.startHeist();
+            race.startHeist(teams());
         } else if (mode == Mode.MEDDLER) {
             race.startMeddler();
         }

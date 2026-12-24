@@ -32,6 +32,7 @@ final class Party implements JoystickConnectionListener {
         private Member(Bindings<KartAction> bindings, String device, int number) {
             controls = new PlayerControls<>(KartAction.class, bindings);
             controls.hearOnly(number);
+            controls.setGamepad(number != PlayerControls.DESK);
             this.device = device;
             this.number = number;
         }

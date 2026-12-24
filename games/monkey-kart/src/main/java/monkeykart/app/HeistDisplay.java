@@ -37,6 +37,11 @@ final class HeistDisplay {
     private static final float POINTER = 46f;
     /** How close the pointer comes to the edges. */
     private static final float EDGE = 78f;
+    /** How far below the upper edge it may be at most. */
+    private static final float TOP = 235f;
+    /** Along the road. Farther away it shows the way there, closer the mango itself. */
+    private static final float NEAR = 90f;
+    private static final float LOOK_AHEAD = 25f;
     /** Farther away a mark begins to fade, and is gone at twice this distance. */
     private static final float FAR = 45f;
     private static final ColorRGBA GOLD = new ColorRGBA().setAsSrgb(1f, 0.8f, 0.24f, 1f);
@@ -61,6 +66,7 @@ final class HeistDisplay {
     private final Mark arrow;
     private final BitmapText distance;
     private final Mark[] marks;
+    private final String rules;
     private final Vector3f point = new Vector3f();
     private float textScale = 1f;
     /** The size of the page. */
@@ -133,6 +139,7 @@ final class HeistDisplay {
         arrow = new Mark(assets, new float[]{0f, -9f, 10f, 7f, -10f, 7f}, GOLD);
         pointer.attachChild(arrow.node);
         node.attachChild(pointer);
+        rules = rules();
         marks = new Mark[race.karts().size()];
         for (Kart kart : race.karts()) {
             if (kart == player) {
@@ -225,7 +232,7 @@ final class HeistDisplay {
         way.setColor(carrier == null ? CREAM : isOurs(carrier) ? OURS : THEIRS);
         way.setLocalTranslation(middle - way.getLineWidth() / 2f, height - ICON - 18f, 0f);
 
-        goal.setText("Bring the golden mango over the line.\nTouch rivals to steal it. " + Heist.GOAL + " points win.");
+        goal.setText(rules);
         goal.setCullHint(race.clock() < 1.5f ? CullHint.Never : CullHint.Always);
         goal.setLocalTranslation(middle - goal.getLineWidth() / 2f, 0.35f * height, 0f);
 
@@ -236,6 +243,19 @@ final class HeistDisplay {
                     ? "to " + nameOf(partner) : player.input.lookBack ? "back" : "ahead"));
             hint.setLocalTranslation(28f, height - 226f, 0f);
         }
+    }
+
+    /** @return what to do and with whom, the partners at this computer first */
+    private String rules() {
+        StringBuilder partners = new StringBuilder();
+        for (int i = race.karts().size() - 1; i >= 0; i--) {
+            Kart kart = race.karts().get(i);
+            if (kart != player && isOurs(kart)) {
+                partners.append(partners.length() == 0 ? "" : ", ").append(nameOf(kart));
+            }
+        }
+        return "Your partners: " + partners + "\nBring the golden mango over the line.\nTouch rivals to steal it. "
+                + Heist.GOAL + " points win.";
     }
 
     private String nameOf(Kart kart) {
@@ -286,6 +306,30 @@ final class HeistDisplay {
     }
 
     private void pointAt(Camera camera, Vector3f mango, Vector3f page) {
+        float gap = heist.gapFrom(player);
+        // Nobody should turn around for something that is far behind, because forward leads there as well.
+        float metres = gap < -NEAR ? gap + race.track().length() : Math.abs(gap);
+        if (Math.abs(gap) > NEAR) {
+            pointAlongTheRoad(camera);
+        } else {
+            pointStraight(camera, mango, page);
+        }
+        distance.setText(Math.round(metres) + " m");
+        // Beside the picture, where there is room.
+        boolean onRight = pointer.getLocalTranslation().x > width - 180f;
+        distance.setLocalTranslation(onRight ? -30f - distance.getLineWidth() : 30f, distance.getLineHeight() / 2f, 0f);
+    }
+
+    /** Shows below the points where the road goes that leads to the mango. */
+    private void pointAlongTheRoad(Camera camera) {
+        race.track().point(race.track().wrap(player.place.distance + LOOK_AHEAD), player.place.side, point);
+        point.subtractLocal(player.position);
+        float forward = point.x * camera.getDirection().x + point.z * camera.getDirection().z;
+        float left = point.x * camera.getLeft().x + point.z * camera.getLeft().z;
+        place(width / 2f, height - TOP, FastMath.PI + FastMath.atan2(left, forward));
+    }
+
+    private void pointStraight(Camera camera, Vector3f mango, Vector3f page) {
         float ahead = ahead(camera, mango);
         point.set(mango).addLocal(0f, 1.6f, 0f);
         float x;
@@ -302,21 +346,20 @@ final class HeistDisplay {
             y = -EDGE;
         }
         // Below the points and above the lower edge.
-        float shownY = FastMath.clamp(y, EDGE, height - 235f);
+        float shownY = FastMath.clamp(y, EDGE, height - TOP);
         // At the lower right is the map.
         float shownX = FastMath.clamp(x, EDGE, width - (shownY < 270f ? 270f : EDGE));
         // The pointer keeps this distance from what it points at.
         float target = y - 44f;
         boolean isAbove = shownX == x && target < shownY && target > 0f;
-        float angle = isAbove ? 0f : FastMath.atan2(target - shownY, x - shownX) + FastMath.HALF_PI;
-        pointer.setLocalTranslation(shownX, shownY, 0f);
+        place(shownX, shownY, isAbove ? 0f : FastMath.atan2(target - shownY, x - shownX) + FastMath.HALF_PI);
+    }
+
+    /** @param angle where the arrow points, 0 being down and a quarter turn being right */
+    private void place(float x, float y, float angle) {
+        pointer.setLocalTranslation(x, y, 0f);
         pointer.getChild(PICTURE).setLocalTranslation(-POINTER / 2f, -POINTER / 2f, 0f);
         arrow.node.setLocalRotation(new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Z));
         arrow.node.setLocalTranslation(FastMath.sin(angle) * 36f, -FastMath.cos(angle) * 36f, 0f);
-        int metres = Math.round(mango.distance(player.position));
-        distance.setText(metres + " m");
-        // Beside the picture, where there is room.
-        boolean onRight = shownX > width - 180f;
-        distance.setLocalTranslation(onRight ? -30f - distance.getLineWidth() : 30f, distance.getLineHeight() / 2f, 0f);
     }
 }

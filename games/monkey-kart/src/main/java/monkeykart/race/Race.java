@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.Random;
 import monkeykart.track.Surface;
 import monkeykart.track.Tile;
@@ -213,7 +214,12 @@ public final class Race {
 
     /** Makes two teams fight for a mango, instead of a race. All karts must have been added. */
     public Heist startHeist() {
-        heist = new Heist(this);
+        return startHeist(IntStream.range(0, karts.size()).map(i -> i % 2).toArray());
+    }
+
+    /** @param teams 0 or 1 for each kart */
+    public Heist startHeist(int[] teams) {
+        heist = new Heist(this, teams);
         return heist;
     }
 
@@ -707,7 +713,7 @@ public final class Race {
 
     /** Computer drivers get a little faster when behind the best human and slower when ahead. */
     float speedFactor(Kart kart) {
-        return heist != null && heist.carrier() == kart ? Heist.CARRIER_PACE * paceOf(kart) : paceOf(kart);
+        return heist != null ? heist.paceOf(kart) * paceOf(kart) : paceOf(kart);
     }
 
     private float paceOf(Kart kart) {

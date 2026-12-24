@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -93,6 +94,9 @@ public final class Menus extends BaseAppState {
 
     private final OnlineMenus online;
     private final PlayerControls<KartAction> controls;
+
+    /** Whether several players are partners in a heist. */
+    private boolean together;
 
     private AudioNode move;
     private AudioNode select;
@@ -573,9 +577,7 @@ public final class Menus extends BaseAppState {
         Label problem = label("", "small");
         UiElement content = page("choice").add(label("Who plays?", "heading"), seats.css("margin: 14px 0 0 0"),
                 panel().css("margin: 14px 0 0 0; align-self: start").add(
-                        label("Gamepad: gas to join, stick to choose, brake to leave, Start to go on.\n"
-                                + "Keyboard: W or arrow up to join, A D or left and right to choose, S or down to leave, "
-                                + "Enter to go on.", "small"),
+                        label("Steer to choose, brake to leave, Start or Enter to go on.", "small"),
                         row(button("Back", this::showFriends), next, problem)));
         open(content, this::showFriends, null);
         Runnable fill = () -> {
@@ -594,13 +596,48 @@ public final class Menus extends BaseAppState {
     private UiElement seat(int number) {
         UiElement seat = panel().addClass("seat");
         if (number >= party.members().size()) {
-            return seat.addClass("free").add(label("Player " + (number + 1), "ability"), label("Press the gas", "small"));
+            return seat.addClass("free").add(label("Player " + (number + 1), "ability"), label(joinKeys()));
         }
         Party.Member member = party.members().get(number);
         UiElement portrait = new UiElement().addClass("portrait");
         portrait.css("background-image: \"Interface/Drivers/" + member.driver.name() + ".jpg\"");
         return seat.add(label("Player " + (number + 1), "ability"), portrait, label(member.driver.label.split(" ")[0]),
-                label(member.driver.ability.label, "small"), label(member.device, "small"));
+                label(member.driver.ability.label, "small"), label(member.device), keysOf(member));
+    }
+
+    /** @return what somebody presses who wants to play, too */
+    private String joinKeys() {
+        Set<String> keys = new LinkedHashSet<>();
+        for (Party.Member member : party.all()) {
+            if (member.driver == null) {
+                keys.add(member.controls.nameOf(KartAction.ACCELERATE, "gas"));
+            }
+        }
+        return keys.isEmpty() ? "Plug in a gamepad" : "Press " + String.join(" or ", keys);
+    }
+
+    /** What nobody can guess who only knows how to steer. */
+    private UiElement keysOf(Party.Member member) {
+        UiElement keys = new UiElement().addClass("keys");
+        for (KartAction action : List.of(KartAction.DRIFT, KartAction.ITEM, KartAction.ABILITY, KartAction.LOOK_BACK)) {
+            String name = action == KartAction.DRIFT ? "Drift" : action == KartAction.ITEM ? "Item"
+                    : action == KartAction.ABILITY ? "Ability" : "Look back";
+            keys.add(new UiElement().addClass("key").add(label(name, "small"), label(member.controls.nameOf(action, "–"))));
+        }
+        return keys;
+    }
+
+    /** What each player at this computer presses. */
+    private void showKeys(Runnable back) {
+        UiElement seats = new UiElement().addClass("seats");
+        for (int i = 0; i < party.members().size(); i++) {
+            seats.add(seat(i));
+        }
+        Button done = button("Back", back);
+        done.addClass("primary");
+        open(page("shade").add(panel().add(label("Controls", "heading"), seats,
+                label("Hold drift in a bend: the sparks turn green, gold and pink, and letting go gives a boost.", "small"),
+                row(done, button("Change the buttons of gamepads", () -> showControls(back))))), back, done);
     }
 
     private void updateJoining() {
@@ -754,6 +791,7 @@ public final class Menus extends BaseAppState {
         UiElement content = panel().add(label("Controls", "heading"), table,
                 label("Drift in a bend: the sparks turn green, gold and pink, and letting go gives a boost.", "small"),
                 label("Drifts, mangoes, jumps and close calls fill the lantern, which powers your ability.", "small"),
+                label("In split screen, each half of the keyboard has its own keys. They are shown when you join.", "small"),
                 row(done, button("Reset all", table::reset)));
         open(page("shade").add(content), back, done);
     }
@@ -903,6 +941,34 @@ public final class Menus extends BaseAppState {
         return levels;
     }
 
+    /** Lets several players choose whether they play a heist with or against each other. */
+    private UiElement teams() {
+        UiElement choice = new UiElement().addClass("segments");
+        Label who = label("", "small");
+        List<Button> buttons = new ArrayList<>();
+        Runnable show = () -> {
+            buttons.get(0).setState("checked", together);
+            buttons.get(1).setState("checked", !together);
+            List<Driver> all = drivers();
+            StringBuilder[] names = {new StringBuilder(), new StringBuilder()};
+            for (int i = 0; i < all.size(); i++) {
+                StringBuilder side = names[together ? 0 : i % 2];
+                side.append(side.length() == 0 ? "" : " and ").append(firstName(all.get(i)));
+            }
+            who.setText(names[0] + " against " + (together ? "the computer" : names[1]));
+        };
+        for (boolean each : new boolean[]{true, false}) {
+            Button button = button(each ? "One team" : "Two teams", () -> {
+                together = each;
+                show.run();
+            });
+            buttons.add(button);
+            choice.add(button);
+        }
+        show.run();
+        return new UiElement().css("gap: 6px").add(choice, who);
+    }
+
     private static String placeText(int place) {
         switch (place) {
             case 1:
@@ -1011,6 +1077,11 @@ public final class Menus extends BaseAppState {
             levels.getChildren().forEach(leaveTracks);
             facts.add(levels);
         }
+        if (mode == RaceSetup.Mode.HEIST && party != null) {
+            UiElement teams = teams();
+            ((UiElement) teams.getChild(0)).getChildren().forEach(leaveTracks);
+            facts.add(teams);
+        }
         Runnable back = beforeTrack();
         Button go = button("Go!", this::begin);
         go.addClass("primary");
@@ -1033,7 +1104,7 @@ public final class Menus extends BaseAppState {
     private void begin() {
         records.save();
         start(mode == RaceSetup.Mode.TIME_TRIAL ? RaceSetup.timeTrial(track, driver)
-                : RaceSetup.forPlayers(mode, track, drivers(), SKILLS[level], System.nanoTime()));
+                : RaceSetup.forPlayers(mode, track, drivers(), SKILLS[level], System.nanoTime()).inOneTeam(together));
     }
 
     private void start(RaceSetup setup) {
@@ -1088,7 +1159,8 @@ public final class Menus extends BaseAppState {
     private void again() {
         RaceSetup setup = race.setup();
         start(setup.mode == RaceSetup.Mode.TIME_TRIAL ? setup
-                : RaceSetup.forPlayers(setup.mode, setup.track, setup.drivers.subList(0, setup.players), setup.difficulty, System.nanoTime()));
+                : RaceSetup.forPlayers(setup.mode, setup.track, setup.drivers.subList(0, setup.players), setup.difficulty, System.nanoTime())
+                        .inOneTeam(setup.together));
     }
 
     private void showPause() {
@@ -1107,7 +1179,7 @@ public final class Menus extends BaseAppState {
             // In a cup every race counts.
             content.add(button("Start again", this::again));
         }
-        content.add(button("Controls", () -> showControls(this::showPause)),
+        content.add(button("Controls", party == null ? () -> showControls(this::showPause) : () -> showKeys(this::showPause)),
                 button("Options", () -> showOptions(this::showPause)),
                 button(cup == null ? "Leave" : "Give up the cup", this::showTitleSoon));
         open(page("shade").add(content), this::resume, go);
@@ -1357,6 +1429,15 @@ public final class Menus extends BaseAppState {
                 if (name.equals("kinds")) {
                     showKinds();
                 }
+                break;
+            case "keys":
+                showForCapture("join");
+                showKeys(this::showTitle);
+                break;
+            case "teams":
+                showForCapture("join");
+                mode = RaceSetup.Mode.HEIST;
+                chooseTrack();
                 break;
             case "special":
                 showSpecial();

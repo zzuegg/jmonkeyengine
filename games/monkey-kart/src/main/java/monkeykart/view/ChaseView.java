@@ -10,6 +10,9 @@ import monkeykart.track.Track;
 /** The camera behind a kart. */
 public final class ChaseView {
 
+    /** Metres that the kart may be above or below its usual place in the picture. */
+    private static final float RISES = 1.5f;
+    private static final float SINKS = 1.0f;
     private static final float DISTANCE = 4.7f;
     private static final float HEIGHT = 2.15f;
     private static final float FIELD_OF_VIEW = 62f;
@@ -96,6 +99,8 @@ public final class ChaseView {
         yaw = FastMath.normalize(yaw, -FastMath.PI, FastMath.PI);
         // Hops move the kart on the screen, hills move the camera.
         height += (position.y - height) * (1f - FastMath.exp((kart.grounded ? -14f : -4f) * tpf));
+        // A geyser is too fast for that, and the kart must not leave the picture.
+        height = FastMath.clamp(height, position.y - RISES, position.y + SINKS);
 
         float target = kart.boostTime > 0f || kart.chargeTime > 0f ? 1f : 0f;
         widening += (target - widening) * (1f - FastMath.exp(-(target > 0f ? 7f : 2.5f) * tpf));

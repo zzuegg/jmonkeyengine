@@ -127,13 +127,22 @@ class HeistTest {
             race.step();
         }
         assertEquals(0, race.heist().points(0));
-        for (int i = 0; i < 18 && race.heist().carrier() == carrier; i++) {
+        for (int i = 0; i < 28 && race.heist().carrier() == carrier; i++) {
             race.moveTo(carrier, race.track().wrap(carrier.place.distance + length * 0.05f), 0f);
             race.step();
         }
         assertEquals(1, race.heist().points(0));
         assertEquals(1, race.heist().deliveries(carrier));
         assertNull(race.heist().carrier());
+    }
+
+    @Test
+    void whoeverIsLeftBehindCatchesUp() {
+        Race race = carried(-250f, -20f);
+        Heist heist = race.heist();
+        assertTrue(heist.paceOf(race.karts().get(0)) < 1f);
+        assertEquals(1.22f, heist.paceOf(race.karts().get(1)), 1e-3f);
+        assertEquals(1f, heist.paceOf(race.karts().get(2)), 1e-3f);
     }
 
     @Test
