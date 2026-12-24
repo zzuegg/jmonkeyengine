@@ -228,4 +228,17 @@ public final class WorldGraph {
             lens.setUnitsPerMeter(scale);
         }
     }
+
+    /**
+     * Chooses what depth of field shows sharply. Does nothing if the player has turned it off.
+     *
+     * @param graph a graph that this class has created
+     * @param x 0 for the left edge of the picture, 1 for the right one
+     * @param y 0 for the bottom, 1 for the top
+     */
+    static void setFocusPoint(FrameGraph graph, float x, float y) {
+        if (graph.getTechnique(RenderSlots.DEPTH_OF_FIELD) instanceof LensBlur lens) {
+            lens.setFocusPoint(FastMath.saturate(x), FastMath.saturate(y));
+        }
+    }
 }

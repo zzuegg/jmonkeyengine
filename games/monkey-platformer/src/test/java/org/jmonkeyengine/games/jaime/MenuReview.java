@@ -57,6 +57,10 @@ public final class MenuReview extends SimpleApplication {
         Storage storage = new Storage(folder);
         Options options = new Options();
         options.quality = Quality.LOW;
+        // An own choice for the picture, for example -Dstage=FOCUS "-Dchoice=Lens, quality HIGH".
+        if (System.getProperty("stage") != null) {
+            options.picture.put(System.getProperty("stage"), System.getProperty("choice"));
+        }
         options.textScale = Float.parseFloat(System.getProperty("text", "1"));
         options.highContrast = Boolean.getBoolean("contrast");
         storage.save(options);

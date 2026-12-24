@@ -200,6 +200,19 @@ public class DaylightState extends BaseAppState {
         return quality == Quality.LOW && (isSimple || !seaEnabled) && !settings.hasOwn();
     }
 
+    /**
+     * Chooses what depth of field shows sharply, if the player has turned it on. Call it in every frame when the hero does
+     * not stand in the middle of the picture. A new choice of the player starts in the middle again.
+     *
+     * @param x 0 for the left edge of the picture, 1 for the right one
+     * @param y 0 for the bottom, 1 for the top
+     */
+    public void setFocusPoint(float x, float y) {
+        if (graph != null) {
+            WorldGraph.setFocusPoint(graph, x, y);
+        }
+    }
+
     private WorldGraph.Look createLook() {
         return new WorldGraph.Look(GLOW, exposure, FOCUS_HEIGHT, false);
     }
