@@ -123,7 +123,7 @@ void main(){
   
        
     #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
-      vTangent = vec4(TransformNormal(modelSpaceTan).xyz,inTangent.w);
+      vTangent = vec4(TransformWorldView(vec4(modelSpaceTan, 0.0)).xyz, inTangent.w);
       vNormal = wvNormal;         
       vPos = wvPosition;
     #elif !defined(VERTEX_LIGHTING)

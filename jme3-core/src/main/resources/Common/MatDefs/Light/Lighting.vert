@@ -131,7 +131,7 @@ void main(){
 
    #if (defined(NORMALMAP) || defined(PARALLAXMAP)) && !defined(VERTEX_LIGHTING)
      vec3 tbnNormal = normalize(wvNormal);
-     vec3 wvTangent = TransformNormal(modelSpaceTan);
+     vec3 wvTangent = TransformWorldView(vec4(modelSpaceTan, 0.0)).xyz;
      // Large objects have short tangents.
      float shortestTangent = 0.0001 * length(wvTangent);
      wvTangent = wvTangent - tbnNormal * dot(wvTangent, tbnNormal);
