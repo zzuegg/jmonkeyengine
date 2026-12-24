@@ -7,6 +7,8 @@ MaterialDef ToneMapping {
         Float Exposure
         Texture2D SceneExposure
         Boolean Dither
+        Texture2D LocalExposure
+        Vector2 Stops
     }
 
     Technique {
@@ -21,6 +23,7 @@ MaterialDef ToneMapping {
             CURVE : Curve
             DITHER : Dither
             SCENE_EXPOSURE : SceneExposure
+            LOCAL_EXPOSURE : LocalExposure
         }
     }
 }

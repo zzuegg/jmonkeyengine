@@ -323,4 +323,49 @@ class TechniqueSerializationTest {
             assertEquals(new Vector3f(1f, 2f, 3f), bound.getExtent(null));
         }
     }
+
+    @Test
+    void choicesForExposureToneMappingAndBloomKeepTheirSettings() {
+        AverageExposure average = new AverageExposure();
+        average.setLimits(-1f, 2f);
+        average.setStrength(0.7f);
+        CameraExposure camera = new CameraExposure();
+        camera.setFStop(8f);
+        camera.setExposureTime(0.5f);
+        camera.setSensitivity(800f);
+        camera.setNeutralValue(12f);
+        ThresholdBloom bloom = new ThresholdBloom();
+        bloom.setThreshold(2f);
+        bloom.setSoftness(0.1f);
+        bloom.setLimit(5f);
+        bloom.setRadius(0.1f);
+        LocalToneMapping toneMapping = new LocalToneMapping(ToneMapping.Curve.FILMIC);
+        toneMapping.setShadows(1f);
+        toneMapping.setHighlights(3f);
+        FrameGraph graph = new FrameGraph(new DesktopAssetManager());
+        graph.setTechnique(RenderSlots.EXPOSURE, average, camera);
+        graph.setTechnique(RenderSlots.BLOOM, bloom);
+        graph.setTechnique(RenderSlots.TONE_MAPPING, toneMapping);
+
+        FrameGraph loaded = BinaryExporter.saveAndLoad(new DesktopAssetManager(), graph);
+        AverageExposure loadedAverage = loaded.getTechnique(AverageExposure.class);
+        assertEquals(-1f, loadedAverage.getMinExposure());
+        assertEquals(2f, loadedAverage.getMaxExposure());
+        assertEquals(0.7f, loadedAverage.getStrength());
+        CameraExposure loadedCamera = loaded.getTechnique(CameraExposure.class);
+        assertEquals(8f, loadedCamera.getFStop());
+        assertEquals(0.5f, loadedCamera.getExposureTime());
+        assertEquals(800f, loadedCamera.getSensitivity());
+        assertEquals(12f, loadedCamera.getNeutralValue());
+        ThresholdBloom loadedBloom = loaded.getTechnique(ThresholdBloom.class);
+        assertEquals(0.5f, loadedBloom.getIntensity());
+        assertEquals(2f, loadedBloom.getThreshold());
+        assertEquals(0.1f, loadedBloom.getSoftness());
+        assertEquals(5f, loadedBloom.getLimit());
+        assertEquals(0.1f, loadedBloom.getRadius());
+        LocalToneMapping loadedToneMapping = loaded.getTechnique(LocalToneMapping.class);
+        assertEquals(ToneMapping.Curve.FILMIC, loadedToneMapping.getCurve());
+        assertEquals(1f, loadedToneMapping.getShadows());
+        assertEquals(3f, loadedToneMapping.getHighlights());
+    }
 }

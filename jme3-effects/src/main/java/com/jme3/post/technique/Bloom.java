@@ -58,6 +58,7 @@ import java.io.IOException;
  *
  * @see MipBloom
  * @see FftBloom
+ * @see ThresholdBloom
  */
 public abstract class Bloom extends RenderTechnique {
 
@@ -149,12 +150,17 @@ public abstract class Bloom extends RenderTechnique {
      * @param area the part of the texture that covers the screen, or null for all of it
      */
     protected void composite(FrameGraphBuilder builder, FrameTexture bloom, Vector2f area) {
+        composite(builder, bloom, area, false);
+    }
+
+    /** Adds the light instead of spreading it if added is true. */
+    void composite(FrameGraphBuilder builder, FrameTexture bloom, Vector2f area, boolean added) {
         FrameTexture result = builder.createTexture("SceneColor with bloom",
                 TextureDesc.screen(builder.getColorFormat()));
         FramePass pass = builder.addPass("Bloom composite").write(result).fullscreen(composite)
                 .texture("Texture", builder.get(FrameKeys.SCENE_COLOR))
                 .texture("Bloom", bloom);
-        pass.param("Area", area == null ? new Vector2f(1f, 1f) : area);
+        pass.param("Area", area == null ? new Vector2f(1f, 1f) : area).param("Added", added);
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 
