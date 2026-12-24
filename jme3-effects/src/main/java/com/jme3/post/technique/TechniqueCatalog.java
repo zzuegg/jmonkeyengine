@@ -135,13 +135,17 @@ public class TechniqueCatalog {
         add(RenderSlots.VOLUMETRICS, "Volumetric light", VolumetricLight::new);
         add(RenderSlots.ANTI_ALIASING, "Temporal", TemporalAntiAliasing::new);
         add(RenderSlots.DEPTH_OF_FIELD, "Lens", DepthOfField::new);
+        add(RenderSlots.DEPTH_OF_FIELD, "Fast", FastDepthOfField::new);
         add(RenderSlots.MOTION_BLUR, "Shutter", MotionBlur::new);
+        add(RenderSlots.MOTION_BLUR, "Fast", FastMotionBlur::new);
         add(RenderSlots.EXPOSURE, "Automatic", AutoExposure::new);
         add(RenderSlots.BLOOM, "Soft", MipBloom::new);
         add(RenderSlots.BLOOM, "Lens with streaks", FftBloom::new);
+        add(RenderSlots.LENS_FLARES, "Reflections", LensFlares::new);
         add(RenderSlots.TONE_MAPPING, "AgX", () -> new ToneMapping(ToneMapping.Curve.AGX));
         add(RenderSlots.TONE_MAPPING, "ACES", () -> new ToneMapping(ToneMapping.Curve.ACES));
         add(RenderSlots.TONE_MAPPING, "Neutral", () -> new ToneMapping(ToneMapping.Curve.NEUTRAL));
+        add(RenderSlots.LENS_EFFECTS, "Film", LensEffects::new);
     }
 
     /**

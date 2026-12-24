@@ -41,7 +41,9 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.post.technique.FastMotionBlur;
 import com.jme3.post.technique.MotionBlur;
+import com.jme3.post.technique.ShutterBlur;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.Quality;
@@ -59,6 +61,8 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Compares motion blur with the average of many moments while the shutter is open, which is
@@ -155,11 +159,15 @@ class TestMotionBlur {
         app.getCamera().lookAt(new Vector3f(c * 3f, 1.2f, 0f), Vector3f.UNIT_Y);
     }
 
-    private static MotionBlur createTechnique() {
-        MotionBlur result = new MotionBlur();
+    private static ShutterBlur createTechnique(boolean fast) {
+        ShutterBlur result = fast ? new FastMotionBlur() : new MotionBlur();
         result.setExposureTime(EXPOSURE_TIME);
         result.setMaxLength(0.15f);
         return result;
+    }
+
+    private static String getPrefix(boolean fast) {
+        return fast ? "motion-fast-" : "motion-";
     }
 
     private static double display(float value) {
@@ -178,7 +186,8 @@ class TestMotionBlur {
         return Math.sqrt(sum / (a.width * a.height * 3));
     }
 
-    private void compareWithShutter(String name, float speed, float cameraSpeed, double allowed) throws Exception {
+    private void compareWithShutter(String name, float speed, float cameraSpeed, double allowed,
+            double allowedFast) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < MOMENTS; i++) {
             float time = NOW + EXPOSURE_TIME * ((i + 0.5f) / MOMENTS - 0.5f);
@@ -186,14 +195,16 @@ class TestMotionBlur {
         }
         steps.add(app -> move(app, NOW, speed, cameraSpeed));
         Quality[] qualities = Quality.values();
-        for (Quality quality : qualities) {
-            steps.add(app -> {
-                MotionBlur technique = createTechnique();
-                technique.setQuality(quality);
-                graph.setTechnique(RenderSlots.MOTION_BLUR, technique);
-                move(app, NOW - 1f / 60f, speed, cameraSpeed);
-            });
-            steps.add(app -> move(app, NOW, speed, cameraSpeed));
+        for (boolean fast : new boolean[]{false, true}) {
+            for (Quality quality : qualities) {
+                steps.add(app -> {
+                    ShutterBlur technique = createTechnique(fast);
+                    technique.setQuality(quality);
+                    graph.setTechnique(RenderSlots.MOTION_BLUR, technique);
+                    move(app, NOW - 1f / 60f, speed, cameraSpeed);
+                });
+                steps.add(app -> move(app, NOW, speed, cameraSpeed));
+            }
         }
         HdrRenderer.Frame reference = new HdrRenderer.Frame(WIDTH, HEIGHT);
         List<HdrRenderer.Frame> kept = new ArrayList<>();
@@ -212,45 +223,48 @@ class TestMotionBlur {
         kept.get(0).save("motion-" + name + "-off", 0.7f);
         double off = difference(reference, kept.get(0));
         double light = reference.measure(0)[0];
-        for (Quality quality : qualities) {
-            HdrRenderer.Frame frame = kept.get(quality.ordinal() + 1);
-            frame.save("motion-" + name + "-" + quality, 0.7f);
+        for (int i = 1; i < kept.size(); i++) {
+            boolean fast = i > qualities.length;
+            String variant = (fast ? "fast-" : "") + qualities[(i - 1) % qualities.length];
+            HdrRenderer.Frame frame = kept.get(i);
+            frame.save("motion-" + name + "-" + variant, 0.7f);
             double on = difference(reference, frame);
             System.out.printf("%s %s: difference from the shutter %.4f without and %.4f with motion blur, "
-                    + "light %.0f instead of %.0f%n", name, quality, off, on, frame.measure(0)[0], light);
-            assertTrue(on < off * allowed, quality + ": " + on + " instead of " + off);
+                    + "light %.0f instead of %.0f%n", name, variant, off, on, frame.measure(0)[0], light);
+            assertTrue(on < off * (fast ? allowedFast : allowed), variant + ": " + on + " instead of " + off);
             assertEquals(light, frame.measure(0)[0], light * 0.03);
         }
     }
 
     @Test
     void objectsLookLikeWithAShutter() throws Exception {
-        compareWithShutter("objects", 1f, 0f, 0.5);
+        compareWithShutter("objects", 1f, 0f, 0.5, 0.95);
     }
 
     @Test
     void cameraLooksLikeWithAShutter() throws Exception {
-        compareWithShutter("camera", 0f, 1f, 0.5);
+        compareWithShutter("camera", 0f, 1f, 0.5, 0.5);
     }
 
     @Test
     void everythingLooksLikeWithAShutter() throws Exception {
-        compareWithShutter("both", 1f, 1f, 0.5);
+        compareWithShutter("both", 1f, 1f, 0.5, 0.8);
     }
 
     /**
      * Upscaling gives the effect a picture that is larger than the motion vectors. The movement is fast,
      * because upscaling alone already softens a moving picture about as much as short streaks do.
      */
-    @Test
-    void worksAfterUpscaling() throws Exception {
+    @ParameterizedTest(name = "fast: {0}")
+    @ValueSource(booleans = {false, true})
+    void worksAfterUpscaling(boolean fast) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < MOMENTS; i++) {
             float time = NOW + EXPOSURE_TIME * ((i + 0.5f) / MOMENTS - 0.5f);
             steps.add(app -> move(app, time, 1.5f, 1.5f));
         }
         for (int run = 0; run < 2; run++) {
-            MotionBlur technique = run == 0 ? null : createTechnique();
+            ShutterBlur technique = run == 0 ? null : createTechnique(fast);
             for (int i = 0; i < 20; i++) {
                 float time = NOW + (i - 19) / 60f;
                 steps.add(app -> {
@@ -276,9 +290,9 @@ class TestMotionBlur {
                 kept.add(frame);
             }
         });
-        reference.save("motion-upscaled-shutter", 0.7f);
-        kept.get(0).save("motion-upscaled-off", 0.7f);
-        kept.get(1).save("motion-upscaled-on", 0.7f);
+        reference.save(getPrefix(fast) + "upscaled-shutter", 0.7f);
+        kept.get(0).save(getPrefix(fast) + "upscaled-off", 0.7f);
+        kept.get(1).save(getPrefix(fast) + "upscaled-on", 0.7f);
         double off = difference(reference, kept.get(0));
         double on = difference(reference, kept.get(1));
         System.out.printf("upscaled: difference from the shutter %.4f without and %.4f with motion blur%n", off, on);
@@ -286,11 +300,12 @@ class TestMotionBlur {
     }
 
     /** The same moment must look the same, whatever the frame rate. */
-    @Test
-    void streaksDoNotDependOnTheFrameRate() throws Exception {
+    @ParameterizedTest(name = "fast: {0}")
+    @ValueSource(booleans = {false, true})
+    void streaksDoNotDependOnTheFrameRate(boolean fast) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         steps.add(app -> move(app, NOW, 1f, 1f));
-        steps.add(app -> graph.setTechnique(RenderSlots.MOTION_BLUR, createTechnique()));
+        steps.add(app -> graph.setTechnique(RenderSlots.MOTION_BLUR, createTechnique(fast)));
         float[] lengths = {1f / 144f, 1f / 60f, 1f / 30f};
         for (float length : lengths) {
             steps.add(app -> {
@@ -302,11 +317,11 @@ class TestMotionBlur {
         }
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
         double off = difference(frames.get(0), frames.get(5));
-        double fast = difference(frames.get(3), frames.get(5));
+        double quick = difference(frames.get(3), frames.get(5));
         double slow = difference(frames.get(7), frames.get(5));
         System.out.printf("frame rate: speed 144 differs by %.4f from 60, 30 by %.4f, no blur by %.4f%n",
-                fast, slow, off);
-        assertTrue(fast < off * 0.25, "144 frames per second: " + fast);
+                quick, slow, off);
+        assertTrue(quick < off * 0.25, "144 frames per second: " + quick);
         assertTrue(slow < off * 0.25, "30 frames per second: " + slow);
     }
 
@@ -314,11 +329,12 @@ class TestMotionBlur {
      * Moves everything at a constant speed, and measures how much each pixel jumps back and
      * forth.
      */
-    @Test
-    void isCalmWhenTheCameraMoves() throws Exception {
+    @ParameterizedTest(name = "fast: {0}")
+    @ValueSource(booleans = {false, true})
+    void isCalmWhenTheCameraMoves(boolean fast) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int run = 0; run < 2; run++) {
-            RenderTechnique technique = run == 0 ? null : createTechnique();
+            RenderTechnique technique = run == 0 ? null : createTechnique(fast);
             for (int i = 0; i < 30; i++) {
                 float time = NOW + (i - 20) / 60f;
                 boolean first = i == 0;
@@ -337,7 +353,7 @@ class TestMotionBlur {
         HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps, frame -> {
             int step = next[0]++;
             if (step == 55) {
-                frame.saveUnchecked("motion-moving", 0.7f);
+                frame.saveUnchecked(getPrefix(fast) + "moving", 0.7f);
             }
             if (step % 30 >= 20) {
                 double sum = 0;
@@ -360,15 +376,16 @@ class TestMotionBlur {
      * What stands still must stay sharp in front of something bright that moves, also through
      * gaps of 2 cm. Broken pixels must not spread.
      */
-    @Test
-    void lightDoesNotLeakOverEdges() throws Exception {
+    @ParameterizedTest(name = "fast: {0}")
+    @ValueSource(booleans = {false, true})
+    void lightDoesNotLeakOverEdges(boolean fast) throws Exception {
         Geometry[] bright = new Geometry[1];
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             int now = i;
             steps.add(app -> {
                 bright[0].setLocalTranslation(now * 0.8f, 0f, -10f);
-                graph.setTechnique(RenderSlots.MOTION_BLUR, now == 0 ? null : createTechnique());
+                graph.setTechnique(RenderSlots.MOTION_BLUR, now == 0 ? null : createTechnique(fast));
             });
         }
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
@@ -403,9 +420,10 @@ class TestMotionBlur {
     }
 
     /** Nothing must be blurred when nothing moves, and after a jump that was announced. */
-    @Test
-    void staysSharpWithoutMovement() throws Exception {
-        MotionBlur technique = createTechnique();
+    @ParameterizedTest(name = "fast: {0}")
+    @ValueSource(booleans = {false, true})
+    void staysSharpWithoutMovement(boolean fast) throws Exception {
+        ShutterBlur technique = createTechnique(fast);
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         steps.add(app -> move(app, NOW, 1f, 1f));
         steps.add(app -> graph.setTechnique(RenderSlots.MOTION_BLUR, technique));
@@ -421,8 +439,9 @@ class TestMotionBlur {
         assertTrue(difference(frames.get(0), frames.get(3)) > 0.01);
     }
 
-    @Test
-    void worksWithParallelCamerasAndReversedDepth() throws Exception {
+    @ParameterizedTest(name = "fast: {0}")
+    @ValueSource(booleans = {false, true})
+    void worksWithParallelCamerasAndReversedDepth(boolean fast) throws Exception {
         List<Consumer<SimpleApplication>> steps = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             int now = i;
@@ -432,12 +451,12 @@ class TestMotionBlur {
                 graph.setReversedDepth(now >= 4);
                 move(app, NOW + (now % 2 - 1) / 60f, 1f, 0f);
                 if (now == 2) {
-                    graph.setTechnique(RenderSlots.MOTION_BLUR, createTechnique());
+                    graph.setTechnique(RenderSlots.MOTION_BLUR, createTechnique(fast));
                 }
             });
         }
         List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, this::setUp, steps);
-        frames.get(3).save("motion-parallel", 0.7f);
+        frames.get(3).save(getPrefix(fast) + "parallel", 0.7f);
         assertTrue(difference(frames.get(1), frames.get(3)) > 0.01, "nothing is blurred");
         assertEquals(0.0, difference(frames.get(3), frames.get(5)), 0.002);
     }

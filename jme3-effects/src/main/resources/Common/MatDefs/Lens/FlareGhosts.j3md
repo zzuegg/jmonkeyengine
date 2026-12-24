@@ -1,0 +1,22 @@
+MaterialDef Lens Flare Ghosts {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Texture2D Texture
+        // The color, and one divided by the magnification
+        Vector4Array Ghosts
+        Int GhostCount
+        // The color, and the radius relative to the height
+        Vector4 Halo
+    }
+
+    Technique {
+        VertexShader   GLSL330 GLSL300 : Common/MatDefs/Blit/Blit.vert
+        FragmentShader GLSL330 GLSL300 : Common/MatDefs/Lens/FlareGhosts.frag
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            GHOSTS : GhostCount
+        }
+    }
+}

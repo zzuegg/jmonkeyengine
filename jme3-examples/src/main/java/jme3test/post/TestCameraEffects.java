@@ -50,11 +50,18 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.technique.ColorGrading;
 import com.jme3.post.technique.ColorLookup;
 import com.jme3.post.technique.DepthOfField;
+import com.jme3.post.technique.FastDepthOfField;
+import com.jme3.post.technique.FastMotionBlur;
+import com.jme3.post.technique.LensBlur;
+import com.jme3.post.technique.LensEffects;
+import com.jme3.post.technique.LensFlares;
 import com.jme3.post.technique.MipBloom;
 import com.jme3.post.technique.MotionBlur;
+import com.jme3.post.technique.ShutterBlur;
 import com.jme3.post.technique.TemporalAntiAliasing;
 import com.jme3.post.technique.ToneMapping;
 import com.jme3.renderer.framegraph.FrameGraph;
+import com.jme3.renderer.framegraph.Quality;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -74,8 +81,13 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
     private static final int[] BLADES = {0, 5, 6, 8};
 
     private FrameGraph graph;
-    private DepthOfField depthOfField;
-    private MotionBlur motionBlur;
+    /** The slow and the fast version, and null for none. */
+    private final LensBlur[] lensBlurs = {new DepthOfField(), new FastDepthOfField(), null};
+    private final ShutterBlur[] shutterBlurs = {new MotionBlur(), new FastMotionBlur(), null};
+    private int lensBlur;
+    private int shutterBlur;
+    private final LensFlares flares = new LensFlares();
+    private final LensEffects lens = new LensEffects();
     private final ColorGrading grading = new ColorGrading();
     private ColorLookup lookup;
     private boolean warm;
@@ -85,6 +97,8 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
     private BitmapText text;
     private int fStop = 1;
     private int blades;
+    private boolean autoFocus = true;
+    private float exposureTime = 0.01f;
 
     public static void main(String[] args) {
         new TestCameraEffects().start();
@@ -92,19 +106,17 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
 
     @Override
     public void simpleInitApp() {
-        depthOfField = new DepthOfField();
-        depthOfField.setFStop(F_STOPS[fStop]);
-        motionBlur = new MotionBlur();
         lookup = new ColorLookup(assetManager.loadTexture("jme3test/post/Moonlight.cube"));
         lookup.setStrength(0f);
         graph = new FrameGraph(assetManager);
         graph.setTechnique(RenderSlots.ANTI_ALIASING, new TemporalAntiAliasing());
-        graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, depthOfField);
-        graph.setTechnique(RenderSlots.MOTION_BLUR, motionBlur);
         graph.setTechnique(RenderSlots.BLOOM, new MipBloom());
+        graph.setTechnique(RenderSlots.LENS_FLARES, flares);
         graph.setTechnique(RenderSlots.COLOR_GRADING, grading);
         graph.setTechnique(RenderSlots.TONE_MAPPING, new ToneMapping());
         graph.setTechnique(RenderSlots.FINISHING, lookup);
+        graph.setTechnique(RenderSlots.LENS_EFFECTS, lens);
+        updateBlur();
         viewPort.setPipeline(graph);
 
         createScene();
@@ -124,8 +136,11 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
         inputManager.addMapping("exposureTime", new KeyTrigger(KeyInput.KEY_6));
         inputManager.addMapping("grading", new KeyTrigger(KeyInput.KEY_7));
         inputManager.addMapping("lookup", new KeyTrigger(KeyInput.KEY_8));
+        inputManager.addMapping("flares", new KeyTrigger(KeyInput.KEY_9));
+        inputManager.addMapping("lens", new KeyTrigger(KeyInput.KEY_0));
+        inputManager.addMapping("quality", new KeyTrigger(KeyInput.KEY_TAB));
         inputManager.addListener(this, "depthOfField", "fStop", "blades", "autoFocus", "motionBlur", "exposureTime",
-                "grading", "lookup");
+                "grading", "lookup", "flares", "lens", "quality");
         updateText();
     }
 
@@ -136,21 +151,24 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
         }
         switch (name) {
             case "depthOfField":
-                depthOfField.setEnabled(!depthOfField.isEnabled());
+                lensBlur = (lensBlur + 1) % lensBlurs.length;
+                updateBlur();
                 break;
             case "fStop":
                 fStop = (fStop + 1) % F_STOPS.length;
-                depthOfField.setFStop(F_STOPS[fStop]);
+                updateBlur();
                 break;
             case "blades":
                 blades = (blades + 1) % BLADES.length;
-                depthOfField.setBlades(BLADES[blades], 0.3f);
+                updateBlur();
                 break;
             case "motionBlur":
-                motionBlur.setEnabled(!motionBlur.isEnabled());
+                shutterBlur = (shutterBlur + 1) % shutterBlurs.length;
+                updateBlur();
                 break;
             case "exposureTime":
-                motionBlur.setExposureTime(motionBlur.getExposureTime() < 0.02f ? 0.02f : 0.005f);
+                exposureTime = exposureTime < 0.02f ? 0.02f : 0.005f;
+                updateBlur();
                 break;
             case "grading":
                 warm = !warm;
@@ -162,25 +180,58 @@ public class TestCameraEffects extends SimpleApplication implements ActionListen
             case "lookup":
                 lookup.setStrength(1f - lookup.getStrength());
                 break;
+            case "flares":
+                flares.setEnabled(!flares.isEnabled());
+                break;
+            case "lens":
+                lens.setEnabled(!lens.isEnabled());
+                break;
+            case "quality":
+                graph.setQuality(Quality.values()[(graph.getQuality().ordinal() + 1) % Quality.values().length]);
+                break;
             default:
-                boolean automatic = !depthOfField.isAutoFocus();
-                depthOfField.setFocusDistance(10f);
-                depthOfField.setAutoFocus(automatic);
+                autoFocus = !autoFocus;
+                updateBlur();
                 break;
         }
         updateText();
     }
 
+    private void updateBlur() {
+        LensBlur newLensBlur = lensBlurs[lensBlur];
+        if (newLensBlur != null) {
+            newLensBlur.setFStop(F_STOPS[fStop]);
+            newLensBlur.setFocusDistance(10f);
+            newLensBlur.setAutoFocus(autoFocus);
+        }
+        if (newLensBlur instanceof DepthOfField) {
+            ((DepthOfField) newLensBlur).setBlades(BLADES[blades], 0.3f);
+        }
+        graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, newLensBlur);
+        ShutterBlur newShutterBlur = shutterBlurs[shutterBlur];
+        if (newShutterBlur != null) {
+            newShutterBlur.setExposureTime(exposureTime);
+        }
+        graph.setTechnique(RenderSlots.MOTION_BLUR, newShutterBlur);
+    }
+
+    private static String getName(Object technique) {
+        return technique == null ? "off" : technique.toString();
+    }
+
     private void updateText() {
-        text.setText("1: depth of field (" + (depthOfField.isEnabled() ? "on" : "off") + ")\n"
-                + "2: aperture (f/" + depthOfField.getFStop() + ")\n"
-                + "3: aperture blades (" + (depthOfField.getBladeCount() == 0 ? "round" : depthOfField.getBladeCount())
+        text.setText("1: depth of field (" + getName(lensBlurs[lensBlur]) + ")\n"
+                + "2: aperture (f/" + F_STOPS[fStop] + ")\n"
+                + "3: aperture blades, not with FastDepthOfField (" + (BLADES[blades] == 0 ? "round" : BLADES[blades])
                 + ")\n"
-                + "4: focus (" + (depthOfField.isAutoFocus() ? "center of the picture" : "10 m") + ")\n"
-                + "5: motion blur (" + (motionBlur.isEnabled() ? "on" : "off") + ")\n"
-                + "6: exposure time (" + motionBlur.getExposureTime() + " s)\n"
+                + "4: focus (" + (autoFocus ? "center of the picture" : "10 m") + ")\n"
+                + "5: motion blur (" + getName(shutterBlurs[shutterBlur]) + ")\n"
+                + "6: exposure time (" + exposureTime + " s)\n"
                 + "7: color grading (" + (warm ? "warm light, blue shadows" : "off") + ")\n"
-                + "8: color table (" + (lookup.getStrength() > 0f ? "moonlight" : "off") + ")");
+                + "8: color table (" + (lookup.getStrength() > 0f ? "moonlight" : "off") + ")\n"
+                + "9: lens flares (" + (flares.isEnabled() ? "on" : "off") + ")\n"
+                + "0: vignette, color fringes and film grain (" + (lens.isEnabled() ? "on" : "off") + ")\n"
+                + "Tab: quality (" + graph.getQuality() + ")");
     }
 
     @Override
