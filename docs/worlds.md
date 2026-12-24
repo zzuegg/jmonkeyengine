@@ -208,6 +208,26 @@ sky.getAtmosphere().getParameters().setHaze(4f); // 1 is a clear day
 clouds.getParameters().setCoverage(0.6f);
 ```
 
+### Moon and stars
+
+A sky has no moon and no stars until you add a `NightSky`:
+
+<!-- given: AtmosphereState sky -->
+```java
+NightSky night = new NightSky();
+night.setMoonDirection(new Vector3f(0.3f, 0.5f, -0.8f)); // full if the sun is on the other side
+night.setMoonBrightness(0.1f); // relative to the sun
+sky.getAtmosphere().setNightSky(night);
+```
+
+There is one light for day and night. When the sun is about 8 degrees below the horizon, the `DirectionalLight` of
+`AtmosphereState` moves to the moon. It is dark at that moment, so nothing jumps. Shadows, clouds, haze and the ocean
+follow this light, and you don't have to change them. If you move your own light, take `getLightDirection` and
+`getLightColor` of the `Atmosphere` instead of those of the sun.
+
+The stars turn with `setStarRotation`, not by themselves. `AutoExposure` makes a night almost as bright as a day:
+`setLimits(-6f, 2f)` keeps it dark.
+
 ## Ocean
 
 One unit is one meter. Boats float on the waves, and the hull stays dry inside:
@@ -286,6 +306,6 @@ them. With deferred lighting, objects that it draws with their own shaders get n
   `VOLUMETRICS`, clouds can also cover transparent objects that are closer.
 * Ray traced techniques don't know the shape of a `StreamingTerrain`, and don't see plants.
 * The classes for physics have no shape for `StreamingTerrain` yet.
-* The sky has no moon and no stars.
+* `Lighting` materials get no light from the night sky without `setSkyLight`. The moon doesn't move by itself.
 * Thin grass can shimmer without anti-aliasing. `TemporalAntiAliasing` helps, also while the wind moves the plants.
 * There are no measurements on real graphics cards. Clouds, dense grass and the ocean are the parts to watch.

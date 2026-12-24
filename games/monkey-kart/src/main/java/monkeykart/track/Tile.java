@@ -13,7 +13,9 @@ public final class Tile {
         /** Speeds karts up while it is on. */
         BOOST,
         /** A drum that throws karts up, much higher on its beats. */
-        DRUM
+        DRUM,
+        /** Hot steam that throws karts far along the road while it is on, and does nothing otherwise. */
+        GEYSER
     }
 
     /** How far from its beat, in beats, a drum still throws karts high. */
@@ -26,6 +28,9 @@ public final class Tile {
     /** The middle, in metres from the middle of the road. */
     public final float side;
     public final float width;
+    /** How fast a geyser throws karts up, and the least speed along the road, in metres a second. */
+    public final float lift;
+    public final float pace;
     private final String pattern;
     private final int shift;
 
@@ -35,6 +40,8 @@ public final class Tile {
         this.length = group.length;
         this.side = side;
         this.width = group.width;
+        this.lift = group.lift;
+        this.pace = group.pace;
         pattern = group.pattern;
         shift = group.shift * number;
         if (pattern.isEmpty()) {
@@ -71,6 +78,17 @@ public final class Tile {
         for (int i = 1; i <= pattern.length(); i++) {
             if (isOnDuring(now + i) != isOnDuring(now)) {
                 return now + i - beat;
+            }
+        }
+        return Float.MAX_VALUE;
+    }
+
+    /** @return for how many beats it has been on, or a large number if it always is */
+    public float sinceStart(float beat) {
+        int now = (int) FastMath.floor(beat);
+        for (int i = 0; i < pattern.length(); i++) {
+            if (!isOnDuring(now - i)) {
+                return beat - now + i - 1f;
             }
         }
         return Float.MAX_VALUE;

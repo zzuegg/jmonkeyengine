@@ -285,7 +285,7 @@ public class Clouds {
 
     private void updateSkyLight(Material material) {
         int version = atmosphere.getParameters().getVersion();
-        Vector3f sun = atmosphere.getSunDirection(null);
+        Vector3f sun = atmosphere.getLightDirection(null);
         float altitude = parameters.getBaseAltitude() + 0.5f * parameters.getThickness();
         if (litVersion == version && litAltitude == altitude && sun.distance(litSunDirection) < 1e-3f) {
             return;

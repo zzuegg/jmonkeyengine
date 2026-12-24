@@ -1,6 +1,7 @@
 package monkeykart.view;
 
 import com.jme3.asset.AssetManager;
+import com.jme3.effect.ParticleEmitter;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState.FaceCullMode;
 import com.jme3.math.ColorRGBA;
@@ -13,6 +14,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.scene.shape.Torus;
+import monkeykart.race.Bomb;
 import monkeykart.race.Crab;
 import monkeykart.race.Creature;
 import monkeykart.race.Pendulum;
@@ -57,6 +59,9 @@ abstract class CreatureView {
         }
         if (creature instanceof Snowball) {
             return new SnowballView(assets, (Snowball) creature, track);
+        }
+        if (creature instanceof Bomb) {
+            return new BombView(assets, (Bomb) creature, track);
         }
         if (creature instanceof Totem) {
             return new TotemView(assets, (Totem) creature);
@@ -277,6 +282,50 @@ abstract class CreatureView {
                 model.setLocalRotation(rolled);
             }
             before = ball.rolled;
+        }
+    }
+
+    private static final class BombView extends CreatureView {
+        private static final float SIZE = 1.25f;
+
+        private final Bomb bomb;
+        private final Geometry ring;
+        private final ParticleEmitter trail;
+
+        BombView(AssetManager assets, Bomb bomb, Track track) {
+            super(new Models(assets).load("Models/Scenery/Bomb.glb"));
+            this.bomb = bomb;
+            ring = ring(assets);
+            node.attachChild(ring);
+            trail = new Effects(assets).trail();
+            node.attachChild(trail);
+            TrackView.fogAll(model, track.definition().theme);
+        }
+
+        @Override
+        void update(Race race, float tpf, float time, float ahead, float timeAhead) {
+            boolean isOut = bomb.isOut(race);
+            // It breaks into small pieces before it is gone.
+            float lying = (Bomb.BEATS - bomb.until) / Bomb.LYING;
+            boolean isThere = isOut && (bomb.isFalling() || lying < 1f);
+            node.setCullHint(isOut ? CullHint.Inherit : CullHint.Always);
+            model.setCullHint(isThere ? CullHint.Inherit : CullHint.Always);
+            float size = SIZE * (lying < 1f ? Math.min(1f, 3f * (1f - lying)) : 1f);
+            model.setLocalScale(Math.max(0.01f, size));
+            Vector3f place = bomb.position(race, timeAhead, new Vector3f());
+            place.y += 0.55f * size;
+            model.setLocalTranslation(place);
+            float turned = bomb.isFalling() ? bomb.until * 4f : 0f;
+            model.setLocalRotation(turn.fromAngles(turned, turned * 0.6f, 0f));
+            trail.setLocalTranslation(place);
+            trail.setParticlesPerSec(isOut && bomb.isFalling() ? 60f : 0f);
+            boolean warns = isOut && bomb.until < Bomb.WARNING;
+            ring.setCullHint(warns ? CullHint.Inherit : CullHint.Always);
+            if (warns) {
+                float wide = Bomb.SHOCK_REACH * (1f + 0.35f * bomb.until / Bomb.WARNING);
+                ring.setLocalScale(wide, wide, wide);
+                lay(ring, bomb.mark, bomb.markNormal);
+            }
         }
     }
 

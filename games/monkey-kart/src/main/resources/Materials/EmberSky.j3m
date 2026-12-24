@@ -1,0 +1,9 @@
+Material EmberSky : MatDefs/CloudySky.j3md {
+    MaterialParameters {
+        SkyMap : Textures/Sky/Ember.hdr
+        CloudNoise : Repeat Textures/Sky/CloudNoise.png
+        CloudCover : 0.5
+        CloudSpeed : 1.6
+        Brightness : 0.7
+    }
+}

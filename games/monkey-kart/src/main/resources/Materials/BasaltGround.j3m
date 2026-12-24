@@ -1,0 +1,13 @@
+Material BasaltGround : MatDefs/Ground.j3md {
+    MaterialParameters {
+        Color0 : Repeat Textures/Ground/LavaRoad.jpg
+        Detail0 : Repeat Textures/Ground/LavaRoadDetail.png
+        Color1 : Repeat Textures/Ground/Cinder.jpg
+        Detail1 : Repeat Textures/Ground/CinderDetail.png
+        Color2 : Repeat Textures/Ground/Ash.jpg
+        Detail2 : Repeat Textures/Ground/AshDetail.png
+        Color3 : Repeat Textures/Ground/Basalt.jpg
+        Detail3 : Repeat Textures/Ground/BasaltDetail.png
+        Repeat : 0.085 0.17 0.05 0.055
+    }
+}

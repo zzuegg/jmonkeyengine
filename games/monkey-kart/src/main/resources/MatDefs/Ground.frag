@@ -30,6 +30,10 @@ uniform sampler2D m_Detail3;
 uniform vec4 m_Repeat;
 uniform float m_Wet;
 
+#ifdef LAVA
+    uniform float m_LavaHeight;
+#endif
+
 varying vec4 Color;
 
 #if defined(SNOW_MAP) || defined(ICY)
@@ -151,11 +155,21 @@ void main() {
         surface.normal = normalize(surface.normal + dentSlope * (1.0 - 0.5 * far));
     #endif
 
+    vec3 glow = vec3(0.0);
+    #ifdef LAVA
+        // Close to the lava the ground is burnt black, and hot in its cracks.
+        float heat = 1.0 - smoothstep(0.1, 3.6, position.y - m_LavaHeight + 1.6 * (detail2.a - 0.5));
+        float cracks = 1.0 - smoothstep(0.12, 0.42, detail.a);
+        surface.albedo *= 1.0 - 0.45 * heat;
+        glow = mix(vec3(0.45, 0.025, 0.001), vec3(1.05, 0.18, 0.006), heat * cracks) * heat * heat * cracks;
+        glow += vec3(0.75, 0.10, 0.006) * (1.0 - smoothstep(0.0, 0.55, position.y - m_LavaHeight));
+    #endif
+
     PBRLightingUtils_calculatePreLightingValues(surface);
     #ifdef SCENE_SURFACE
-        SceneSurface_write(surface, vec3(0.0));
+        SceneSurface_write(surface, glow);
     #else
-        vec3 lamps = SceneLight_add(surface);
+        vec3 lamps = SceneLight_add(surface) + glow;
         vec3 sky = SceneLight_getSky(surface);
 
         #ifdef SCENE_SHADOWS

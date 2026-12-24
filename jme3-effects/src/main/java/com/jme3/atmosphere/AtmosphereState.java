@@ -53,6 +53,9 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.FullscreenTriangle;
 import com.jme3.texture.FrameBuffer;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Draws a physically based sky and lights the scene to match it.
@@ -64,6 +67,10 @@ import com.jme3.texture.FrameBuffer;
  * // Optional: let distant objects fade into the sky.
  * filterPostProcessor.addFilter(new AerialPerspectiveFilter(sky.getAtmosphere()));
  * </pre>
+ *
+ * <p>With a {@link Atmosphere#setNightSky(NightSky) night sky}, the light of the
+ * sun becomes the light of the moon after sunset. Shadows and all other effects
+ * that use this light follow it.</p>
  *
  * <p>The sky is brighter than a screen can show, so add a tone mapping filter.
  * The sky is attached to the root node of a {@link SimpleApplication} and
@@ -93,12 +100,15 @@ public class AtmosphereState extends BaseAppState {
     private final ColorRGBA litIlluminance = new ColorRGBA();
     private float litAltitude;
     private int litVersion;
+    private List<Object> litMoon;
 
     // What the probe was last baked for.
     private final Vector3f bakedSunDirection = new Vector3f();
     private final ColorRGBA bakedIlluminance = new ColorRGBA();
     private float bakedAltitude;
     private int bakedVersion;
+    private final Vector3f bakedLightDirection = new Vector3f();
+    private List<Object> bakedMoon;
 
     /**
      * Creates the sky of the Earth.
@@ -255,6 +265,9 @@ public class AtmosphereState extends BaseAppState {
      * thousands of times brighter than the sky, which makes bloom and
      * anti-aliasing unstable.
      *
+     * <p>With 0, the disk of the moon and the stars of a {@link NightSky} are
+     * hidden too, as in light probes.</p>
+     *
      * @param limit the desired limit, or 0 to hide the disk (default=1000)
      */
     public void setSunDiskLimit(float limit) {
@@ -320,8 +333,12 @@ public class AtmosphereState extends BaseAppState {
         float altitude = atmosphere.toAltitude(viewPort.getCamera().getLocation().y);
         Vector3f direction = atmosphere.getSunDirection(null);
         ColorRGBA illuminance = atmosphere.getSunIlluminance(null);
+        Vector3f light = atmosphere.getLightDirection(null);
+        NightSky night = atmosphere.getNightSky();
+        List<Object> moon = night == null ? null : Arrays.asList(night.getMoonBrightness(), night.getStarBrightness());
         int version = atmosphere.getParameters().getVersion();
         if (bakedVersion == version && direction.distance(bakedSunDirection) < PROBE_SUN_TOLERANCE
+                && light.distance(bakedLightDirection) < PROBE_SUN_TOLERANCE && Objects.equals(moon, bakedMoon)
                 && illuminance.equals(bakedIlluminance)
                 && Math.abs(altitude - bakedAltitude) < PROBE_ALTITUDE_TOLERANCE) {
             return;
@@ -330,6 +347,8 @@ public class AtmosphereState extends BaseAppState {
         bakedSunDirection.set(direction);
         bakedIlluminance.set(illuminance);
         bakedAltitude = altitude;
+        bakedLightDirection.set(light);
+        bakedMoon = moon;
         skyProbe.rebake();
     }
 
@@ -338,18 +357,21 @@ public class AtmosphereState extends BaseAppState {
         float altitude = atmosphere.toAltitude(height);
         Vector3f direction = atmosphere.getSunDirection(null);
         ColorRGBA illuminance = atmosphere.getSunIlluminance(null);
+        NightSky night = atmosphere.getNightSky();
+        List<Object> moon = night == null ? null : Arrays.asList(night.getMoonDirection(null), night.getMoonBrightness());
         int version = atmosphere.getParameters().getVersion();
         if (litVersion == version && direction.equals(litSunDirection) && illuminance.equals(litIlluminance)
-                && altitude == litAltitude) {
+                && altitude == litAltitude && Objects.equals(moon, litMoon)) {
             return;
         }
         litVersion = version;
         litSunDirection.set(direction);
         litIlluminance.set(illuminance);
         litAltitude = altitude;
+        litMoon = moon;
         if (sun != null) {
-            sun.setDirection(direction.negate());
-            ColorRGBA color = atmosphere.getSunLightColor(height, null);
+            sun.setDirection(atmosphere.getLightDirection(null).negateLocal());
+            ColorRGBA color = atmosphere.getLightColor(height, null);
             if (!physicallyBasedLight) {
                 color.multLocal(FastMath.INV_PI);
             }

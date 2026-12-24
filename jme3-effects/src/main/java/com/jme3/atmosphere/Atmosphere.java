@@ -44,6 +44,7 @@ import com.jme3.renderer.Camera;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
+import com.jme3.shader.VarType;
 import java.io.IOException;
 import java.util.Collection;
 
@@ -61,6 +62,14 @@ public class Atmosphere implements Savable {
     private static final float ALTITUDE_TOLERANCE = 1e-3f;
     /** Lowest altitude in kilometers, where the horizon is still well defined. */
     private static final float MIN_ALTITUDE = 0.5e-3f;
+    /** The sine of the sun's height at which the moon takes its place. Both are dark there, so that nothing jumps. */
+    private static final float NIGHTFALL = -0.14f;
+    private static final float DUSK = 0.04f;
+    private static final float MOONRISE = 0.06f;
+
+    /** What only a sky with a {@link NightSky} has. */
+    private static final String[] NIGHT_PARAMETERS = {"StarBrightness", "StarRotation", "MoonDirection",
+        "MoonAngularRadius", "MoonIlluminance", "MoonViewLut"};
 
     private AtmosphereParameters parameters;
     private AtmosphereModel model;
@@ -68,6 +77,7 @@ public class Atmosphere implements Savable {
     private ColorRGBA sunIlluminance = new ColorRGBA(10f, 10f, 10f, 1f);
     private float unitsPerKilometer = 1000f;
     private float groundHeight = 0f;
+    private NightSky nightSky;
 
     private LutPass transmittance;
     private LutPass multiScattering;
@@ -76,6 +86,10 @@ public class Atmosphere implements Savable {
     private int skyVersion;
     private float skyAltitude;
     private float skySunHeight;
+    private LutPass moonView;
+    private int moonVersion;
+    private float moonAltitude;
+    private float moonHeight;
 
     /**
      * Creates the atmosphere of the Earth.
@@ -110,6 +124,8 @@ public class Atmosphere implements Savable {
         multiScattering.getMaterial().setTexture("TransmittanceLut", transmittance.getTexture());
         skyView = new LutPass(assetManager, "SkyView", 256, 144);
         applyTablesTo(skyView.getMaterial());
+        moonView = new LutPass(assetManager, "SkyView", 256, 144);
+        applyTablesTo(moonView.getMaterial());
     }
 
     /**
@@ -188,6 +204,86 @@ public class Atmosphere implements Savable {
     }
 
     /**
+     * Returns the moon and the stars.
+     *
+     * @return the pre-existing instance, or null if the sky has none
+     */
+    public NightSky getNightSky() {
+        return nightSky;
+    }
+
+    /**
+     * Adds a moon and stars, which light the scene after sunset.
+     *
+     * @param nightSky the desired moon and stars, or null for none (alias created,
+     *     default=null)
+     */
+    public void setNightSky(NightSky nightSky) {
+        this.nightSky = nightSky;
+    }
+
+    /**
+     * Tells whether the moon has taken the place of the sun as the light of the
+     * scene, the clouds and the haze. This is never so without a
+     * {@link #setNightSky(NightSky) night sky}.
+     *
+     * @return true for the moon, false for the sun
+     */
+    public boolean isMoonlit() {
+        return hasMoon() && sunDirection.y < NIGHTFALL;
+    }
+
+    private boolean hasMoon() {
+        return nightSky != null && nightSky.getMoonBrightness() > 0f;
+    }
+
+    /**
+     * Returns the direction towards the light of the scene, which is the sun, or
+     * the moon if {@link #isMoonlit()}. A {@link com.jme3.light.DirectionalLight}
+     * needs the opposite direction.
+     *
+     * @param store storage for the result, or null for a new vector
+     * @return the direction (length 1)
+     */
+    public Vector3f getLightDirection(Vector3f store) {
+        return isMoonlit() ? nightSky.getMoonDirection(store) : getSunDirection(store);
+    }
+
+    /**
+     * Calculates the color of the light of the scene, which is the sun, or the
+     * moon if {@link #isMoonlit()}. See {@link #getSunLightColor(float, ColorRGBA)}
+     * for its unit.
+     *
+     * @param worldHeight a Y coordinate
+     * @param store storage for the result, or null for a new color
+     * @return the color
+     */
+    public ColorRGBA getLightColor(float worldHeight, ColorRGBA store) {
+        if (!isMoonlit()) {
+            return getSunLightColor(worldHeight, store);
+        }
+        ColorRGBA result = model.getSunTransmittance(toAltitude(worldHeight),
+                nightSky.getMoonDirection(null).y, store);
+        Vector3f moon = moonIlluminance();
+        return result.set(result.r * moon.x, result.g * moon.y, result.b * moon.z, 1f);
+    }
+
+    /** Returns the light of the moon outside the atmosphere. By day it is 0, because nobody would see it. */
+    private Vector3f moonIlluminance() {
+        if (!hasMoon()) {
+            return new Vector3f();
+        }
+        float night = smoothstep((NIGHTFALL - sunDirection.y) / MOONRISE);
+        float phase = 0.5f - 0.5f * sunDirection.dot(nightSky.getMoonDirection(null));
+        return illuminanceVector().multLocal(night * phase * nightSky.getMoonBrightness());
+    }
+
+    private static float smoothstep(float value) {
+        float x = Math.min(Math.max(value, 0f), 1f);
+        return x * x * (3f - 2f * x);
+    }
+
+    /**
      * Returns the scale of the scene.
      *
      * @return the number of world units in a kilometer
@@ -263,7 +359,15 @@ public class Atmosphere implements Savable {
     public ColorRGBA getSkyLightColor(float worldHeight, ColorRGBA store) {
         ColorRGBA result = model.getAverageIrradiance(toAltitude(worldHeight), sunDirection, store);
         // An ambient light is multiplied by the surface color without the division by pi of a diffuse surface.
-        return applyIlluminance(result, (float) (1.0 / Math.PI));
+        float scale = (float) (1.0 / Math.PI);
+        applyIlluminance(result, scale);
+        if (isMoonlit()) {
+            Vector3f moon = moonIlluminance();
+            ColorRGBA light = model.getAverageIrradiance(toAltitude(worldHeight), nightSky.getMoonDirection(null), null);
+            result.set(result.r + light.r * moon.x * scale, result.g + light.g * moon.y * scale,
+                    result.b + light.b * moon.z * scale, 1f);
+        }
+        return result;
     }
 
     private ColorRGBA applyIlluminance(ColorRGBA color, float scale) {
@@ -289,8 +393,20 @@ public class Atmosphere implements Savable {
             skySunHeight = sunDirection.y;
             Material material = skyView.getMaterial();
             parameters.applyTo(material);
-            applyViewTo(material, altitude);
+            applyViewTo(material, altitude, sunDirection);
             skyView.render(renderManager);
+        }
+        if (isMoonlit()) {
+            Vector3f moon = nightSky.getMoonDirection(null);
+            moved = Math.abs(altitude - moonAltitude) > moonAltitude * ALTITUDE_TOLERANCE;
+            if (moonView.isLost() || moonVersion != tableVersion || moved || moonHeight != moon.y) {
+                moonVersion = tableVersion;
+                moonAltitude = altitude;
+                moonHeight = moon.y;
+                parameters.applyTo(moonView.getMaterial());
+                applyViewTo(moonView.getMaterial(), altitude, moon);
+                moonView.render(renderManager);
+            }
         }
     }
 
@@ -315,10 +431,29 @@ public class Atmosphere implements Savable {
      */
     public void applyToSky(Material material) {
         parameters.applyTo(material);
-        applyViewTo(material, skyAltitude);
+        applyViewTo(material, skyAltitude, sunDirection);
         material.setVector3("SunIlluminance", illuminanceVector());
         material.setTexture("TransmittanceLut", transmittance.getTexture());
         material.setTexture("SkyViewLut", skyView.getTexture());
+        if (nightSky == null) {
+            if (material.getParam("StarBrightness") != null) {
+                for (String name : NIGHT_PARAMETERS) {
+                    material.clearParam(name);
+                }
+            }
+            return;
+        }
+        material.setFloat("StarBrightness", nightSky.getStarBrightness());
+        material.setParam("StarRotation", VarType.Matrix3, nightSky.getStarRotation(null).toRotationMatrix());
+        material.setVector3("MoonDirection", nightSky.getMoonDirection(null));
+        material.setFloat("MoonAngularRadius", hasMoon() ? nightSky.getMoonAngularRadius() : 0f);
+        material.setVector3("MoonIlluminance", moonIlluminance());
+        // Before the first moonlight there is no table yet, and nothing to add either.
+        if (isMoonlit()) {
+            material.setTexture("MoonViewLut", moonView.getTexture());
+        } else if (material.getParam("MoonViewLut") != null) {
+            material.clearParam("MoonViewLut");
+        }
     }
 
     void applyTransmittanceTo(Material material) {
@@ -330,12 +465,26 @@ public class Atmosphere implements Savable {
         material.setTexture("MultiScatteringLut", multiScattering.getTexture());
     }
 
+    /** Configures a material that knows only one light, which is the sun or the moon. */
     void applyViewTo(Material material, float altitude) {
-        material.setFloat("CameraAltitude", altitude);
-        material.setVector3("SunDirection", sunDirection.clone());
+        applyViewTo(material, altitude, getLightDirection(null));
     }
 
-    Vector3f illuminanceVector() {
+    private static void applyViewTo(Material material, float altitude, Vector3f sun) {
+        material.setFloat("CameraAltitude", altitude);
+        material.setVector3("SunDirection", sun.clone());
+    }
+
+    /** Returns the strength of the light in {@link #applyViewTo(Material, float)}. */
+    Vector3f lightIlluminanceVector() {
+        if (!hasMoon()) {
+            return illuminanceVector();
+        }
+        return isMoonlit() ? moonIlluminance()
+                : illuminanceVector().multLocal(smoothstep((sunDirection.y - NIGHTFALL) / DUSK));
+    }
+
+    private Vector3f illuminanceVector() {
         return new Vector3f(sunIlluminance.r, sunIlluminance.g, sunIlluminance.b);
     }
 
@@ -346,6 +495,7 @@ public class Atmosphere implements Savable {
         transmittance.cleanup();
         multiScattering.cleanup();
         skyView.cleanup();
+        moonView.cleanup();
     }
 
     @Override
@@ -356,6 +506,7 @@ public class Atmosphere implements Savable {
         oc.write(sunIlluminance, "sunIlluminance", null);
         oc.write(unitsPerKilometer, "unitsPerKilometer", 1000f);
         oc.write(groundHeight, "groundHeight", 0f);
+        oc.write(nightSky, "nightSky", null);
     }
 
     @Override
@@ -366,6 +517,7 @@ public class Atmosphere implements Savable {
         sunIlluminance = (ColorRGBA) ic.readSavable("sunIlluminance", sunIlluminance);
         unitsPerKilometer = ic.readFloat("unitsPerKilometer", 1000f);
         groundHeight = ic.readFloat("groundHeight", 0f);
+        nightSky = (NightSky) ic.readSavable("nightSky", null);
         createTables(im.getAssetManager());
     }
 }

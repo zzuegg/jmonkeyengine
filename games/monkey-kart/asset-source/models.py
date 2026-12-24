@@ -41,6 +41,8 @@ COLOURS = {
     "Leaf": (0.07, 0.22, 0.03, 0.0, 0.55, 0),
     "LeafLight": (0.20, 0.38, 0.05, 0.0, 0.55, 0),
     "Flower": (0.85, 0.08, 0.22, 0.0, 0.6, 0),
+    "Basalt": (0.075, 0.066, 0.068, 0.0, 0.7, 0),
+    "Magma": (1.0, 0.25, 0.02, 0.0, 1.0, 3.0),
     "Rock": (0.33, 0.30, 0.26, 0.0, 0.9, 0),
     "Coconut": (0.21, 0.11, 0.045, 0.0, 0.85, 0),
     "Banana": (0.95, 0.70, 0.05, 0.0, 0.45, 0),
@@ -1936,7 +1938,159 @@ def snowball():
     bake_occlusion([join("Snowball", [made])], .35, .45)
 
 
+def basalt_columns():
+    """Columns with five to seven sides, side by side, highest in the middle."""
+    rng = random.Random(41)
+    parts = []
+    for ring in range(-3, 4):
+        for k in range(-3, 4):
+            x, y = 1.02 * (ring + .5 * (k % 2)), .90 * k
+            away = math.hypot(x, y * 1.25)
+            if away > 3.0 + rng.uniform(-.5, .3):
+                continue
+            top = max(.35, (6.4 - 1.75 * away) * rng.uniform(.72, 1.12))
+            sides = rng.choice((5, 6, 6, 7))
+            turn = rng.uniform(0, 6)
+            tilt = (rng.uniform(-.05, .05), rng.uniform(-.05, .05))
+            v, f = [], []
+            # The upper part of each column is a little turned, as if broken there.
+            for z, wide, more in ((-1.2, .60, 0), (top * .55, .59, 0), (top * .55 + .03, .56, .06), (top - .10, .56, .06), (top, .47, .06)):
+                for i in range(sides):
+                    a = 2 * math.pi * i / sides + turn + more
+                    v.append((x + tilt[0] * z + wide * math.cos(a), y + tilt[1] * z + wide * math.sin(a), z + (.10 * math.cos(a + turn) if z > top - .2 else 0)))
+            for level in range(4):
+                for i in range(sides):
+                    j = (i + 1) % sides
+                    f.append((level * sides + i, level * sides + j, (level + 1) * sides + j, (level + 1) * sides + i))
+            f.append(tuple(4 * sides + i for i in range(sides)))
+            parts.append(mesh_object("column", v, f, "Basalt", smooth=False))
+    bake_occlusion([join("Columns", parts)], 1.6, .3)
+
+
+def burnt_tree():
+    """What is left of a tree: a black trunk with some branches, and embers in its cracks."""
+    rng = random.Random(43)
+    parts = [tube(curve([(0, 0, -.5), (.15, .05, 1.8), (-.10, .15, 3.6), (.25, .1, 5.6)], 5),
+                  [.46, .38, .33, .30, .28, .26, .25, .24, .22, .20, .18, .16, .13, .10, .07, .03], "Basalt", 10)]
+    for i in range(7):
+        a = i * 2.4 + rng.uniform(-.3, .3)
+        z = 1.9 + i * .48
+        out = Vector((math.cos(a), math.sin(a), 0))
+        long = rng.uniform(1.0, 2.0) * (1.25 - i * .09)
+        start = Vector((.02, .1, z))
+        middle = start + out * long * .55 + Vector((0, 0, .30))
+        end = start + out * long + Vector((0, 0, rng.uniform(.7, 1.3)))
+        parts.append(tube(curve([start, middle, end], 4), [.13, .11, .10, .085, .07, .055, .04, .03, .015], "Basalt", 7))
+        side = Vector((-out.y, out.x, 0)) * rng.choice((-1, 1))
+        parts.append(tube(curve([middle, middle + side * .4 + Vector((0, 0, .3)), middle + side * .6 + Vector((0, 0, .75))], 3),
+                          [.06, .05, .045, .04, .03, .02, .01], "Basalt", 6))
+    for i in range(6):
+        a = i * 1.05
+        out = Vector((math.cos(a), math.sin(a), 0))
+        parts.append(tube([out * .2 + Vector((0, 0, .7)), out * .55 + Vector((0, 0, .15)), out * 1.1 + Vector((0, 0, -.3))], [.10, .13, .06], "Basalt", 7))
+    bake_occlusion([join("Tree", parts)], .8, .4)
+    glow = []
+    for i in range(5):
+        a = i * 1.7
+        z = .5 + i * .62
+        r = .425 - z * .045
+        glow.append(tube([(r * math.cos(a) + .05, r * math.sin(a) + .04, z), (r * math.cos(a + .25) + .08, r * math.sin(a + .25) + .05, z + .32),
+                          (r * math.cos(a + .1) + .08, r * math.sin(a + .1) + .06, z + .6)], [.01, .035, .01], "Magma", 5))
+    join("Embers", glow)
+
+
+def cinder_rock():
+    """The rock of the other tracks, black."""
+    rock()
+    stone = bpy.data.objects["Rock"]
+    stone.data.materials.clear()
+    stone.data.materials.append(material("Basalt"))
+
+
+def vent():
+    """The mouth of a geyser, flat enough to drive over. Its radius is 1, and its height is in metres."""
+    rng = random.Random(47)
+    parts = []
+    count = 15
+    for i in range(count):
+        a = 2 * math.pi * i / count
+        r = rng.uniform(.72, .82)
+        wide = rng.uniform(.15, .19)
+        slab = box((wide * 1.9, wide * 1.5, .16), "Basalt", (r * math.cos(a), r * math.sin(a), .0), (0, rng.uniform(-6, 6), math.degrees(a) + rng.uniform(-14, 14)), .03)
+        parts.append(slab)
+    bake_occlusion([join("Ring", parts)], .3, .4)
+    v = [(0, 0, .035)] + [(.66 * math.cos(2 * math.pi * i / 24), .66 * math.sin(2 * math.pi * i / 24), .03) for i in range(24)]
+    f = [(0, 1 + i, 1 + (i + 1) % 24) for i in range(24)]
+    mesh_object("Pool", v, f, "Magma").name = "Pool"
+
+
+def bomb():
+    """A rock from inside the volcano: black plates over something that glows. Its radius is 1."""
+    import bmesh
+    rng = random.Random(53)
+    b = bmesh.new()
+    bmesh.ops.create_icosphere(b, subdivisions=2, radius=1)
+    v, f = [], []
+    seeds = [Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized() for _ in range(26)]
+    groups = {}
+    for face in b.faces:
+        c = face.calc_center_median().normalized()
+        groups.setdefault(max(range(26), key=lambda k: c.dot(seeds[k])), []).append([p.co.copy() for p in face.verts])
+    for k, faces in groups.items():
+        out = rng.uniform(.98, 1.10)
+        for corners in faces:
+            ring = [seeds[k] + (p.normalized() - seeds[k]) * .84 for p in corners]
+            top = len(v)
+            v += [p.normalized() * out for p in ring] + [p.normalized() * .82 for p in ring]
+            f += [(top, top + 1, top + 2)] + [(top + i, top + 3 + i, top + 3 + (i + 1) % 3, top + (i + 1) % 3) for i in range(3)]
+    b.free()
+    plates = mesh_object("Plates", v, f, "Basalt", smooth=False)
+    plates.name = "Plates"
+    core = ball(.93, "Magma", segments=20, rings=12)
+    core.name = "Core"
+
+
+def stone_monkey():
+    """The giant stone head of a monkey, half sunk in the ground. Lava shines from its eyes and mouth. It looks to -Y."""
+    parts = [ball(1, "Basalt", (0, .3, 4.0), scale=(3.4, 3.0, 4.3), segments=30, rings=20)]
+    for s in (-1, 1):
+        parts.append(ball(1, "Basalt", (s * 3.6, .4, 4.6), scale=(1.15, .7, 1.7), segments=18, rings=12))
+        parts.append(ball(1, "Basalt", (s * 1.25, -2.05, 4.9), scale=(1.15, .75, 1.05), segments=18, rings=12))
+    parts.append(ball(1, "Basalt", (0, -2.1, 2.55), scale=(2.45, 1.7, 1.75), segments=26, rings=16))
+    parts.append(box((4.9, 1.3, .75), "Basalt", (0, -2.25, 5.95), (18, 0, 0), .28))
+    parts.append(box((1.0, .8, .75), "Basalt", (0, -3.55, 3.75), (12, 0, 0), .22))
+    for k in range(5):
+        # A crown of stone leaves.
+        a = -.9 + .45 * k
+        parts.append(box((1.0, .55, 1.9 - .35 * abs(k - 2)), "Basalt", (2.6 * math.sin(a), -.7, 7.6 + .9 * math.cos(a) - .5), (6, math.degrees(a) * .7, 0), .20))
+    head = join("Head", parts)
+    from mathutils import noise
+    for vertex in head.data.vertices:
+        p = vertex.co
+        vertex.co = p + Vector((noise.noise(p * .9), noise.noise(p * .9 + Vector((7, 3, 1))), noise.noise(p * .9 + Vector((2, 9, 4))))) * .16
+    head.data.update()
+    holes = [ball(1, "Coconut", (s * 1.25, -2.60, 4.85), scale=(.72, .30, .66), segments=16, rings=10) for s in (-1, 1)]
+    bake_occlusion([head], 1.6, .3)
+    for made in holes:
+        made.data.materials.clear()
+        made.data.materials.append(material("Magma"))
+    mouth = ball(1, "Magma", (0, -3.38, 2.0), scale=(1.55, .52, .42), segments=20, rings=12)
+    glow = holes + [mouth]
+    for s in (-1, 1):
+        glow.append(ball(.26, "Basalt", (s * 1.12, -2.88, 4.78), scale=(1, .4, 1.1), segments=12, rings=8))
+    # Two stripes of lava run down from the mouth.
+    for s, long in ((-.7, 2.0), (.35, 1.6)):
+        glow.append(tube(curve([(s, -3.75, 1.95), (s + .05, -3.78, 1.3), (s - .05, -3.35, .4), (s, -3.2, 1.7 - long)], 4), [.16, .17, .18, .16, .15, .15, .16, .17, .19, .20, .22, .24, .26], "Magma", 8))
+    join("Glow", glow)
+
+
 MODELS = {
+    "Scenery/BasaltColumns": basalt_columns,
+    "Scenery/BurntTree": burnt_tree,
+    "Scenery/CinderRock": cinder_rock,
+    "Scenery/Vent": vent,
+    "Scenery/Bomb": bomb,
+    "Scenery/StoneMonkey": stone_monkey,
     "Scenery/PineTall": lambda: fir(11.5, 2.9, 13, 3),
     "Scenery/PineSmall": lambda: fir(4.6, 1.7, 8, 8),
     "Scenery/SnowRock": snow_rock,

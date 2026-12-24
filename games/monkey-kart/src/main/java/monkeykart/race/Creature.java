@@ -36,6 +36,8 @@ public abstract class Creature {
                 return new Pendulum(definition, number, track);
             case "snowball":
                 return new Snowball(definition, number, track);
+            case "bomb":
+                return new Bomb(definition, number, track);
             default:
                 throw new IllegalArgumentException("Unknown creature " + definition.kind);
         }
