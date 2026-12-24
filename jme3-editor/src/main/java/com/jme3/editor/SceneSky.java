@@ -78,6 +78,8 @@ final class SceneSky {
     private static final float USUAL_BRIGHTNESS = 4;
     private static final float DEGREES_PER_HOUR = 15;
     private static final int SUNRISE = 6;
+    /** The sine of the lowest height to which the sun can be turned by hand. The moon does not shine yet. */
+    private static final float DUSK = -0.13f;
 
     private SceneSky() {
     }
@@ -170,13 +172,12 @@ final class SceneSky {
     /** Makes another light the sun of the sky, in one step that can be undone. */
     static void useSun(SceneDocument document, DirectionalLight sun) {
         Spatial root = document.getRoot();
-        Atmosphere atmosphere = of(document);
         Object old = root.getUserData(SUN);
-        Vector3f before = atmosphere.getSunDirection(null);
+        List<Object> before = getPlace(document);
         ColorRGBA color = sun.getColor().clone();
         document.getHistory().run("use sun", () -> root.setUserData(SUN, sun), () -> {
             root.setUserData(SUN, old);
-            atmosphere.setSunDirection(before);
+            setPlace(document, before);
             sun.setColor(color);
         });
     }
@@ -250,20 +251,31 @@ final class SceneSky {
     static void update(SceneDocument document) {
         Atmosphere atmosphere = of(document.getShown());
         DirectionalLight sun = sunOf(document.getShown());
+        // While the scene is played, the moon and the stars belong to the game.
+        NightSky night = atmosphere == null || document.getShown() != document.getRoot() ? null
+                : atmosphere.getNightSky();
+        follow(document, atmosphere, sun, night);
+        if (night != null) {
+            turnStars(document, night);
+        }
+    }
+
+    private static void follow(SceneDocument document, Atmosphere atmosphere, DirectionalLight sun, NightSky night) {
         if (sun == null || !document.getLights().contains(sun) || !isDirection(sun.getDirection())) {
             return;
         }
         Vector3f direction = sun.getDirection().negate();
         boolean moon = isMoon(atmosphere, sun);
         if (!moon && direction.distanceSquared(atmosphere.getSunDirection(null)) > 1e-12f) {
+            if (night != null && direction.y < DUSK) {
+                // Turning it further would make it the light of the moon, which can't be turned back by hand.
+                direction = atDusk(direction);
+                sun.setDirection(direction.negate());
+            }
             atmosphere.setSunDirection(direction);
-        }
-        LightHandle handle = document.getHandle(sun);
-        if (handle != null) {
-            handle.setTurnedElsewhere(moon);
-        }
-        if (atmosphere.getNightSky() != null) {
-            turnStars(document, atmosphere.getNightSky());
+            if (night != null) {
+                night.setMoonDirection(moonDirection(document, getTime(document), getNoon(document), getTurn(document)));
+            }
         }
         float ground = atmosphere.getGroundHeight();
         ColorRGBA color = moon ? atmosphere.getLightColor(ground, null) : atmosphere.getSunLightColor(ground, null);
@@ -278,7 +290,27 @@ final class SceneSky {
                 && light.getDirection().negate().distance(atmosphere.getLightDirection(null)) < 1e-4f;
     }
 
+    /** Tells whether a light of the scene is the moon now, so that only the sky can turn it. */
+    static boolean isMoon(Spatial scene, Light light) {
+        return light instanceof DirectionalLight && light == sunOf(scene)
+                && isMoon(of(scene), (DirectionalLight) light);
+    }
+
+    private static Vector3f atDusk(Vector3f direction) {
+        Vector3f side = new Vector3f(direction.x, 0, direction.z);
+        if (side.lengthSquared() < 1e-8f) {
+            side.set(1, 0, 0);
+        }
+        side.normalizeLocal().multLocal((float) Math.sqrt(1 - DUSK * DUSK));
+        return side.setY(DUSK);
+    }
+
     // ------------------------------------------------------- moon and stars
+
+    /** The moon rises later every day. */
+    private static Vector3f moonDirection(SceneDocument document, float hours, float noon, float turn) {
+        return direction(hours - getMoonAge(document) * 24 / MONTH, noon, turn);
+    }
 
     /** Adds or removes the moon and the stars, in one step that can be undone. */
     static void setNight(SceneDocument document, boolean wanted) {
@@ -317,11 +349,7 @@ final class SceneSky {
         Quaternion pole = new Quaternion().fromAngleAxis(-getNoon(document) * FastMath.DEG_TO_RAD, Vector3f.UNIT_X);
         Quaternion turn = new Quaternion().fromAngleAxis(getTurn(document) * FastMath.DEG_TO_RAD, Vector3f.UNIT_Y);
         Quaternion day = new Quaternion().fromAngleAxis(-angle, Vector3f.UNIT_Y);
-        Quaternion next = turn.mult(pole).mult(day);
-        // Small errors in the clock must not change the scene.
-        if (Math.abs(next.dot(night.getStarRotation(null))) < 1 - 1e-6f) {
-            night.setStarRotation(next);
-        }
+        night.setStarRotation(turn.mult(pole).mult(day));
     }
 
     // ---------------------------------------------------------- time of day
@@ -390,8 +418,7 @@ final class SceneSky {
         atmosphere.setSunDirection(direction);
         Vector3f moon = null;
         if (atmosphere.getNightSky() != null) {
-            // It rises later every day.
-            moon = direction(hours - getMoonAge(document) * 24 / MONTH, noon, turn);
+            moon = moonDirection(document, hours, noon, turn);
             atmosphere.getNightSky().setMoonDirection(moon);
         }
         Vector3f light = atmosphere.getLightDirection(null).negateLocal();

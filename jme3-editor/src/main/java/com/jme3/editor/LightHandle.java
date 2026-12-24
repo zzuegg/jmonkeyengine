@@ -43,6 +43,7 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import java.util.function.BooleanSupplier;
 
 /**
  * Stands for a light, so that it can be selected, moved and turned like a part
@@ -61,7 +62,7 @@ final class LightHandle extends Node {
     /** The transform that the light has already got. */
     private final Transform applied = new Transform();
     /** Whether something else decides where the light shines. */
-    private boolean turnedElsewhere;
+    private BooleanSupplier turnedElsewhere = () -> false;
 
     /**
      * Creates a handle.
@@ -177,8 +178,8 @@ final class LightHandle extends Node {
         }
     }
 
-    /** Decides whether turning this handle turns the light. */
-    void setTurnedElsewhere(boolean turnedElsewhere) {
+    /** Sets who knows whether something else decides where the light shines. Then turning this handle does nothing. */
+    void setTurnedElsewhere(BooleanSupplier turnedElsewhere) {
         this.turnedElsewhere = turnedElsewhere;
     }
 
@@ -201,7 +202,7 @@ final class LightHandle extends Node {
         if (!now.getTranslation().equals(applied.getTranslation())) {
             setPlace(now.getTranslation().clone());
         }
-        if (!now.getRotation().equals(applied.getRotation()) && !turnedElsewhere) {
+        if (!now.getRotation().equals(applied.getRotation()) && !turnedElsewhere.getAsBoolean()) {
             setDirection(now.getRotation());
         }
         pull();

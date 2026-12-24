@@ -136,7 +136,8 @@ Games need the module jme3-effects for the effects. Copies of a scene from the a
   none. In a small scene, choose fewer "Units in 1 km" to see haze.
 - "Moon and stars" lights the night. The moon follows the sun by "Age of the moon", the days since new moon, and is full
   after 14.8 days.
-  After sunset, the light of the sun becomes the light of the moon, together with its shadows. Without this switch,
+  When the sun is about 8 degrees below the horizon, its light becomes the light of the moon, together with its shadows.
+  Then only the rows of this panel move it. By hand, the sun can't be turned further than to dusk. Without this switch,
   nights are black.
 
 The sky is an `Atmosphere` in the user data of the scene, which clouds and haze share. A game shows it like this:

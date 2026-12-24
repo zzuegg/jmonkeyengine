@@ -37,6 +37,7 @@ import com.jme3.atmosphere.AerialPerspectiveTechnique;
 import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.CloudShadowTechnique;
 import com.jme3.atmosphere.CloudsTechnique;
+import com.jme3.atmosphere.NightSky;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.LightProbe;
 import com.jme3.math.ColorRGBA;
@@ -308,8 +309,71 @@ class SceneSkyTest {
         handle.setLocalRotation(new Quaternion().lookAt(new Vector3f(0.1f, 1, 0), Vector3f.UNIT_Z));
         frame();
         frame();
-        assertTrue(SceneSky.of(document).getSunDirection(null).y < -0.9f);
-        document.getSun().setDirection(noon);
+        // It stops at dusk, where it is not the moon yet.
+        assertEquals(-0.13f, SceneSky.of(document).getSunDirection(null).y, 1e-4f);
+        assertTrue(!SceneSky.of(document).isMoonlit());
+        handle.setLocalRotation(new Quaternion().lookAt(noon, Vector3f.UNIT_Y));
+        frame();
+        assertEquals(12, SceneSky.getTime(document), 0.01f);
+    }
+
+    @Test
+    void theMoonFollowsASunThatIsTurnedByHand() {
+        panel.add();
+        setNight(true);
+        SceneSky.setTime(document, 12);
+        frame();
+        LightHandle handle = document.getHandle(document.getSun());
+        handle.setLocalRotation(new Quaternion().lookAt(new Vector3f(0.4f, -0.5f, 0.7f), Vector3f.UNIT_Y));
+        frame();
+        Atmosphere sky = SceneSky.of(document);
+        // A full moon is on the path of the sun, half a day later.
+        assertEquals(-sky.getSunDirection(null).y, sky.getNightSky().getMoonDirection(null).y, 1e-3f);
+        assertTrue(sky.getNightSky().getMoonDirection(null).distance(sky.getSunDirection(null).negate()) < 1e-3f);
+    }
+
+    @Test
+    void theLightCanBeTurnedAgainWithoutASky() {
+        panel.add();
+        setNight(true);
+        SceneSky.setTime(document, 23);
+        frame();
+        DirectionalLight light = document.getSun();
+        SceneSky.remove(document);
+        frame();
+        document.getHandle(light).setLocalRotation(new Quaternion().lookAt(new Vector3f(0, -1, 1), Vector3f.UNIT_Y));
+        frame();
+        assertTrue(light.getDirection().distance(new Vector3f(0, -1, 1).normalizeLocal()) < 1e-4f);
+    }
+
+    @Test
+    void starsTurnWithoutASun() {
+        panel.add();
+        setNight(true);
+        document.getSelection().set(document.getHandle(document.getSun()));
+        new SceneCommands(document, assetManager).delete();
+        frame();
+        NightSky night = SceneSky.of(document).getNightSky();
+        Quaternion before = night.getStarRotation(null);
+        SceneSky.setTime(document, 23);
+        frame();
+        assertTrue(Math.abs(before.dot(night.getStarRotation(null))) < 0.9f);
+    }
+
+    @Test
+    void timeAndTurnComeBackInOneFrame() throws Exception {
+        panel.add();
+        setNight(true);
+        set("Time of day", 12f);
+        LightHandle handle = document.getHandle(document.getSun());
+        Quaternion before = handle.getLocalRotation().clone();
+        Quaternion after = new Quaternion().lookAt(new Vector3f(0.4f, -0.5f, 0.7f), Vector3f.UNIT_Y);
+        document.getHistory().run("turn", () -> handle.setLocalRotation(after), () -> handle.setLocalRotation(before));
+        frame();
+        set("Time of day", 23f);
+        document.getHistory().undo();
+        document.getHistory().undo();
+        frame();
         frame();
         assertEquals(12, SceneSky.getTime(document), 0.01f);
     }

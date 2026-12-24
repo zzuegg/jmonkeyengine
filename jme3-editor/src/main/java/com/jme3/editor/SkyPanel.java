@@ -204,7 +204,7 @@ final class SkyPanel {
                 .setRange(0, SceneSky.MONTH));
         // Without any light, it would not be the light of the night, and the sun would be needed again.
         panel.number("Moonlight", night::getMoonBrightness, v -> night.setMoonBrightness((float) v))
-                .setRange(0.0001, 1).setStep(0.0005);
+                .setRange(0.001, 1).setStep(0.001);
         panel.number("Size of the moon", () -> 2 * night.getMoonAngularRadius() * FastMath.RAD_TO_DEG,
                 v -> night.setMoonAngularRadius((float) v / 2 * FastMath.DEG_TO_RAD)).setRange(0.1, 60).setStep(0.05);
         panel.number("Starlight", night::getStarBrightness, v -> night.setStarBrightness((float) v))
