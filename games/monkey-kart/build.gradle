@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'org.jmonkeyengine.games'
-version = '0.8.0'
+version = '0.9.0'
 
 // Replaced by the engine sources unless -PjmeVersion is given, see settings.gradle.
 def jmeVersion = providers.gradleProperty('jmeVersion').getOrElse('3.10.0-stable')
