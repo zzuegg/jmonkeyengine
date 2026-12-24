@@ -15,7 +15,9 @@ public final class Tile {
         /** A drum that throws karts up, much higher on its beats. */
         DRUM,
         /** Hot steam that throws karts far along the road while it is on, and does nothing otherwise. */
-        GEYSER
+        GEYSER,
+        /** Throws karts along the road as well, but its picture moves with every beat. */
+        TRAMPOLINE
     }
 
     /** How far from its beat, in beats, a drum still throws karts high. */
@@ -28,7 +30,7 @@ public final class Tile {
     /** The middle, in metres from the middle of the road. */
     public final float side;
     public final float width;
-    /** How fast a geyser throws karts up, and the least speed along the road, in metres a second. */
+    /** How fast a geyser or trampoline throws karts up, and the least speed along the road, in metres a second. */
     public final float lift;
     public final float pace;
     private final String pattern;
@@ -47,6 +49,11 @@ public final class Tile {
         if (pattern.isEmpty()) {
             throw new IllegalArgumentException("Tiles need a pattern");
         }
+    }
+
+    /** @return whether it throws karts far along the road while it is on */
+    public boolean throwsFar() {
+        return kind == Kind.GEYSER || kind == Kind.TRAMPOLINE;
     }
 
     private boolean isOnDuring(int beat) {

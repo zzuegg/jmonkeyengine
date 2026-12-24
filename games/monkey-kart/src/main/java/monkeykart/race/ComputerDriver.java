@@ -586,7 +586,7 @@ public final class ComputerDriver {
                 continue;
             }
             float arrival = race.beat() + Math.max(0f, next) * rate;
-            boolean throwsUp = tile.kind == Tile.Kind.DRUM || tile.kind == Tile.Kind.GEYSER;
+            boolean throwsUp = tile.kind == Tile.Kind.DRUM || tile.throwsFar();
             boolean works = throwsUp ? tile.isOn(arrival)
                     : tile.isOn(arrival - 0.1f, race.beat() + (next + tile.length) * rate + 0.1f);
             float room = Math.max(0f, tile.width / 2f - 1.4f);

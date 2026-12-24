@@ -140,7 +140,7 @@ class MeddlerTest {
     void theComputerCanDriveWithEveryCard() {
         List<String> problems = new ArrayList<>();
         StringBuilder table = new StringBuilder();
-        List<String> tracks = List.of("LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery");
+        List<String> tracks = List.of("LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop");
         // All cards on all tracks take minutes: gradlew test -Pcards=all
         boolean isAll = "all".equals(System.getProperty("kart.cards"));
         for (String track : tracks) {

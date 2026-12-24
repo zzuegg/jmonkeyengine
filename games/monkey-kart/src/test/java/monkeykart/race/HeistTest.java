@@ -167,7 +167,7 @@ class HeistTest {
 
     @Test
     void computersPlayItToTheEndOnAllTracks() {
-        for (String track : new String[]{"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery"}) {
+        for (String track : new String[]{"LagoonLoop", "DrumTemple", "CanopySwitchyard", "ClockworkCarnival", "FrostcapRun", "EmberCaldera", "CloudMonastery", "BigTop"}) {
             int[] wins = new int[2];
             int games = Integer.getInteger("heist.games", 1);
             Map<RaceEvent.Type, Integer> happened = new EnumMap<>(RaceEvent.Type.class);
