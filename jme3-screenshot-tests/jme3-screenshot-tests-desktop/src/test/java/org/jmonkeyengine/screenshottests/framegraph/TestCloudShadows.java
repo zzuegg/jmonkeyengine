@@ -52,6 +52,7 @@ import com.jme3.renderer.framegraph.FrameTexture;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
+import com.jme3.system.NanoTimer;
 import com.jme3.texture.Image;
 import com.jme3.light.DirectionalLight;
 import com.jme3.post.technique.VolumetricLight;
@@ -71,6 +72,14 @@ import org.junit.jupiter.api.Test;
 public class TestCloudShadows {
 
     private static final int SIZE = 32;
+
+    /** Every frame takes the same time, so that two runs show the same. */
+    private static final class SteadyTimer extends NanoTimer {
+        @Override
+        public float getTimePerFrame() {
+            return 1f / 30f;
+        }
+    }
 
     /** Shows what the camera sees next to how much sunlight reaches the camera. */
     private static final class Probe extends RenderTechnique {
@@ -102,6 +111,8 @@ public class TestCloudShadows {
     public void shadowsAreWhereCloudsHideTheSun() throws Exception {
         CloudsTechnique[] clouds = new CloudsTechnique[1];
         Consumer<SimpleApplication> setup = app -> {
+            // Otherwise the speed of the computer decides which views have clouds.
+            app.setTimer(new SteadyTimer());
             Atmosphere atmosphere = new Atmosphere(app.getAssetManager());
             atmosphere.setSunIlluminance(new ColorRGBA(1e-6f, 1e-6f, 1e-6f, 1f));
             clouds[0] = new CloudsTechnique(atmosphere);
