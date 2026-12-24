@@ -445,7 +445,7 @@ public class CascadedSunShadows extends RenderTechnique {
     @Override
     protected void initialize(AssetManager assetManager, RenderManager renderManager) {
         this.renderManager = renderManager;
-        casterRenderer = new ShadowCasterRenderer(assetManager);
+        casterRenderer = new ShadowCasterRenderer(assetManager, renderManager.getRenderer());
         maskMaterial = new Material(assetManager, "Common/MatDefs/FrameGraph/SunShadowMask.j3md");
         maskMaterial.setMatrix4("ViewToWorld", viewToWorld);
         points = new VisiblePoints(assetManager, renderManager.getRenderer());

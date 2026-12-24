@@ -76,7 +76,12 @@ final class VulkanShaderCompiler {
     private static final Pattern COMMENT = Pattern.compile("//[^\\n]*|/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern INITIALIZED_UNIFORM = Pattern.compile(
             "\\buniform\\s+(?:(?:lowp|mediump|highp)\\s+)?\\w+\\s+(\\w+)\\s*(?:\\[[^\\]]*\\]\\s*)?=([^;]*);");
+    private static final Pattern MATRIX_ARRAY = Pattern.compile(
+            "\\buniform\\s+((?:(?:lowp|mediump|highp)\\s+)?mat4\\s+(\\w+)\\s*\\[[^\\]]*\\])\\s*;");
     private static final Pattern CONSTRUCTOR = Pattern.compile("\\w+\\s*\\(([^()]*)\\)");
+
+    /** Each block needs a dynamic uniform buffer, and some devices allow only 8 for all shaders. */
+    private static final int MAX_MATRIX_BLOCKS = 2;
 
     /** The native compiler, or 0 until something is not in the cache. */
     private long compiler;
@@ -212,6 +217,7 @@ final class VulkanShaderCompiler {
         if (type == ShaderType.Vertex) {
             code = VERTEX_ID.matcher(code).replaceAll("gl_VertexIndex");
             code = INSTANCE_ID.matcher(code).replaceAll("gl_InstanceIndex");
+            code = separateMatrixArrays(code);
         } else if (type == ShaderType.Fragment) {
             // Images are stored bottom row first, as in OpenGL, which turns point sprites over.
             code = POINT_COORD.matcher(code).replaceAll(
@@ -238,6 +244,26 @@ final class VulkanShaderCompiler {
             }
         }
         return sb.append(code).toString();
+    }
+
+    /**
+     * Puts arrays of matrices into blocks of their own. The bones of a character are far larger
+     * than all other uniforms, and stay the same for all of its parts.
+     */
+    private static String separateMatrixArrays(String code) {
+        Matcher matcher = MATRIX_ARRAY.matcher(code);
+        StringBuilder sb = new StringBuilder(code.length() + 64);
+        int blocks = 0;
+        while (blocks < MAX_MATRIX_BLOCKS && matcher.find()) {
+            String name = matcher.group(2);
+            // The compiler accepts the same uniform twice, but not the same block.
+            boolean unique = Pattern.compile("\\buniform\\s[^;{]*\\b" + name + "\\b").matcher(code)
+                    .results().count() == 1;
+            blocks += unique ? 1 : 0;
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(unique
+                    ? "uniform jme_Block_" + name + " { " + matcher.group(1) + "; };" : matcher.group()));
+        }
+        return matcher.appendTail(sb).toString();
     }
 
     /** Maps names that GLSL removed after version 1.20, for shaders that don't import GLSLCompat. */

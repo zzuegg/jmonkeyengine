@@ -715,6 +715,25 @@ public final class EditorPictures {
         picture("s3-evening");
         step(() -> setClock(22));
         picture("s4-night");
+        menu("View", "Grid");
+        step(() -> clickSwitch("Moon and stars"));
+        step(() -> setNumber("Size of the moon", "3"));
+        step(() -> setClock(19.7f));
+        step(() -> {
+            Vector3f place = editor.getWindow().getView().getCamera().getLocation();
+            Vector3f moon = SceneSky.of(editor.getWindow().getDocument()).getLightDirection(null);
+            editor.getWindow().getView().lookAt(place.add(moon.mult(10)).subtract(0, 2, 0));
+        });
+        step(() -> wait = 3 * FRAMES);
+        picture("s4-moon");
+        step(() -> setNumber("Age of the moon", "9"));
+        step(() -> wait = 3 * FRAMES);
+        picture("s4-moon-other");
+        menu("View", "Grid");
+        step(() -> editor.getWindow().getView().lookAt(new Vector3f(0, height(0, 0) + 2.5f, 0)));
+        for (int i = 0; i < 5; i++) {
+            step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
+        }
         step(() -> key(KeyInput.KEY_Z, KeyEvent.CTRL));
         step(() -> clickSwitch("Clouds"));
         step(() -> { });

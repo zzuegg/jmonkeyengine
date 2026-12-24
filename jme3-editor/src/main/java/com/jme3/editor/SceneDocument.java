@@ -335,6 +335,12 @@ final class SceneDocument {
         return result;
     }
 
+    private LightHandle createHandle(Light light, Spatial owner, Vector3f place) {
+        LightHandle result = new LightHandle(light, owner, place);
+        result.setTurnedElsewhere(() -> SceneSky.isMoon(root, light));
+        return result;
+    }
+
     /** Returns the light that casts the shadows of the sun, or null. */
     DirectionalLight getSun() {
         for (Light light : getLights()) {
@@ -470,7 +476,7 @@ final class SceneDocument {
             for (Light light : s.getLocalLightList()) {
                 // Lights without a place are shown in a row beside each other.
                 LightHandle handle = allHandles.computeIfAbsent(light,
-                        l -> new LightHandle(l, s, new Vector3f(handles.size() * 0.8f, 4, 0)));
+                        l -> createHandle(l, s, new Vector3f(handles.size() * 0.8f, 4, 0)));
                 handle.setOwner(s);
                 handles.put(light, handle);
                 handleNode.attachChild(handle);

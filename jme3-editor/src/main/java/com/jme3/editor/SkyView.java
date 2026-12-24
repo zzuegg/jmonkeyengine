@@ -34,6 +34,7 @@ package com.jme3.editor;
 import com.jme3.asset.AssetManager;
 import com.jme3.atmosphere.Atmosphere;
 import com.jme3.atmosphere.AtmosphereState;
+import com.jme3.atmosphere.NightSky;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
 import com.jme3.renderer.RenderManager;
@@ -41,6 +42,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
@@ -150,8 +152,10 @@ final class SkyView {
     }
 
     private void updateLight() {
-        List<Object> now = List.of(atmosphere.getSunDirection(null), atmosphere.getSunIlluminance(null),
-                atmosphere.getParameters().getVersion());
+        NightSky night = atmosphere.getNightSky();
+        List<Object> now = Arrays.asList(atmosphere.getSunDirection(null), atmosphere.getSunIlluminance(null),
+                atmosphere.getParameters().getVersion(), atmosphere.getLightDirection(null),
+                night == null ? null : night.getMoonBrightness(), night == null ? null : night.getStarBrightness());
         calm = now.equals(last) ? calm + 1 : 0;
         last = now;
         age++;

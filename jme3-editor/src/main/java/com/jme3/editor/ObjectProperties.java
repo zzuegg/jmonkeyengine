@@ -471,7 +471,8 @@ final class ObjectProperties {
         panel.text("Name", handle::getName, handle::setName);
         panel.flag("Enabled", light::isEnabled, light::setEnabled);
         if (light == SceneSky.sunOf(document.getRoot())) {
-            hint("The sky gives it its color, and it moves the sun in the sky.");
+            hint("The sky gives it its color, and it moves the sun in the sky. At night with a moon, it is the light "
+                    + "of the moon, which you turn in the panel Lighting.");
         } else if (!(light instanceof LightProbe)) {
             // Lights can be brighter than white, which a color field can't show.
             panel.color("Color", handle::getHue, handle::setHue);

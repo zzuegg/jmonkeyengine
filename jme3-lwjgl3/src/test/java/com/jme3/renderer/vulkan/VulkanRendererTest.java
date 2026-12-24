@@ -219,6 +219,43 @@ public class VulkanRendererTest {
     }
 
     @Test
+    public void arraysOfMatricesKeepUpWithOtherUniforms() {
+        // The first two are kept apart, the way motion vectors read the bones of two frames.
+        Shader shader = shader(ShaderType.Vertex, "in vec3 inPosition;\n#define COUNT 2\n"
+                + "uniform mat4 m_Bones[COUNT];\nuniform float m_Red;\nuniform highp mat4 m_Old[ 1 ] ;\nuniform mat4 m_Third[1];\n"
+                + "out vec3 value;\nvoid main() { gl_Position = vec4(inPosition, 1.0);\n"
+                + "value = vec3(m_Red, m_Bones[1][3].y, m_Old[0][3].z * m_Third[0][3].x); }",
+                ShaderType.Fragment, "in vec3 value;\nout vec4 color;\nvoid main() { color = vec4(value, 1.0); }");
+        Matrix4f[] bones = {new Matrix4f(), new Matrix4f()};
+        Matrix4f[] old = {new Matrix4f()};
+        bones[1].setTranslation(0f, 0.5f, 0f);
+        old[0].setTranslation(0f, 0f, 1f);
+        shader.getUniform("m_Bones").setValue(VarType.Matrix4Array, bones);
+        shader.getUniform("m_Old").setValue(VarType.Matrix4Array, old);
+        Matrix4f third = new Matrix4f();
+        third.setTranslation(1f, 0f, 0f);
+        shader.getUniform("m_Third").setValue(VarType.Matrix4Array, new Matrix4f[] {third});
+        shader.getUniform("m_Red").setValue(VarType.Float, 0f);
+        drawToMain(shader, triangle());
+        assertPixel(0, 0x80, 0xff, null);
+
+        shader.getUniform("m_Bones").setValue(VarType.Matrix4Array, bones);
+        shader.getUniform("m_Red").setValue(VarType.Float, 1f);
+        drawToMain(shader, triangle());
+        assertPixel(0xff, 0x80, 0xff, null);
+
+        endFrame();
+        shader.getUniform("m_Bones").setValue(VarType.Matrix4Array, bones);
+        drawToMain(shader, triangle());
+        assertPixel(0xff, 0x80, 0xff, null);
+
+        bones[1].setTranslation(0f, 1f, 0f);
+        shader.getUniform("m_Bones").setValue(VarType.Matrix4Array, bones);
+        drawToMain(shader, triangle());
+        assertPixel(0xff, 0xff, 0xff, null);
+    }
+
+    @Test
     public void integerAttributesCanBeReadAsIntegersAndFloats() {
         Mesh ints = triangle();
         ints.setBuffer(Type.BoneIndex, 4, new int[]{0, 200, 0, 1, 0, 200, 0, 1, 0, 200, 0, 1});
