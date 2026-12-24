@@ -72,6 +72,10 @@ public abstract class ShutterBlur extends RenderTechnique {
     private int resets;
     private final Map<ViewPort, Integer> seenResets = new WeakHashMap<>();
 
+    /** Only for the engine, until it is clear what other techniques need. */
+    ShutterBlur() {
+    }
+
     public float getExposureTime() {
         return exposureTime;
     }
@@ -141,7 +145,8 @@ public abstract class ShutterBlur extends RenderTechnique {
 
     /**
      * Sets the parameters Scale and MaxRadius of a material: how to turn motion vectors into
-     * half the length of a streak in pixels, and the largest such half.
+     * half the length of a streak in pixels, and the largest such half. Call it once a frame,
+     * because it also takes note of {@link #reset()}.
      *
      * @param context the pass that uses the material (not null)
      * @param material the material (not null)

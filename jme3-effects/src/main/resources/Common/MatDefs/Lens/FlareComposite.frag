@@ -10,5 +10,5 @@ varying vec2 texCoord;
 void main() {
     vec4 color = texelFetch(m_Texture, ivec2(gl_FragCoord.xy), 0);
     vec3 flares = textureLod(m_Flares, texCoord, 0.0).rgb;
-    gl_FragColor = vec4(cleanColor(color.rgb) + flares * m_Intensity, color.a);
+    gl_FragColor = vec4(cleanColor(cleanColor(color.rgb) + flares * m_Intensity), color.a);
 }

@@ -248,6 +248,109 @@ class TestDepthOfField {
         }
     }
 
+    /** The background is blurred five times as much as the bars, which must stay as solid as in a lens. */
+    @Test
+    void outlinesStaySolid() throws Exception {
+        List<HdrRenderer.Frame> frames = renderFast(0.25f, app -> {
+            Node root = app.getRootNode();
+            for (int i = 0; i < 9; i++) {
+                add(root, glowing(app, new ColorRGBA(0.05f, 0.05f, 0.05f, 1f)), new Box(0.1f, 1f, 0.01f),
+                        i * 0.7f - 2.8f, 0f, -1.25f);
+            }
+            add(root, glowing(app, ColorRGBA.White), new Box(200f, 200f, 0.1f), 0f, 0f, -150f);
+        });
+        HdrRenderer.Frame reference = frames.get(0);
+        List<HdrRenderer.Frame> kept = frames.subList(1, frames.size());
+        reference.save("dof-outlines-lens", 1f);
+        double off = difference(reference, kept.get(0));
+        for (Quality quality : Quality.values()) {
+            HdrRenderer.Frame frame = kept.get(quality.ordinal() + 1);
+            frame.save("dof-outlines-" + quality, 1f);
+            // The middle of the bars, which nothing behind may shine through.
+            double shines = 0;
+            for (int x = 0; x < WIDTH; x++) {
+                if (kept.get(0).get(x, HEIGHT / 2, 0) < 0.1f && reference.get(x, HEIGHT / 2, 0) < 0.06f) {
+                    shines = Math.max(shines, frame.get(x, HEIGHT / 2, 0) - reference.get(x, HEIGHT / 2, 0));
+                }
+            }
+            double on = difference(reference, frame);
+            System.out.printf("outlines %s: difference from the lens %.4f, %.4f without; background in bars %.3f%n",
+                    quality, on, off, shines);
+            assertTrue(shines < 0.1, "the background shines through: " + shines);
+        }
+    }
+
+    /** Something close must have soft edges, also when what is behind it is in focus. */
+    @Test
+    void closeObjectsHaveSoftEdges() throws Exception {
+        List<HdrRenderer.Frame> frames = renderFast(0.35f, app -> {
+            Node root = app.getRootNode();
+            add(root, glowing(app, new ColorRGBA(0.9f, 0.6f, 0.1f, 1f)), new Box(0.1f, 3f, 0.01f), 0f, 0f, 3f);
+            add(root, glowing(app, new ColorRGBA(0.05f, 0.1f, 0.4f, 1f)), new Box(20f, 20f, 0.01f), 0f, 0f, 0f);
+        });
+        HdrRenderer.Frame reference = frames.get(0);
+        reference.save("dof-close-lens", 1f);
+        double off = difference(reference, frames.get(1));
+        double soft = getLargestStep(reference);
+        for (Quality quality : Quality.values()) {
+            HdrRenderer.Frame frame = frames.get(quality.ordinal() + 2);
+            frame.save("dof-close-" + quality, 1f);
+            double on = difference(reference, frame);
+            double step = getLargestStep(frame);
+            System.out.printf("close %s: difference from the lens %.4f, %.4f without; largest step %.3f instead of"
+                    + " %.3f, %.3f without%n", quality, on, off, step, soft, getLargestStep(frames.get(1)));
+            assertTrue(on < off * 0.5, "difference from the lens: " + on);
+            assertTrue(step < soft * 2.5, "the edge is sharp: " + step);
+        }
+    }
+
+    /** How much neighbors in the middle row differ at most. */
+    private static double getLargestStep(HdrRenderer.Frame frame) {
+        double step = 0;
+        for (int x = 1; x < WIDTH; x++) {
+            step = Math.max(step, Math.abs(display(frame.get(x, HEIGHT / 2, 0))
+                    - display(frame.get(x - 1, HEIGHT / 2, 0))));
+        }
+        return step;
+    }
+
+    /** Renders a scene with a calculated lens, without a lens, and in all qualities of the fast version. */
+    private List<HdrRenderer.Frame> renderFast(float fStop, Consumer<SimpleApplication> scene) throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < LENS_POINTS; i++) {
+            steps.add(app -> { });
+        }
+        steps.add(app -> graph.setTechnique(RenderSlots.EFFECTS, null));
+        for (Quality quality : Quality.values()) {
+            steps.add(app -> {
+                LensBlur technique = createTechnique(true, fStop);
+                technique.setQuality(quality);
+                graph.setTechnique(RenderSlots.DEPTH_OF_FIELD, technique);
+            });
+        }
+        HdrRenderer.Frame reference = new HdrRenderer.Frame(WIDTH, HEIGHT);
+        List<HdrRenderer.Frame> kept = new ArrayList<>();
+        kept.add(reference);
+        int[] next = new int[1];
+        HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            scene.accept(app);
+            app.getCamera().setLocation(new Vector3f(0f, 0f, FOCUS));
+            app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+            graph = new FrameGraph(app.getAssetManager());
+            graph.setTechnique(RenderSlots.EFFECTS, new LensPoint(fStop));
+            app.getViewPort().setPipeline(graph);
+        }, steps, frame -> {
+            if (next[0]++ < LENS_POINTS) {
+                for (int i = 0; i < frame.rgba.length; i++) {
+                    reference.rgba[i] += frame.rgba[i] / LENS_POINTS;
+                }
+            } else {
+                kept.add(frame);
+            }
+        });
+        return kept;
+    }
+
     /**
      * Moves the camera slowly, and measures how much each pixel jumps back and forth.
      */

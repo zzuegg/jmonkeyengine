@@ -95,6 +95,10 @@ public abstract class LensBlur extends RenderTechnique {
     private final Map<ViewPort, Integer> seenResets = new WeakHashMap<>();
     private final Map<ViewPort, Boolean> parallel = new WeakHashMap<>();
 
+    /** Only for the engine, until it is clear what other techniques need. */
+    LensBlur() {
+    }
+
     public boolean isAutoFocus() {
         return autoFocus;
     }

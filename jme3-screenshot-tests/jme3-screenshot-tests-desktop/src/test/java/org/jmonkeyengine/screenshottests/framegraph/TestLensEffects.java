@@ -237,6 +237,78 @@ class TestLensEffects {
         assertArrayEquals(frames.get(0).rgba, frames.get(1).rgba);
     }
 
+    /** A lamp at the edge must not smear over the borders of the smaller reflections. */
+    @Test
+    void lampsAtTheEdgeLeaveNoBars() throws Exception {
+        HdrRenderer.Frame frame = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            add(app, 20000f, WIDTH / 2f + 98f, HEIGHT * 0.97f - 2f, 4f, 4f);
+            LensFlares flares = new LensFlares();
+            flares.setIntensity(1f);
+            graph.setTechnique(RenderSlots.LENS_FLARES, flares);
+        }, List.of(app -> { })).get(0);
+        frame.save("lens-flares-edge", 0.05f);
+        int x = (int) (WIDTH / 2 + 0.35 * 100);
+        double reflection = frame.get(x, (int) (HEIGHT * (0.5 + 0.35 * 0.47)), 2);
+        double outside = frame.get(x, (int) (HEIGHT * 0.75), 2);
+        System.out.printf("flare at the edge: %.3f, and %.3f outside of it%n", reflection, outside);
+        assertTrue(reflection > 0.5, "there is no flare");
+        assertTrue(outside < reflection * 0.05, "there is a bar: " + outside);
+    }
+
+    /** A second view must not make the grain change more often. */
+    @Test
+    void grainKeepsItsSpeedWithTwoViews() throws Exception {
+        List<Consumer<SimpleApplication>> steps = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            int now = i;
+            steps.add(app -> {
+                if (now == 3) {
+                    app.getRenderManager().createPreView("Second", app.getCamera().clone()).setPipeline(graph);
+                }
+            });
+        }
+        List<HdrRenderer.Frame> frames = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            add(app, 0.2f, 0f, 0f, WIDTH, HEIGHT);
+            graph.setTechnique(RenderSlots.LENS_EFFECTS, create(0f, 0f, 0.05f, Quality.MEDIUM));
+        }, steps);
+        int changes = 0;
+        for (int i = 6; i < frames.size(); i++) {
+            changes += Arrays.equals(frames.get(i).rgba, frames.get(i - 1).rgba) ? 0 : 1;
+        }
+        // 24 frames of 1/60 s
+        System.out.println("grain changes with two views: " + changes);
+        assertTrue(changes >= 9 && changes <= 10, "changes: " + changes);
+    }
+
+    /** Saturated and very bright colors must keep their light, too. */
+    @Test
+    void grainKeepsTheLightOfColors() throws Exception {
+        ColorRGBA[] colors = {new ColorRGBA(1f, 0f, 0f, 1f), new ColorRGBA(0.9f, 0.1f, 0f, 1f),
+            new ColorRGBA(0f, 0f, 0.8f, 1f), new ColorRGBA(0.002f, 0.002f, 0.002f, 1f)};
+        HdrRenderer.Frame frame = HdrRenderer.render(WIDTH, HEIGHT, app -> {
+            setUp(app);
+            for (int i = 0; i < colors.length; i++) {
+                add(app, 0f, i * WIDTH / 4f, 0f, WIDTH / 4f, HEIGHT).getMaterial().setColor("Color", colors[i]);
+            }
+            graph.setTechnique(RenderSlots.LENS_EFFECTS, create(0f, 0f, 0.1f, Quality.MEDIUM));
+        }, List.of(app -> { })).get(0);
+        for (int i = 0; i < colors.length; i++) {
+            int channel = colors[i].b > colors[i].r ? 2 : 0;
+            double truth = colors[i].toArray(null)[channel];
+            double sum = 0;
+            for (int y = 0; y < HEIGHT; y++) {
+                for (int x = i * WIDTH / 4; x < (i + 1) * WIDTH / 4; x++) {
+                    sum += frame.get(x, y, channel);
+                }
+            }
+            double light = sum / (WIDTH / 4 * HEIGHT);
+            System.out.printf("grain on color %d: light %.5f, truth %.5f%n", i, light, truth);
+            assertEquals(truth, light, truth * 0.01);
+        }
+    }
+
     /**
      * The reflections of a lamp must be where the lens puts them. While the lamp moves by parts of
      * a pixel, their light must not flicker.

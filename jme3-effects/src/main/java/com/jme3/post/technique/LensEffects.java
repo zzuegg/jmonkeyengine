@@ -41,6 +41,7 @@ import com.jme3.math.FastMath;
 import com.jme3.renderer.Caps;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.Renderer;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraphBuilder;
 import com.jme3.renderer.framegraph.FrameKeys;
 import com.jme3.renderer.framegraph.FrameTexture;
@@ -49,6 +50,8 @@ import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
 import com.jme3.renderer.framegraph.TextureDesc;
 import java.io.IOException;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Makes the picture look like it was filmed, with dark corners (vignette), color fringes and
@@ -65,8 +68,8 @@ public class LensEffects extends RenderTechnique {
     private float grain = 0.015f;
     private float grainSize = 1.5f / 1080f;
     private Material material;
-    private float time;
-    private long timeFrame = -1;
+    /** Each view has its own, because each is drawn once a frame. */
+    private final Map<ViewPort, Float> times = new WeakHashMap<>();
 
     public float getVignette() {
         return vignette;
@@ -107,7 +110,7 @@ public class LensEffects extends RenderTechnique {
     }
 
     /**
-     * Sets how strong the film grain is. It does not make the picture brighter or darker.
+     * Sets how strong the film grain is. The brightness of the picture practically stays the same.
      *
      * @param grain the standard deviation of the middle tones on a display, where 1 is white
      *     (0 to 0.1, default 0.015)
@@ -201,11 +204,8 @@ public class LensEffects extends RenderTechnique {
     }
 
     private void prepare(PassContext context) {
-        // Several view ports can share this.
-        if (timeFrame != context.getFrame()) {
-            timeFrame = context.getFrame();
-            time = (time + context.getTpf()) % 3600f;
-        }
+        float time = (times.getOrDefault(context.getViewPort(), 0f) + context.getTpf()) % 3600f;
+        times.put(context.getViewPort(), time);
         material.setInt("Seed", (int) (time * GRAINS_PER_SECOND));
         float size = Math.max(1f, grainSize * context.getHeight());
         material.setFloat("GrainSize", byQuality(Math.round(size), size, size, size));
@@ -214,6 +214,7 @@ public class LensEffects extends RenderTechnique {
     @Override
     protected void cleanup(RenderManager renderManager) {
         material = null;
+        times.clear();
     }
 
     @Override

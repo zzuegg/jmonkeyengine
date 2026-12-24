@@ -324,8 +324,8 @@ graph.setTechnique(RenderSlots.LENS_EFFECTS, lens);
 ```
 
 Everything that is much brighter than the rest of the picture gets lens flares, so lights need no setup. Use them together
-with `ToneMapping`. `LensEffects` does its three effects in one pass, after anti-aliasing and sharpening. Grain never
-makes the picture brighter or darker, and changes 24 times a second at all frame rates.
+with `ToneMapping`. `LensEffects` does its three effects in one pass, after anti-aliasing and sharpening. Grain
+practically never makes the picture brighter or darker, and changes 24 times a second at all frame rates.
 
 ### Color grading
 

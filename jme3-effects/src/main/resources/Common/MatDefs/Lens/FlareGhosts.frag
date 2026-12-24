@@ -14,9 +14,15 @@ varying vec2 texCoord;
 // How much larger the red copies are than the green ones, and the green than the blue ones.
 const float DISPERSION = 0.025;
 
+/** Fades to 0 at the borders. Without this, disks that touch them would go on as bars. */
+float getWindow(vec2 fromCenter) {
+    vec2 border = smoothstep(vec2(0.0), vec2(0.04), 0.5 - abs(fromCenter));
+    return border.x * border.y;
+}
+
 vec3 getColor(vec2 red, vec2 green, vec2 blue) {
     return vec3(textureLod(m_Texture, red + 0.5, 0.0).r, textureLod(m_Texture, green + 0.5, 0.0).g,
-            textureLod(m_Texture, blue + 0.5, 0.0).b);
+            textureLod(m_Texture, blue + 0.5, 0.0).b) * vec3(getWindow(red), getWindow(green), getWindow(blue));
 }
 
 void main() {
@@ -34,5 +40,5 @@ void main() {
     sum += m_Halo.rgb * smoothstep(0.1, 0.3, distance)
             * getColor(direction * (distance - m_Halo.a * (1.0 + 2.0 * DISPERSION)),
                     direction * (distance - m_Halo.a), direction * (distance - m_Halo.a * (1.0 - 2.0 * DISPERSION)));
-    gl_FragColor = vec4(sum, 1.0);
+    gl_FragColor = vec4(min(sum, 60000.0), 1.0);
 }

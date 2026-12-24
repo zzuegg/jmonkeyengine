@@ -82,7 +82,9 @@ public class FastDepthOfField extends LensBlur {
         TextureDesc desc = TextureDesc.fixed(Format.RGBA16F, width, height);
         FrameTexture back = builder.createTexture("Back", desc);
         FrameTexture near = builder.createTexture("Near", desc);
-        builder.addPass("Fast depth of field split").write(back).write(near).fullscreen(split)
+        TextureDesc sizesDesc = TextureDesc.fixed(Format.RG16F, width, height);
+        FrameTexture nearSizes = builder.createTexture("Near sizes", sizesDesc);
+        builder.addPass("Fast depth of field split").write(back).write(near).write(nearSizes).fullscreen(split)
                 .texture("Texture", color)
                 .texture("Circles", radii)
                 .prepare(context -> {
@@ -105,11 +107,12 @@ public class FastDepthOfField extends LensBlur {
         FrameTexture horizontalBack = builder.createTexture("Horizontal back", desc);
         FrameTexture horizontalNear = builder.createTexture("Horizontal near", desc);
         FrameTexture sizes = builder.createTexture("Horizontal sizes",
-                TextureDesc.fixed(Format.RG16F, width, height));
+                TextureDesc.fixed(Format.RGBA16F, width, height));
         builder.addPass("Fast depth of field horizontal").write(horizontalBack).write(horizontalNear)
                 .write(sizes).fullscreen(horizontal)
                 .texture("Back", back)
                 .texture("Near", near)
+                .texture("Sizes", nearSizes)
                 .texture("Tiles", around)
                 .param("TileSize", (float) tileSize)
                 .param("MaxRadius", maxRadius)
@@ -131,7 +134,8 @@ public class FastDepthOfField extends LensBlur {
                 .texture("Texture", color)
                 .texture("Circles", radii)
                 .texture("Back", blurredBack)
-                .texture("Near", blurredNear);
+                .texture("Near", blurredNear)
+                .param("MaxRadius", getMaxRadius());
         builder.publish(FrameKeys.SCENE_COLOR, result);
     }
 

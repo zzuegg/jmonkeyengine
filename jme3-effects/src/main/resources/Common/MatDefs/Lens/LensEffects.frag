@@ -90,9 +90,12 @@ void main() {
     color.rgb *= cosine2 * cosine2;
     #ifdef GRAIN
         // Strongest in the middle tones, as seen on a display. It multiplies the light, so on
-        // average the picture stays as bright as it was.
-        float brightness = pow(clamp(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0), 1.0 / 2.2);
-        color.rgb *= max(1.0 + getGrain() * m_Grain * 2.2 * 4.0 * (1.0 - brightness), 0.0);
+        // average the picture stays as bright as it was. For that, the limits of the display
+        // must cut off as much above as below, also in the brightest channel.
+        float brightest = max(max(color.r, max(color.g, color.b)), 1e-4);
+        float strength = m_Grain * 2.2 * 4.0 * (1.0 - pow(min(brightest, 1.0), 1.0 / 2.2));
+        float limit = clamp(1.0 / brightest - 1.0, 0.0, 1.0);
+        color.rgb *= 1.0 + clamp(getGrain() * strength, -limit, limit);
     #endif
     gl_FragColor = vec4(clamp(color.rgb, 0.0, 1.0), color.a);
 }
