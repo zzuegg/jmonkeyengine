@@ -172,6 +172,10 @@ public final class CompressModels {
         if (!doc.has("buffers") || dataStart > all.length || isCompressed(doc) != expand) {
             return;
         }
+        if (in.getInt(24 + textLength) != GLB_DATA || dataStart + in.getInt(20 + textLength) != all.length
+                || doc.getAsJsonArray("buffers").get(0).getAsJsonObject().has("uri")) {
+            throw new IllegalArgumentException("more than a description and its data");
+        }
         byte[] data = Arrays.copyOfRange(all, dataStart, dataStart + in.getInt(20 + textLength));
         byte[] result = expand ? expand(doc, data) : compress(doc, data, n -> blended.contains(n) || isUnknown(n));
         byte[] text = GSON.toJson(doc).getBytes(StandardCharsets.UTF_8);
