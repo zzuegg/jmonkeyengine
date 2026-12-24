@@ -472,6 +472,7 @@ MaterialDef Phong Lighting {
 
             // Materials that use one of these are drawn with the technique GBuffer.
             RASTER_ONLY_TEXCOORD : SeparateTexCoord
+            RASTER_ONLY_MORPH_TARGETS : NumberOfMorphTargets
         }
     }
 

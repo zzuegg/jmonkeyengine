@@ -32,6 +32,7 @@
 package org.jmonkeyengine.screenshottests.framegraph;
 
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.MorphControl;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.crowd.BakedClips;
 import com.jme3.anim.crowd.CrowdLevel;
@@ -50,6 +51,8 @@ import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.meshopt.ModelOptimizer;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.framegraph.FrameGraph;
 import com.jme3.renderer.framegraph.RenderSlots;
 import com.jme3.renderer.framegraph.RenderTechnique;
@@ -63,18 +66,22 @@ import com.jme3.scene.Node;
 import com.jme3.scene.SceneGraphVisitorAdapter;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.instancing.InstancedNode;
+import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Cylinder;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
 import com.jme3.scene.shape.Torus;
+import com.jme3.shader.VarType;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -462,6 +469,78 @@ class TestVisibilityBuffer {
         compareMonkeys("visibility-monkeys-", 4.5f, TestVisibilityBuffer::setUpMonkeys, 0.002, 1000);
     }
 
+    /** Lets the shapes of the monkeys pulsate while they wave, so all of them have morph targets. */
+    private static void setUpMorphingMonkeys(SimpleApplication app, RenderTechnique technique,
+            List<AnimComposer> composers) {
+        setUpMonkeys(app, technique, composers);
+        for (AnimComposer composer : composers) {
+            List<Geometry> parts = new ArrayList<>();
+            composer.getSpatial().depthFirstTraversal(new SceneGraphVisitorAdapter() {
+                @Override
+                public void visit(Geometry geometry) {
+                    parts.add(geometry);
+                }
+            });
+            for (Geometry part : parts) {
+                Mesh mesh = part.getMesh();
+                if (!mesh.hasMorphTargets()) {
+                    mesh.addMorphTarget(createMorphTarget(mesh, 0));
+                    mesh.addMorphTarget(createMorphTarget(mesh, 1));
+                }
+            }
+            composer.getSpatial().addControl(new MorphControl());
+            composer.getSpatial().addControl(new AbstractControl() {
+                @Override
+                protected void controlUpdate(float tpf) {
+                    float time = (float) composer.getTime(AnimComposer.DEFAULT_LAYER);
+                    for (Geometry part : parts) {
+                        part.setMorphState(new float[]{0.5f + 0.4f * FastMath.sin(5f * time),
+                            0.5f + 0.4f * FastMath.cos(3f * time)});
+                    }
+                }
+
+                @Override
+                protected void controlRender(RenderManager renderManager, ViewPort viewPort) {
+                }
+            });
+        }
+
+        // Applications can also set the buffers themselves, without targets in the mesh.
+        Geometry pillar = TestDeferredLighting.pbr(app.getAssetManager(), new Geometry("Pillar",
+                new Sphere(16, 16, 0.2f)), ColorRGBA.Orange, 0f, 0.5f);
+        float[] offsets = new float[pillar.getVertexCount() * 3];
+        for (int i = 1; i < offsets.length; i += 3) {
+            offsets[i] = 1f;
+        }
+        pillar.getMesh().setBuffer(VertexBuffer.Type.MorphTarget0, 3, offsets);
+        pillar.getMaterial().setInt("NumberOfMorphTargets", 1);
+        pillar.getMaterial().setInt("NumberOfTargetsBuffers", 1);
+        pillar.getMaterial().setParam("MorphWeights", VarType.FloatArray, new float[]{1f});
+        TestDeferredLighting.place(app.getRootNode(), pillar, 0.8f, 0.5f, 0.8f);
+    }
+
+    private static MorphTarget createMorphTarget(Mesh mesh, int index) {
+        FloatBuffer positions = mesh.getFloatBuffer(VertexBuffer.Type.Position);
+        FloatBuffer normals = mesh.getFloatBuffer(VertexBuffer.Type.Normal);
+        float[] moves = new float[mesh.getVertexCount() * 3];
+        float[] turns = new float[moves.length];
+        for (int i = 0; i < moves.length; i++) {
+            float wave = FastMath.sin((index + 1) * 9f * positions.get(i / 3 * 3 + 1));
+            moves[i] = 0.06f * wave * normals.get(i);
+            turns[i] = i % 3 == 1 ? 0.3f * wave : 0f;
+        }
+        MorphTarget target = new MorphTarget("Wave" + index);
+        target.setBuffer(VertexBuffer.Type.Position, BufferUtils.createFloatBuffer(moves));
+        target.setBuffer(VertexBuffer.Type.Normal, BufferUtils.createFloatBuffer(turns));
+        return target;
+    }
+
+    /** Objects with morph targets are drawn as usual. They must still fit in between the others. */
+    @Test
+    void morphingModels() throws Exception {
+        compareMonkeys("visibility-morphing-", 4.5f, TestVisibilityBuffer::setUpMorphingMonkeys, 0.002, 0);
+    }
+
     private static void compareMonkeys(String name, float distance, MonkeyScene scene, double tolerance,
             int minTriangles) throws Exception {
         List<List<HdrRenderer.Frame>> results = new ArrayList<>();
@@ -501,8 +580,10 @@ class TestVisibilityBuffer {
         assertTrue(problems.length() == 0, problems.toString());
         counters.read(x -> results.get(1).get(16).get(x, 0, 0));
         System.out.println("visibility counters of " + name + ": " + counters);
-        assertTrue(counters.triangles > minTriangles, "animated models are drawn as usual: " + counters);
-        assertTrue(counters.hiddenMeshlets > 0, "nothing is hidden: " + counters);
+        if (minTriangles > 0) {
+            assertTrue(counters.triangles > minTriangles, "animated models are drawn as usual: " + counters);
+            assertTrue(counters.hiddenMeshlets > 0, "nothing is hidden: " + counters);
+        }
     }
 
     /** Renders spinning rings, bushes with holes, and monkeys, some frames with reversed depth. */

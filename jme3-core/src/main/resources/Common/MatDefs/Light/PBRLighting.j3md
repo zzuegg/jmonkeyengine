@@ -737,6 +737,7 @@ MaterialDef PBR Lighting {
 
             // Materials that use one of these are drawn with the technique GBuffer.
             RASTER_ONLY_TEXCOORD : SeparateTexCoord
+            RASTER_ONLY_MORPH_TARGETS : NumberOfMorphTargets
             RASTER_ONLY_TEXTURE_TRANSFORMS : UseTextureTransforms
             RASTER_ONLY_IGNORE_ALPHA : IgnoreAlpha
         }
